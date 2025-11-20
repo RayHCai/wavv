@@ -1,0 +1,13 @@
+generator client {
+    provider = "prisma-client-js"
+}
+
+generator zod {
+    provider = "prisma-zod-generator"
+    output   = "../src/generated/zod"
+}
+
+datasource db {
+    provider = "postgresql"
+    url      = env("DATABASE_URL")
+}

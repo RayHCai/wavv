@@ -1,0 +1,53 @@
+{
+    "name": "core-api",
+    "version": "1.0.0",
+    "main": "index.js",
+    "license": "MIT",
+    "scripts": {
+        "dev": "ts-node-dev --respawn --transpile-only -r tsconfig-paths/register src/index.ts",
+        "build": "tsc && tsc-alias",
+        "start": "node -r tsconfig-paths/register dist/index.js",
+        "lint": "eslint . --ext .ts",
+        "format": "prettier --write .",
+        "prisma:generate": "prisma generate",
+        "prisma:migrate": "prisma migrate dev",
+        "prepare": "husky"
+    },
+    "dependencies": {
+        "@prisma/client": "^7.0.0",
+        "cors": "^2.8.5",
+        "express": "^5.1.0",
+        "express-rate-limit": "^7.1.5",
+        "helmet": "^8.0.0",
+        "zod": "^3.22.4"
+    },
+    "devDependencies": {
+        "@types/cors": "^2.8.17",
+        "@types/express": "^5.0.5",
+        "@types/node": "^24.10.1",
+        "@typescript-eslint/parser": "^8.47.0",
+        "dotenv": "^17.2.3",
+        "eslint": "^9.39.1",
+        "globals": "^16.5.0",
+        "husky": "^9.1.7",
+        "lint-staged": "^16.2.7",
+        "nodemon": "^3.1.11",
+        "prettier": "^3.6.2",
+        "prisma": "^7.0.0",
+        "prisma-zod-generator": "^0.8.13",
+        "ts-node": "^10.9.2",
+        "ts-node-dev": "^2.0.0",
+        "tsc-alias": "^1.8.8",
+        "tsconfig-paths": "^4.2.0",
+        "typescript": "^5.9.3",
+        "typescript-eslint": "^8.47.0"
+    },
+    "lint-staged": {
+        "**/*.{js,ts}": [
+            "prettier --write",
+            "yarn run lint --fix"
+        ],
+        "*.js": "eslint --cache --fix",
+        "*.{js,css,md}": "prettier --write"
+    }
+}
