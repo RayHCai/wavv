@@ -7,7 +7,7 @@ import { requestLogger } from '@/middleware/requestLogger';
 import { errorHandler, notFoundHandler } from '@/middleware/errorHandler';
 import routes from '@/routes';
 
-export const createApp = (): Application => {
+export function createApp(): Application {
     const app = express();
 
     // Security middleware
@@ -46,4 +46,4 @@ export const createApp = (): Application => {
     app.use(errorHandler);
 
     return app;
-};
+}

@@ -1,15 +1,17 @@
 import { Request, Response, NextFunction } from 'express';
+
 import { AppError } from '@/utils/errors';
 import { logger } from '@/utils/logger';
 import { ResponseUtil } from '@/utils/response';
+
 import { config } from '@/config/env';
 
-export const errorHandler = (
+export function errorHandler(
     err: Error | AppError,
     req: Request,
     res: Response,
     next: NextFunction,
-): void => {
+): void {
     if (err instanceof AppError) {
         logger.error(`AppError: ${err.message}`, err, {
             path: req.path,
@@ -40,17 +42,17 @@ export const errorHandler = (
         'INTERNAL_ERROR',
         config.isDevelopment ? { stack: err.stack } : undefined,
     );
-};
+}
 
-export const notFoundHandler = (
+export function notFoundHandler(
     req: Request,
     res: Response,
     next: NextFunction,
-): void => {
+): void {
     ResponseUtil.error(
         res,
         `Route ${req.method} ${req.path} not found`,
         404,
         'NOT_FOUND',
     );
-};
+}

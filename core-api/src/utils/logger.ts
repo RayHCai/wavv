@@ -8,6 +8,7 @@ class Logger {
     ): string {
         const timestamp = new Date().toISOString();
         const metaStr = meta ? ` | ${JSON.stringify(meta)}` : '';
+
         return `[${timestamp}] [${level.toUpperCase()}] ${message}${metaStr}`;
     }
 

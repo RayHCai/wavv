@@ -17,7 +17,7 @@ if (process.env.NODE_ENV !== 'production') {
 }
 
 // Graceful shutdown
-export const disconnectPrisma = async () => {
+export async function disconnectPrisma() {
     try {
         await prisma.$disconnect();
         logger.info('Prisma disconnected successfully');
@@ -25,4 +25,4 @@ export const disconnectPrisma = async () => {
     catch (error) {
         logger.error('Error disconnecting Prisma', error);
     }
-};
+}

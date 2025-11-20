@@ -10,10 +10,20 @@ interface EnvConfig {
     RATE_LIMIT_WINDOW_MS: string;
     RATE_LIMIT_MAX_REQUESTS: string;
     LOG_LEVEL: 'info' | 'warn' | 'error' | 'debug';
+    AWS_REGION: string;
+    AWS_ACCESS_KEY_ID: string;
+    AWS_SECRET_ACCESS_KEY: string;
+    AWS_S3_BUCKET_NAME: string;
 }
 
-const parseEnv = (): EnvConfig => {
-    const requiredEnvVars = ['DATABASE_URL'];
+function parseEnv(): EnvConfig {
+    const requiredEnvVars = [
+        'DATABASE_URL',
+        'AWS_REGION',
+        'AWS_ACCESS_KEY_ID',
+        'AWS_SECRET_ACCESS_KEY',
+        'AWS_S3_BUCKET_NAME',
+    ];
 
     for (const envVar of requiredEnvVars) {
         if (!process.env[envVar]) {
@@ -48,8 +58,12 @@ const parseEnv = (): EnvConfig => {
         RATE_LIMIT_WINDOW_MS: process.env.RATE_LIMIT_WINDOW_MS || '900000',
         RATE_LIMIT_MAX_REQUESTS: process.env.RATE_LIMIT_MAX_REQUESTS || '100',
         LOG_LEVEL: logLevel as 'info' | 'warn' | 'error' | 'debug',
+        AWS_REGION: process.env.AWS_REGION!,
+        AWS_ACCESS_KEY_ID: process.env.AWS_ACCESS_KEY_ID!,
+        AWS_SECRET_ACCESS_KEY: process.env.AWS_SECRET_ACCESS_KEY!,
+        AWS_S3_BUCKET_NAME: process.env.AWS_S3_BUCKET_NAME!,
     };
-};
+}
 
 export const env = parseEnv();
 
@@ -68,4 +82,12 @@ export const config = {
     isDevelopment: env.NODE_ENV === 'development',
     isProduction: env.NODE_ENV === 'production',
     isTest: env.NODE_ENV === 'test',
+    aws: {
+        region: env.AWS_REGION,
+        accessKeyId: env.AWS_ACCESS_KEY_ID,
+        secretAccessKey: env.AWS_SECRET_ACCESS_KEY,
+        s3: {
+            bucketName: env.AWS_S3_BUCKET_NAME,
+        },
+    },
 };

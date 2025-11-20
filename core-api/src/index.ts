@@ -2,6 +2,7 @@ import { createApp } from '@/app';
 import { config } from '@/config/env';
 import { logger } from '@/utils/logger';
 import { disconnectPrisma } from '@/lib/prisma';
+import { destroyS3Client } from '@/lib/s3';
 
 const app = createApp();
 
@@ -13,7 +14,7 @@ const server = app.listen(config.port, () => {
 });
 
 // Graceful shutdown
-const gracefulShutdown = async (signal: string) => {
+async function gracefulShutdown(signal: string) {
     logger.info(`${signal} received, starting graceful shutdown`);
 
     server.close(async () => {
@@ -21,6 +22,9 @@ const gracefulShutdown = async (signal: string) => {
 
         // Close database connections
         await disconnectPrisma();
+
+        // Destroy S3 client
+        destroyS3Client();
 
         process.exit(0);
     });
@@ -30,7 +34,7 @@ const gracefulShutdown = async (signal: string) => {
         logger.error('Forced shutdown after timeout');
         process.exit(1);
     }, 10000);
-};
+}
 
 process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
 process.on('SIGINT', () => gracefulShutdown('SIGINT'));
