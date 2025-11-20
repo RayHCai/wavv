@@ -2,12 +2,15 @@ generator client {
     provider = "prisma-client-js"
 }
 
-generator zod {
-    provider = "prisma-zod-generator"
-    output   = "../src/generated/zod"
-}
-
 datasource db {
     provider = "postgresql"
     url      = env("DATABASE_URL")
+}
+
+model User {
+    id        String   @id @default(uuid())
+    email     String   @unique
+    name      String?
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
 }

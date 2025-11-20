@@ -1,28 +1,54 @@
 import dotenv from 'dotenv';
-import { z } from 'zod';
 
 dotenv.config();
 
-const envSchema = z.object({
-    NODE_ENV: z
-        .enum(['development', 'production', 'test'])
-        .default('development'),
-    PORT: z.string().default('3000'),
-    DATABASE_URL: z.string(),
-    CORS_ORIGIN: z.string().default('*'),
-    RATE_LIMIT_WINDOW_MS: z.string().default('900000'), // 15 minutes
-    RATE_LIMIT_MAX_REQUESTS: z.string().default('100'),
-    LOG_LEVEL: z.enum(['info', 'warn', 'error', 'debug']).default('info'),
-});
+interface EnvConfig {
+    NODE_ENV: 'development' | 'production' | 'test';
+    PORT: string;
+    DATABASE_URL: string;
+    CORS_ORIGIN: string;
+    RATE_LIMIT_WINDOW_MS: string;
+    RATE_LIMIT_MAX_REQUESTS: string;
+    LOG_LEVEL: 'info' | 'warn' | 'error' | 'debug';
+}
 
-const parseEnv = () => {
-    try {
-        return envSchema.parse(process.env);
+const parseEnv = (): EnvConfig => {
+    const requiredEnvVars = ['DATABASE_URL'];
+
+    for (const envVar of requiredEnvVars) {
+        if (!process.env[envVar]) {
+            console.error(
+                `❌ Missing required environment variable: ${envVar}`,
+            );
+            process.exit(1);
+        }
     }
-    catch (error) {
-        console.error('❌ Invalid environment variables:', error);
+
+    const nodeEnv = process.env.NODE_ENV || 'development';
+    if (!['development', 'production', 'test'].includes(nodeEnv)) {
+        console.error(
+            `❌ Invalid NODE_ENV: ${nodeEnv}. Must be development, production, or test.`,
+        );
         process.exit(1);
     }
+
+    const logLevel = process.env.LOG_LEVEL || 'info';
+    if (!['info', 'warn', 'error', 'debug'].includes(logLevel)) {
+        console.error(
+            `❌ Invalid LOG_LEVEL: ${logLevel}. Must be info, warn, error, or debug.`,
+        );
+        process.exit(1);
+    }
+
+    return {
+        NODE_ENV: nodeEnv as 'development' | 'production' | 'test',
+        PORT: process.env.PORT || '3000',
+        DATABASE_URL: process.env.DATABASE_URL!,
+        CORS_ORIGIN: process.env.CORS_ORIGIN || '*',
+        RATE_LIMIT_WINDOW_MS: process.env.RATE_LIMIT_WINDOW_MS || '900000',
+        RATE_LIMIT_MAX_REQUESTS: process.env.RATE_LIMIT_MAX_REQUESTS || '100',
+        LOG_LEVEL: logLevel as 'info' | 'warn' | 'error' | 'debug',
+    };
 };
 
 export const env = parseEnv();

@@ -9,12 +9,10 @@ Production-ready Express.js REST API with TypeScript, built following best pract
 - **Path Aliases** - Clean imports using `@/` alias for `src/`
 - **API Versioning** - Built-in versioning support (v1, v2, etc.)
 - **Error Handling** - Centralized error handling with custom error classes
-- **Validation** - Zod schema validation for requests
 - **Security** - Helmet, CORS, and rate limiting
 - **Logging** - Custom logger with request tracking
 - **Graceful Shutdown** - Proper cleanup on process termination
-- **Prisma** - Database ORM with auto-generated Zod schemas
-- **Type Safety** - End-to-end type safety from database to validation
+- **Prisma** - Database ORM for type-safe database access
 - **Code Quality** - ESLint, Prettier, Husky pre-commit hooks
 
 ## Project Structure
@@ -25,20 +23,16 @@ core-api/
 │   ├── config/           # Configuration files
 │   │   └── env.ts        # Environment variables validation
 │   ├── controllers/      # Route controllers
-│   │   ├── health.controller.ts
-│   │   └── user.controller.ts
+│   │   └── health.controller.ts
 │   ├── middleware/       # Custom middleware
 │   │   ├── errorHandler.ts
-│   │   ├── requestLogger.ts
-│   │   └── validate.ts
+│   │   └── requestLogger.ts
 │   ├── routes/           # Route definitions
 │   │   ├── index.ts
 │   │   └── v1/
 │   │       ├── index.ts
-│   │       ├── health.routes.ts
-│   │       └── user.routes.ts
+│   │       └── health.routes.ts
 │   ├── services/         # Business logic
-│   │   └── user.service.ts
 │   ├── types/            # TypeScript type definitions
 │   │   └── index.ts
 │   ├── utils/            # Utility functions
@@ -59,7 +53,7 @@ core-api/
 ### Prerequisites
 
 - Node.js >= 18
-- Yarn or npm
+- npm or yarn
 - PostgreSQL (or your preferred database)
 
 ### Installation
@@ -68,7 +62,7 @@ core-api/
 2. Install dependencies:
 
 ```bash
-yarn install
+npm install
 ```
 
 3. Set up environment variables:
@@ -89,20 +83,19 @@ CORS_ORIGIN=http://localhost:3000
 5. Run Prisma migrations and generate types:
 
 ```bash
-yarn prisma:migrate
-yarn prisma:generate
+npm run prisma:migrate
+npm run prisma:generate
 ```
 
 This will:
 
 - Create your database tables
-- Generate the Prisma Client
-- Auto-generate Zod validation schemas from your Prisma models
+- Generate the Prisma Client with TypeScript types
 
 6. Start the development server:
 
 ```bash
-yarn dev
+npm run dev
 ```
 
 ## API Endpoints
@@ -111,14 +104,6 @@ yarn dev
 
 - `GET /api/v1/health` - Health check endpoint
 - `GET /api/v1/ready` - Readiness check endpoint
-
-### Users (Example)
-
-- `GET /api/v1/users` - Get all users (paginated)
-- `GET /api/v1/users/:id` - Get user by ID
-- `POST /api/v1/users` - Create new user
-- `PATCH /api/v1/users/:id` - Update user
-- `DELETE /api/v1/users/:id` - Delete user
 
 ## Response Format
 
@@ -189,46 +174,6 @@ throw new ValidationError('Invalid email', { field: 'email' });
 throw new UnauthorizedError('Invalid credentials');
 ```
 
-## Validation with Auto-Generated Zod Schemas
-
-The project uses `prisma-zod-generator` to automatically generate Zod schemas from your Prisma models, eliminating type duplication:
-
-```typescript
-// After running `yarn prisma:generate`, import auto-generated schemas
-import { UserCreateInputSchema } from '@/generated/zod';
-import { validate } from '@/middleware/validate';
-import { z } from 'zod';
-
-const createUserSchema = z.object({
-    body: UserCreateInputSchema,
-});
-
-router.post('/users', validate(createUserSchema), controller.create);
-```
-
-**Benefits:**
-
-- ✅ Single source of truth (Prisma schema)
-- ✅ No manual type/validation duplication
-- ✅ Automatic updates when models change
-- ✅ Full type safety from DB to validation
-
-### Prisma Schema Example
-
-```prisma
-model User {
-  id        String   @id @default(cuid())
-  email     String   @unique
-  name      String
-  password  String
-  role      String   @default("user")
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-}
-```
-
-Run `yarn prisma:generate` and Zod schemas are automatically created!
-
 ## Adding New Routes
 
 1. Create a controller in `src/controllers/`
@@ -249,7 +194,7 @@ model Product {
   updatedAt   DateTime @updatedAt
 }
 
-// 2. Run: yarn prisma:generate && yarn prisma:migrate
+// 2. Run: npm run prisma:generate && npm run prisma:migrate
 
 // 3. src/services/product.service.ts
 import { prisma } from '@/lib/prisma';
@@ -288,17 +233,12 @@ export class ProductController {
 import { Router } from 'express';
 import { ProductController } from '@/controllers/product.controller';
 import { asyncHandler } from '@/utils/asyncHandler';
-import { validate } from '@/middleware/validate';
-import { ProductCreateInputSchema } from '@/generated/zod'; // Auto-generated!
-import { z } from 'zod';
 
 const router = Router();
 const controller = new ProductController();
 
-const createSchema = z.object({ body: ProductCreateInputSchema });
-
 router.get('/', asyncHandler(controller.getAll.bind(controller)));
-router.post('/', validate(createSchema), asyncHandler(controller.create.bind(controller)));
+router.post('/', asyncHandler(controller.create.bind(controller)));
 
 export default router;
 
@@ -310,13 +250,13 @@ router.use('/products', productRoutes);
 
 ## Scripts
 
-- `yarn dev` - Start development server with hot reload
-- `yarn build` - Build for production
-- `yarn start` - Start production server
-- `yarn lint` - Lint code
-- `yarn format` - Format code with Prettier
-- `yarn prisma:generate` - Generate Prisma client
-- `yarn prisma:migrate` - Run database migrations
+- `npm run dev` - Start development server with hot reload
+- `npm run build` - Build for production
+- `npm start` - Start production server
+- `npm run lint` - Lint code
+- `npm run format` - Format code with Prettier
+- `npm run prisma:generate` - Generate Prisma client
+- `npm run prisma:migrate` - Run database migrations
 
 ## Environment Variables
 
@@ -335,7 +275,6 @@ router.use('/products', productRoutes);
 - **Helmet** - Sets security headers
 - **CORS** - Configurable cross-origin resource sharing
 - **Rate Limiting** - Prevents abuse
-- **Input Validation** - Zod schema validation
 - **Error Handling** - Prevents information leakage
 
 ## Path Aliases
@@ -359,14 +298,12 @@ Path aliases are configured in `tsconfig.json` and work seamlessly in both devel
 3. **Async Error Handling** - Wrap async route handlers with `asyncHandler` in route definitions
 4. **Method Binding** - Use `.bind(controller)` when passing instance methods to routes
 5. **Prisma Types** - Use `Prisma.ModelCreateInput` and `Prisma.ModelUpdateInput` types in services
-6. **Auto-Generated Schemas** - Use generated Zod schemas from Prisma models to avoid duplication
-7. **Type Safety** - Leverage end-to-end type safety from Prisma to validation to response
-8. **Validation** - Always validate user input with Zod schemas
-9. **Logging** - Use the logger utility instead of console.log
-10. **Error Classes** - Use custom error classes for better error handling
-11. **Services** - Keep business logic and Prisma queries in services, not controllers
-12. **Response Utility** - Use ResponseUtil for consistent responses
-13. **Exclude Sensitive Data** - Use Prisma's `select` to exclude sensitive fields like passwords from responses
+6. **Type Safety** - Leverage TypeScript and Prisma for end-to-end type safety
+7. **Logging** - Use the logger utility instead of console.log
+8. **Error Classes** - Use custom error classes for better error handling
+9. **Services** - Keep business logic and Prisma queries in services, not controllers
+10. **Response Utility** - Use ResponseUtil for consistent responses
+11. **Exclude Sensitive Data** - Use Prisma's `select` to exclude sensitive fields like passwords from responses
 
 ## License
 
