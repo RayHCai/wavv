@@ -153,5 +153,4 @@ export class S3Service {
     }
 }
 
-// Export a singleton instance
 export const s3Service = new S3Service();

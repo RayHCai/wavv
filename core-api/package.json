@@ -20,11 +20,13 @@
         "cors": "^2.8.5",
         "express": "^5.1.0",
         "express-rate-limit": "^7.1.5",
-        "helmet": "^8.0.0"
+        "helmet": "^8.0.0",
+        "jsonwebtoken": "^9.0.2"
     },
     "devDependencies": {
         "@types/cors": "^2.8.17",
         "@types/express": "^5.0.5",
+        "@types/jsonwebtoken": "^9.0.10",
         "@types/node": "^24.10.1",
         "@typescript-eslint/parser": "^8.47.0",
         "dotenv": "^17.2.3",

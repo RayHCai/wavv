@@ -32,6 +32,10 @@ export interface AuthRequest extends Request {
     };
 }
 
+export interface ServiceAuthRequest extends AuthRequest {
+    isServiceAuth?: boolean;
+}
+
 export enum ErrorCode {
     VALIDATION_ERROR = 'VALIDATION_ERROR',
     NOT_FOUND = 'NOT_FOUND',

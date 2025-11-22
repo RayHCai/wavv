@@ -81,7 +81,6 @@ const eslintConfig = [
             'no-eval': 'error',
 
             // Async/await (important for Express)
-            'require-await': 'warn',
             'no-async-promise-executor': 'error',
             'no-await-in-loop': 'warn',
 
