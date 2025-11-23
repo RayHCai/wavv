@@ -1,24 +1,26 @@
 """
 Client service for external API Two.
 """
+from contextlib import suppress
 from typing import Any, Dict, Optional
 
 import httpx
 import structlog
 
 from app.core.config import settings
+from app.core.exceptions import WorkerServiceError
 
 logger = structlog.get_logger()
 
 
-class APITwoClient:
+class WorkerServiceClient:
     """Client for interacting with external API Two."""
 
     def __init__(self):
         """Initialize API Two client."""
-        self.base_url = settings.API_TWO_BASE_URL
-        self.api_key = settings.API_TWO_API_KEY
-        self.timeout = settings.API_TWO_TIMEOUT
+        self.base_url = settings.WORKER_SERVICE_BASE_URL
+        self.api_key = settings.WORKER_SERVICE_SECRET
+        self.timeout = settings.WORKER_SERVICE_TIMEOUT
 
     def _get_headers(self) -> Dict[str, str]:
         """
@@ -55,7 +57,7 @@ class APITwoClient:
             Response data as dictionary
 
         Raises:
-            httpx.HTTPError: If request fails
+            WorkerServiceError: If request fails
         """
         url = f"{self.base_url.rstrip('/')}/{endpoint.lstrip('/')}"
 
@@ -78,6 +80,23 @@ class APITwoClient:
                 response.raise_for_status()
 
                 result = response.json()
+            except httpx.HTTPStatusError as e:
+                logger.exception(
+                    'api_two_request_failed',
+                    error=str(e),
+                    endpoint=endpoint,
+                    method=method,
+                    status_code=e.response.status_code,
+                )
+                response_data = {}
+                with suppress(Exception):
+                    response_data = e.response.json()
+
+                raise WorkerServiceError(
+                    message=f'Worker Service request failed: {e!s}',
+                    response=response_data,
+                    status_code=e.response.status_code,
+                ) from e
             except httpx.HTTPError as e:
                 logger.exception(
                     'api_two_request_failed',
@@ -85,7 +104,9 @@ class APITwoClient:
                     endpoint=endpoint,
                     method=method,
                 )
-                raise
+                raise WorkerServiceError(
+                    message=f'Worker Service request failed: {e!s}',
+                ) from e
             else:
                 logger.info(
                     'api_two_response',

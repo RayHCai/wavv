@@ -59,9 +59,9 @@ class Settings(BaseSettings):
     CORE_API_SERVICE_SECRET: Optional[str] = None
     CORE_API_TIMEOUT: int = 30
 
-    API_TWO_BASE_URL: str = ''
-    API_TWO_API_KEY: Optional[str] = None
-    API_TWO_TIMEOUT: int = 30
+    WORKER_SERVICE_BASE_URL: str = ''
+    WORKER_SERVICE_SECRET: Optional[str] = None
+    WORKER_SERVICE_TIMEOUT: int = 30
 
     # Logging
     LOG_LEVEL: str = 'INFO'

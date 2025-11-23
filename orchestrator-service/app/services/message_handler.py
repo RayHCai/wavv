@@ -4,8 +4,8 @@ import structlog
 
 from app.core.exceptions import CoreAPIError
 from app.schemas.message import EventBridgeS3Detail, S3ProcessingResult
-from app.services.api_two_client import APITwoClient
 from app.services.core_api_client import CoreAPIClient
+from app.services.worker_service_client import WorkerServiceClient
 
 logger = structlog.get_logger()
 
@@ -13,7 +13,7 @@ logger = structlog.get_logger()
 class MessageHandler:
     def __init__(self):
         self.core_api_client = CoreAPIClient()
-        self.api_two_client = APITwoClient()
+        self.worker_service_client = WorkerServiceClient()
 
     async def handle_s3_event(
         self, event: EventBridgeS3Detail, detail_type: str
