@@ -1,24 +1,18 @@
-"""
-Message handler service for processing S3 events from EventBridge via SQS.
-All S3 events are received through the S3 -> EventBridge -> SQS flow.
-"""
 from typing import Any, Dict
 
 import structlog
 
+from app.core.exceptions import CoreAPIError
 from app.schemas.message import EventBridgeS3Detail, S3ProcessingResult
-from app.services.api_one_client import APIOneClient
 from app.services.api_two_client import APITwoClient
+from app.services.core_api_client import CoreAPIClient
 
 logger = structlog.get_logger()
 
 
 class MessageHandler:
-    """Handler for processing S3 events received via EventBridge from SQS."""
-
     def __init__(self):
-        """Initialize message handler with API clients."""
-        self.api_one_client = APIOneClient()
+        self.core_api_client = CoreAPIClient()
         self.api_two_client = APITwoClient()
 
     async def handle_s3_event(
@@ -34,10 +28,12 @@ class MessageHandler:
         Returns:
             Processing result
         """
+
         # Extract event information directly from EventBridge structure
         bucket_name = event.bucket.name
         object_key = event.object.key
         object_size = event.object.size
+
         reason = event.reason  # e.g., "PutObject", "CopyObject", "DeleteObject"
 
         # Map EventBridge detail-type and reason to S3 event name format
@@ -47,6 +43,7 @@ class MessageHandler:
             event_name = f'ObjectRemoved:{reason}'
         else:
             event_name = f'{detail_type}:{reason}'
+            # TODO: Do we error out here? Only supporting object created/removed
 
         logger.info(
             'handling_s3_event',
@@ -122,24 +119,19 @@ class MessageHandler:
             size=size,
         )
 
-        # TODO: Implement your business logic here
-        # Examples:
-        # - Download and process the file
-        # - Trigger API calls based on file content
-        # - Store metadata in a database
-        # - Transform the file and upload to another location
+        # Inform core API that file is successfully uploaded
+        core_api_response = await self.core_api_client.post(
+            endpoint='/api/v1/documents/process', data={'key': key}
+        )
 
-        # Example: Call API One with file information
-        # response = await self.api_one_client.make_request(
-        #     endpoint='/process-file',
-        #     method='POST',
-        #     data={
-        #         'bucket': bucket,
-        #         'key': key,
-        #         'size': size,
-        #         'event_time': record.eventTime,
-        #     }
-        # )
+        if not core_api_response.get('success', False):
+            raise CoreAPIError(
+                message='Core API processing failed',
+                response=core_api_response,
+                status_code=core_api_response.get('status_code'),
+            )
+
+        # Send document to worker API to process
 
         return {
             'processed': True,

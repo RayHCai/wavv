@@ -11,14 +11,11 @@ from app.core.config import settings
 logger = structlog.get_logger()
 
 
-class APIOneClient:
-    """Client for interacting with external API One."""
-
+class CoreAPIClient:
     def __init__(self):
-        """Initialize API One client."""
-        self.base_url = settings.API_ONE_BASE_URL
-        self.api_key = settings.API_ONE_API_KEY
-        self.timeout = settings.API_ONE_TIMEOUT
+        self.base_url = settings.CORE_API_BASE_URL
+        self.service_secret = settings.CORE_API_SERVICE_SECRET
+        self.timeout = settings.CORE_API_TIMEOUT
 
     def _get_headers(self) -> Dict[str, str]:
         """
@@ -31,8 +28,10 @@ class APIOneClient:
             'Content-Type': 'application/json',
             'Accept': 'application/json',
         }
-        if self.api_key:
-            headers['Authorization'] = f'Bearer {self.api_key}'
+
+        if self.service_secret:
+            headers['Authorization'] = f'Bearer {self.service_secret}'
+
         return headers
 
     async def make_request(

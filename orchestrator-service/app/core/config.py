@@ -55,9 +55,9 @@ class Settings(BaseSettings):
     SQS_POLLING_ENABLED: bool = True
 
     # External API Configuration
-    API_ONE_BASE_URL: str = ''
-    API_ONE_API_KEY: Optional[str] = None
-    API_ONE_TIMEOUT: int = 30
+    CORE_API_BASE_URL: str = ''
+    CORE_API_SERVICE_SECRET: Optional[str] = None
+    CORE_API_TIMEOUT: int = 30
 
     API_TWO_BASE_URL: str = ''
     API_TWO_API_KEY: Optional[str] = None
