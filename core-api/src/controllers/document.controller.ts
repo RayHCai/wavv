@@ -124,7 +124,13 @@ export class DocumentController {
 
         // Stop idempotency
         if (document.status === 'PROCESSING') {
-            ResponseUtil.success(res, {});
+            // TODO: Consider caching signed URLs if this becomes a performance issue
+            const signedS3Url = await s3Service.getSignedDownloadUrl({
+                key,
+            });
+
+            ResponseUtil.success(res, { signedS3Url });
+
             return;
         }
         else if (document.status !== 'PENDING') {
@@ -153,6 +159,61 @@ export class DocumentController {
             ResponseUtil.error(
                 res,
                 'Error updating document status to PROCESSING',
+                500,
+            );
+        }
+    }
+
+    static async setDocumentComplete(
+        req: ServiceAuthRequest,
+        res: Response,
+    ): Promise<void> {
+        // Get the document key from the request body
+        const { key } = req.body;
+
+        if (!key) {
+            ResponseUtil.error(res, 'Document key is required', 400);
+
+            return;
+        }
+
+        // Check if the document exists in database
+
+        const document = await DocumentService.findDocumentByKey(key);
+
+        if (!document) {
+            ResponseUtil.error(res, 'Document not found', 404);
+
+            return;
+        }
+
+        // Stop idempotency
+        if (document.status === 'COMPLETED') {
+            ResponseUtil.success(res, {});
+            return;
+        }
+        else if (document.status !== 'PROCESSING') {
+            ResponseUtil.error(
+                res,
+                `Cannot set document to COMPLETED from status: ${document.status}`,
+                400,
+            );
+
+            return;
+        }
+
+        try {
+            // Update the document status to COMPLETED
+            await DocumentService.updateDocumentStatus(key, 'COMPLETED');
+
+            ResponseUtil.success(res, {
+                key,
+            });
+        }
+        catch (error) {
+            ResponseUtil.error(
+                res,
+                'Error updating document status to COMPLETED',
                 500,
             );
         }

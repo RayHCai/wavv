@@ -21,4 +21,10 @@ router.post(
     asyncHandler(DocumentController.setDocumentProcessing),
 );
 
+router.post(
+    '/complete',
+    requireServiceAuth,
+    asyncHandler(DocumentController.setDocumentComplete),
+);
+
 export default router;
