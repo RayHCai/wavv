@@ -98,7 +98,7 @@ export class S3Service {
     /**
      * Generate a pre-signed URL for temporary access to a file
      */
-    async getSignedUrl({
+    async getSignedDownloadUrl({
         key,
         expiresIn = 3600,
     }: GetSignedUrlParams): Promise<string> {

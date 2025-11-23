@@ -141,7 +141,13 @@ export class DocumentController {
             // Update the document status to PROCESSING
             await DocumentService.updateDocumentStatus(key, 'PROCESSING');
 
-            ResponseUtil.success(res, {});
+            const signedS3Url = await s3Service.getSignedDownloadUrl({
+                key,
+            });
+
+            ResponseUtil.success(res, {
+                signedS3Url,
+            });
         }
         catch (error) {
             ResponseUtil.error(
