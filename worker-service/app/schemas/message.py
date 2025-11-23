@@ -47,7 +47,9 @@ class TaskStatusResponse(BaseModel):
     traceback: Optional[str] = Field(None, description='Error traceback if failed')
     created_at: Optional[datetime] = Field(None, description='Task creation timestamp')
     started_at: Optional[datetime] = Field(None, description='Task start timestamp')
-    completed_at: Optional[datetime] = Field(None, description='Task completion timestamp')
+    completed_at: Optional[datetime] = Field(
+        None, description='Task completion timestamp'
+    )
 
 
 class DocumentProcessingRequest(BaseModel):

@@ -16,7 +16,10 @@ logger = structlog.get_logger()
     default_retry_delay=60,
 )
 def process_document_task(
-    self, document_key: str, document_url: str, processing_options: Optional[Dict[str, Any]] = None
+    self,
+    document_key: str,
+    document_url: str,
+    processing_options: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     Process a document asynchronously.

@@ -48,13 +48,16 @@ async def submit_document_task(
         }
     )
 
-    logger.info('document_task_submitted', task_id=result.id, document_key=request.document_key)
+    logger.info(
+        'document_task_submitted', task_id=result.id, document_key=request.document_key
+    )
 
     return TaskSubmissionResponse(
         task_id=result.id,
         status=TaskStatus.PENDING,
         message=f'Document processing task submitted for document {request.document_key}',
     )
+
 
 @router.get(
     '/{task_id}',
@@ -132,5 +135,5 @@ async def revoke_task(task_id: str, terminate: bool = False) -> Dict[str, str]:
     return {
         'message': f'Task {task_id} has been revoked',
         'task_id': task_id,
-        'terminated': terminate,
+        'terminated': str(terminate),
     }
