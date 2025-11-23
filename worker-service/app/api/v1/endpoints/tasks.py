@@ -1,0 +1,136 @@
+from typing import Dict
+
+import structlog
+from celery.result import AsyncResult
+from fastapi import APIRouter, status
+
+from app.schemas.message import (
+    DocumentProcessingRequest,
+    TaskStatus,
+    TaskStatusResponse,
+    TaskSubmissionResponse,
+)
+from app.services.celery_app import celery_app
+from app.services.tasks import process_document_task
+
+logger = structlog.get_logger()
+
+router = APIRouter()
+
+
+@router.post(
+    '/document',
+    response_model=TaskSubmissionResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary='Submit a document processing task',
+)
+async def submit_document_task(
+    request: DocumentProcessingRequest,
+) -> TaskSubmissionResponse:
+    """
+    Submit a document processing task.
+
+    Args:
+        request: Document processing request
+
+    Returns:
+        Task submission response with task ID
+    """
+    logger.info('submitting_document_task', document_id=request.document_id)
+
+    # TODO: Consider validation and user id
+
+    result = process_document_task.apply_async(
+        kwargs={
+            'document_id': request.document_id,
+            'document_url': request.document_url,
+            'processing_options': request.processing_options,
+        }
+    )
+
+    logger.info('document_task_submitted', task_id=result.id, document_id=request.document_id)
+
+    return TaskSubmissionResponse(
+        task_id=result.id,
+        status=TaskStatus.PENDING,
+        message=f'Document processing task submitted for document {request.document_id}',
+    )
+
+@router.get(
+    '/{task_id}',
+    response_model=TaskStatusResponse,
+    summary='Get task status and result',
+)
+async def get_task_status(task_id: str) -> TaskStatusResponse:
+    """
+    Get the status and result of a task.
+
+    Args:
+        task_id: Unique task identifier
+
+    Returns:
+        Task status response with current state and result if completed
+
+    Raises:
+        HTTPException: If task is not found
+    """
+    logger.info('getting_task_status', task_id=task_id)
+
+    # Get task result from Celery
+    result = AsyncResult(task_id, app=celery_app)
+
+    # Check if task exists
+    if result.state == 'PENDING' and not result.info:
+        # Task may not exist or is truly pending
+        # Celery returns PENDING for unknown tasks
+        logger.warning('task_not_found_or_pending', task_id=task_id)
+
+    response_data: Dict = {
+        'task_id': task_id,
+        'status': TaskStatus(result.state),
+    }
+
+    # Add result or error information based on state
+    if result.successful():
+        response_data['result'] = result.result
+    elif result.failed():
+        response_data['error'] = str(result.info)
+        if hasattr(result.info, '__traceback__'):
+            response_data['traceback'] = str(result.traceback)
+
+    # Add timing information if available
+    if hasattr(result, 'date_done') and result.date_done:
+        response_data['completed_at'] = result.date_done
+
+    logger.info('task_status_retrieved', task_id=task_id, status=result.state)
+
+    return TaskStatusResponse(**response_data)
+
+
+@router.delete(
+    '/{task_id}',
+    status_code=status.HTTP_200_OK,
+    summary='Revoke/cancel a task',
+)
+async def revoke_task(task_id: str, terminate: bool = False) -> Dict[str, str]:
+    """
+    Revoke (cancel) a task.
+
+    Args:
+        task_id: Unique task identifier
+        terminate: If True, terminate the task immediately (use with caution for ML tasks)
+
+    Returns:
+        Success message
+    """
+    logger.info('revoking_task', task_id=task_id, terminate=terminate)
+
+    celery_app.control.revoke(task_id, terminate=terminate)
+
+    logger.info('task_revoked', task_id=task_id)
+
+    return {
+        'message': f'Task {task_id} has been revoked',
+        'task_id': task_id,
+        'terminated': terminate,
+    }

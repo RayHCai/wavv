@@ -1,0 +1,38 @@
+"""
+Celery application configuration.
+"""
+from celery import Celery
+
+from app.core.config import settings
+
+# Initialize Celery app
+celery_app = Celery(
+    'worker_service',
+    broker=settings.CELERY_BROKER_URL,
+    backend=settings.CELERY_RESULT_BACKEND,
+)
+
+# Configure Celery
+celery_app.conf.update(
+    task_serializer='json',
+    accept_content=['json'],
+    result_serializer='json',
+    timezone='UTC',
+    enable_utc=True,
+    task_track_started=settings.CELERY_TASK_TRACK_STARTED,
+    task_time_limit=settings.CELERY_TASK_TIME_LIMIT,
+    task_soft_time_limit=settings.CELERY_TASK_SOFT_TIME_LIMIT,
+    worker_prefetch_multiplier=settings.CELERY_WORKER_PREFETCH_MULTIPLIER,
+    worker_max_tasks_per_child=settings.CELERY_WORKER_MAX_TASKS_PER_CHILD,
+    # Result backend settings
+    result_expires=3600,  # Results expire after 1 hour
+    result_persistent=True,  # Persist results to backend
+    # Task execution settings
+    task_acks_late=True,  # Acknowledge tasks after completion (for reliability)
+    task_reject_on_worker_lost=True,  # Re-queue tasks if worker dies
+    # Concurrency settings for ML tasks
+    worker_max_memory_per_child=500000,  # 500MB max memory per worker child (adjust for ML tasks)
+)
+
+# Auto-discover tasks from the services module
+celery_app.autodiscover_tasks(['app.services'])
