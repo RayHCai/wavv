@@ -47,9 +47,9 @@ export class DocumentController {
                             userId,
                         });
 
+                        // TODO: If we do want to send access to the document, we need to generate pre-signed access URL
                         return {
                             key: existingDocument.s3Key,
-                            url: existingDocument.s3Url || null,
                             documentId: existingDocument.id,
                             existing: true,
                         };
@@ -96,6 +96,59 @@ export class DocumentController {
         }
         catch (error) {
             ResponseUtil.error(res, 'Error generating upload URLs', 500);
+        }
+    }
+
+    static async setDocumentProcessing(
+        req: ServiceAuthRequest,
+        res: Response,
+    ): Promise<void> {
+        // Get the document key from the request body
+        const { key } = req.body;
+
+        if (!key) {
+            ResponseUtil.error(res, 'Document key is required', 400);
+
+            return;
+        }
+
+        // Check if the document exists in database
+
+        const document = await DocumentService.findDocumentByKey(key);
+
+        if (!document) {
+            ResponseUtil.error(res, 'Document not found', 404);
+
+            return;
+        }
+
+        // Stop idempotency
+        if (document.status === 'PROCESSING') {
+            ResponseUtil.success(res, {});
+            return;
+        }
+        else if (document.status !== 'PENDING') {
+            ResponseUtil.error(
+                res,
+                `Cannot set document to PROCESSING from status: ${document.status}`,
+                400,
+            );
+
+            return;
+        }
+
+        try {
+            // Update the document status to PROCESSING
+            await DocumentService.updateDocumentStatus(key, 'PROCESSING');
+
+            ResponseUtil.success(res, {});
+        }
+        catch (error) {
+            ResponseUtil.error(
+                res,
+                'Error updating document status to PROCESSING',
+                500,
+            );
         }
     }
 }

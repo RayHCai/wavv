@@ -36,7 +36,6 @@ model Document {
     s3Key    String  @unique
     s3Bucket String
     s3Region String  @default("us-east-2")
-    s3Url    String?
 
     // Upload status and tracking
     status         DocumentStatus @default(PENDING)

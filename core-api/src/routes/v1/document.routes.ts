@@ -2,7 +2,7 @@ import { Router } from 'express';
 
 import { DocumentController } from '@/controllers/document.controller';
 import { asyncHandler } from '@/utils/asyncHandler';
-import { optionalAuth } from '@/middleware';
+import { optionalAuth, requireServiceAuth } from '@/middleware';
 
 const router = Router();
 
@@ -12,6 +12,13 @@ router.post(
     '/upload',
     optionalAuth,
     asyncHandler(DocumentController.uploadDocument),
+);
+
+// Service routes for orchestrator
+router.post(
+    '/process',
+    requireServiceAuth,
+    asyncHandler(DocumentController.setDocumentProcessing),
 );
 
 export default router;

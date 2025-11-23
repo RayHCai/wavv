@@ -11,7 +11,6 @@ export interface CreateDocumentParams {
     s3Key: string;
     s3Bucket: string;
     s3Region?: string;
-    s3Url?: string;
     uploadedBy: string;
     status?: DocumentStatus;
     documentType?: DocumentType;
@@ -53,6 +52,35 @@ export class DocumentService {
         }
     }
 
+    static async findDocumentByKey(s3Key: string) {
+        try {
+            const document = await prisma.document.findFirst({
+                where: {
+                    s3Key,
+                    deletedAt: null,
+                },
+                include: {
+                    uploadedByUser: {
+                        select: {
+                            id: true,
+                            email: true,
+                        },
+                    },
+                },
+            });
+
+            return document;
+        }
+        catch (error) {
+            logger.error('Error finding document by S3 key', {
+                error,
+                s3Key,
+            });
+
+            throw error;
+        }
+    }
+
     static async createDocument(params: CreateDocumentParams) {
         try {
             const document = await prisma.document.create({
@@ -65,7 +93,6 @@ export class DocumentService {
                     s3Key: params.s3Key,
                     s3Bucket: params.s3Bucket,
                     s3Region: params.s3Region,
-                    s3Url: params.s3Url,
                     uploadedBy: params.uploadedBy,
                     status: params.status,
                     documentType: params.documentType,
@@ -97,6 +124,38 @@ export class DocumentService {
                     // Don't log potentially sensitive metadata
                     metadata: params.metadata ? '[REDACTED]' : undefined,
                 },
+            });
+            throw error;
+        }
+    }
+
+    static async updateDocumentStatus(key: string, status: DocumentStatus) {
+        try {
+            const document = await prisma.document.update({
+                where: {
+                    s3Key: key,
+                },
+                data: {
+                    status,
+                    updatedAt: new Date(),
+                },
+            });
+
+            logger.info(
+                `Document status updated successfully: ${key} to ${status}`,
+                {
+                    documentId: document.id,
+                    status,
+                },
+            );
+
+            return document;
+        }
+        catch (error) {
+            logger.error('Error updating document status', {
+                error,
+                key,
+                status,
             });
             throw error;
         }
