@@ -4,6 +4,7 @@ import structlog
 
 from app.core.exceptions import CoreAPIError
 from app.services.celery_app import celery_app
+from app.services.core_api_client import CoreAPIClient
 
 logger = structlog.get_logger()
 
@@ -15,14 +16,14 @@ logger = structlog.get_logger()
     default_retry_delay=60,
 )
 def process_document_task(
-    self, document_id: str, document_url: str, processing_options: Optional[Dict[str, Any]] = None
+    self, document_key: str, document_url: str, processing_options: Optional[Dict[str, Any]] = None
 ) -> Dict[str, Any]:
     """
     Process a document asynchronously.
 
     Args:
         self: Task instance (auto-injected when bind=True)
-        document_id: Unique document identifier
+        document_key: Unique document identifier
         document_url: URL to the document
         processing_options: Optional processing configuration
 
@@ -33,14 +34,23 @@ def process_document_task(
 
     logger.info(
         'processing_document',
-        document_id=document_id,
+        document_key=document_key,
         document_url=document_url,
         task_id=self.request.id,
     )
 
+    def _validate_result(result: Dict[str, Any]) -> None:
+        """Validate core API response and raise if unsuccessful."""
+        if not result.get('success', False):
+            raise CoreAPIError(
+                message='Core API processing failed',
+                response=result,
+                status_code=result.get('status_code'),
+            )
+
     try:
         # Initialize API clients
-        # core_api_client = CoreAPIClient()
+        core_api_client = CoreAPIClient()
 
         # Inform core API that document processing started
         # Using sync version - Celery workers handle async via eventlet/gevent if needed
@@ -53,32 +63,22 @@ def process_document_task(
             # 4. Add to vector DB
             # 5. Notify core API of completion
 
-            # core_api_response = await core_api_client.post(
-            #     endpoint='/api/v1/documents/process',
-            #     data={
-            #         'document_id': document_id,
-            #         'document_url': document_url,
-            #         'task_id': self.request.id,
-            #     },
-            # )
-
-            # if not core_api_response.get('success', False):
-            #     raise CoreAPIError(
-            #         message='Core API processing failed',
-            #         response=core_api_response,
-            #         status_code=core_api_response.get('status_code'),
-            #     )
-
-            # return core_api_response
-
-            return {'status': 'processed'}  # Placeholder for actual processing result
+            return await core_api_client.post(
+                endpoint='/api/v1/documents/complete',
+                data={
+                    'key': document_key,
+                },
+            )
 
         result = asyncio.run(_process())
+
+        # Validate response after async execution
+        _validate_result(result)
 
     except CoreAPIError as e:
         logger.exception(
             'document_processing_failed',
-            document_id=document_id,
+            document_key=document_key,
             error=str(e),
             task_id=self.request.id,
         )
@@ -88,7 +88,7 @@ def process_document_task(
     except Exception as e:
         logger.exception(
             'document_processing_error',
-            document_id=document_id,
+            document_key=document_key,
             error=str(e),
             task_id=self.request.id,
         )
@@ -97,13 +97,13 @@ def process_document_task(
     else:
         logger.info(
             'document_processed_successfully',
-            document_id=document_id,
+            document_key=document_key,
             task_id=self.request.id,
         )
 
         return {
             'success': True,
-            'document_id': document_id,
+            'document_key': document_key,
             'document_url': document_url,
             'message': 'Document processed successfully',
             'core_api_response': result,

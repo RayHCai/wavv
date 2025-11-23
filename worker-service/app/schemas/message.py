@@ -53,7 +53,7 @@ class TaskStatusResponse(BaseModel):
 class DocumentProcessingRequest(BaseModel):
     """Request schema for document processing tasks."""
 
-    document_id: str = Field(..., description='Unique document identifier')
+    document_key: str = Field(..., description='Unique document identifier')
     document_url: str = Field(..., description='URL to the document')
     processing_options: Dict[str, Any] = Field(
         default_factory=dict, description='Document processing options'

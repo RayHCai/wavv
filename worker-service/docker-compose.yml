@@ -26,17 +26,8 @@ services:
         container_name: worker-service-api
         ports:
             - '7000:7000'
-        environment:
-            - ENVIRONMENT=development
-            - DEBUG=True
-            - HOST=0.0.0.0
-            - PORT=7000
-            - CELERY_BROKER_URL=redis://redis:6379/0
-            - CELERY_RESULT_BACKEND=redis://redis:6379/0
-            - LOG_LEVEL=INFO
-            - LOG_FORMAT=json
         env_file:
-            - .env.development
+            - .env
         volumes:
             - ./app:/app/app
         depends_on:
@@ -57,14 +48,8 @@ services:
             context: .
             dockerfile: Dockerfile
         container_name: worker-service-celery
-        environment:
-            - ENVIRONMENT=development
-            - CELERY_BROKER_URL=redis://redis:6379/0
-            - CELERY_RESULT_BACKEND=redis://redis:6379/0
-            - LOG_LEVEL=INFO
-            - LOG_FORMAT=json
         env_file:
-            - .env.development
+            - .env
         volumes:
             - ./app:/app/app
         depends_on:
@@ -85,14 +70,8 @@ services:
             context: .
             dockerfile: Dockerfile
         container_name: worker-service-flower
-        environment:
-            - ENVIRONMENT=development
-            - CELERY_BROKER_URL=redis://redis:6379/0
-            - CELERY_RESULT_BACKEND=redis://redis:6379/0
-            - LOG_LEVEL=INFO
-            - LOG_FORMAT=json
         env_file:
-            - .env.development
+            - .env
         ports:
             - '5555:5555'
         depends_on:

@@ -78,6 +78,7 @@ class AuthenticationMiddleware(BaseHTTPMiddleware):
                 path=request.url.path,
                 reason='Invalid X-Service-Secret',
             )
+
             return JSONResponse(
                 status_code=status.HTTP_403_FORBIDDEN,
                 content={

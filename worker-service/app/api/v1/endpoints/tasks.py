@@ -36,24 +36,24 @@ async def submit_document_task(
     Returns:
         Task submission response with task ID
     """
-    logger.info('submitting_document_task', document_id=request.document_id)
+    logger.info('submitting_document_task', document_key=request.document_key)
 
     # TODO: Consider validation and user id
 
     result = process_document_task.apply_async(
         kwargs={
-            'document_id': request.document_id,
+            'document_key': request.document_key,
             'document_url': request.document_url,
             'processing_options': request.processing_options,
         }
     )
 
-    logger.info('document_task_submitted', task_id=result.id, document_id=request.document_id)
+    logger.info('document_task_submitted', task_id=result.id, document_key=request.document_key)
 
     return TaskSubmissionResponse(
         task_id=result.id,
         status=TaskStatus.PENDING,
-        message=f'Document processing task submitted for document {request.document_id}',
+        message=f'Document processing task submitted for document {request.document_key}',
     )
 
 @router.get(
