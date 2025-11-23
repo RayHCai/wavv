@@ -34,7 +34,7 @@ class WorkerServiceClient:
             'Accept': 'application/json',
         }
         if self.api_key:
-            headers['Authorization'] = f'Bearer {self.api_key}'
+            headers['X-Service-Secret'] = self.api_key
         return headers
 
     async def make_request(
@@ -62,7 +62,7 @@ class WorkerServiceClient:
         url = f"{self.base_url.rstrip('/')}/{endpoint.lstrip('/')}"
 
         logger.info(
-            'api_two_request',
+            'worker_service_request',
             method=method,
             endpoint=endpoint,
             url=url,
@@ -82,7 +82,7 @@ class WorkerServiceClient:
                 result = response.json()
             except httpx.HTTPStatusError as e:
                 logger.exception(
-                    'api_two_request_failed',
+                    'worker_service_request_failed',
                     error=str(e),
                     endpoint=endpoint,
                     method=method,
@@ -99,7 +99,7 @@ class WorkerServiceClient:
                 ) from e
             except httpx.HTTPError as e:
                 logger.exception(
-                    'api_two_request_failed',
+                    'worker_service_request_failed',
                     error=str(e),
                     endpoint=endpoint,
                     method=method,
@@ -109,7 +109,7 @@ class WorkerServiceClient:
                 ) from e
             else:
                 logger.info(
-                    'api_two_response',
+                    'worker_service_response',
                     status_code=response.status_code,
                     endpoint=endpoint,
                 )

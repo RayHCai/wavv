@@ -2,7 +2,7 @@ from typing import Any, Dict
 
 import structlog
 
-from app.core.exceptions import CoreAPIError
+from app.core.exceptions import CoreAPIError, WorkerServiceError
 from app.schemas.message import EventBridgeS3Detail, S3ProcessingResult
 from app.services.core_api_client import CoreAPIClient
 from app.services.worker_service_client import WorkerServiceClient
@@ -131,7 +131,21 @@ class MessageHandler:
                 status_code=core_api_response.get('status_code'),
             )
 
+        s3_url = core_api_response.get('data').get('signedS3Url')
+
         # Send document to worker API to process
+
+        worker_response = await self.worker_service_client.post(
+            endpoint='/api/v1/tasks/document',
+            data={'document_url': s3_url, 'document_key': key},
+        )
+
+        if not worker_response.get('success', False):
+            raise WorkerServiceError(
+                message='Worker service processing failed',
+                response=worker_response,
+                status_code=worker_response.get('status_code'),
+            )
 
         return {
             'processed': True,
