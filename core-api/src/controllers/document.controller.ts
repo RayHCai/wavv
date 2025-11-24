@@ -57,7 +57,16 @@ export class DocumentController {
 
                     // Generate unique key with UUID to prevent duplication
                     const uuid = crypto.randomUUID();
-                    const key = `uploads/${userId}/${uuid}-${filename}`;
+
+                    const filenameWithoutExtension = filename.replace(
+                        /\.[^/.]+$/,
+                        '',
+                    );
+
+                    // Create a folder for each document, because we will store OCR and other processed files alongside the original
+                    const documentFolder = `${uuid}-${filenameWithoutExtension}`;
+
+                    const key = `uploads/${userId}/${documentFolder}/${filename}`;
 
                     const url = await s3Service.getSignedUploadUrl({
                         key,
