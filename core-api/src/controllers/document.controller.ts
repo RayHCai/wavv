@@ -1,13 +1,17 @@
 import { Response } from 'express';
 import crypto from 'crypto';
 
+import { DocumentStatus } from '@prisma/client';
+
 import { s3Service } from '@/services/s3.service';
 import { DocumentService } from '@/services/document.service';
 
 import { ResponseUtil } from '@/utils/response';
+import { logger } from '@/utils/logger';
+import getFilenameWithoutExtension from '@/utils/getFilenameWithoutExtension';
+
 import { config } from '@/config/env';
 import { ServiceAuthRequest } from '@/types';
-import { logger } from '@/utils/logger';
 
 export class DocumentController {
     static async uploadDocument(
@@ -58,10 +62,8 @@ export class DocumentController {
                     // Generate unique key with UUID to prevent duplication
                     const uuid = crypto.randomUUID();
 
-                    const filenameWithoutExtension = filename.replace(
-                        /\.[^/.]+$/,
-                        '',
-                    );
+                    const filenameWithoutExtension =
+                        getFilenameWithoutExtension(filename);
 
                     // Create a folder for each document, because we will store OCR and other processed files alongside the original
                     const documentFolder = `${uuid}-${filenameWithoutExtension}`;
@@ -131,18 +133,7 @@ export class DocumentController {
             return;
         }
 
-        // Stop idempotency
-        if (document.status === 'PROCESSING') {
-            // TODO: Consider caching signed URLs if this becomes a performance issue
-            const signedS3Url = await s3Service.getSignedDownloadUrl({
-                key,
-            });
-
-            ResponseUtil.success(res, { signedS3Url });
-
-            return;
-        }
-        else if (document.status !== 'PENDING') {
+        if (document.status === DocumentStatus.COMPLETED) {
             ResponseUtil.error(
                 res,
                 `Cannot set document to PROCESSING from status: ${document.status}`,
@@ -153,12 +144,13 @@ export class DocumentController {
         }
 
         try {
-            // Update the document status to PROCESSING
-            await DocumentService.updateDocumentStatus(key, 'PROCESSING');
-
             const signedS3Url = await s3Service.getSignedDownloadUrl({
                 key,
             });
+
+            // Stop idempotency
+            if (document.status !== DocumentStatus.PROCESSING)
+                await DocumentService.updateDocumentStatus(key, 'PROCESSING');
 
             ResponseUtil.success(res, {
                 signedS3Url,
@@ -187,7 +179,6 @@ export class DocumentController {
         }
 
         // Check if the document exists in database
-
         const document = await DocumentService.findDocumentByKey(key);
 
         if (!document) {
@@ -196,12 +187,7 @@ export class DocumentController {
             return;
         }
 
-        // Stop idempotency
-        if (document.status === 'COMPLETED') {
-            ResponseUtil.success(res, {});
-            return;
-        }
-        else if (document.status !== 'PROCESSING') {
+        if (document.status === DocumentStatus.PENDING) {
             ResponseUtil.error(
                 res,
                 `Cannot set document to COMPLETED from status: ${document.status}`,
@@ -212,11 +198,19 @@ export class DocumentController {
         }
 
         try {
-            // Update the document status to COMPLETED
-            await DocumentService.updateDocumentStatus(key, 'COMPLETED');
+            // Get new key for processed document
+            const ocrDocumentKey = `${key.replace(/\/[^/]*$/, '/')}${getFilenameWithoutExtension(document.filename)}_processed.txt`;
+
+            const s3Url = await s3Service.getSignedUploadUrl({
+                key: ocrDocumentKey,
+            });
+
+            // Stop idempotency
+            if (document.status !== DocumentStatus.COMPLETED)
+                await DocumentService.updateDocumentStatus(key, 'COMPLETED');
 
             ResponseUtil.success(res, {
-                key,
+                s3Url,
             });
         }
         catch (error) {
