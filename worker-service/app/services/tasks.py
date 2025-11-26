@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 import tempfile
 from pathlib import Path
@@ -11,6 +12,7 @@ from app.core.exceptions import CoreAPIError
 from app.services.celery_app import celery_app
 from app.services.core_api_client import CoreAPIClient
 from app.services.ocr.ocr_service import process_document
+from app.services.ocr.standardize import standardize_ocr_tax_document_to_json
 
 logger = structlog.get_logger()
 
@@ -137,12 +139,19 @@ def process_document_task(
                 pages=len(page_data),
             )
 
+            # TODO: Should we do this after everything is complete? -> Will need S3 link, etc
             # Notify core API that processing is complete
             core_api_client = CoreAPIClient()
             response = await core_api_client.post(
                 endpoint='/api/v1/documents/complete',
                 data={'key': document_key},
             )
+
+            if not response.get('success', False):
+                raise CoreAPIError(
+                    message='Uploading OCR extracted text failed',
+                    response=response,
+                )
 
             # Combine text from all pages
             processed_text = '\n\n'.join(
@@ -153,13 +162,24 @@ def process_document_task(
             # Upload processed text to S3
             await _upload_to_s3(s3_url, processed_text)
 
-            # TODO: Figure out order of operations here
             # Standardize to JSON with LLM
+            json_result = standardize_ocr_tax_document_to_json(processed_text)
+
+            response = await core_api_client.post(
+                endpoint='/api/v1/documents/set-extracted',
+                data={'key': document_key, 'extractedText': json.dumps(json_result)},
+            )
+
+            if not response.get('success', False):
+                raise CoreAPIError(
+                    message='Uploading formatted extracted JSON failed',
+                    response=response,
+                )
+
             # 3. Embed
             # 4. Add to vector DB
-            # 5. Notify core API of completion
 
-            return response
+            return {'success': True}
         finally:
             # Clean up temporary file
             if Path(temp_file_path).exists():

@@ -29,3 +29,6 @@ prometheus-fastapi-instrumentator==6.1.0
 
 # OCR
 pdfplumber==0.11.5
+
+# LLM
+openai==2.2.0
