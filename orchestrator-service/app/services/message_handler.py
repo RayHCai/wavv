@@ -128,7 +128,6 @@ class MessageHandler:
             raise CoreAPIError(
                 message='Core API processing failed',
                 response=core_api_response,
-                status_code=core_api_response.get('status_code'),
             )
 
         s3_url = core_api_response.get('data').get('signedS3Url')
@@ -144,7 +143,6 @@ class MessageHandler:
             raise WorkerServiceError(
                 message='Worker service processing failed',
                 response=worker_response,
-                status_code=worker_response.get('status_code'),
             )
 
         return {
