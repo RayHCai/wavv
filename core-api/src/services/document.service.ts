@@ -160,6 +160,39 @@ export class DocumentService {
             throw error;
         }
     }
+
+    static async updateDocumentExtractedText(
+        key: string,
+        extractedText: string,
+    ) {
+        try {
+            const document = await prisma.document.update({
+                where: {
+                    s3Key: key,
+                },
+                data: {
+                    extractedJson: extractedText,
+                    updatedAt: new Date(),
+                },
+            });
+
+            logger.info(
+                `Document extracted text updated successfully: ${key}`,
+                {
+                    documentId: document.id,
+                },
+            );
+
+            return document;
+        }
+        catch (error) {
+            logger.error('Error updating document extracted text', {
+                error,
+                key,
+            });
+            throw error;
+        }
+    }
 }
 
 export const documentService = new DocumentService();

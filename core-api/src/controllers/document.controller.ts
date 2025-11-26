@@ -221,4 +221,49 @@ export class DocumentController {
             );
         }
     }
+
+    static async setDocumentExtractedText(
+        req: ServiceAuthRequest,
+        res: Response,
+    ): Promise<void> {
+        // Get the document key and extracted text from the request body
+        const { key, extractedText } = req.body;
+
+        if (!key || !extractedText) {
+            ResponseUtil.error(
+                res,
+                'Document key and extracted text are required',
+                400,
+            );
+
+            return;
+        }
+
+        // Check if the document exists in database
+        const document = await DocumentService.findDocumentByKey(key);
+
+        if (!document) {
+            ResponseUtil.error(res, 'Document not found', 404);
+
+            return;
+        }
+
+        try {
+            await DocumentService.updateDocumentExtractedText(
+                key,
+                extractedText,
+            );
+
+            ResponseUtil.success(res, {
+                message: 'Extracted text updated successfully',
+            });
+        }
+        catch (error) {
+            ResponseUtil.error(
+                res,
+                'Error updating document extracted text',
+                500,
+            );
+        }
+    }
 }

@@ -27,4 +27,10 @@ router.post(
     asyncHandler(DocumentController.setDocumentComplete),
 );
 
+router.post(
+    '/set-extracted',
+    requireServiceAuth,
+    asyncHandler(DocumentController.setDocumentExtractedText),
+);
+
 export default router;
