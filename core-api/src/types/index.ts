@@ -30,6 +30,7 @@ export interface AuthRequest extends Request {
         email: string;
         role: string;
     };
+    clerkUserId?: string; // Clerk user ID for database lookups
 }
 
 export interface ServiceAuthRequest extends AuthRequest {

@@ -1,28 +1,20 @@
 import { Response, NextFunction } from 'express';
-import jwt from 'jsonwebtoken';
+import { verifyToken } from '@clerk/backend';
 import { config } from '@/config/env';
 import { UnauthorizedError } from '@/utils/errors';
 import { ServiceAuthRequest } from '@/types';
 import { logger } from '@/utils/logger';
 
-interface JWTPayload {
-    id: string;
-    email: string;
-    role: string;
-    iat?: number;
-    exp?: number;
-}
-
 /**
  * Authentication middleware that handles two authentication scenarios:
- * 1. User JWT authentication (for frontend requests)
+ * 1. User JWT authentication via Clerk (for frontend requests)
  * 2. Service secret bearer token (for internal service-to-service requests)
  */
-export function authMiddleware(
+export async function authMiddleware(
     req: ServiceAuthRequest,
     _res: Response,
     next: NextFunction,
-): void {
+): Promise<void> {
     try {
         const authHeader = req.headers.authorization;
 
@@ -51,37 +43,46 @@ export function authMiddleware(
             return;
         }
 
-        // Otherwise, attempt JWT validation for user authentication
+        // Otherwise, attempt Clerk JWT validation for user authentication
         try {
-            const decoded = jwt.verify(
-                token,
-                config.auth.jwtSecret,
-            ) as JWTPayload;
+            const sessionToken = await verifyToken(token, {
+                secretKey: config.auth.clerkSecretKey,
+            });
+
+            // Extract user information from Clerk token
+            // Clerk JWT payload structure: { sub: userId, email: email, ... }
+            const clerkUserId =
+                sessionToken.sub || (sessionToken as any).userId;
+            const email =
+                (sessionToken as any).email ||
+                (sessionToken as any).primaryEmailAddress;
+
+            if (!clerkUserId) {
+                throw new UnauthorizedError('Invalid token: missing user ID');
+            }
 
             // Attach user information to request
             req.user = {
-                id: decoded.id,
-                email: decoded.email,
-                role: decoded.role,
+                id: clerkUserId, // Using Clerk user ID as the identifier
+                email: email || '',
+                role: 'user', // Default role, can be enhanced later
             };
 
-            logger.debug('User JWT authentication successful', {
-                userId: decoded.id,
-                email: decoded.email,
+            // Store Clerk user ID for database lookups
+            req.clerkUserId = clerkUserId;
+
+            logger.debug('User Clerk JWT authentication successful', {
+                clerkUserId,
+                email,
             });
 
             next();
         }
-        catch (jwtError) {
-            if (jwtError instanceof jwt.TokenExpiredError) {
-                throw new UnauthorizedError('Token has expired');
-            }
-            else if (jwtError instanceof jwt.JsonWebTokenError) {
-                throw new UnauthorizedError('Invalid token');
-            }
-            else {
-                throw new UnauthorizedError('Token verification failed');
-            }
+        catch (clerkError: any) {
+            logger.error('Clerk token verification failed', {
+                error: clerkError.message || clerkError,
+            });
+            throw new UnauthorizedError('Invalid or expired token');
         }
     }
     catch (error) {
@@ -100,12 +101,12 @@ export function authMiddleware(
  * Middleware to require user authentication only (rejects service tokens)
  * Use this when an endpoint should only be accessible by authenticated users
  */
-export function requireUserAuth(
+export async function requireUserAuth(
     req: ServiceAuthRequest,
     res: Response,
     next: NextFunction,
-): void {
-    authMiddleware(req, res, (error) => {
+): Promise<void> {
+    await authMiddleware(req, res, (error) => {
         if (error) {
             next(error);
             return;
@@ -164,11 +165,11 @@ export function requireServiceAuth(
  * Attempts authentication but doesn't fail if no token is provided
  * Useful for endpoints that have different behavior for authenticated vs anonymous users
  */
-export function optionalAuth(
+export async function optionalAuth(
     req: ServiceAuthRequest,
     res: Response,
     next: NextFunction,
-): void {
+): Promise<void> {
     const authHeader = req.headers.authorization;
 
     if (!authHeader) {
@@ -178,5 +179,5 @@ export function optionalAuth(
     }
 
     // If auth header is present, validate it
-    authMiddleware(req, res, next);
+    await authMiddleware(req, res, next);
 }

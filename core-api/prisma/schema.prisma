@@ -8,14 +8,18 @@ datasource db {
 }
 
 model User {
-    id    String @id @default(cuid())
-    email String @unique
+    id        String @id @default(cuid())
+    clerkId   String @unique // Clerk user ID
+    email     String @unique
+    firstName String?
+    lastName  String?
 
     createdAt DateTime @default(now())
     updatedAt DateTime @updatedAt
 
     // Relations
-    documents Document[]
+    documents   Document[]
+    connections Connection[]
 
     @@map("users")
 }
@@ -78,4 +82,32 @@ enum DocumentType {
     WORKPAPER
     SUPPORTING_DOC
     OTHER
+}
+
+model Connection {
+    id        String         @id @default(cuid())
+    userId    String
+    user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+    type      ConnectionType
+    name      String // Display name for the connection
+    isActive  Boolean        @default(true)
+
+    // OAuth tokens (encrypted in production)
+    accessToken  String
+    refreshToken String?
+    expiresAt    DateTime?
+
+    // Service-specific metadata
+    metadata Json?
+
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
+
+    @@index([userId])
+    @@index([type])
+    @@map("connections")
+}
+
+enum ConnectionType {
+    SHAREPOINT
 }
