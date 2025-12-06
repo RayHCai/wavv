@@ -1,5 +1,7 @@
 import { prisma } from '@/lib/prisma';
+
 import { logger } from '@/utils/logger';
+import { EncryptionUtil } from '@/utils/encryption';
 
 export interface CreateUserParams {
     clerkId: string;
@@ -15,43 +17,32 @@ export interface UpdateUserParams {
 
 export class UserService {
     /**
-     * Find or create a user from Clerk authentication
-     * This ensures users are synced to our database
+     * Find a user by Clerk ID
+     * Returns null if user doesn't exist
      */
-    static async findOrCreateUser(params: CreateUserParams) {
+    static async findUserByClerkId(clerkId: string) {
         try {
-            // Try to find existing user by Clerk ID
-            let user = await prisma.user.findUnique({
-                where: { clerkId: params.clerkId },
+            const user = await prisma.user.findUnique({
+                where: { clerkId },
             });
 
-            if (user) {
-                // Update email if it changed in Clerk
-                if (user.email !== params.email) {
-                    user = await prisma.user.update({
-                        where: { id: user.id },
-                        data: { email: params.email },
-                    });
-                }
-                return user;
-            }
-
-            // Try to find by email (in case Clerk ID changed)
-            const existingUser = await prisma.user.findUnique({
-                where: { email: params.email },
+            return user;
+        }
+        catch (error) {
+            logger.error('Error finding user by Clerk ID', {
+                error,
+                clerkId,
             });
+            throw error;
+        }
+    }
 
-            if (existingUser) {
-                // Update Clerk ID if it changed
-                user = await prisma.user.update({
-                    where: { id: existingUser.id },
-                    data: { clerkId: params.clerkId },
-                });
-                return user;
-            }
-
-            // Create new user
-            user = await prisma.user.create({
+    /**
+     * Create a new user
+     */
+    static async createUser(params: CreateUserParams) {
+        try {
+            const user = await prisma.user.create({
                 data: {
                     clerkId: params.clerkId,
                     email: params.email,
@@ -69,36 +60,10 @@ export class UserService {
             return user;
         }
         catch (error) {
-            logger.error('Error finding or creating user', {
+            logger.error('Error creating user', {
                 error,
                 clerkId: params.clerkId,
                 email: params.email,
-            });
-            throw error;
-        }
-    }
-
-    /**
-     * Get user by Clerk ID
-     */
-    static async getUserByClerkId(clerkId: string) {
-        try {
-            const user = await prisma.user.findUnique({
-                where: { clerkId },
-                include: {
-                    connections: {
-                        where: { isActive: true },
-                        orderBy: { createdAt: 'desc' },
-                    },
-                },
-            });
-
-            return user;
-        }
-        catch (error) {
-            logger.error('Error getting user by Clerk ID', {
-                error,
-                clerkId,
             });
             throw error;
         }
@@ -140,12 +105,6 @@ export class UserService {
         try {
             const user = await prisma.user.findUnique({
                 where: { id: userId },
-                include: {
-                    connections: {
-                        where: { isActive: true },
-                        orderBy: { createdAt: 'desc' },
-                    },
-                },
             });
 
             return user;
@@ -154,6 +113,37 @@ export class UserService {
             logger.error('Error getting user by ID', {
                 error,
                 userId,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Update user's encrypted refresh token
+     */
+    static async updateRefreshToken(clerkId: string, refreshToken: string) {
+        try {
+            // Encrypt the refresh token before storing
+            const encryptedToken = EncryptionUtil.encrypt(refreshToken);
+
+            const user = await prisma.user.update({
+                where: { clerkId },
+                data: {
+                    refreshToken: encryptedToken,
+                },
+            });
+
+            logger.info('Updated user refresh token', {
+                userId: user.id,
+                clerkId,
+            });
+
+            return user;
+        }
+        catch (error) {
+            logger.error('Error updating user refresh token', {
+                error,
+                clerkId,
             });
             throw error;
         }

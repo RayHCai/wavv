@@ -2,7 +2,7 @@ import { Request, Response } from 'express';
 import { ResponseUtil } from '@/utils/response';
 
 export class HealthController {
-    static async check(req: Request, res: Response): Promise<void> {
+    static async check(_req: Request, res: Response): Promise<void> {
         const health = {
             status: 'ok',
             timestamp: new Date().toISOString(),
@@ -13,7 +13,7 @@ export class HealthController {
         ResponseUtil.success(res, health);
     }
 
-    static async ready(req: Request, res: Response): Promise<void> {
+    static async ready(_req: Request, res: Response): Promise<void> {
         // Add checks for database, cache, external services, etc.
         // For now, simple ready check
         const ready = {
