@@ -2,6 +2,8 @@ import { Router } from 'express';
 
 import healthRoutes from './health.routes';
 import documentRoutes from './document.routes';
+import userRoutes from './user.routes';
+import connectionRoutes from './connection.routes';
 
 const router = Router();
 
@@ -10,5 +12,7 @@ router.use('/', healthRoutes);
 
 // API v1 routes
 router.use('/documents', documentRoutes);
+router.use('/users', userRoutes);
+router.use('/connections', connectionRoutes);
 
 export default router;

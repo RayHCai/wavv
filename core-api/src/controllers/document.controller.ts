@@ -105,7 +105,7 @@ export class DocumentController {
 
             ResponseUtil.success(res, { uploadUrls });
         }
-        catch (error) {
+        catch (_error) {
             ResponseUtil.error(res, 'Error generating upload URLs', 500);
         }
     }
@@ -156,7 +156,7 @@ export class DocumentController {
                 signedS3Url,
             });
         }
-        catch (error) {
+        catch (_error) {
             ResponseUtil.error(
                 res,
                 'Error updating document status to PROCESSING',
@@ -213,7 +213,7 @@ export class DocumentController {
                 s3Url,
             });
         }
-        catch (error) {
+        catch (_error) {
             ResponseUtil.error(
                 res,
                 'Error updating document status to COMPLETED',
@@ -258,7 +258,7 @@ export class DocumentController {
                 message: 'Extracted text updated successfully',
             });
         }
-        catch (error) {
+        catch (_error) {
             ResponseUtil.error(
                 res,
                 'Error updating document extracted text',
