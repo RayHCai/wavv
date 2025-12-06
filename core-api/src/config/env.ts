@@ -14,8 +14,6 @@ interface EnvConfig {
     AWS_ACCESS_KEY_ID: string;
     AWS_SECRET_ACCESS_KEY: string;
     AWS_S3_BUCKET_NAME: string;
-    JWT_SECRET: string;
-    JWT_EXPIRES_IN: string;
     SERVICE_SECRET: string;
     CLERK_SECRET_KEY: string;
 }
@@ -27,7 +25,6 @@ function parseEnv(): EnvConfig {
         'AWS_ACCESS_KEY_ID',
         'AWS_SECRET_ACCESS_KEY',
         'AWS_S3_BUCKET_NAME',
-        'JWT_SECRET',
         'SERVICE_SECRET',
         'CLERK_SECRET_KEY',
     ];
@@ -69,8 +66,6 @@ function parseEnv(): EnvConfig {
         AWS_ACCESS_KEY_ID: process.env.AWS_ACCESS_KEY_ID!,
         AWS_SECRET_ACCESS_KEY: process.env.AWS_SECRET_ACCESS_KEY!,
         AWS_S3_BUCKET_NAME: process.env.AWS_S3_BUCKET_NAME!,
-        JWT_SECRET: process.env.JWT_SECRET!,
-        JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN || '7d',
         SERVICE_SECRET: process.env.SERVICE_SECRET!,
         CLERK_SECRET_KEY: process.env.CLERK_SECRET_KEY!,
     };
@@ -102,8 +97,6 @@ export const config = {
         },
     },
     auth: {
-        jwtSecret: env.JWT_SECRET,
-        jwtExpiresIn: env.JWT_EXPIRES_IN,
         serviceSecret: env.SERVICE_SECRET,
         clerkSecretKey: env.CLERK_SECRET_KEY,
     },
