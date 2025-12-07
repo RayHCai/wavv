@@ -9,6 +9,32 @@ export interface SharePointTokenResponse {
     expiresIn: number;
 }
 
+export interface SharePointSite {
+    id: string;
+    name: string;
+    displayName: string;
+    webUrl: string;
+    description?: string;
+    createdDateTime: string;
+    lastModifiedDateTime: string;
+}
+
+export interface SharePointSitesResponse {
+    sites: SharePointSite[];
+}
+
+interface GraphApiSiteResponse {
+    value: Array<{
+        id: string;
+        name: string;
+        displayName: string;
+        webUrl: string;
+        description?: string;
+        createdDateTime: string;
+        lastModifiedDateTime: string;
+    }>;
+}
+
 export class SharePointService {
     /**
      * Get a fresh access token for Microsoft/SharePoint API
@@ -73,6 +99,70 @@ export class SharePointService {
         }
         catch (error) {
             logger.error('Error getting access token from Clerk', {
+                error,
+                userId,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Get all SharePoint sites the user has access to
+     * Uses Microsoft Graph API to search for all sites
+     */
+    static async getUserSites(
+        userId: string,
+    ): Promise<SharePointSitesResponse> {
+        try {
+            // Get access token for Microsoft Graph API
+            const { accessToken } = await this.getAccessToken(userId);
+
+            // Call Microsoft Graph API to search for all sites user has access to
+            const response = await fetch(
+                'https://graph.microsoft.com/v1.0/sites?search=*',
+                {
+                    method: 'GET',
+                    headers: {
+                        Authorization: `Bearer ${accessToken}`,
+                        'Content-Type': 'application/json',
+                    },
+                },
+            );
+
+            if (!response.ok) {
+                const errorText = await response.text();
+                logger.error('Microsoft Graph API error', {
+                    userId,
+                    status: response.status,
+                    error: errorText,
+                });
+                throw new Error(
+                    `Microsoft Graph API error: ${response.status} - ${errorText}`,
+                );
+            }
+
+            const data = (await response.json()) as GraphApiSiteResponse;
+
+            // Transform the response to our format
+            const sites: SharePointSite[] = (data.value || []).map((site) => ({
+                id: site.id,
+                name: site.name,
+                displayName: site.displayName,
+                webUrl: site.webUrl,
+                description: site.description,
+                createdDateTime: site.createdDateTime,
+                lastModifiedDateTime: site.lastModifiedDateTime,
+            }));
+
+            logger.info('Successfully fetched SharePoint sites', {
+                userId,
+                sitesCount: sites.length,
+            });
+
+            return { sites };
+        }
+        catch (error) {
+            logger.error('Error fetching SharePoint sites', {
                 error,
                 userId,
             });

@@ -4,6 +4,7 @@ import healthRoutes from './health.routes';
 import documentRoutes from './document.routes';
 import userRoutes from './user.routes';
 import internalAuthRoutes from './internal-auth.routes';
+import sharepointRoutes from './sharepoint.routes';
 
 const router = Router();
 
@@ -13,6 +14,7 @@ router.use('/', healthRoutes);
 // API v1 routes
 router.use('/documents', documentRoutes);
 router.use('/users', userRoutes);
+router.use('/sharepoint', sharepointRoutes);
 
 // Internal service routes (require SERVICE_SECRET authentication)
 router.use('/internal/auth', internalAuthRoutes);

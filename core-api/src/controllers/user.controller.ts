@@ -52,20 +52,20 @@ export class UserController {
 
             // TODO: handle retry etc
             // Publish message to SQS queue to begin data ingestion
-            const sqsMessageId = await SQSService.publishMessage({
-                messageType: 'ingest-begin',
-                data: {
-                    user: {
-                        clerkId: user.clerkId,
-                        userId: user.id,
-                    },
-                },
-            });
+            // const sqsMessageId = await SQSService.publishMessage({
+            //     messageType: 'ingest-begin',
+            //     data: {
+            //         user: {
+            //             clerkId: user.clerkId,
+            //             userId: user.id,
+            //         },
+            //     },
+            // });
 
-            logger.info('Data ingestion signaled', {
-                userId: user.id,
-                sqsMessageId,
-            });
+            // logger.info('Data ingestion signaled', {
+            //     userId: user.id,
+            //     sqsMessageId,
+            // });
         }
 
         // Return user data
