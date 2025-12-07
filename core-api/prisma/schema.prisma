@@ -15,6 +15,7 @@ model User {
     lastName  String?
 
     refreshToken String?
+    selectedSharePointSites Json? // Array of selected SharePoint site objects
 
     createdAt DateTime @default(now())
     updatedAt DateTime @updatedAt

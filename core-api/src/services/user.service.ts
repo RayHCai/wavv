@@ -148,4 +148,35 @@ export class UserService {
             throw error;
         }
     }
+
+    /**
+     * Update user's selected SharePoint sites
+     */
+    static async updateSelectedSharePointSites(
+        userId: string,
+        sites: Array<{ id: string; name: string; webUrl: string }>,
+    ) {
+        try {
+            const user = await prisma.user.update({
+                where: { id: userId },
+                data: {
+                    selectedSharePointSites: sites,
+                },
+            });
+
+            logger.info('Updated user selected SharePoint sites', {
+                userId: user.id,
+                siteCount: sites.length,
+            });
+
+            return user;
+        }
+        catch (error) {
+            logger.error('Error updating user selected SharePoint sites', {
+                error,
+                userId,
+            });
+            throw error;
+        }
+    }
 }

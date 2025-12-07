@@ -49,4 +49,77 @@ export class SharePointController {
             );
         }
     }
+
+    /**
+     * Save user's selected SharePoint sites
+     * POST /api/v1/sharepoint/sites/selected
+     */
+    static async saveSelectedSites(req: ServiceAuthRequest, res: Response) {
+        if (!req.clerkUserId) {
+            return ResponseUtil.error(
+                res,
+                'User not authenticated',
+                401,
+                'UNAUTHORIZED',
+            );
+        }
+
+        try {
+            // Find user by Clerk ID
+            const user = await UserService.findUserByClerkId(req.clerkUserId);
+
+            if (!user) {
+                return ResponseUtil.error(
+                    res,
+                    'User not found',
+                    404,
+                    'NOT_FOUND',
+                );
+            }
+
+            // Validate request body
+            const { sites } = req.body;
+
+            if (!Array.isArray(sites)) {
+                return ResponseUtil.error(
+                    res,
+                    'Sites must be an array',
+                    400,
+                    'INVALID_REQUEST',
+                );
+            }
+
+            // Validate each site object has required fields
+            for (const site of sites) {
+                if (!site.id || !site.name || !site.webUrl) {
+                    return ResponseUtil.error(
+                        res,
+                        'Each site must have id, name, and webUrl',
+                        400,
+                        'INVALID_REQUEST',
+                    );
+                }
+            }
+
+            // Update user's selected sites
+            const updatedUser = await UserService.updateSelectedSharePointSites(
+                user.id,
+                sites,
+            );
+
+            return ResponseUtil.success(res, {
+                selectedSites: updatedUser.selectedSharePointSites,
+            });
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            return ResponseUtil.error(
+                res,
+                `Failed to save selected SharePoint sites: ${errorMessage}`,
+                500,
+                'INTERNAL_ERROR',
+            );
+        }
+    }
 }
