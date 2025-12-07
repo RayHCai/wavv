@@ -148,4 +148,32 @@ export class UserService {
             throw error;
         }
     }
+
+    /**
+     * Mark user's onboarding as complete
+     */
+    static async completeOnboarding(clerkId: string) {
+        try {
+            const user = await prisma.user.update({
+                where: { clerkId },
+                data: {
+                    hasCompletedOnboarding: true,
+                },
+            });
+
+            logger.info('Marked onboarding as complete', {
+                userId: user.id,
+                clerkId,
+            });
+
+            return user;
+        }
+        catch (error) {
+            logger.error('Error completing onboarding', {
+                error,
+                clerkId,
+            });
+            throw error;
+        }
+    }
 }

@@ -15,12 +15,14 @@ model User {
     lastName  String?
 
     refreshToken String?
+    hasCompletedOnboarding Boolean @default(false)
 
     createdAt DateTime @default(now())
     updatedAt DateTime @updatedAt
 
     // Relations
     documents Document[]
+    selectedSharePointSites SelectedSharePointSite[]
 
     @@map("users")
 }
@@ -83,4 +85,41 @@ enum DocumentType {
     WORKPAPER
     SUPPORTING_DOC
     OTHER
+}
+
+model SignUpRequest {
+    id           String   @id @default(cuid())
+    name         String
+    email        String
+    organization String
+    message      String?
+    status       SignUpRequestStatus @default(PENDING)
+    
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
+
+    @@map("sign_up_requests")
+}
+
+enum SignUpRequestStatus {
+    PENDING
+    APPROVED
+    REJECTED
+}
+
+model SelectedSharePointSite {
+    id        String   @id @default(cuid())
+    userId    String
+    siteId    String
+    siteName  String
+    webUrl    String
+    
+    user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
+
+    @@unique([userId, siteId])
+    @@index([userId])
+    @@map("selected_sharepoint_sites")
 }

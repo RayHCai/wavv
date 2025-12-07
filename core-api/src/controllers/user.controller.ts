@@ -7,8 +7,6 @@ import { ResponseUtil } from '@/utils/response';
 
 import { config } from '@/config/env';
 import { ServiceAuthRequest } from '@/types';
-import { SQSService } from '@/services/sqs.service';
-import { logger } from '@/utils/logger';
 
 export class UserController {
     /**
@@ -101,6 +99,25 @@ export class UserController {
             firstName,
             lastName,
         });
+
+        return ResponseUtil.success(res, user);
+    }
+
+    /**
+     * Mark onboarding as complete
+     * POST /api/v1/users/me/complete-onboarding
+     */
+    static async completeOnboarding(req: ServiceAuthRequest, res: Response) {
+        if (!req.clerkUserId) {
+            return ResponseUtil.error(
+                res,
+                'User not authenticated',
+                401,
+                'UNAUTHORIZED',
+            );
+        }
+
+        const user = await UserService.completeOnboarding(req.clerkUserId);
 
         return ResponseUtil.success(res, user);
     }
