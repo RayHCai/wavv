@@ -33,24 +33,11 @@ export class UserController {
         let user = await UserService.findUserByClerkId(req.clerkUserId);
 
         if (user) {
-            // PATH 1: Existing user - update refresh token if available
-            const oauthTokens = await clerk.users.getUserOauthAccessToken(
-                req.clerkUserId,
-                'microsoft',
-            );
-
-            if (oauthTokens.data && oauthTokens.data.length > 0) {
-                const tokenData = oauthTokens.data[0];
-                if (tokenData.token) {
-                    await UserService.updateRefreshToken(
-                        req.clerkUserId,
-                        tokenData.token,
-                    );
-                }
-            }
+            // PATH 1: Existing user - user already exists
+            // Note: Clerk manages OAuth tokens internally, no need to store them ourselves
         }
         else {
-            // PATH 2: New user - create user and set up refresh token
+            // PATH 2: New user - create user
             const clerkUser = await clerk.users.getUser(req.clerkUserId);
 
             // Create user in database
@@ -61,22 +48,7 @@ export class UserController {
                 lastName: clerkUser.lastName || undefined,
             });
 
-            // Fetch and store Microsoft OAuth refresh token
-            const oauthTokens = await clerk.users.getUserOauthAccessToken(
-                clerkUser.id,
-                'microsoft',
-            );
-
-            if (oauthTokens.data && oauthTokens.data.length > 0) {
-                const tokenData = oauthTokens.data[0];
-
-                if (tokenData.token) {
-                    await UserService.updateRefreshToken(
-                        req.clerkUserId,
-                        tokenData.token,
-                    );
-                }
-            }
+            // Note: Clerk manages OAuth tokens internally, no need to store them ourselves
 
             // TODO: handle retry etc
             // Publish message to SQS queue to begin data ingestion

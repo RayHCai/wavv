@@ -50,11 +50,8 @@ export class InternalAuthController {
         }
 
         try {
-            // Exchange refresh token for access token
-            const tokenData =
-                await SharePointService.exchangeRefreshTokenForAccessToken(
-                    userId,
-                );
+            // Get fresh access token from Clerk (which handles refresh automatically)
+            const tokenData = await SharePointService.getAccessToken(userId);
 
             logger.info('Successfully retrieved SharePoint access token', {
                 userId,
