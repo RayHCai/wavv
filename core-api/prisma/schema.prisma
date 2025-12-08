@@ -113,7 +113,8 @@ model SelectedSharePointSite {
     siteId    String
     siteName  String
     webUrl    String
-    
+    status    SharePointSiteStatus @default(PENDING)
+
     user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
     createdAt DateTime @default(now())
@@ -121,5 +122,13 @@ model SelectedSharePointSite {
 
     @@unique([userId, siteId])
     @@index([userId])
+    @@index([status])
     @@map("selected_sharepoint_sites")
+}
+
+enum SharePointSiteStatus {
+    PENDING
+    PROCESSING
+    COMPLETED
+    FAILED
 }

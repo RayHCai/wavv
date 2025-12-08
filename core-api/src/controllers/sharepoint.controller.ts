@@ -164,4 +164,146 @@ export class SharePointController {
             );
         }
     }
+
+    /**
+     * Update SharePoint site status to COMPLETED
+     * POST /api/v1/sharepoint/sites/status/completed
+     */
+    static async markSiteCompleted(req: ServiceAuthRequest, res: Response) {
+        if (!req.clerkUserId) {
+            return ResponseUtil.error(
+                res,
+                'User not authenticated',
+                401,
+                'UNAUTHORIZED',
+            );
+        }
+
+        try {
+            // Find user by Clerk ID
+            const user = await UserService.findUserByClerkId(req.clerkUserId);
+
+            if (!user) {
+                return ResponseUtil.error(
+                    res,
+                    'User not found',
+                    404,
+                    'NOT_FOUND',
+                );
+            }
+
+            // Validate request body
+            const { siteId, siteIds } = req.body;
+
+            if (!siteId && (!siteIds || !Array.isArray(siteIds))) {
+                return ResponseUtil.error(
+                    res,
+                    'Either siteId or siteIds array is required',
+                    400,
+                    'BAD_REQUEST',
+                );
+            }
+
+            // Update status to COMPLETED
+            if (siteId) {
+                await UserService.updateSharePointSiteStatus(
+                    siteId,
+                    user.id,
+                    'COMPLETED',
+                );
+            }
+            else {
+                await UserService.updateMultipleSharePointSiteStatus(
+                    siteIds,
+                    user.id,
+                    'COMPLETED',
+                );
+            }
+
+            return ResponseUtil.success(res, {
+                message: 'Site(s) marked as completed successfully',
+            });
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            return ResponseUtil.error(
+                res,
+                `Failed to mark site as completed: ${errorMessage}`,
+                500,
+                'INTERNAL_ERROR',
+            );
+        }
+    }
+
+    /**
+     * Update SharePoint site status to FAILED
+     * POST /api/v1/sharepoint/sites/status/failed
+     */
+    static async markSiteFailed(req: ServiceAuthRequest, res: Response) {
+        if (!req.clerkUserId) {
+            return ResponseUtil.error(
+                res,
+                'User not authenticated',
+                401,
+                'UNAUTHORIZED',
+            );
+        }
+
+        try {
+            // Find user by Clerk ID
+            const user = await UserService.findUserByClerkId(req.clerkUserId);
+
+            if (!user) {
+                return ResponseUtil.error(
+                    res,
+                    'User not found',
+                    404,
+                    'NOT_FOUND',
+                );
+            }
+
+            // Validate request body
+            const { siteId, siteIds } = req.body;
+
+            if (!siteId && (!siteIds || !Array.isArray(siteIds))) {
+                return ResponseUtil.error(
+                    res,
+                    'Either siteId or siteIds array is required',
+                    400,
+                    'BAD_REQUEST',
+                );
+            }
+
+            // Update status to FAILED
+            if (siteId) {
+                await UserService.updateSharePointSiteStatus(
+                    siteId,
+                    user.id,
+                    'FAILED',
+                );
+            }
+            else {
+                await UserService.updateMultipleSharePointSiteStatus(
+                    siteIds,
+                    user.id,
+                    'FAILED',
+                );
+            }
+
+            return ResponseUtil.success(res, {
+                message: 'Site(s) marked as failed successfully',
+            });
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            return ResponseUtil.error(
+                res,
+                `Failed to mark site as failed: ${errorMessage}`,
+                500,
+                'INTERNAL_ERROR',
+            );
+        }
+    }
 }

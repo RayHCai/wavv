@@ -45,25 +45,6 @@ export class UserController {
                 firstName: clerkUser.firstName || undefined,
                 lastName: clerkUser.lastName || undefined,
             });
-
-            // Note: Clerk manages OAuth tokens internally, no need to store them ourselves
-
-            // TODO: handle retry etc
-            // Publish message to SQS queue to begin data ingestion
-            // const sqsMessageId = await SQSService.publishMessage({
-            //     messageType: 'ingest-begin',
-            //     data: {
-            //         user: {
-            //             clerkId: user.clerkId,
-            //             userId: user.id,
-            //         },
-            //     },
-            // });
-
-            // logger.info('Data ingestion signaled', {
-            //     userId: user.id,
-            //     sqsMessageId,
-            // });
         }
 
         // Return user data
@@ -108,17 +89,74 @@ export class UserController {
      * POST /api/v1/users/me/complete-onboarding
      */
     static async completeOnboarding(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
+        try {
+            // Validate authentication
+            if (!req.clerkUserId) {
+                return ResponseUtil.error(
+                    res,
+                    'User not authenticated',
+                    401,
+                    'UNAUTHORIZED',
+                );
+            }
+
+            // Complete onboarding using orchestration method
+            const user = await UserService.completeUserOnboarding(
+                req.clerkUserId,
+            );
+
+            return ResponseUtil.success(res, user);
+        }
+        catch (error: any) {
+            // Handle specific error cases
+            if (error.message === 'User not found') {
+                return ResponseUtil.error(
+                    res,
+                    'User not found',
+                    404,
+                    'USER_NOT_FOUND',
+                );
+            }
+
+            if (error.message === 'No SharePoint sites selected') {
+                return ResponseUtil.error(
+                    res,
+                    'Please select at least one SharePoint site before completing onboarding',
+                    400,
+                    'NO_SITES_SELECTED',
+                );
+            }
+
+            if (error.message === 'Invalid clerkId provided') {
+                return ResponseUtil.error(
+                    res,
+                    'Invalid authentication',
+                    400,
+                    'INVALID_AUTH',
+                );
+            }
+
+            if (
+                error.message ===
+                'Onboarding completed but SharePoint ingestion failed to trigger'
+            ) {
+                // Partial success - onboarding is complete but ingestion failed
+                // This should trigger monitoring/alerting
+                return ResponseUtil.error(
+                    res,
+                    'Onboarding completed but data ingestion could not be started. Our team has been notified.',
+                    500,
+                    'INGESTION_TRIGGER_FAILED',
+                );
+            }
+
+            // Generic error handling
             return ResponseUtil.error(
                 res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
+                'An error occurred while completing onboarding',
+                500,
+                'INTERNAL_SERVER_ERROR',
             );
         }
-
-        const user = await UserService.completeOnboarding(req.clerkUserId);
-
-        return ResponseUtil.success(res, user);
     }
 }
