@@ -1,34 +1,48 @@
 """
-SQS consumer service for receiving and processing EventBridge messages.
-Handles S3 events sent via EventBridge to SQS.
+Generic SQS consumer service for receiving and processing messages.
+Can be used with any message handler that implements MessageHandlerProtocol.
 """
 import asyncio
 import json
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 import aioboto3
 import structlog
 
 from app.core.config import settings
-from app.schemas.message import EventBridgeEvent
+from app.handlers.protocol import MessageHandlerProtocol
 
 logger = structlog.get_logger()
 
 
 class SQSConsumer:
-    """Consumer for AWS SQS messages containing EventBridge events with S3 payloads."""
+    """Generic consumer for AWS SQS messages with pluggable message handlers."""
 
-    def __init__(self, message_handler):
+    def __init__(
+        self,
+        queue_url: str,
+        message_handler: MessageHandlerProtocol,
+        consumer_name: str = 'sqs_consumer',
+        max_messages: Optional[int] = None,
+        wait_time: Optional[int] = None,
+        visibility_timeout: Optional[int] = None,
+    ):
         """
         Initialize SQS consumer.
 
         Args:
-            message_handler: Handler instance for processing messages
+            queue_url: URL of the SQS queue to poll
+            message_handler: Handler implementing MessageHandlerProtocol
+            consumer_name: Name for logging context
+            max_messages: Max messages per receive (defaults to settings)
+            wait_time: Long polling wait time in seconds (defaults to settings)
+            visibility_timeout: Message visibility timeout (defaults to settings)
         """
-        self.queue_url = settings.SQS_QUEUE_URL
-        self.max_messages = settings.SQS_MAX_MESSAGES
-        self.wait_time = settings.SQS_WAIT_TIME_SECONDS
-        self.visibility_timeout = settings.SQS_VISIBILITY_TIMEOUT
+        self.queue_url = queue_url
+        self.consumer_name = consumer_name
+        self.max_messages = max_messages or settings.SQS_MAX_MESSAGES
+        self.wait_time = wait_time or settings.SQS_WAIT_TIME_SECONDS
+        self.visibility_timeout = visibility_timeout or settings.SQS_VISIBILITY_TIMEOUT
         self.message_handler = message_handler
         self.session = None
         self.is_running = False
@@ -68,11 +82,19 @@ class SQSConsumer:
 
                 messages = response.get('Messages', [])
             except Exception as e:
-                logger.exception('sqs_receive_error', error=str(e))
+                logger.exception(
+                    'sqs_receive_error',
+                    consumer=self.consumer_name,
+                    error=str(e),
+                )
                 return []
             else:
                 if messages:
-                    logger.info('sqs_messages_received', count=len(messages))
+                    logger.info(
+                        'sqs_messages_received',
+                        consumer=self.consumer_name,
+                        count=len(messages),
+                    )
                 return messages
 
     async def delete_message(self, receipt_handle: str) -> bool:
@@ -91,15 +113,19 @@ class SQSConsumer:
                     QueueUrl=self.queue_url, ReceiptHandle=receipt_handle
                 )
             except Exception as e:
-                logger.exception('sqs_delete_error', error=str(e))
+                logger.exception(
+                    'sqs_delete_error',
+                    consumer=self.consumer_name,
+                    error=str(e),
+                )
                 return False
             else:
-                logger.info('sqs_message_deleted')
+                logger.info('sqs_message_deleted', consumer=self.consumer_name)
                 return True
 
     async def process_message(self, message: Dict[str, Any]) -> bool:
         """
-        Process a single SQS message.
+        Process a single SQS message by delegating to the message handler.
 
         Args:
             message: SQS message dictionary
@@ -116,31 +142,17 @@ class SQSConsumer:
 
             logger.info(
                 'processing_sqs_message',
+                consumer=self.consumer_name,
                 message_id=message_id,
             )
 
-            # Parse EventBridge event wrapping S3 event
-            # All messages must come from S3 -> EventBridge -> SQS
-            eventbridge_event = EventBridgeEvent(**body)
-
-            logger.info(
-                'eventbridge_event_received',
-                detail_type=eventbridge_event.detail_type,
-                source=eventbridge_event.source,
-                event_id=eventbridge_event.id,
-            )
-
-            # Extract S3 event from EventBridge detail
-            s3_event = eventbridge_event.detail
-
-            # Process S3 event through handler
-            result = await self.message_handler.handle_s3_event(
-                s3_event, eventbridge_event.detail_type
-            )
+            # Delegate to handler for message-specific processing
+            result = await self.message_handler.handle_message(body)
 
         except json.JSONDecodeError as e:
             logger.exception(
                 'invalid_message_format',
+                consumer=self.consumer_name,
                 message_id=message_id,
                 error=str(e),
             )
@@ -149,9 +161,10 @@ class SQSConsumer:
             return False
 
         except ValueError as e:
-            # Pydantic validation error - invalid EventBridge event structure
+            # Pydantic validation error - invalid message structure
             logger.exception(
-                'invalid_eventbridge_event',
+                'invalid_message_schema',
+                consumer=self.consumer_name,
                 message_id=message_id,
                 error=str(e),
             )
@@ -162,9 +175,11 @@ class SQSConsumer:
         except Exception as e:
             logger.exception(
                 'message_processing_error',
+                consumer=self.consumer_name,
                 message_id=message_id,
                 error=str(e),
             )
+            # Don't delete - let visibility timeout expire for retry
             return False
         else:
             if result.success:
@@ -172,19 +187,21 @@ class SQSConsumer:
                 await self.delete_message(receipt_handle)
                 logger.info(
                     'message_processed_successfully',
+                    consumer=self.consumer_name,
                     message_id=message_id,
-                    event_name=result.event_name,
-                    bucket=result.bucket,
-                    key=result.key,
+                    message_type=result.message_type,
+                    details=result.details,
                 )
                 return True
 
             logger.error(
                 'message_processing_failed',
+                consumer=self.consumer_name,
                 message_id=message_id,
-                event_name=result.event_name,
+                message_type=result.message_type,
                 error=result.error,
             )
+            # Don't delete - let visibility timeout expire for retry
             return False
 
     async def start_polling(self):
@@ -192,16 +209,19 @@ class SQSConsumer:
         Start polling for SQS messages.
         Runs continuously until stopped.
         """
-        if not settings.SQS_POLLING_ENABLED:
-            logger.info('sqs_polling_disabled')
-            return
-
         if not self.queue_url:
-            logger.error('sqs_queue_url_not_configured')
+            logger.error(
+                'sqs_queue_url_not_configured',
+                consumer=self.consumer_name,
+            )
             return
 
         self.is_running = True
-        logger.info('sqs_polling_started', queue_url=self.queue_url)
+        logger.info(
+            'sqs_polling_started',
+            consumer=self.consumer_name,
+            queue_url=self.queue_url,
+        )
 
         while self.is_running:
             try:
@@ -216,10 +236,14 @@ class SQSConsumer:
                     await asyncio.sleep(1)
 
             except Exception as e:
-                logger.exception('polling_error', error=str(e))
+                logger.exception(
+                    'polling_error',
+                    consumer=self.consumer_name,
+                    error=str(e),
+                )
                 await asyncio.sleep(5)  # Wait before retrying
 
     async def stop_polling(self):
         """Stop polling for messages."""
-        logger.info('sqs_polling_stopping')
+        logger.info('sqs_polling_stopping', consumer=self.consumer_name)
         self.is_running = False

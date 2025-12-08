@@ -151,17 +151,9 @@ cython_debug/
 .DS_Store
 Thumbs.db
 
-# Database
-*.db
-*.sqlite
-test.db
-
 # Logs
 logs/
 *.log
-
-# Alembic - exclude alembic.ini from gitignore as it's needed
-# alembic.ini should be tracked
 
 # Docker
 docker-compose.override.yml

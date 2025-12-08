@@ -16,14 +16,17 @@ class MessageHandler:
         self.worker_service_client = WorkerServiceClient()
 
     async def handle_s3_event(
-        self, event: EventBridgeS3Detail, detail_type: str
+        self,
+        event: EventBridgeS3Detail,
+        detail_type: str,
     ) -> S3ProcessingResult:
         """
         Process S3 event extracted from EventBridge message.
 
         Args:
             event: Parsed EventBridge S3 detail (from EventBridge detail field)
-            detail_type: The EventBridge detail-type (e.g., "Object Created", "Object Deleted")
+            detail_type: The EventBridge detail-type
+                (e.g., "Object Created", "Object Deleted")
 
         Returns:
             Processing result
@@ -98,7 +101,11 @@ class MessageHandler:
             )
 
     async def _handle_object_created(
-        self, bucket: str, key: str, size: int, _event: EventBridgeS3Detail
+        self,
+        bucket: str,
+        key: str,
+        size: int,
+        _event: EventBridgeS3Detail,
     ) -> Dict[str, Any]:
         """
         Handle S3 ObjectCreated event (e.g., PutObject, CompleteMultipartUpload).
@@ -107,7 +114,8 @@ class MessageHandler:
             bucket: S3 bucket name
             key: S3 object key
             size: Object size in bytes
-            _event: Full EventBridge S3 event detail (unused but available for future use)
+            _event: Full EventBridge S3 event detail
+                (unused but available for future use)
 
         Returns:
             Processing result
@@ -162,7 +170,8 @@ class MessageHandler:
         Args:
             bucket: S3 bucket name
             key: S3 object key
-            _event: Full EventBridge S3 event detail (unused but available for future use)
+            _event: Full EventBridge S3 event detail
+                (unused but available for future use)
 
         Returns:
             Processing result
@@ -175,9 +184,9 @@ class MessageHandler:
 
         # TODO: Implement your business logic here
         # Examples:
-        # - Clean up related metadata from database
-        # - Notify other services
+        # - Notify other services about the deletion
         # - Archive information
+        # - Trigger cleanup workflows
 
         return {
             'processed': True,

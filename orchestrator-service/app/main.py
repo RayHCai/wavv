@@ -7,20 +7,13 @@ import logging
 from contextlib import asynccontextmanager
 
 import structlog
-from fastapi import FastAPI, HTTPException
-from fastapi.exceptions import RequestValidationError
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi import FastAPI
 from prometheus_fastapi_instrumentator import Instrumentator
 
-from app.api.v1.router import api_router
 from app.core.config import settings
-from app.middleware.error_handler import (
-    general_exception_handler,
-    http_exception_handler,
-    validation_exception_handler,
-)
+from app.handlers.s3_event_handler import S3EventHandler
+from app.handlers.sharepoint_sync_handler import SharePointSyncHandler
 from app.middleware.logging import LoggingMiddleware
-from app.services.message_handler import MessageHandler
 from app.services.sqs_consumer import SQSConsumer
 
 # Configure structured logging
@@ -43,9 +36,11 @@ structlog.configure(
 
 logger = structlog.get_logger()
 
-# Global SQS consumer instance
-sqs_consumer = None
-polling_task = None
+# Global SQS consumer instances
+s3_consumer = None
+sharepoint_consumer = None
+s3_polling_task = None
+sharepoint_polling_task = None
 
 
 @asynccontextmanager
@@ -56,19 +51,41 @@ async def lifespan(_app: FastAPI):
     Args:
         _app: FastAPI application instance (unused but required by FastAPI)
     """
-    global sqs_consumer, polling_task  # noqa: PLW0603
+    global s3_consumer, sharepoint_consumer, s3_polling_task, sharepoint_polling_task  # noqa: PLW0603
 
     # Startup
     logger.info('application_starting', environment=settings.ENVIRONMENT)
 
-    # Initialize message handler and SQS consumer
-    message_handler = MessageHandler()
-    sqs_consumer = SQSConsumer(message_handler)
+    # Initialize S3 event consumer
+    if settings.SQS_POLLING_ENABLED and settings.SQS_QUEUE_URL:
+        s3_handler = S3EventHandler()
+        s3_consumer = SQSConsumer(
+            queue_url=settings.SQS_QUEUE_URL,
+            message_handler=s3_handler,
+            consumer_name='s3_event_consumer',
+        )
 
-    # Start SQS polling in background
-    if settings.SQS_POLLING_ENABLED:
-        polling_task = asyncio.create_task(sqs_consumer.start_polling())
-        logger.info('sqs_consumer_initialized')
+        s3_polling_task = asyncio.create_task(s3_consumer.start_polling())
+
+        logger.info('s3_consumer_initialized', queue_url=settings.SQS_QUEUE_URL)
+
+    # Initialize SharePoint sync consumer
+    if settings.SHAREPOINT_SYNC_QUEUE_ENABLED and settings.SHAREPOINT_SYNC_QUEUE_URL:
+        sharepoint_handler = SharePointSyncHandler()
+        sharepoint_consumer = SQSConsumer(
+            queue_url=settings.SHAREPOINT_SYNC_QUEUE_URL,
+            message_handler=sharepoint_handler,
+            consumer_name='sharepoint_sync_consumer',
+        )
+
+        sharepoint_polling_task = asyncio.create_task(
+            sharepoint_consumer.start_polling()
+        )
+
+        logger.info(
+            'sharepoint_consumer_initialized',
+            queue_url=settings.SHAREPOINT_SYNC_QUEUE_URL,
+        )
 
     logger.info('application_started')
 
@@ -77,15 +94,24 @@ async def lifespan(_app: FastAPI):
     # Shutdown
     logger.info('application_shutting_down')
 
-    # Stop SQS consumer
-    if sqs_consumer:
-        await sqs_consumer.stop_polling()
+    # Stop S3 consumer
+    if s3_consumer:
+        await s3_consumer.stop_polling()
 
-    # Cancel polling task
-    if polling_task:
-        polling_task.cancel()
+    # Stop SharePoint consumer
+    if sharepoint_consumer:
+        await sharepoint_consumer.stop_polling()
+
+    # Cancel polling tasks
+    if s3_polling_task:
+        s3_polling_task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
-            await polling_task
+            await s3_polling_task
+
+    if sharepoint_polling_task:
+        sharepoint_polling_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await sharepoint_polling_task
 
     logger.info('application_stopped')
 
@@ -96,52 +122,17 @@ app = FastAPI(
     description=settings.DESCRIPTION,
     version=settings.VERSION,
     lifespan=lifespan,
-    docs_url='/docs' if settings.ENVIRONMENT != 'production' else None,
-    redoc_url='/redoc' if settings.ENVIRONMENT != 'production' else None,
-    openapi_url='/openapi.json' if settings.ENVIRONMENT != 'production' else None,
-)
-
-# Add CORS middleware
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.BACKEND_CORS_ORIGINS,
-    allow_credentials=True,
-    allow_methods=['*'],
-    allow_headers=['*'],
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
 )
 
 # Add logging middleware
 app.add_middleware(LoggingMiddleware)
 
-# Register exception handlers
-app.add_exception_handler(HTTPException, http_exception_handler)
-app.add_exception_handler(RequestValidationError, validation_exception_handler)
-app.add_exception_handler(Exception, general_exception_handler)
-
 # Add Prometheus metrics (if enabled)
 if settings.ENABLE_METRICS:
     Instrumentator().instrument(app).expose(app, endpoint='/metrics')
-
-# Include API router
-app.include_router(api_router, prefix=settings.API_V1_STR)
-
-
-@app.get('/', tags=['root'])
-async def root() -> dict:
-    """
-    Root endpoint with API information.
-
-    Returns:
-        API information
-    """
-    return {
-        'name': settings.PROJECT_NAME,
-        'version': settings.VERSION,
-        'environment': settings.ENVIRONMENT,
-        'description': settings.DESCRIPTION,
-        'sqs_polling_enabled': settings.SQS_POLLING_ENABLED,
-        'docs_url': '/docs' if settings.ENVIRONMENT != 'production' else None,
-    }
 
 
 if __name__ == '__main__':
