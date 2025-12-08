@@ -156,6 +156,8 @@ class S3EventHandler:
             size=size,
         )
 
+        return None
+
         # Inform core API that file is successfully uploaded
         core_api_response = await self.core_api_client.post(
             endpoint='/api/v1/documents/process', data={'key': key}

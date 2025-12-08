@@ -123,8 +123,6 @@ class SharePointSyncService:
                 file_count=len(files),
             )
 
-            return None
-
             # 3. Upload files to S3 with retry logic for token expiry
             try:
                 uploaded = await self._upload_files_to_s3(files, user_id, access_token)
