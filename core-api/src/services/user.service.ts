@@ -150,31 +150,28 @@ export class UserService {
     }
 
     /**
-     * Update user's selected SharePoint sites
+     * Mark user's onboarding as complete
      */
-    static async updateSelectedSharePointSites(
-        userId: string,
-        sites: Array<{ id: string; name: string; webUrl: string }>,
-    ) {
+    static async completeOnboarding(clerkId: string) {
         try {
             const user = await prisma.user.update({
-                where: { id: userId },
+                where: { clerkId },
                 data: {
-                    selectedSharePointSites: sites,
+                    hasCompletedOnboarding: true,
                 },
             });
 
-            logger.info('Updated user selected SharePoint sites', {
+            logger.info('Marked onboarding as complete', {
                 userId: user.id,
-                siteCount: sites.length,
+                clerkId,
             });
 
             return user;
         }
         catch (error) {
-            logger.error('Error updating user selected SharePoint sites', {
+            logger.error('Error completing onboarding', {
                 error,
-                userId,
+                clerkId,
             });
             throw error;
         }

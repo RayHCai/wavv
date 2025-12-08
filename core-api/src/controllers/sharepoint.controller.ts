@@ -83,13 +83,13 @@ export class SharePointController {
             if (!Array.isArray(sites)) {
                 return ResponseUtil.error(
                     res,
-                    'Sites must be an array',
+                    'Invalid request: sites must be an array',
                     400,
-                    'INVALID_REQUEST',
+                    'BAD_REQUEST',
                 );
             }
 
-            // Validate each site object has required fields
+            // Validate each site has required fields
             for (const site of sites) {
                 if (!site.id || !site.name || !site.webUrl) {
                     return ResponseUtil.error(
@@ -107,9 +107,7 @@ export class SharePointController {
                 sites,
             );
 
-            return ResponseUtil.success(res, {
-                selectedSites: updatedUser.selectedSharePointSites,
-            });
+            return ResponseUtil.success(res, { selectedSites });
         }
         catch (error) {
             const errorMessage =
@@ -117,6 +115,52 @@ export class SharePointController {
             return ResponseUtil.error(
                 res,
                 `Failed to save selected SharePoint sites: ${errorMessage}`,
+                500,
+                'INTERNAL_ERROR',
+            );
+        }
+    }
+
+    /**
+     * Get selected SharePoint sites for the current user
+     * GET /api/v1/sharepoint/sites/selected
+     */
+    static async getSelectedSites(req: ServiceAuthRequest, res: Response) {
+        if (!req.clerkUserId) {
+            return ResponseUtil.error(
+                res,
+                'User not authenticated',
+                401,
+                'UNAUTHORIZED',
+            );
+        }
+
+        try {
+            // Find user by Clerk ID
+            const user = await UserService.findUserByClerkId(req.clerkUserId);
+
+            if (!user) {
+                return ResponseUtil.error(
+                    res,
+                    'User not found',
+                    404,
+                    'NOT_FOUND',
+                );
+            }
+
+            // Get selected sites
+            const selectedSites = await SharePointService.getSelectedSites(
+                user.id,
+            );
+
+            return ResponseUtil.success(res, { selectedSites });
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            return ResponseUtil.error(
+                res,
+                `Failed to fetch selected SharePoint sites: ${errorMessage}`,
                 500,
                 'INTERNAL_ERROR',
             );

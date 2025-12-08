@@ -19,4 +19,10 @@ router.post(
     asyncHandler(SharePointController.saveSelectedSites),
 );
 
+router.get(
+    '/sites/selected',
+    requireUserAuth,
+    asyncHandler(SharePointController.getSelectedSites),
+);
+
 export default router;
