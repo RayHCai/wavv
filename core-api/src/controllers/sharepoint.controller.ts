@@ -101,13 +101,13 @@ export class SharePointController {
                 }
             }
 
-            // Update user's selected sites
-            const updatedUser = await UserService.updateSelectedSharePointSites(
+            // Save user's selected sites
+            const savedSites = await UserService.saveSelectedSites(
                 user.id,
                 sites,
             );
 
-            return ResponseUtil.success(res, { selectedSites });
+            return ResponseUtil.success(res, { selectedSites: savedSites });
         }
         catch (error) {
             const errorMessage =
@@ -149,9 +149,7 @@ export class SharePointController {
             }
 
             // Get selected sites
-            const selectedSites = await SharePointService.getSelectedSites(
-                user.id,
-            );
+            const selectedSites = await UserService.getSelectedSites(user.id);
 
             return ResponseUtil.success(res, { selectedSites });
         }

@@ -14,10 +14,7 @@ model User {
     firstName String?
     lastName  String?
 
-    refreshToken String?
     hasCompletedOnboarding Boolean @default(false)
-
-    selectedSharePointSites Json? // Array of selected SharePoint site objects
 
 
     createdAt DateTime @default(now())

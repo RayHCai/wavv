@@ -1,7 +1,6 @@
 import { prisma } from '@/lib/prisma';
 
 import { logger } from '@/utils/logger';
-import { EncryptionUtil } from '@/utils/encryption';
 
 export interface CreateUserParams {
     clerkId: string;
@@ -119,37 +118,6 @@ export class UserService {
     }
 
     /**
-     * Update user's encrypted refresh token
-     */
-    static async updateRefreshToken(clerkId: string, refreshToken: string) {
-        try {
-            // Encrypt the refresh token before storing
-            const encryptedToken = EncryptionUtil.encrypt(refreshToken);
-
-            const user = await prisma.user.update({
-                where: { clerkId },
-                data: {
-                    refreshToken: encryptedToken,
-                },
-            });
-
-            logger.info('Updated user refresh token', {
-                userId: user.id,
-                clerkId,
-            });
-
-            return user;
-        }
-        catch (error) {
-            logger.error('Error updating user refresh token', {
-                error,
-                clerkId,
-            });
-            throw error;
-        }
-    }
-
-    /**
      * Mark user's onboarding as complete
      */
     static async completeOnboarding(clerkId: string) {
@@ -172,6 +140,93 @@ export class UserService {
             logger.error('Error completing onboarding', {
                 error,
                 clerkId,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Save selected SharePoint sites for a user
+     */
+    static async saveSelectedSites(
+        userId: string,
+        sites: Array<{ id: string; name: string; webUrl: string }>,
+    ): Promise<
+        Array<{ id: string; siteId: string; siteName: string; webUrl: string }>
+    > {
+        try {
+            // Delete existing selected sites for this user
+            await prisma.selectedSharePointSite.deleteMany({
+                where: { userId },
+            });
+
+            // Create new selected sites
+            await prisma.selectedSharePointSite.createMany({
+                data: sites.map((site) => ({
+                    userId,
+                    siteId: site.id,
+                    siteName: site.name,
+                    webUrl: site.webUrl,
+                })),
+            });
+
+            // Fetch and return the created sites
+            const savedSites = await prisma.selectedSharePointSite.findMany({
+                where: { userId },
+                select: {
+                    id: true,
+                    siteId: true,
+                    siteName: true,
+                    webUrl: true,
+                },
+            });
+
+            logger.info('Successfully saved selected SharePoint sites', {
+                userId,
+                sitesCount: savedSites.length,
+            });
+
+            return savedSites;
+        }
+        catch (error) {
+            logger.error('Error saving selected SharePoint sites', {
+                error,
+                userId,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Get selected SharePoint sites for a user
+     */
+    static async getSelectedSites(
+        userId: string,
+    ): Promise<
+        Array<{ id: string; siteId: string; siteName: string; webUrl: string }>
+    > {
+        try {
+            const selectedSites = await prisma.selectedSharePointSite.findMany({
+                where: { userId },
+                select: {
+                    id: true,
+                    siteId: true,
+                    siteName: true,
+                    webUrl: true,
+                },
+            });
+
+            logger.info('Successfully fetched selected SharePoint sites', {
+                userId,
+                sitesCount: selectedSites.length,
+            });
+
+            return selectedSites;
+        }
+        catch (error) {
+            logger.error('Error fetching selected SharePoint sites', {
+                error,
+                userId,
             });
             throw error;
         }
