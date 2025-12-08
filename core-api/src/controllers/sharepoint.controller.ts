@@ -51,7 +51,7 @@ export class SharePointController {
     }
 
     /**
-     * Save selected SharePoint sites for the current user
+     * Save user's selected SharePoint sites
      * POST /api/v1/sharepoint/sites/selected
      */
     static async saveSelectedSites(req: ServiceAuthRequest, res: Response) {
@@ -94,15 +94,15 @@ export class SharePointController {
                 if (!site.id || !site.name || !site.webUrl) {
                     return ResponseUtil.error(
                         res,
-                        'Invalid request: each site must have id, name, and webUrl',
+                        'Each site must have id, name, and webUrl',
                         400,
-                        'BAD_REQUEST',
+                        'INVALID_REQUEST',
                     );
                 }
             }
 
-            // Save selected sites
-            const selectedSites = await SharePointService.saveSelectedSites(
+            // Update user's selected sites
+            const updatedUser = await UserService.updateSelectedSharePointSites(
                 user.id,
                 sites,
             );
