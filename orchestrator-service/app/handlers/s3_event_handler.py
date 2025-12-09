@@ -21,6 +21,13 @@ class S3EventHandler:
     Implements the MessageHandlerProtocol.
     """
 
+    # Constants for S3 path parsing
+    MIN_SHAREPOINT_PARTS = 3
+    MIN_UPLOAD_PARTS = 3
+    SHAREPOINT_PATH_START = 3
+    UPLOAD_FOLDER_INDEX = 2
+    UPLOAD_FILENAME_START = 3
+
     def __init__(self):
         self.core_api_client = CoreAPIClient()
         self.worker_service_client = WorkerServiceClient()
@@ -156,25 +163,67 @@ class S3EventHandler:
             size=size,
         )
 
-        return None
+        # Differentiate between SharePoint and user uploaded files
+        file_source = self._determine_file_source(key)
 
-        # Inform core API that file is successfully uploaded
-        core_api_response = await self.core_api_client.post(
-            endpoint='/api/v1/documents/process', data={'key': key}
+        logger.info(
+            'file_source_determined',
+            key=key,
+            source=file_source['type'],
+            user_id=file_source.get('user_id'),
         )
 
-        if not core_api_response.get('success', False):
-            raise CoreAPIError(
-                message='Core API processing failed',
-                response=core_api_response,
+        if file_source['type'] == 'user_upload':
+            # Inform core API that file is successfully uploaded
+            core_api_response = await self.core_api_client.post(
+                endpoint='/api/v1/documents/process',
+                data={
+                    'key': key,
+                    'source': file_source['type'],
+                    'user_id': file_source.get('user_id'),
+                },
             )
+
+            if not core_api_response.get('success', False):
+                raise CoreAPIError(
+                    message='Core API processing failed',
+                    response=core_api_response,
+                )
+        elif file_source['type'] == 'sharepoint':
+            # Request pre-signed S3 URL from Core API for SharePoint files
+            core_api_response = await self.core_api_client.post(
+                endpoint='/api/v1/documents/download-url',
+                data={
+                    's3Key': key,
+                    'expiresIn': 3600,
+                },
+            )
+
+            if not core_api_response.get('success', False):
+                raise CoreAPIError(
+                    message='Core API processing failed',
+                    response=core_api_response,
+                )
+        else:
+            return {
+                'processed': False,
+                'bucket': bucket,
+                'key': key,
+                'size': size,
+                'source': file_source['type'],
+                'message': 'Object has unknown source type',
+            }
 
         s3_url = core_api_response.get('data').get('signedS3Url')
 
         # Send document to worker API to process
         worker_response = await self.worker_service_client.post(
             endpoint='/api/v1/tasks/document',
-            data={'document_url': s3_url, 'document_key': key},
+            data={
+                'document_url': s3_url,
+                'document_key': key,
+                'source': file_source['type'],
+            },
         )
 
         if not worker_response.get('success', False):
@@ -188,7 +237,64 @@ class S3EventHandler:
             'bucket': bucket,
             'key': key,
             'size': size,
+            'source': file_source['type'],
             'message': 'Object created event processed successfully',
+        }
+
+    def _determine_file_source(self, key: str) -> Dict[str, Any]:
+        """
+        Determine the source of the file based on S3 key pattern.
+
+        SharePoint files: users/{user_id}/sharepoint/{file_meta.path}
+        User uploaded files: uploads/{userId}/{documentFolder}/{filename}
+
+        Args:
+            key: S3 object key
+
+        Returns:
+            Dictionary containing file source information
+        """
+        parts = key.split('/')
+
+        if (
+            len(parts) >= self.MIN_SHAREPOINT_PARTS
+            and parts[0] == 'users'
+            and parts[2] == 'sharepoint'
+        ):
+            # SharePoint file pattern: users/{user_id}/sharepoint/...
+            user_id = parts[1]
+            file_path = (
+                '/'.join(parts[self.SHAREPOINT_PATH_START :])
+                if len(parts) > self.SHAREPOINT_PATH_START
+                else ''
+            )
+            return {
+                'type': 'sharepoint',
+                'user_id': user_id,
+                'file_path': file_path,
+            }
+
+        if len(parts) >= self.MIN_UPLOAD_PARTS and parts[0] == 'uploads':
+            # User uploaded file pattern: uploads/{userId}/{documentFolder}/{filename}
+            user_id = parts[1]
+            document_folder = (
+                parts[self.UPLOAD_FOLDER_INDEX]
+                if len(parts) > self.UPLOAD_FOLDER_INDEX
+                else ''
+            )
+            filename = parts[-1] if len(parts) > self.UPLOAD_FILENAME_START else ''
+            return {
+                'type': 'user_upload',
+                'user_id': user_id,
+                'document_folder': document_folder,
+                'filename': filename,
+            }
+
+        # Unknown pattern
+        logger.warning('unknown_file_source_pattern', key=key)
+        return {
+            'type': 'unknown',
+            'key': key,
         }
 
     async def _handle_object_removed(

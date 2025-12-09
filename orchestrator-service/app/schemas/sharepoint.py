@@ -191,3 +191,7 @@ class FileMetadata(BaseModel):
     mime_type: Optional[str] = None
     download_url: str
     last_modified: Optional[datetime] = None
+    site_id: Optional[str] = Field(default=None, description='SharePoint site ID')
+    file_hash: Optional[str] = Field(
+        default=None, description='SHA256 hash of file content'
+    )

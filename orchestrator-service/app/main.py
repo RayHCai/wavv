@@ -13,6 +13,7 @@ from prometheus_fastapi_instrumentator import Instrumentator
 from app.core.config import settings
 from app.handlers.s3_event_handler import S3EventHandler
 from app.handlers.sharepoint_sync_handler import SharePointSyncHandler
+from app.handlers.worker_completion_handler import WorkerCompletionHandler
 from app.middleware.logging import LoggingMiddleware
 from app.services.sqs_consumer import SQSConsumer
 
@@ -39,8 +40,10 @@ logger = structlog.get_logger()
 # Global SQS consumer instances
 s3_consumer = None
 sharepoint_consumer = None
+worker_completion_consumer = None
 s3_polling_task = None
 sharepoint_polling_task = None
+worker_completion_polling_task = None
 
 
 @asynccontextmanager
@@ -51,7 +54,7 @@ async def lifespan(_app: FastAPI):
     Args:
         _app: FastAPI application instance (unused but required by FastAPI)
     """
-    global s3_consumer, sharepoint_consumer, s3_polling_task, sharepoint_polling_task  # noqa: PLW0603
+    global s3_consumer, sharepoint_consumer, worker_completion_consumer, s3_polling_task, sharepoint_polling_task, worker_completion_polling_task  # noqa: PLW0603
 
     # Startup
     logger.info('application_starting', environment=settings.ENVIRONMENT)
@@ -87,6 +90,27 @@ async def lifespan(_app: FastAPI):
             queue_url=settings.SHAREPOINT_SYNC_QUEUE_URL,
         )
 
+    # Initialize Worker Completion consumer
+    if (
+        settings.WORKER_COMPLETION_QUEUE_ENABLED
+        and settings.WORKER_COMPLETION_QUEUE_URL
+    ):
+        worker_completion_handler = WorkerCompletionHandler()
+        worker_completion_consumer = SQSConsumer(
+            queue_url=settings.WORKER_COMPLETION_QUEUE_URL,
+            message_handler=worker_completion_handler,
+            consumer_name='worker_completion_consumer',
+        )
+
+        worker_completion_polling_task = asyncio.create_task(
+            worker_completion_consumer.start_polling()
+        )
+
+        logger.info(
+            'worker_completion_consumer_initialized',
+            queue_url=settings.WORKER_COMPLETION_QUEUE_URL,
+        )
+
     logger.info('application_started')
 
     yield
@@ -102,6 +126,10 @@ async def lifespan(_app: FastAPI):
     if sharepoint_consumer:
         await sharepoint_consumer.stop_polling()
 
+    # Stop Worker Completion consumer
+    if worker_completion_consumer:
+        await worker_completion_consumer.stop_polling()
+
     # Cancel polling tasks
     if s3_polling_task:
         s3_polling_task.cancel()
@@ -112,6 +140,11 @@ async def lifespan(_app: FastAPI):
         sharepoint_polling_task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await sharepoint_polling_task
+
+    if worker_completion_polling_task:
+        worker_completion_polling_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await worker_completion_polling_task
 
     logger.info('application_stopped')
 

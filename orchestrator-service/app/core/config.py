@@ -39,6 +39,10 @@ class Settings(BaseSettings):
     SHAREPOINT_SYNC_QUEUE_URL: str = ''
     SHAREPOINT_SYNC_QUEUE_ENABLED: bool = False
 
+    # SQS Configuration (Worker Completion)
+    WORKER_COMPLETION_QUEUE_URL: str = ''
+    WORKER_COMPLETION_QUEUE_ENABLED: bool = False
+
     # External API Configuration
     CORE_API_BASE_URL: str = ''
     CORE_API_SERVICE_SECRET: Optional[str] = None

@@ -21,6 +21,8 @@ from app.schemas.sharepoint import (
     SharePointTokenResponse,
     SyncResult,
 )
+from app.services.core_api_client import CoreAPIClient
+from app.utils.hash import calculate_file_hash
 
 logger = structlog.get_logger()
 
@@ -67,6 +69,7 @@ class SharePointSyncService:
         """
         self.http_session = http_session
         self.s3_session = None
+        self.core_api_client = CoreAPIClient()
 
     async def sync_user_files(
         self,
@@ -125,7 +128,9 @@ class SharePointSyncService:
 
             # 3. Upload files to S3 with retry logic for token expiry
             try:
-                uploaded = await self._upload_files_to_s3(files, user_id, access_token)
+                uploaded = await self._upload_files_to_s3(
+                    files, user_id, access_token, site_id
+                )
             except TokenExpiredError:
                 # Token expired during upload, fetch new token and retry
                 logger.warning(
@@ -133,7 +138,9 @@ class SharePointSyncService:
                     user_id=user_id,
                 )
                 access_token = await self._fetch_access_token_from_core_api(user_id)
-                uploaded = await self._upload_files_to_s3(files, user_id, access_token)
+                uploaded = await self._upload_files_to_s3(
+                    files, user_id, access_token, site_id
+                )
 
             result.files_uploaded = uploaded
 
@@ -408,7 +415,7 @@ class SharePointSyncService:
             should_close = self.http_session is None
 
             try:
-                next_link = endpoint
+                next_link: Optional[str] = endpoint
                 while next_link and len(files) < max_files:
                     async with session.get(next_link, headers=headers) as response:
                         if response.status == HTTP_OK:
@@ -437,6 +444,8 @@ class SharePointSyncService:
                                             ),
                                             download_url=item.download_url,
                                             last_modified=item.last_modified_date_time,
+                                            site_id=site_id,
+                                            file_hash=None,
                                         )
                                     )
 
@@ -580,7 +589,11 @@ class SharePointSyncService:
             return files
 
     async def _upload_files_to_s3(
-        self, files: List[FileMetadata], user_id: str, access_token: str
+        self,
+        files: List[FileMetadata],
+        user_id: str,
+        access_token: str,
+        site_id: str,
     ) -> int:
         """
         Upload files to S3 with streaming to avoid memory issues.
@@ -589,6 +602,7 @@ class SharePointSyncService:
             files: List of file metadata
             user_id: User ID for S3 path
             access_token: Access token for downloading files
+            site_id: SharePoint site ID
 
         Returns:
             Number of successfully uploaded files
@@ -633,6 +647,9 @@ class SharePointSyncService:
                         # Stream file content
                         file_content = await response.read()
 
+                    # Calculate file hash
+                    file_hash = calculate_file_hash(file_content)
+
                     # Upload to S3
                     s3_key = f'users/{user_id}/sharepoint/{file_meta.path}'
                     success = await self._upload_to_s3(file_content, s3_key)
@@ -644,7 +661,37 @@ class SharePointSyncService:
                             file_name=file_meta.name,
                             s3_key=s3_key,
                             size=file_meta.size,
+                            file_hash=file_hash,
                         )
+
+                        # Notify Core API about document creation
+                        try:
+                            await self._create_document_in_core_api(
+                                filename=s3_key.split('/')[-1],
+                                original_name=file_meta.name,
+                                filesize=file_meta.size,
+                                mime_type=file_meta.mime_type
+                                or 'application/octet-stream',
+                                file_hash=file_hash,
+                                sharepoint_site_id=site_id,
+                                s3_key=s3_key,
+                                s3_bucket=settings.S3_UPLOAD_BUCKET,
+                            )
+
+                            logger.info(
+                                'document_created_in_core_api',
+                                file_name=file_meta.name,
+                                s3_key=s3_key,
+                            )
+                        except Exception as e:
+                            logger.exception(
+                                'document_creation_in_core_api_failed',
+                                file_name=file_meta.name,
+                                s3_key=s3_key,
+                                error=str(e),
+                            )
+                            # Don't fail the upload if Core API call fails
+                            # File is already in S3
 
                 except Exception as e:
                     logger.exception(
@@ -691,3 +738,64 @@ class SharePointSyncService:
             return False
         else:
             return True
+
+    async def _create_document_in_core_api(
+        self,
+        filename: str,
+        original_name: str,
+        filesize: int,
+        mime_type: str,
+        file_hash: str,
+        sharepoint_site_id: str,
+        s3_key: str,
+        s3_bucket: str,
+    ) -> dict:
+        """
+        Create a document record in the Core API.
+
+        Args:
+            filename: Filename (from S3 key)
+            original_name: Original filename from SharePoint
+            filesize: File size in bytes
+            mime_type: MIME type of the file
+            file_hash: SHA256 hash of file content
+            sharepoint_site_id: SharePoint site ID
+            s3_key: S3 object key
+            s3_bucket: S3 bucket name
+
+        Returns:
+            Response from Core API
+
+        Raises:
+            Exception: If request fails
+        """
+        payload = {
+            'filename': filename,
+            'originalName': original_name,
+            'filesize': filesize,
+            'mimeType': mime_type,
+            'fileHash': file_hash,
+            's3Key': s3_key,
+            's3Bucket': s3_bucket,
+            's3Region': settings.AWS_REGION,
+            'sharepointSiteId': sharepoint_site_id,
+            'success': True,
+            'metadata': {
+                'source': 'sharepoint',
+                'uploadedAt': time.time(),
+            },
+        }
+
+        logger.info(
+            'creating_document_in_core_api',
+            filename=filename,
+            original_name=original_name,
+            filesize=filesize,
+            mime_type=mime_type,
+            sharepoint_site_id=sharepoint_site_id,
+        )
+
+        return await self.core_api_client.post(
+            endpoint='/api/v1/documents/create-document',
+            data=payload,
+        )
