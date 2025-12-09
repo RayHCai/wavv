@@ -8,10 +8,11 @@ export interface CreateDocumentParams {
     filesize: number;
     mimeType: string;
     fileHash: string;
-    s3Key: string;
-    s3Bucket: string;
+    s3Key?: string;
+    s3Bucket?: string;
     s3Region?: string;
     uploadedBy: string;
+    sharepointSiteId?: string;
     status?: DocumentStatus;
     documentType?: DocumentType;
     metadata?: Record<string, any>;
@@ -94,6 +95,7 @@ export class DocumentService {
                     s3Bucket: params.s3Bucket,
                     s3Region: params.s3Region,
                     uploadedBy: params.uploadedBy,
+                    sharepointSiteId: params.sharepointSiteId,
                     status: params.status,
                     documentType: params.documentType,
                     metadata: params.metadata,
@@ -105,6 +107,7 @@ export class DocumentService {
                             email: true,
                         },
                     },
+                    sharepointSite: true,
                 },
             });
 
@@ -112,6 +115,7 @@ export class DocumentService {
                 documentId: document.id,
                 filename: document.filename,
                 uploadedBy: document.uploadedBy,
+                sharepointSiteId: params.sharepointSiteId,
             });
 
             return document;

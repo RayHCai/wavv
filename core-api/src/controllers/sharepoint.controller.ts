@@ -2,8 +2,11 @@ import { Response } from 'express';
 
 import { SharePointService } from '@/services/sharepoint.service';
 import { UserService } from '@/services/user.service';
+import { SQSService } from '@/services/sqs.service';
 import { ResponseUtil } from '@/utils/response';
 import { ServiceAuthRequest } from '@/types';
+import { config } from '@/config/env';
+import { logger } from '@/utils/logger';
 
 export class SharePointController {
     /**
@@ -301,6 +304,93 @@ export class SharePointController {
             return ResponseUtil.error(
                 res,
                 `Failed to mark site as failed: ${errorMessage}`,
+                500,
+                'INTERNAL_ERROR',
+            );
+        }
+    }
+
+    /**
+     * Handle document processing status from worker service
+     * POST /api/v1/sharepoint/documents/processing-status
+     */
+    static async handleDocumentProcessingStatus(
+        req: ServiceAuthRequest,
+        res: Response,
+    ) {
+        try {
+            // Validate request body
+            const {
+                task_id,
+                document_key,
+                source,
+                status,
+                chunks_created,
+                processing_duration_seconds,
+            } = req.body;
+
+            // Validate required fields
+            if (!task_id || !document_key || !status) {
+                return ResponseUtil.error(
+                    res,
+                    'Missing required fields: task_id, document_key, and status are required',
+                    400,
+                    'BAD_REQUEST',
+                );
+            }
+
+            // Validate status value
+            if (status !== 'success' && status !== 'failed') {
+                return ResponseUtil.error(
+                    res,
+                    'Invalid status value. Must be "success" or "failed"',
+                    400,
+                    'BAD_REQUEST',
+                );
+            }
+
+            // Log the incoming processing status
+            logger.info('Received document processing status from worker', {
+                task_id,
+                document_key,
+                status,
+                chunks_created,
+                processing_duration_seconds,
+            });
+
+            // Publish message to worker SQS queue
+            const messageId = await SQSService.publishMessage({
+                messageType: 'SHAREPOINT_DOCUMENT_PROCESSING_STATUS',
+                data: {
+                    task_id,
+                    document_key,
+                    source: source || 'sharepoint',
+                    status,
+                    chunks_created: chunks_created || 0,
+                    processing_duration_seconds:
+                        processing_duration_seconds || 0,
+                },
+                queueUrl: config.aws.sqs.workerQueueUrl,
+            });
+
+            logger.info('Published processing status to worker queue', {
+                messageId,
+                task_id,
+                status,
+            });
+
+            return ResponseUtil.success(res, {
+                message: 'Processing status received and forwarded to worker',
+                messageId,
+            });
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            logger.error('Failed to handle document processing status', error);
+            return ResponseUtil.error(
+                res,
+                `Failed to process document status: ${errorMessage}`,
                 500,
                 'INTERNAL_ERROR',
             );

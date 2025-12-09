@@ -292,7 +292,8 @@ export class UserService {
             const updatedUser = await prisma.user.update({
                 where: { clerkId },
                 data: {
-                    hasCompletedOnboarding: true,
+                    // ! temp dev
+                    // hasCompletedOnboarding: true,
                 },
                 include: {
                     selectedSharePointSites: true,

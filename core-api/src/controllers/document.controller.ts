@@ -5,6 +5,7 @@ import { DocumentStatus } from '@prisma/client';
 
 import { s3Service } from '@/services/s3.service';
 import { DocumentService } from '@/services/document.service';
+import { prisma } from '@/lib/prisma';
 
 import { ResponseUtil } from '@/utils/response';
 import { logger } from '@/utils/logger';
@@ -14,6 +15,105 @@ import { config } from '@/config/env';
 import { ServiceAuthRequest } from '@/types';
 
 export class DocumentController {
+    static async createDocument(
+        req: ServiceAuthRequest,
+        res: Response,
+    ): Promise<void> {
+        const {
+            filename,
+            originalName,
+            filesize,
+            mimeType,
+            fileHash,
+            s3Key,
+            s3Bucket,
+            s3Region,
+            sharepointSiteId,
+            success,
+            metadata,
+        } = req.body;
+
+        // Validate required fields
+        if (
+            !filename ||
+            !originalName ||
+            filesize === undefined ||
+            !mimeType ||
+            !fileHash ||
+            !sharepointSiteId
+        ) {
+            ResponseUtil.error(
+                res,
+                'Missing required fields: filename, originalName, filesize, mimeType, fileHash, sharepointSiteId',
+                400,
+            );
+            return;
+        }
+
+        try {
+            const sharepointSite =
+                await prisma.selectedSharePointSite.findUnique({
+                    where: { siteId: sharepointSiteId },
+                    select: { userId: true, id: true },
+                });
+
+            if (!sharepointSite) {
+                ResponseUtil.error(res, 'SharePoint site not found', 404);
+                return;
+            }
+
+            const userId = sharepointSite.userId;
+            logger.info('Using userId from SharePoint site', {
+                sharepointSiteId,
+                userId,
+            });
+
+            // Check if document with same hash already exists
+            const existingDocument =
+                await DocumentService.findDocumentByFilename(filename, userId);
+
+            if (existingDocument) {
+                ResponseUtil.error(
+                    res,
+                    'Document with this filename already exists for this user',
+                    409,
+                );
+                return;
+            }
+
+            // Create document
+            const document = await DocumentService.createDocument({
+                filename,
+                originalName,
+                filesize,
+                mimeType,
+                fileHash,
+                s3Key,
+                s3Bucket,
+                s3Region,
+                uploadedBy: userId,
+                sharepointSiteId: sharepointSite.id,
+                status: success
+                    ? DocumentStatus.PROCESSING
+                    : DocumentStatus.FAILED,
+                metadata,
+            });
+
+            logger.info('Document created via create-document endpoint', {
+                documentId: document.id,
+                userId,
+                hasS3: !!s3Key,
+                hasSharePoint: !!sharepointSiteId,
+            });
+
+            ResponseUtil.success(res, { document }, 201);
+        }
+        catch (error) {
+            logger.error('Error creating document', { error });
+            ResponseUtil.error(res, 'Error creating document', 500);
+        }
+    }
+
     static async uploadDocument(
         req: ServiceAuthRequest,
         res: Response,
@@ -26,6 +126,7 @@ export class DocumentController {
             return;
         }
 
+        // TODO: Fix this with Clerk
         // Get authenticated user ID from JWT
         // const userId = req.user!.id;
         const userId = 'temp-user-id';
@@ -92,6 +193,7 @@ export class DocumentController {
                         s3Bucket: config.aws.s3.bucketName,
                         s3Region: config.aws.region,
                         uploadedBy: userId,
+                        status: DocumentStatus.PROCESSING,
                     });
 
                     return {
@@ -262,6 +364,51 @@ export class DocumentController {
             ResponseUtil.error(
                 res,
                 'Error updating document extracted text',
+                500,
+            );
+        }
+    }
+
+    static async getDocumentDownloadUrl(
+        req: ServiceAuthRequest,
+        res: Response,
+    ): Promise<void> {
+        // Get the document S3 key from the request body
+        const { s3Key, expiresIn } = req.body;
+
+        if (!s3Key) {
+            ResponseUtil.error(res, 'S3 key is required', 400);
+            return;
+        }
+
+        try {
+            // Check if the document exists in database
+            const document = await DocumentService.findDocumentByKey(s3Key);
+
+            if (!document) {
+                ResponseUtil.error(res, 'Document not found', 404);
+                return;
+            }
+
+            // Generate pre-signed download URL
+            const downloadUrl = await s3Service.getSignedDownloadUrl({
+                key: s3Key,
+                expiresIn: expiresIn || 3600, // Default to 1 hour
+            });
+
+            ResponseUtil.success(res, {
+                signedS3Url: downloadUrl,
+                expiresIn: expiresIn || 3600,
+            });
+        }
+        catch (error) {
+            logger.error('Error generating document download URL', {
+                error,
+                s3Key,
+            });
+            ResponseUtil.error(
+                res,
+                'Error generating document download URL',
                 500,
             );
         }

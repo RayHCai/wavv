@@ -65,13 +65,6 @@ const eslintConfig = [
             '@typescript-eslint/no-require-imports': 'off',
 
             // Best practices
-            camelcase: [
-                'warn',
-                {
-                    ignoreGlobals: true,
-                    properties: 'never',
-                },
-            ],
             eqeqeq: ['error', 'always'],
             'no-console': 'off',
             'prefer-const': 'error',

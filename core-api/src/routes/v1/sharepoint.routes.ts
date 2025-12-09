@@ -38,4 +38,11 @@ router.post(
     asyncHandler(SharePointController.markSiteFailed),
 );
 
+// Document processing status route
+router.post(
+    '/documents/processing-status',
+    requireServiceAuth,
+    asyncHandler(SharePointController.handleDocumentProcessingStatus),
+);
+
 export default router;

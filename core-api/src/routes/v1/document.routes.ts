@@ -6,8 +6,15 @@ import { optionalAuth, requireServiceAuth } from '@/middleware';
 
 const router = Router();
 
+// Create a document directly (supports documents from SharePoint or other sources)
+router.post(
+    '/create-document',
+    requireServiceAuth,
+    asyncHandler(DocumentController.createDocument),
+);
+
+// TODO: Update with proper auth
 // Require user authentication for document upload
-// TODO: Update with useAuth middleware
 router.post(
     '/upload',
     optionalAuth,
@@ -31,6 +38,12 @@ router.post(
     '/set-extracted',
     requireServiceAuth,
     asyncHandler(DocumentController.setDocumentExtractedText),
+);
+
+router.post(
+    '/download-url',
+    requireServiceAuth,
+    asyncHandler(DocumentController.getDocumentDownloadUrl),
 );
 
 export default router;

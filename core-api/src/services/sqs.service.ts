@@ -12,6 +12,7 @@ export interface PublishMessageParams<T = any> {
     data: T;
     delaySeconds?: number; // Optional delay in seconds (0-900)
     messageAttributes?: Record<string, string>; // Optional message attributes
+    queueUrl?: string; // Optional custom queue URL (defaults to SQS_QUEUE_URL)
 }
 
 export interface BatchMessageResult<T = any> {
@@ -35,8 +36,12 @@ export class SQSService {
         data,
         delaySeconds = 0,
         messageAttributes = {},
+        queueUrl,
     }: PublishMessageParams<T>): Promise<string> {
         try {
+            // Use provided queue URL or default to SQS_QUEUE_URL
+            const targetQueueUrl = queueUrl || SQS_QUEUE_URL;
+
             // Create the message body with type and data
             const messageBody = JSON.stringify({
                 type: messageType,
@@ -60,7 +65,7 @@ export class SQSService {
             };
 
             const command = new SendMessageCommand({
-                QueueUrl: SQS_QUEUE_URL,
+                QueueUrl: targetQueueUrl,
                 MessageBody: messageBody,
                 DelaySeconds: delaySeconds,
                 MessageAttributes: formattedAttributes,
@@ -73,6 +78,7 @@ export class SQSService {
                 {
                     messageId: response.MessageId,
                     messageType,
+                    queueUrl: targetQueueUrl,
                 },
             );
 
