@@ -27,15 +27,9 @@ export class UserController {
             secretKey: config.auth.clerkSecretKey,
         });
 
-        // Check if user exists in our database
         let user = await UserService.findUserByClerkId(req.clerkUserId);
 
-        if (user) {
-            // PATH 1: Existing user - user already exists
-            // Note: Clerk manages OAuth tokens internally, no need to store them ourselves
-        }
-        else {
-            // PATH 2: New user - create user
+        if (!user) {
             const clerkUser = await clerk.users.getUser(req.clerkUserId);
 
             // Create user in database
@@ -47,7 +41,6 @@ export class UserController {
             });
         }
 
-        // Return user data
         return ResponseUtil.success(res, user);
     }
 
