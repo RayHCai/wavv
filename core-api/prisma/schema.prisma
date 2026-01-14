@@ -22,6 +22,8 @@ model User {
     // Relations
     documents               Document[]
     selectedSharePointSites SelectedSharePointSite[]
+    ownedWorkspaces         Workspace[] @relation("WorkspaceOwners")
+    workspaceMemberships    Workspace[] @relation("WorkspaceMembers")
 
     @@map("users")
 }
@@ -137,4 +139,22 @@ enum SharePointSiteStatus {
     PROCESSING
     COMPLETED
     FAILED
+}
+
+model Workspace {
+    id          String  @id @default(cuid())
+    name        String
+    description String?
+
+    // Owners relation (many-to-many)
+    owners User[] @relation("WorkspaceOwners")
+
+    // Members relation (many-to-many)
+    members User[] @relation("WorkspaceMembers")
+
+    // Timestamps
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
+
+    @@map("workspaces")
 }
