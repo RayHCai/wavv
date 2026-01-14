@@ -165,34 +165,30 @@ export class DocumentService {
         }
     }
 
-    static async updateDocumentExtractedText(
-        key: string,
-        extractedText: string,
-    ) {
+    static async updateDocumentOcrS3Key(key: string, ocrS3Key: string) {
         try {
             const document = await prisma.document.update({
                 where: {
                     s3Key: key,
                 },
                 data: {
-                    extractedJson: extractedText,
+                    ocrS3Key,
                     updatedAt: new Date(),
                 },
             });
 
-            logger.info(
-                `Document extracted text updated successfully: ${key}`,
-                {
-                    documentId: document.id,
-                },
-            );
+            logger.info(`Document OCR S3 key updated successfully: ${key}`, {
+                documentId: document.id,
+                ocrS3Key,
+            });
 
             return document;
         }
         catch (error) {
-            logger.error('Error updating document extracted text', {
+            logger.error('Error updating document OCR S3 key', {
                 error,
                 key,
+                ocrS3Key,
             });
             throw error;
         }

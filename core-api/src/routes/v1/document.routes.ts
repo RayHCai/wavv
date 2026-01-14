@@ -35,12 +35,6 @@ router.post(
 );
 
 router.post(
-    '/set-extracted',
-    requireServiceAuth,
-    asyncHandler(DocumentController.setDocumentExtractedText),
-);
-
-router.post(
     '/download-url',
     requireServiceAuth,
     asyncHandler(DocumentController.getDocumentDownloadUrl),

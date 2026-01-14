@@ -59,7 +59,8 @@ model Document {
     // TODO: Consider versioning of documents
     // TODO: Consider where to higher-level metadata (tax year, etc)
 
-    extractedJson Json?
+    // S3 key for the processed OCR document (JSON file)
+    ocrS3Key String?
 
     // Additional metadata (flexible JSON field)
     metadata Json?

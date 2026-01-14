@@ -301,15 +301,21 @@ export class DocumentController {
 
         try {
             // Get new key for processed document
-            const ocrDocumentKey = `${key.replace(/\/[^/]*$/, '/')}${getFilenameWithoutExtension(document.filename)}_processed.txt`;
+            const ocrDocumentKey = `${key.replace(/\/[^/]*$/, '/')}${getFilenameWithoutExtension(document.filename)}_processed.json`;
 
             const s3Url = await s3Service.getSignedUploadUrl({
                 key: ocrDocumentKey,
             });
 
             // Stop idempotency
-            if (document.status !== DocumentStatus.COMPLETED)
+            if (document.status !== DocumentStatus.COMPLETED) {
                 await DocumentService.updateDocumentStatus(key, 'COMPLETED');
+
+                await DocumentService.updateDocumentOcrS3Key(
+                    key,
+                    ocrDocumentKey,
+                );
+            }
 
             ResponseUtil.success(res, {
                 s3Url,
@@ -319,51 +325,6 @@ export class DocumentController {
             ResponseUtil.error(
                 res,
                 'Error updating document status to COMPLETED',
-                500,
-            );
-        }
-    }
-
-    static async setDocumentExtractedText(
-        req: ServiceAuthRequest,
-        res: Response,
-    ): Promise<void> {
-        // Get the document key and extracted text from the request body
-        const { key, extractedText } = req.body;
-
-        if (!key || !extractedText) {
-            ResponseUtil.error(
-                res,
-                'Document key and extracted text are required',
-                400,
-            );
-
-            return;
-        }
-
-        // Check if the document exists in database
-        const document = await DocumentService.findDocumentByKey(key);
-
-        if (!document) {
-            ResponseUtil.error(res, 'Document not found', 404);
-
-            return;
-        }
-
-        try {
-            await DocumentService.updateDocumentExtractedText(
-                key,
-                extractedText,
-            );
-
-            ResponseUtil.success(res, {
-                message: 'Extracted text updated successfully',
-            });
-        }
-        catch (_error) {
-            ResponseUtil.error(
-                res,
-                'Error updating document extracted text',
                 500,
             );
         }
