@@ -7,6 +7,7 @@ import internalAuthRoutes from './internal-auth.routes';
 import sharepointRoutes from './sharepoint.routes';
 import signupRequestRoutes from './signup-request.routes';
 import workspaceRoutes from './workspace.routes';
+import projectRoutes from './project.routes';
 
 const router = Router();
 
@@ -19,6 +20,7 @@ router.use('/users', userRoutes);
 router.use('/sharepoint', sharepointRoutes);
 router.use('/signup-requests', signupRequestRoutes);
 router.use('/workspaces', workspaceRoutes);
+router.use('/projects', projectRoutes);
 
 // Internal service routes (require SERVICE_SECRET authentication)
 router.use('/internal/auth', internalAuthRoutes);

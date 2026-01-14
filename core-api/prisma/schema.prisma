@@ -24,6 +24,8 @@ model User {
     selectedSharePointSites SelectedSharePointSite[]
     ownedWorkspaces         Workspace[] @relation("WorkspaceOwners")
     workspaceMemberships    Workspace[] @relation("WorkspaceMembers")
+    ownedProjects           Project[]   @relation("ProjectOwners")
+    projectMemberships      Project[]   @relation("ProjectMembers")
 
     @@map("users")
 }
@@ -152,9 +154,52 @@ model Workspace {
     // Members relation (many-to-many)
     members User[] @relation("WorkspaceMembers")
 
+    // Relations
+    projects Project[]
+
     // Timestamps
     createdAt DateTime @default(now())
     updatedAt DateTime @updatedAt
 
     @@map("workspaces")
 }
+
+model Project {
+    id          String  @id @default(cuid())
+    description String?
+
+    // Workspace relation
+    workspaceId String
+    workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+    // Owners relation (many-to-many)
+    owners User[] @relation("ProjectOwners")
+
+    // Members relation (many-to-many)
+    members User[] @relation("ProjectMembers")
+
+    // Tags relation (many-to-many)
+    tags Tag[]
+
+    // Timestamps
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
+
+    @@index([workspaceId])
+    @@map("projects")
+}
+
+model Tag {
+    id   String @id @default(cuid())
+    name String
+
+    // Relations
+    projects Project[]
+
+    // Timestamps
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
+
+    @@map("tags")
+}
+
