@@ -24,6 +24,7 @@ class S3EventHandler:
     # Constants for S3 path parsing
     MIN_SHAREPOINT_PARTS = 3
     MIN_UPLOAD_PARTS = 3
+    MIN_PARTS_FOR_PARENT = 2
     SHAREPOINT_PATH_START = 3
     UPLOAD_FOLDER_INDEX = 2
     UPLOAD_FILENAME_START = 3
@@ -163,6 +164,11 @@ class S3EventHandler:
             size=size,
         )
 
+        # Check if the file is in a PROCESSED folder
+        parent_folder = self._get_parent_folder_name(key)
+        if parent_folder == 'PROCESSED':
+            return await self._handle_processed_file(bucket, key, size)
+
         # Differentiate between SharePoint and user uploaded files
         file_source = self._determine_file_source(key)
 
@@ -239,6 +245,98 @@ class S3EventHandler:
             'size': size,
             'source': file_source['type'],
             'message': 'Object created event processed successfully',
+        }
+
+    def _get_parent_folder_name(self, key: str) -> str:
+        """
+        Extract the direct parent folder name from the S3 key.
+
+        Args:
+            key: S3 object key (e.g., "users/123/PROCESSED/file.txt")
+
+        Returns:
+            Parent folder name (e.g., "PROCESSED"), or empty string if no parent
+        """
+        parts = key.split('/')
+        # If there are at least MIN_PARTS_FOR_PARENT parts (parent folder and filename)
+        if len(parts) >= self.MIN_PARTS_FOR_PARENT:
+            return parts[-2]
+        return ''
+
+    async def _handle_processed_file(
+        self, bucket: str, key: str, size: int
+    ) -> Dict[str, Any]:
+        """
+        Handle files that are in a PROCESSED folder.
+        This is a separate logic branch for processed files.
+
+        Args:
+            bucket: S3 bucket name
+            key: S3 object key
+            size: Object size in bytes
+
+        Returns:
+            Processing result dictionary
+        """
+        logger.info(
+            'processing_file_in_processed_folder',
+            bucket=bucket,
+            key=key,
+            size=size,
+        )
+
+        # Request OCR download URL from Core API
+        core_api_response = await self.core_api_client.post(
+            endpoint='/api/v1/documents/ocr-download-url',
+            data={'s3Key': key},
+        )
+
+        if not core_api_response.get('success', False):
+            raise CoreAPIError(
+                message='Core API OCR download URL request failed',
+                response=core_api_response,
+            )
+
+        response_data = core_api_response.get('data', {})
+        signed_url = response_data.get('signedS3Url')
+        document_id = response_data.get('documentId')
+
+        logger.info(
+            'ocr_download_url_obtained',
+            document_id=document_id,
+            key=key,
+        )
+
+        # Send document to worker service for embedding
+        worker_response = await self.worker_service_client.post(
+            endpoint='/api/v1/tasks/document-embed',
+            data={
+                'document_id': document_id,
+                'document_url': signed_url,
+                'document_key': key,
+            },
+        )
+
+        if not worker_response.get('success', False):
+            raise WorkerServiceError(
+                message='Worker service embedding request failed',
+                response=worker_response,
+            )
+
+        logger.info(
+            'processed_file_sent_for_embedding',
+            document_id=document_id,
+            key=key,
+        )
+
+        return {
+            'processed': True,
+            'bucket': bucket,
+            'key': key,
+            'size': size,
+            'document_id': document_id,
+            'source': 'processed_folder',
+            'message': 'Processed file sent for embedding',
         }
 
     def _determine_file_source(self, key: str) -> Dict[str, Any]:
