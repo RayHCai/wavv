@@ -75,7 +75,6 @@ const eslintConfig = [
 
             // Async/await (important for Express)
             'no-async-promise-executor': 'error',
-            'no-await-in-loop': 'warn',
 
             // Code style
             'arrow-spacing': [

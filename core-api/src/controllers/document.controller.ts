@@ -301,7 +301,7 @@ export class DocumentController {
 
         try {
             // Get new key for processed document
-            const ocrDocumentKey = `${key.replace(/\/[^/]*$/, '/')}${getFilenameWithoutExtension(document.filename)}_processed.json`;
+            const ocrDocumentKey = `${key.replace(/\/[^/]*$/, '/')}PROCESSED/${getFilenameWithoutExtension(document.filename)}_processed.json`;
 
             const s3Url = await s3Service.getSignedUploadUrl({
                 key: ocrDocumentKey,
@@ -360,6 +360,7 @@ export class DocumentController {
             ResponseUtil.success(res, {
                 signedS3Url: downloadUrl,
                 expiresIn: expiresIn || 3600,
+                documentId: document.id,
             });
         }
         catch (error) {
@@ -370,6 +371,57 @@ export class DocumentController {
             ResponseUtil.error(
                 res,
                 'Error generating document download URL',
+                500,
+            );
+        }
+    }
+
+    static async getOcrDocumentDownloadUrl(
+        req: ServiceAuthRequest,
+        res: Response,
+    ): Promise<void> {
+        // Get the OCR S3 key from the request body
+        const { s3Key, expiresIn } = req.body;
+
+        if (!s3Key) {
+            ResponseUtil.error(res, 'S3 key is required', 400);
+            return;
+        }
+
+        try {
+            // Find document by OCR S3 key
+            const document =
+                await DocumentService.findDocumentByOcrS3Key(s3Key);
+
+            if (!document) {
+                ResponseUtil.error(
+                    res,
+                    'Document not found with the provided OCR S3 key',
+                    404,
+                );
+                return;
+            }
+
+            // Generate pre-signed download URL for the OCR document
+            const downloadUrl = await s3Service.getSignedDownloadUrl({
+                key: s3Key,
+                expiresIn: expiresIn || 3600, // Default to 1 hour
+            });
+
+            ResponseUtil.success(res, {
+                signedS3Url: downloadUrl,
+                expiresIn: expiresIn || 3600,
+                documentId: document.id,
+            });
+        }
+        catch (error) {
+            logger.error('Error generating OCR document download URL', {
+                error,
+                s3Key,
+            });
+            ResponseUtil.error(
+                res,
+                'Error generating OCR document download URL',
                 500,
             );
         }

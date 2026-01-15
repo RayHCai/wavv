@@ -82,6 +82,35 @@ export class DocumentService {
         }
     }
 
+    static async findDocumentByOcrS3Key(ocrS3Key: string) {
+        try {
+            const document = await prisma.document.findFirst({
+                where: {
+                    ocrS3Key,
+                    deletedAt: null,
+                },
+                include: {
+                    uploadedByUser: {
+                        select: {
+                            id: true,
+                            email: true,
+                        },
+                    },
+                },
+            });
+
+            return document;
+        }
+        catch (error) {
+            logger.error('Error finding document by OCR S3 key', {
+                error,
+                ocrS3Key,
+            });
+
+            throw error;
+        }
+    }
+
     static async createDocument(params: CreateDocumentParams) {
         try {
             const document = await prisma.document.create({

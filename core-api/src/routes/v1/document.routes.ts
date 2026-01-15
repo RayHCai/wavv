@@ -40,4 +40,10 @@ router.post(
     asyncHandler(DocumentController.getDocumentDownloadUrl),
 );
 
+router.post(
+    '/ocr-download-url',
+    requireServiceAuth,
+    asyncHandler(DocumentController.getOcrDocumentDownloadUrl),
+);
+
 export default router;
