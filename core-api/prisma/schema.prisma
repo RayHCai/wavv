@@ -26,6 +26,8 @@ model User {
     workspaceMemberships    Workspace[] @relation("WorkspaceMembers")
     ownedProjects           Project[]   @relation("ProjectOwners")
     projectMemberships      Project[]   @relation("ProjectMembers")
+    tasksAsPreparer         Task[]      @relation("TaskPreparers")
+    tasksAsReviewer         Task[]      @relation("TaskReviewers")
 
     @@map("users")
 }
@@ -68,6 +70,9 @@ model Document {
 
     // Additional metadata (flexible JSON field)
     metadata Json?
+
+    // Task relations
+    linkedToTasks Task[] @relation("TaskLinkedFiles")
 
     // Timestamps
     createdAt DateTime  @default(now())
@@ -178,8 +183,11 @@ model Project {
     // Members relation (many-to-many)
     members User[] @relation("ProjectMembers")
 
-    // Tags relation (many-to-many)
-    tags Tag[]
+    // Tasks relation
+    tasks Task[]
+
+    // Categories relation
+    categories Category[]
 
     // Timestamps
     createdAt DateTime @default(now())
@@ -189,17 +197,69 @@ model Project {
     @@map("projects")
 }
 
-model Tag {
-    id   String @id @default(cuid())
-    name String
+model Category {
+    id          String  @id @default(cuid())
+    name        String
+    description String?
+    color       String? // Hex color code for UI display
 
-    // Relations
-    projects Project[]
+    // Project relation
+    projectId String
+    project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+    // Tasks relation
+    tasks Task[]
 
     // Timestamps
     createdAt DateTime @default(now())
     updatedAt DateTime @updatedAt
 
-    @@map("tags")
+    @@index([projectId])
+    @@map("categories")
+}
+
+model Task {
+    id          String  @id @default(cuid())
+    name        String
+    description String?
+
+    // Project relation
+    projectId String
+    project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+    // Category relation (optional)
+    categoryId String?
+    category   Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+    // Preparers relation (many-to-many)
+    preparers User[] @relation("TaskPreparers")
+
+    // Reviewers relation (many-to-many)
+    reviewers User[] @relation("TaskReviewers")
+
+    // Linked files relation (many-to-many)
+    linkedFiles Document[] @relation("TaskLinkedFiles")
+
+    // Status
+    status TaskStatus @default(PENDING)
+
+    // Timestamps
+    createdAt DateTime  @default(now())
+    updatedAt DateTime  @updatedAt
+    dueAt     DateTime?
+
+    @@index([projectId])
+    @@index([categoryId])
+    @@index([status])
+    @@index([dueAt])
+    @@map("tasks")
+}
+
+enum TaskStatus {
+    PENDING
+    IN_PROGRESS
+    IN_REVIEW
+    COMPLETED
+    ARCHIVED
 }
 

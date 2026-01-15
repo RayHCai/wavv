@@ -54,12 +54,6 @@ export class ProjectService {
                             lastName: true,
                         },
                     },
-                    tags: {
-                        select: {
-                            id: true,
-                            name: true,
-                        },
-                    },
                 },
             });
 
@@ -112,12 +106,6 @@ export class ProjectService {
                             lastName: true,
                         },
                     },
-                    tags: {
-                        select: {
-                            id: true,
-                            name: true,
-                        },
-                    },
                 },
             });
 
@@ -158,12 +146,6 @@ export class ProjectService {
                             email: true,
                             firstName: true,
                             lastName: true,
-                        },
-                    },
-                    tags: {
-                        select: {
-                            id: true,
-                            name: true,
                         },
                     },
                 },
@@ -215,12 +197,6 @@ export class ProjectService {
                             email: true,
                             firstName: true,
                             lastName: true,
-                        },
-                    },
-                    tags: {
-                        select: {
-                            id: true,
-                            name: true,
                         },
                     },
                 },
@@ -293,12 +269,6 @@ export class ProjectService {
                             lastName: true,
                         },
                     },
-                    tags: {
-                        select: {
-                            id: true,
-                            name: true,
-                        },
-                    },
                 },
             });
 
@@ -350,12 +320,6 @@ export class ProjectService {
                             email: true,
                             firstName: true,
                             lastName: true,
-                        },
-                    },
-                    tags: {
-                        select: {
-                            id: true,
-                            name: true,
                         },
                     },
                 },
@@ -411,12 +375,6 @@ export class ProjectService {
                             lastName: true,
                         },
                     },
-                    tags: {
-                        select: {
-                            id: true,
-                            name: true,
-                        },
-                    },
                 },
             });
 
@@ -468,12 +426,6 @@ export class ProjectService {
                             email: true,
                             firstName: true,
                             lastName: true,
-                        },
-                    },
-                    tags: {
-                        select: {
-                            id: true,
-                            name: true,
                         },
                     },
                 },

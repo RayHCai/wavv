@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { ProjectController } from '../../controllers/project.controller';
+import { CategoryController } from '../../controllers/category.controller';
 import { requireUserAuth, requireAdminUserAuth } from '../../middleware/auth';
 import { asyncHandler } from '../../utils/asyncHandler';
 
@@ -52,6 +53,28 @@ router.delete(
     '/:id/members/:userId',
     requireAdminUserAuth,
     asyncHandler(ProjectController.removeMember),
+);
+
+// Category management
+router.get(
+    '/:projectId/categories',
+    requireUserAuth,
+    asyncHandler(CategoryController.getCategoriesByProject),
+);
+router.post(
+    '/:projectId/categories',
+    requireAdminUserAuth,
+    asyncHandler(CategoryController.createCategory),
+);
+router.patch(
+    '/:projectId/categories/:id',
+    requireAdminUserAuth,
+    asyncHandler(CategoryController.updateCategory),
+);
+router.delete(
+    '/:projectId/categories/:id',
+    requireAdminUserAuth,
+    asyncHandler(CategoryController.deleteCategory),
 );
 
 export default router;
