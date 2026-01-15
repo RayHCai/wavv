@@ -29,3 +29,5 @@ prometheus-fastapi-instrumentator==6.1.0
 
 # Document Processing
 docling==2.15.0
+tiktoken==0.8.0
+voyageai==0.3.3

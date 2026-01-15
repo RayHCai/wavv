@@ -115,5 +115,9 @@ module = [
     "celery",
     "celery.*",
     "docling.*",
+    "tiktoken",
+    "tiktoken.*",
+    "voyageai",
+    "voyageai.*",
 ]
 ignore_missing_imports = true
