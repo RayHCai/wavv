@@ -3,21 +3,20 @@ import json
 import os
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any
 
 import httpx
 import structlog
+from docling.document_converter import DocumentConverter
 
 from app.core.exceptions import CoreAPIError
 from app.services.celery_app import celery_app
 from app.services.core_api_client import CoreAPIClient
-from app.services.ocr.ocr_service import process_document
-from app.services.ocr.standardize import standardize_ocr_tax_document_to_json
 
 logger = structlog.get_logger()
 
 
-def _validate_result(result: Dict[str, Any]) -> None:
+def _validate_result(result: dict[str, Any]) -> None:
     """Validate core API response and raise if unsuccessful."""
     if not result.get('success', False):
         raise CoreAPIError(
@@ -64,28 +63,52 @@ async def _download_document(document_url: str, document_key: str) -> str:
             return temp_file_path
 
 
-async def _upload_to_s3(s3_url: str, content: str) -> None:
-    """Upload content to S3 using pre-signed URL.
+def _process_with_docling(file_path: str) -> dict[str, Any]:
+    """Process document with Docling to extract text, tables, and layout.
+
+    Args:
+        file_path: Path to document file
+
+    Returns:
+        Dictionary containing Docling transformation results
+    """
+    logger.info('processing_with_docling', file_path=file_path)
+
+    converter = DocumentConverter()
+    result = converter.convert(file_path)
+
+    # Convert Docling result to JSON-serializable format
+    docling_output = result.document.export_to_dict()
+
+    logger.info(
+        'docling_processing_complete', num_pages=len(docling_output.get('pages', []))
+    )
+
+    return docling_output
+
+
+async def _upload_json_to_s3(s3_url: str, content: dict[str, Any]) -> None:
+    """Upload JSON content to S3 using pre-signed URL.
 
     Args:
         s3_url: Pre-signed S3 URL
-        content: Text content to upload
+        content: JSON content to upload
     """
-    logger.info('uploading_processed_text_to_s3', s3_url=s3_url)
+    logger.info('uploading_docling_result_to_s3', s3_url=s3_url)
 
     async with httpx.AsyncClient() as upload_client:
         upload_response = await upload_client.put(
             s3_url,
-            content=content.encode('utf-8'),
+            content=json.dumps(content, indent=2).encode('utf-8'),
             headers={
-                'Content-Type': 'text/plain',
+                'Content-Type': 'application/json',
             },
             timeout=300.0,
         )
         upload_response.raise_for_status()
 
     logger.info(
-        'processed_text_uploaded_successfully',
+        'docling_result_uploaded_successfully',
         status_code=upload_response.status_code,
     )
 
@@ -100,15 +123,17 @@ def process_document_task(
     self,
     document_key: str,
     document_url: str,
-    processing_options: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    processing_options: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """
-    Process a document asynchronously.
+    Process a document asynchronously with Docling.
 
     Args:
         self: Task instance (auto-injected when bind=True)
-        document_key: Unique document identifier
+        document_key: Unique document identifier (S3 key)
         document_url: URL to the document
+        tenant_id: Tenant identifier for S3 path
+        document_id: Document ID for S3 path
         processing_options: Optional processing configuration
 
     Returns:
@@ -124,23 +149,20 @@ def process_document_task(
     )
 
     async def _process():
-        """Process document: download, OCR, upload results."""
+        """Process document: download, transform with Docling, upload to S3, and notify completion."""
         # Download file from S3
         temp_file_path = await _download_document(document_url, document_key)
 
-        # Process document
-        # TODO: figure out what to do with processing_options
         try:
-            page_data = process_document(temp_file_path)
-
             logger.info(
-                'document_ocr_completed',
+                'document_downloaded',
                 document_key=document_key,
-                pages=len(page_data),
             )
 
-            # TODO: Should we do this after everything is complete? -> Will need S3 link, etc
-            # Notify core API that processing is complete
+            # Process document with Docling
+            docling_result = _process_with_docling(temp_file_path)
+
+            # Notify core API that processing is complete and get signed S3 URL
             core_api_client = CoreAPIClient()
             response = await core_api_client.post(
                 endpoint='/api/v1/documents/complete',
@@ -149,37 +171,20 @@ def process_document_task(
 
             if not response.get('success', False):
                 raise CoreAPIError(
-                    message='Uploading OCR extracted text failed',
+                    message='Document processing notification failed',
                     response=response,
                 )
 
-            # Combine text from all pages
-            processed_text = '\n\n'.join(
-                f"--- Page {page['page_num']} ---\n{page['text']}" for page in page_data
-            )
-            s3_url = response.get('data').get('s3Url')
+            # Get signed S3 URL from response
+            s3_url = response.get('data', {}).get('s3Url')
+            if not s3_url:
+                msg = 'No s3Url provided in core API response'
+                raise ValueError(msg)
 
-            # Upload processed text to S3
-            await _upload_to_s3(s3_url, processed_text)
+            # Upload Docling result to S3 using signed URL
+            await _upload_json_to_s3(s3_url, docling_result)
 
-            # Standardize to JSON with LLM
-            json_result = standardize_ocr_tax_document_to_json(processed_text)
-
-            response = await core_api_client.post(
-                endpoint='/api/v1/documents/set-extracted',
-                data={'key': document_key, 'extractedText': json.dumps(json_result)},
-            )
-
-            if not response.get('success', False):
-                raise CoreAPIError(
-                    message='Uploading formatted extracted JSON failed',
-                    response=response,
-                )
-
-            # 3. Embed
-            # 4. Add to vector DB
-
-            return {'success': True}
+            return {'success': True, 's3_url': s3_url}
         finally:
             # Clean up temporary file
             if Path(temp_file_path).exists():
@@ -225,3 +230,75 @@ def process_document_task(
             'message': 'Document processed successfully',
             'core_api_response': result,
         }
+
+
+@celery_app.task(
+    bind=True,
+    name='tasks.embed_document',
+    max_retries=3,
+    default_retry_delay=60,
+)
+def embed_document_task(
+    self,
+    document_id: str,
+    document_key: str,
+    document_url: str,
+    embedding_options: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """
+    Embed a document asynchronously.
+
+    This is a shell implementation that logs the request and returns success.
+
+    Args:
+        self: Task instance (auto-injected when bind=True)
+        document_key: Unique document identifier (S3 key)
+        document_url: URL to the document
+        embedding_options: Optional embedding configuration
+
+    Returns:
+        Embedding result dictionary
+    """
+    embedding_options = embedding_options or {}
+
+    logger.info(
+        'embedding_document',
+        document_id=document_id,
+        document_key=document_key,
+        document_url=document_url,
+        task_id=self.request.id,
+    )
+
+    try:
+        # TODO: Implement document embedding logic here
+        # This is a shell implementation
+        logger.info(
+            'document_embedding_placeholder',
+            document_key=document_key,
+            task_id=self.request.id,
+            message='Shell task - no actual embedding performed',
+        )
+
+        result = {
+            'success': True,
+            'document_key': document_key,
+            'document_url': document_url,
+            'message': 'Document embedding task completed (shell implementation)',
+        }
+
+        logger.info(
+            'document_embedded_successfully',
+            document_key=document_key,
+            task_id=self.request.id,
+        )
+
+    except Exception as e:
+        logger.exception(
+            'document_embedding_error',
+            document_key=document_key,
+            error=str(e),
+            task_id=self.request.id,
+        )
+        raise
+    else:
+        return result

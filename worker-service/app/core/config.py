@@ -2,7 +2,6 @@
 Core configuration settings for the orchestrator service.
 """
 import json
-from typing import List, Optional, Union
 
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -27,11 +26,11 @@ class Settings(BaseSettings):
     RELOAD: bool = False
 
     # CORS Configuration
-    BACKEND_CORS_ORIGINS: Union[str, List[str]] = []
+    BACKEND_CORS_ORIGINS: str | list[str] = []
 
     @field_validator('BACKEND_CORS_ORIGINS', mode='before')
     @classmethod
-    def assemble_cors_origins(cls, v: Union[str, List[str]]) -> List[str]:
+    def assemble_cors_origins(cls, v: str | list[str]) -> list[str]:
         if isinstance(v, str):
             if not v or v.strip() == '':
                 return []
@@ -54,7 +53,7 @@ class Settings(BaseSettings):
 
     # External API Configuration
     CORE_API_BASE_URL: str = ''
-    CORE_API_SERVICE_SECRET: Optional[str] = None
+    CORE_API_SERVICE_SECRET: str | None = None
     CORE_API_TIMEOUT: int = 30
 
     # Logging
@@ -65,9 +64,7 @@ class Settings(BaseSettings):
     ENABLE_METRICS: bool = True
 
     # Security
-    SECRET_SERVICE_KEY: Optional[str] = None
-
-    OPENAI_API_KEY: str = 'key'
+    SECRET_SERVICE_KEY: str | None = None
 
     model_config = SettingsConfigDict(
         env_file='.env', env_file_encoding='utf-8', case_sensitive=True, extra='ignore'

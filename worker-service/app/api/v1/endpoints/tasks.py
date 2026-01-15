@@ -1,17 +1,16 @@
-from typing import Dict
-
 import structlog
 from celery.result import AsyncResult
 from fastapi import APIRouter, status
 
 from app.schemas.message import (
+    DocumentEmbedRequest,
     DocumentProcessingRequest,
     TaskStatus,
     TaskStatusResponse,
     TaskSubmissionResponse,
 )
 from app.services.celery_app import celery_app
-from app.services.tasks import process_document_task
+from app.services.tasks import embed_document_task, process_document_task
 
 logger = structlog.get_logger()
 
@@ -88,7 +87,7 @@ async def get_task_status(task_id: str) -> TaskStatusResponse:
         # Celery returns PENDING for unknown tasks
         logger.warning('task_not_found_or_pending', task_id=task_id)
 
-    response_data: Dict = {
+    response_data: dict = {
         'task_id': task_id,
         'status': TaskStatus(result.state),
     }
@@ -115,7 +114,7 @@ async def get_task_status(task_id: str) -> TaskStatusResponse:
     status_code=status.HTTP_200_OK,
     summary='Revoke/cancel a task',
 )
-async def revoke_task(task_id: str, terminate: bool = False) -> Dict[str, str]:
+async def revoke_task(task_id: str, terminate: bool = False) -> dict[str, str]:
     """
     Revoke (cancel) a task.
 
@@ -137,3 +136,45 @@ async def revoke_task(task_id: str, terminate: bool = False) -> Dict[str, str]:
         'task_id': task_id,
         'terminated': str(terminate),
     }
+
+
+@router.post(
+    '/document-embed',
+    response_model=TaskSubmissionResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary='Submit a document embedding task',
+)
+async def submit_document_embed_task(
+    request: DocumentEmbedRequest,
+) -> TaskSubmissionResponse:
+    """
+    Submit a document embedding task.
+
+    Args:
+        request: Document embedding request
+
+    Returns:
+        Task submission response with task ID
+    """
+    logger.info('submitting_document_embed_task', document_key=request.document_key)
+
+    result = embed_document_task.apply_async(
+        kwargs={
+            'document_id': request.document_id,
+            'document_key': request.document_key,
+            'document_url': request.document_url,
+            'embedding_options': request.embedding_options,
+        }
+    )
+
+    logger.info(
+        'document_embed_task_submitted',
+        task_id=result.id,
+        document_key=request.document_key,
+    )
+
+    return TaskSubmissionResponse(
+        task_id=result.id,
+        status=TaskStatus.PENDING,
+        message=f'Document embedding task submitted for document {request.document_key}',
+    )

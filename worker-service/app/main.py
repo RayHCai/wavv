@@ -26,7 +26,7 @@ structlog.configure(
         structlog.contextvars.merge_contextvars,
         structlog.processors.add_log_level,
         structlog.processors.TimeStamper(fmt='iso'),
-        structlog.processors.JSONRenderer()
+        structlog.processors.JSONRenderer()  # type: ignore[list-item]
         if settings.LOG_FORMAT == 'json'
         else structlog.dev.ConsoleRenderer(),
     ],
@@ -93,8 +93,8 @@ app.add_middleware(AuthenticationMiddleware)
 app.add_middleware(LoggingMiddleware)
 
 # Register exception handlers
-app.add_exception_handler(HTTPException, http_exception_handler)
-app.add_exception_handler(RequestValidationError, validation_exception_handler)
+app.add_exception_handler(HTTPException, http_exception_handler)  # type: ignore[arg-type]
+app.add_exception_handler(RequestValidationError, validation_exception_handler)  # type: ignore[arg-type]
 app.add_exception_handler(Exception, general_exception_handler)
 
 # Add Prometheus metrics (if enabled)

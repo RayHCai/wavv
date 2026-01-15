@@ -1,5 +1,5 @@
 # Multi-stage Dockerfile for FastAPI + Celery Worker Service
-FROM python:3.8-slim as base
+FROM python:3.10-slim as base
 
 # Set environment variables
 ENV PYTHONUNBUFFERED=1 \

@@ -1,12 +1,12 @@
-from typing import Any, Dict, Optional
+from typing import Any
 
 
 class CoreAPIError(Exception):
     def __init__(
         self,
         message: str,
-        response: Optional[Dict[str, Any]] = None,
-        status_code: Optional[int] = None,
+        response: dict[str, Any] | None = None,
+        status_code: int | None = None,
     ):
         """
         Initialize the CoreAPIException.
