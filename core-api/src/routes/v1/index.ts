@@ -9,6 +9,7 @@ import signupRequestRoutes from './signup-request.routes';
 import workspaceRoutes from './workspace.routes';
 import projectRoutes from './project.routes';
 import taskRoutes from './task.routes';
+import taskCommentRoutes from './task-comment.routes';
 
 const router = Router();
 
@@ -23,6 +24,7 @@ router.use('/signup-requests', signupRequestRoutes);
 router.use('/workspaces', workspaceRoutes);
 router.use('/projects', projectRoutes);
 router.use('/projects', taskRoutes);
+router.use('/projects', taskCommentRoutes);
 
 // Internal service routes (require SERVICE_SECRET authentication)
 router.use('/internal/auth', internalAuthRoutes);

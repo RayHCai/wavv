@@ -28,6 +28,7 @@ model User {
     projectMemberships      Project[]   @relation("ProjectMembers")
     tasksAsPreparer         Task[]      @relation("TaskPreparers")
     tasksAsReviewer         Task[]      @relation("TaskReviewers")
+    taskComments            TaskComment[]
 
     @@map("users")
 }
@@ -73,6 +74,9 @@ model Document {
 
     // Task relations
     linkedToTasks Task[] @relation("TaskLinkedFiles")
+
+    // TaskComment relations
+    linkedToComments TaskComment[] @relation("TaskCommentLinkedFiles")
 
     // Timestamps
     createdAt DateTime  @default(now())
@@ -240,6 +244,9 @@ model Task {
     // Linked files relation (many-to-many)
     linkedFiles Document[] @relation("TaskLinkedFiles")
 
+    // Comments relation
+    comments TaskComment[]
+
     // Status
     status TaskStatus @default(PENDING)
 
@@ -261,5 +268,42 @@ enum TaskStatus {
     IN_REVIEW
     COMPLETED
     ARCHIVED
+}
+
+model TaskComment {
+    id String @id @default(cuid())
+
+    // Parent task relation
+    parentTaskId String
+    parentTask   Task   @relation(fields: [parentTaskId], references: [id], onDelete: Cascade)
+
+    // Parent comment relation (for threaded comments)
+    parentCommentId String?
+    parentComment   TaskComment?  @relation("CommentReplies", fields: [parentCommentId], references: [id], onDelete: Cascade)
+    replies         TaskComment[] @relation("CommentReplies")
+
+    // Comment content
+    comment String
+
+    // Posted by relation
+    postedBy     String
+    postedByUser User   @relation(fields: [postedBy], references: [id], onDelete: Cascade)
+
+    // Linked files relation (many-to-many)
+    linkedFiles Document[] @relation("TaskCommentLinkedFiles")
+
+    // Resolved status
+    resolved Boolean @default(false)
+
+    // Timestamps
+    postedAt  DateTime @default(now())
+    updatedAt DateTime @updatedAt
+
+    @@index([parentTaskId])
+    @@index([parentCommentId])
+    @@index([postedBy])
+    @@index([postedAt])
+    @@index([resolved])
+    @@map("task_comments")
 }
 
