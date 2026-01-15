@@ -37,8 +37,6 @@ async def submit_document_task(
     """
     logger.info('submitting_document_task', document_key=request.document_key)
 
-    # TODO: Consider validation and user id
-
     result = process_document_task.apply_async(
         kwargs={
             'document_key': request.document_key,
