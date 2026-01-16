@@ -34,6 +34,9 @@ router.post(
     asyncHandler(DocumentController.setDocumentComplete),
 );
 
+// TODO: Create a new route to set the document as completed and then delete the S3 file
+// TODO: send message to worker complete queue to delete, if it's a sharepoint uploaded file
+
 router.post(
     '/download-url',
     requireServiceAuth,
