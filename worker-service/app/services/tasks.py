@@ -101,6 +101,7 @@ def embed_document_task(
     document_id: str,
     document_key: str,
     document_url: str,
+    sharepoint_site_id: str,
     embedding_options: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """
@@ -125,13 +126,22 @@ def embed_document_task(
         document_id=document_id,
         document_key=document_key,
         document_url=document_url,
+        sharepoint_site_id=sharepoint_site_id,
         task_id=self.request.id,
     )
 
     try:
         result = asyncio.run(
-            embed_document(document_id, document_key, document_url, embedding_options)
+            embed_document(
+                document_id,
+                document_key,
+                document_url,
+                sharepoint_site_id,
+                embedding_options,
+            )
         )
+
+        # TODO: Send a request to core api in the /archive route
 
         logger.info(
             'document_embedded_successfully',

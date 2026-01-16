@@ -161,6 +161,7 @@ async def submit_document_embed_task(
             'document_id': request.document_id,
             'document_key': request.document_key,
             'document_url': request.document_url,
+            'sharepoint_site_id': request.sharepoint_site_id,
             'embedding_options': request.embedding_options,
         }
     )

@@ -66,6 +66,15 @@ class Settings(BaseSettings):
     # Security
     SECRET_SERVICE_KEY: str | None = None
 
+    # AI Services
+    OPENAI_API_KEY: str | None = None
+    VOYAGE_AI_API_KEY: str | None = None
+
+    # Weaviate Configuration
+    WEAVIATE_URL: str = 'http://localhost:8080'
+    WEAVIATE_API_KEY: str | None = None
+    WEAVIATE_COLLECTION_NAME: str = 'TaxDocuments'
+
     model_config = SettingsConfigDict(
         env_file='.env', env_file_encoding='utf-8', case_sensitive=True, extra='ignore'
     )

@@ -7,7 +7,10 @@ from typing import Any
 
 import structlog
 import tiktoken
+import voyageai
+import weaviate
 
+from app.core.config import settings
 from app.services.business_logic.document_utils import download_document
 
 logger = structlog.get_logger()
@@ -30,6 +33,7 @@ class DocumentChunk:
     section_header: str | None
     page_number: int | None
     is_table: bool
+    embedding: list[float] | None = None
 
 
 def count_tokens(text: str, encoding_name: str = 'cl100k_base') -> int:
@@ -428,10 +432,227 @@ def chunk_docling_document(  # noqa: PLR0915
     return chunks
 
 
+async def embed_chunk(chunk: DocumentChunk) -> list[float]:
+    """Embed a level 2 chunk using Voyage AI's voyage-finance-2 model.
+
+    Args:
+        chunk: DocumentChunk object to embed (should be level 2)
+
+    Returns:
+        Embedding vector as list of floats
+
+    Raises:
+        ValueError: If chunk is not level 2 or if API key is not configured
+        Exception: If Voyage AI API call fails
+    """
+    # Validate chunk level
+    if chunk.chunk_level != CHUNK_LEVEL_TEXT:
+        msg = (
+            f'Expected level 2 chunk, got level {chunk.chunk_level}. '
+            f'Only level 2 (text) chunks should be embedded.'
+        )
+        raise ValueError(msg)
+
+    # Check API key
+    if not settings.VOYAGE_AI_API_KEY:
+        msg = (
+            'VOYAGE_AI_API_KEY not configured in settings. '
+            'Please set the VOYAGE_AI_API_KEY environment variable.'
+        )
+        raise ValueError(msg)
+
+    logger.info(
+        'embedding_chunk',
+        chunk_id=chunk.chunk_id,
+        document_id=chunk.document_id,
+        chunk_level=chunk.chunk_level,
+        is_table=chunk.is_table,
+        content_length=len(chunk.content),
+    )
+
+    try:
+        # Initialize Voyage AI client
+        client = voyageai.Client(api_key=settings.VOYAGE_AI_API_KEY)
+
+        # Generate embedding using voyage-finance-2 model
+        # This model is specifically designed for financial documents
+        result = client.embed(
+            texts=[chunk.content],
+            model='voyage-finance-2',
+            input_type='document',  # Use 'document' for document chunks
+        )
+
+        # Extract embedding vector from result
+        embedding = result.embeddings[0]
+
+        logger.info(
+            'chunk_embedded_successfully',
+            chunk_id=chunk.chunk_id,
+            document_id=chunk.document_id,
+            embedding_dimension=len(embedding),
+        )
+
+    except Exception as e:
+        logger.exception(
+            'embedding_failed',
+            chunk_id=chunk.chunk_id,
+            document_id=chunk.document_id,
+            error=str(e),
+        )
+        raise
+    else:
+        return embedding
+
+
+async def insert_chunks_to_vector_db(
+    chunks: list[DocumentChunk],
+    sharepoint_site_id: str,
+) -> dict[str, Any]:
+    """Insert document chunks into Weaviate vector database.
+
+    Args:
+        chunks: List of DocumentChunk objects with embeddings
+        sharepoint_site_id: Tenant ID for multi-tenancy (typically the SharePoint site ID)
+
+    Returns:
+        Dictionary with insertion results
+
+    Raises:
+        ValueError: If Weaviate URL is not configured
+        Exception: If Weaviate operations fail
+    """
+    if not settings.WEAVIATE_URL:
+        msg = 'WEAVIATE_URL not configured in settings.'
+        raise ValueError(msg)
+
+    logger.info(
+        'inserting_chunks_to_vector_db',
+        total_chunks=len(chunks),
+        sharepoint_site_id=sharepoint_site_id,
+    )
+
+    # Parse URL to extract host and port
+    url = settings.WEAVIATE_URL.replace('http://', '').replace('https://', '')
+    host = url.split(':')[0]
+    port = int(url.split(':')[-1]) if ':' in url else 8080
+    grpc_port = 50051  # Default gRPC port
+
+    # Connect to Weaviate
+    if settings.WEAVIATE_API_KEY:
+        client = weaviate.connect_to_custom(
+            http_host=host,
+            http_port=port,
+            http_secure='https://' in settings.WEAVIATE_URL,
+            grpc_port=grpc_port,
+            grpc_secure='https://' in settings.WEAVIATE_URL,
+            auth_credentials=weaviate.auth.AuthApiKey(settings.WEAVIATE_API_KEY),
+            skip_init_checks=False,
+        )
+    else:
+        try:
+            client = weaviate.connect_to_local(
+                host=host,
+                port=port,
+                grpc_port=grpc_port,
+            )
+        except Exception:
+            # If gRPC connection fails, try with skip_init_checks
+            client = weaviate.connect_to_local(
+                host=host,
+                port=port,
+                grpc_port=grpc_port,
+                skip_init_checks=True,
+            )
+
+    try:
+        # Get the collection
+        collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
+
+        # Create tenant if it doesn't exist
+        existing_tenants = collection.tenants.get()
+        # existing_tenants is a list of tenant names (strings)
+        tenant_names = list(existing_tenants) if existing_tenants else []
+
+        if sharepoint_site_id not in tenant_names:
+            logger.info('creating_tenant', tenant_id=sharepoint_site_id)
+            collection.tenants.create(tenants=[sharepoint_site_id])
+            logger.info('tenant_created', tenant_id=sharepoint_site_id)
+        else:
+            logger.info('tenant_already_exists', tenant_id=sharepoint_site_id)
+
+        # Get tenant-specific collection
+        tenant_collection = collection.with_tenant(sharepoint_site_id)
+
+        # Prepare data objects for batch insertion
+        inserted_count = 0
+        skipped_count = 0
+
+        # Use batch insert for efficiency
+        with tenant_collection.batch.dynamic() as batch:
+            for chunk in chunks:
+                # Only insert chunks that have embeddings (level 2 chunks)
+                # Level 0 and Level 1 chunks are for metadata/context only
+                if chunk.embedding is None:
+                    skipped_count += 1
+                    logger.debug(
+                        'skipping_chunk_without_embedding',
+                        chunk_id=chunk.chunk_id,
+                        chunk_level=chunk.chunk_level,
+                    )
+                    continue
+
+                # Prepare properties
+                properties = {
+                    'chunk_id': chunk.chunk_id,
+                    'document_id': chunk.document_id,
+                    'content': chunk.content,
+                    'parent_id': chunk.parent_id or '',
+                    'chunk_level': chunk.chunk_level,
+                    'section_header': chunk.section_header or '',
+                    'page_number': chunk.page_number or 0,
+                    'is_table': chunk.is_table,
+                    'doc_type': '',  # Can be populated from metadata if needed
+                    'tax_year': 0,  # Can be populated from metadata if needed
+                }
+
+                # Add object to batch with embedding vector
+                batch.add_object(
+                    properties=properties,
+                    vector=chunk.embedding,
+                )
+                inserted_count += 1
+
+        logger.info(
+            'chunks_inserted_successfully',
+            inserted_count=inserted_count,
+            skipped_count=skipped_count,
+            sharepoint_site_id=sharepoint_site_id,
+        )
+
+        return {
+            'success': True,
+            'inserted_count': inserted_count,
+            'skipped_count': skipped_count,
+            'total_chunks': len(chunks),
+            'tenant_id': sharepoint_site_id,
+        }
+
+    except Exception as e:
+        logger.exception(
+            'vector_db_insertion_failed',
+            error=str(e),
+            sharepoint_site_id=sharepoint_site_id,
+        )
+        raise
+    finally:
+        client.close()
+
+
 async def embed_document(
     document_id: str,
     document_key: str,
     document_url: str,
+    sharepoint_site_id: str,
     embedding_options: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Embed a document asynchronously.
@@ -454,6 +675,7 @@ async def embed_document(
         document_id=document_id,
         document_key=document_key,
         document_url=document_url,
+        sharepoint_site_id=sharepoint_site_id,
     )
 
     # Download the document from the URL
@@ -498,8 +720,17 @@ async def embed_document(
             table_chunks=len([c for c in chunks if c.is_table]),
         )
 
-        # TODO: Generate embeddings using Voyage AI voyage-finance-2 model
-        # TODO: Store chunks and embeddings in database/vector store
+        # Embed level 2 chunks only
+        for chunk in chunks:
+            if chunk.chunk_level == CHUNK_LEVEL_TEXT:
+                embedding = await embed_chunk(chunk)
+                chunk.embedding = embedding
+
+        # Insert chunks into vector database
+        insertion_result = await insert_chunks_to_vector_db(
+            chunks=chunks,
+            sharepoint_site_id=sharepoint_site_id,
+        )
 
         result = {
             'success': True,
@@ -517,7 +748,9 @@ async def embed_document(
                 [c for c in chunks if c.chunk_level == CHUNK_LEVEL_TEXT]
             ),
             'table_chunks': len([c for c in chunks if c.is_table]),
-            'message': 'Document chunked successfully (embeddings pending)',
+            'inserted_to_vector_db': insertion_result['inserted_count'],
+            'skipped_chunks': insertion_result['skipped_count'],
+            'message': 'Document embedded and stored successfully',
         }
 
         logger.info(

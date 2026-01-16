@@ -68,6 +68,7 @@ class DocumentEmbedRequest(BaseModel):
     )
     document_key: str = Field(..., description='Unique document identifier (S3 key)')
     document_url: str = Field(..., description='URL to the document')
+    sharepoint_site_id: str = Field(..., description='Unique Sharepoint ID')
     embedding_options: dict[str, Any] = Field(
         default_factory=dict, description='Document embedding options'
     )

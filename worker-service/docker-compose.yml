@@ -28,10 +28,17 @@ services:
             - '7000:7000'
         env_file:
             - .env
+        environment:
+            # Override URLs for Docker networking
+            - CELERY_BROKER_URL=redis://redis:6379/0
+            - CELERY_RESULT_BACKEND=redis://redis:6379/0
+            - WEAVIATE_URL=http://weaviate:8080
         volumes:
             - ./app:/app/app
         depends_on:
             redis:
+                condition: service_healthy
+            weaviate:
                 condition: service_healthy
         command: uvicorn app.main:app --host 0.0.0.0 --port 7000 --reload
         networks:
@@ -50,10 +57,17 @@ services:
         container_name: worker-service-celery
         env_file:
             - .env
+        environment:
+            # Override URLs for Docker networking
+            - CELERY_BROKER_URL=redis://redis:6379/0
+            - CELERY_RESULT_BACKEND=redis://redis:6379/0
+            - WEAVIATE_URL=http://weaviate:8080
         volumes:
             - ./app:/app/app
         depends_on:
             redis:
+                condition: service_healthy
+            weaviate:
                 condition: service_healthy
         command: celery -A app.services.celery_app worker --loglevel=info --concurrency=4 -Q celery
         networks:
@@ -72,6 +86,10 @@ services:
         container_name: worker-service-flower
         env_file:
             - .env
+        environment:
+            # Override URLs for Docker networking
+            - CELERY_BROKER_URL=redis://redis:6379/0
+            - CELERY_RESULT_BACKEND=redis://redis:6379/0
         ports:
             - '5555:5555'
         depends_on:
@@ -81,9 +99,36 @@ services:
         networks:
             - worker-network
 
+    # Weaviate - Vector database for document embeddings
+    weaviate:
+        image: semitechnologies/weaviate:1.28.1
+        container_name: worker-service-weaviate
+        ports:
+            - '8080:8080'  # HTTP/REST API port
+            - '50051:50051'  # gRPC port
+        environment:
+            QUERY_DEFAULTS_LIMIT: 25
+            AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: 'true'
+            PERSISTENCE_DATA_PATH: '/var/lib/weaviate'
+            DEFAULT_VECTORIZER_MODULE: 'none'  # We provide embeddings externally
+            ENABLE_MODULES: ''
+            ENABLE_API_BASED_MODULES: 'false'
+            CLUSTER_HOSTNAME: 'node1'
+        volumes:
+            - weaviate-data:/var/lib/weaviate
+        networks:
+            - worker-network
+        healthcheck:
+            test: ['CMD', 'wget', '--spider', '-q', 'http://localhost:8080/v1/.well-known/ready']
+            interval: 10s
+            timeout: 5s
+            retries: 10
+            start_period: 60s
+
 networks:
     worker-network:
         driver: bridge
 
 volumes:
     redis-data:
+    weaviate-data:

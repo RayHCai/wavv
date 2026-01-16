@@ -26,6 +26,7 @@ RUN pip install --upgrade pip && \
 
 # Copy application code
 COPY ./app ./app
+COPY ./scripts ./scripts
 
 # Create non-root user
 RUN useradd -m -u 1000 worker && \
