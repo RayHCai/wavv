@@ -8,7 +8,7 @@ import { DocumentService } from '@/services/document.service';
 import { prisma } from '@/lib/prisma';
 
 import { ResponseUtil } from '@/utils/response';
-import { logger } from '@/utils/logger';
+import logger from '@/utils/logger';
 import getFilenameWithoutExtension from '@/utils/getFilenameWithoutExtension';
 
 import { config } from '@/config/env';
