@@ -10,6 +10,7 @@ from app.services.business_logic.document_processor import (
     validate_result,
 )
 from app.services.celery_app import celery_app
+from app.services.core_api_client import CoreAPIClient
 
 logger = structlog.get_logger()
 
@@ -141,13 +142,14 @@ def embed_document_task(
             )
         )
 
-        # TODO: Send a request to core api in the /archive route
+        async def archive_document():
+            core_api_client = CoreAPIClient()
 
-        logger.info(
-            'document_embedded_successfully',
-            document_key=document_key,
-            task_id=self.request.id,
-        )
+            return await core_api_client.post(
+                endpoint='/api/v1/documents/archive', data={'ocrS3Key': document_key}
+            )
+
+        archive_response = asyncio.run(archive_document())
 
     except Exception as e:
         logger.exception(
@@ -158,4 +160,34 @@ def embed_document_task(
         )
         raise
     else:
-        return result
+        # Handle embedding failure
+        if not result.get('success', False):
+            error_msg = result.get('error', 'Unknown error')
+            logger.error(
+                'document_embedding_failed',
+                document_key=document_key,
+                error=error_msg,
+                task_id=self.request.id,
+            )
+            exc = Exception(error_msg)
+            raise self.retry(exc=exc) from exc
+
+        # Handle archive failure
+        if not archive_response.get('success', False):
+            error_msg = archive_response.get('error', 'Unknown archiving error')
+            logger.error(
+                'document_archiving_failed',
+                document_key=document_key,
+                error=error_msg,
+                task_id=self.request.id,
+            )
+            exc = Exception(error_msg)
+            raise self.retry(exc=exc) from exc
+
+        return {
+            'success': True,
+            'document_key': document_key,
+            'document_url': document_url,
+            'message': 'Document embedded successfully',
+            'core_api_response': result,
+        }
