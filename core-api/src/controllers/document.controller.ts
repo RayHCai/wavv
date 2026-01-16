@@ -5,6 +5,7 @@ import { DocumentStatus } from '@prisma/client';
 
 import { s3Service } from '@/services/s3.service';
 import { DocumentService } from '@/services/document.service';
+import { SQSService } from '@/services/sqs.service';
 import { prisma } from '@/lib/prisma';
 
 import { ResponseUtil } from '@/utils/response';
@@ -425,6 +426,64 @@ export class DocumentController {
                 'Error generating OCR document download URL',
                 500,
             );
+        }
+    }
+
+    static async archiveDocument(
+        req: ServiceAuthRequest,
+        res: Response,
+    ): Promise<void> {
+        // Get the OCR S3 key from the request body
+        const { ocrS3Key } = req.body;
+
+        if (!ocrS3Key) {
+            ResponseUtil.error(res, 'OCR S3 key is required', 400);
+            return;
+        }
+
+        try {
+            // Find and archive the document
+            const document =
+                await DocumentService.archiveDocumentByOcrS3Key(ocrS3Key);
+
+            // Check if this is a SharePoint document
+            if (document.sharepointSiteId) {
+                // Publish message to Worker Queue SQS
+                await SQSService.publishMessage({
+                    messageType: 'DOCUMENT_ARCHIVED',
+                    data: {
+                        documentId: document.id,
+                        ocrS3Key: document.ocrS3Key,
+                        sharepointSiteId: document.sharepointSiteId,
+                        s3Key: document.s3Key,
+                    },
+                    queueUrl: config.aws.sqs.workerQueueUrl,
+                });
+
+                logger.info(
+                    'Published DOCUMENT_ARCHIVED message to Worker Queue',
+                    {
+                        documentId: document.id,
+                        sharepointSiteId: document.sharepointSiteId,
+                    },
+                );
+            }
+
+            ResponseUtil.success(res, {
+                document: {
+                    id: document.id,
+                    status: document.status,
+                    sharepointSiteId: document.sharepointSiteId,
+                },
+                messageSent: !!document.sharepointSiteId,
+            });
+        }
+        catch (error) {
+            logger.error('Error archiving document', {
+                error,
+                ocrS3Key,
+            });
+            ResponseUtil.error(res, 'Error archiving document', 500);
         }
     }
 }

@@ -96,6 +96,7 @@ enum DocumentStatus {
     PROCESSING
     COMPLETED
     FAILED
+    ARCHIVED
 }
 
 enum DocumentType {
