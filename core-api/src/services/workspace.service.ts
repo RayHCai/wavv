@@ -391,15 +391,51 @@ export class WorkspaceService {
                             lastName: true,
                         },
                     },
+                    projects: {
+                        select: {
+                            tasks: {
+                                select: {
+                                    status: true,
+                                },
+                            },
+                        },
+                    },
                 },
+            });
+
+            // Calculate progress for each workspace
+            const workspacesWithProgress = workspaces.map((ws) => {
+                let totalTasks = 0;
+                let completedTasks = 0;
+
+                ws.projects.forEach((project) => {
+                    project.tasks.forEach((task) => {
+                        totalTasks++;
+                        if (task.status === 'COMPLETED') {
+                            completedTasks++;
+                        }
+                    });
+                });
+
+                const progress =
+                    totalTasks === 0
+                        ? 0
+                        : Math.round((completedTasks / totalTasks) * 100);
+
+                // Return workspace with progress, omitting the heavy projects/tasks data
+                const { projects, ...workspaceData } = ws;
+                return {
+                    ...workspaceData,
+                    progress,
+                };
             });
 
             logger.info('Retrieved user workspaces', {
                 userId,
-                workspacesCount: workspaces.length,
+                workspacesCount: workspacesWithProgress.length,
             });
 
-            return workspaces;
+            return workspacesWithProgress;
         }
         catch (error) {
             logger.error('Error getting user workspaces', {
