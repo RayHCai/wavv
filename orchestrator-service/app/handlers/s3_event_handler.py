@@ -1,7 +1,3 @@
-"""
-S3 event handler for processing EventBridge S3 events from SQS.
-Extracts S3 event handling logic to work with the generic SQSConsumer.
-"""
 from typing import Any, Dict
 
 import structlog
@@ -300,6 +296,7 @@ class S3EventHandler:
         response_data = core_api_response.get('data', {})
         signed_url = response_data.get('signedS3Url')
         document_id = response_data.get('documentId')
+        sharepoint_site_id = response_data.get('sharepointSiteId')
 
         logger.info(
             'ocr_download_url_obtained',
@@ -314,6 +311,7 @@ class S3EventHandler:
                 'document_id': document_id,
                 'document_url': signed_url,
                 'document_key': key,
+                'sharepoint_site_id': sharepoint_site_id,
             },
         )
 
@@ -335,6 +333,7 @@ class S3EventHandler:
             'key': key,
             'size': size,
             'document_id': document_id,
+            'sharepoint_site_id': sharepoint_site_id,
             'source': 'processed_folder',
             'message': 'Processed file sent for embedding',
         }

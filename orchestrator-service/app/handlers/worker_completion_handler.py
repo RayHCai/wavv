@@ -77,6 +77,7 @@ class WorkerCompletionHandler:
                     key=document_key,
                 )
 
+                # TODO: Send request to core API to inform that the file has been deleted
                 if s3_deleted:
                     logger.info(
                         'sharepoint_file_deleted_after_processing',

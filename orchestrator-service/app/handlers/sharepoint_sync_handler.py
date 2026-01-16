@@ -1,7 +1,3 @@
-"""
-SharePoint sync handler for processing SharePoint sync messages from SQS.
-Implements the MessageHandlerProtocol.
-"""
 from __future__ import annotations
 
 from typing import Any

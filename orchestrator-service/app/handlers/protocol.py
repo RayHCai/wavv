@@ -1,7 +1,3 @@
-"""
-Protocol definition for message handlers.
-Handlers must implement this protocol to be compatible with SQSConsumer.
-"""
 from typing import Any, Dict, Optional, Protocol
 
 from pydantic import BaseModel
