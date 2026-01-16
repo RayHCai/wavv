@@ -22,7 +22,7 @@ export class UserService {
      */
     static async findUserByClerkId(clerkId: string) {
         try {
-            const user = await prisma.user.findUniqueOrThrow({
+            const user = await prisma.user.findUnique({
                 where: { clerkId },
             });
 
