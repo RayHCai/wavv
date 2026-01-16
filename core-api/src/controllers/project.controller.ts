@@ -23,7 +23,16 @@ export class ProjectController {
         }
 
         // Validate request body
-        const { description, workspaceId } = req.body;
+        const { name, description, workspaceId } = req.body;
+
+        if (!name) {
+            return ResponseUtil.error(
+                res,
+                'Project name is required',
+                400,
+                'VALIDATION_ERROR',
+            );
+        }
 
         if (!workspaceId) {
             return ResponseUtil.error(
@@ -48,6 +57,7 @@ export class ProjectController {
 
             // Create project
             const project = await ProjectService.createProject({
+                name,
                 description,
                 workspaceId,
                 ownerId: user.id,
@@ -216,7 +226,7 @@ export class ProjectController {
         }
 
         const { id } = req.params;
-        const { description } = req.body;
+        const { name, description } = req.body;
 
         try {
             // Get user database ID
@@ -254,6 +264,7 @@ export class ProjectController {
 
             // Update project
             const project = await ProjectService.updateProject(id, {
+                name,
                 description,
             });
 

@@ -307,6 +307,8 @@ export class DocumentController {
                 key: ocrDocumentKey,
             });
 
+            // TODO: send message to worker complete queue to delete, if it's a sharepoint uploaded file
+
             // Stop idempotency
             if (document.status !== DocumentStatus.COMPLETED) {
                 await DocumentService.updateDocumentStatus(key, 'COMPLETED');
@@ -412,6 +414,7 @@ export class DocumentController {
                 signedS3Url: downloadUrl,
                 expiresIn: expiresIn || 3600,
                 documentId: document.id,
+                sharepointSiteId: document.sharepointSiteId,
             });
         }
         catch (error) {

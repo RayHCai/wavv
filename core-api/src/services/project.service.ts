@@ -2,12 +2,14 @@ import { prisma } from '../lib/prisma';
 import logger from '../utils/logger';
 
 export interface CreateProjectParams {
+    name: string;
     description?: string;
     workspaceId: string;
     ownerId: string; // User ID who is creating the project
 }
 
 export interface UpdateProjectParams {
+    name?: string;
     description?: string;
 }
 
@@ -19,6 +21,7 @@ export class ProjectService {
         try {
             const project = await prisma.project.create({
                 data: {
+                    name: params.name,
                     description: params.description,
                     workspace: {
                         connect: { id: params.workspaceId },
@@ -173,6 +176,7 @@ export class ProjectService {
             const project = await prisma.project.update({
                 where: { id: projectId },
                 data: {
+                    name: params.name,
                     description: params.description,
                 },
                 include: {
