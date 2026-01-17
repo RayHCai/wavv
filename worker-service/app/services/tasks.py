@@ -4,6 +4,7 @@ from typing import Any
 import structlog
 
 from app.core.exceptions import CoreAPIError
+from app.services.business_logic.chat_processor import process_chat
 from app.services.business_logic.document_embedder import embed_document
 from app.services.business_logic.document_processor import (
     process_document,
@@ -190,4 +191,79 @@ def embed_document_task(
             'document_url': document_url,
             'message': 'Document embedded successfully',
             'core_api_response': result,
+        }
+
+
+@celery_app.task(
+    bind=True,
+    name='tasks.process_chat',
+    max_retries=3,
+    default_retry_delay=60,
+)
+def process_chat_task(
+    self,
+    chat_id: str,
+    user_id: str,
+    message: str,
+    sharepoint_site_ids: list[str],
+    created_at: str,
+) -> dict[str, Any]:
+    """
+    Process a chat message asynchronously.
+
+    This is a shell implementation that logs the request and returns success.
+
+    Args:
+        self: Task instance (auto-injected when bind=True)
+        chat_id: Unique chat identifier
+        user_id: User identifier
+        message: Chat message content
+        sharepoint_site_ids: List of SharePoint site IDs to search
+        created_at: Message creation timestamp (ISO format)
+
+    Returns:
+        Chat processing result dictionary
+    """
+    logger.info(
+        'processing_chat_task',
+        chat_id=chat_id,
+        user_id=user_id,
+        message=message,
+        sharepoint_site_ids=sharepoint_site_ids,
+        created_at=created_at,
+        task_id=self.request.id,
+    )
+
+    try:
+        result = asyncio.run(
+            process_chat(
+                chat_id=chat_id,
+                user_id=user_id,
+                message=message,
+                sharepoint_site_ids=sharepoint_site_ids,
+                created_at=created_at,
+            )
+        )
+
+    except Exception as e:
+        logger.exception(
+            'chat_processing_error',
+            chat_id=chat_id,
+            error=str(e),
+            task_id=self.request.id,
+        )
+        raise
+    else:
+        logger.info(
+            'chat_processed_successfully',
+            chat_id=chat_id,
+            task_id=self.request.id,
+        )
+
+        return {
+            'success': True,
+            'chat_id': chat_id,
+            'user_id': user_id,
+            'message': 'Chat processed successfully',
+            'result': result,
         }

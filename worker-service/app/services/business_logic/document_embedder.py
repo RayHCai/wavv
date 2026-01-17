@@ -510,12 +510,19 @@ async def insert_chunks_to_vector_db(
 ) -> dict[str, Any]:
     """Insert document chunks into Weaviate vector database.
 
+    All chunks are inserted regardless of whether they have embeddings.
+    Chunks with embeddings will have their vector stored, while chunks
+    without embeddings (level 0 and level 1) are stored for metadata/context.
+
     Args:
-        chunks: List of DocumentChunk objects with embeddings
+        chunks: List of DocumentChunk objects (with or without embeddings)
         sharepoint_site_id: Tenant ID for multi-tenancy (typically the SharePoint site ID)
 
     Returns:
-        Dictionary with insertion results
+        Dictionary with insertion results including:
+        - inserted_count: Total number of chunks inserted
+        - chunks_without_embedding: Number of chunks inserted without embeddings
+        - total_chunks: Total number of chunks processed
 
     Raises:
         ValueError: If Weaviate URL is not configured
@@ -590,17 +597,6 @@ async def insert_chunks_to_vector_db(
         # Use batch insert for efficiency
         with tenant_collection.batch.dynamic() as batch:
             for chunk in chunks:
-                # Only insert chunks that have embeddings (level 2 chunks)
-                # Level 0 and Level 1 chunks are for metadata/context only
-                if chunk.embedding is None:
-                    skipped_count += 1
-                    logger.debug(
-                        'skipping_chunk_without_embedding',
-                        chunk_id=chunk.chunk_id,
-                        chunk_level=chunk.chunk_level,
-                    )
-                    continue
-
                 # Prepare properties
                 properties = {
                     'chunk_id': chunk.chunk_id,
@@ -615,24 +611,36 @@ async def insert_chunks_to_vector_db(
                     'tax_year': 0,  # Can be populated from metadata if needed
                 }
 
-                # Add object to batch with embedding vector
-                batch.add_object(
-                    properties=properties,
-                    vector=chunk.embedding,
-                )
+                # Add object to batch with embedding vector (if available)
+                if chunk.embedding is not None:
+                    batch.add_object(
+                        properties=properties,
+                        vector=chunk.embedding,
+                    )
+                else:
+                    # Insert without embedding vector for level 0 and level 1 chunks
+                    batch.add_object(
+                        properties=properties,
+                    )
+                    skipped_count += 1
+                    logger.debug(
+                        'inserting_chunk_without_embedding',
+                        chunk_id=chunk.chunk_id,
+                        chunk_level=chunk.chunk_level,
+                    )
                 inserted_count += 1
 
         logger.info(
             'chunks_inserted_successfully',
             inserted_count=inserted_count,
-            skipped_count=skipped_count,
+            chunks_without_embedding=skipped_count,
             sharepoint_site_id=sharepoint_site_id,
         )
 
         return {
             'success': True,
             'inserted_count': inserted_count,
-            'skipped_count': skipped_count,
+            'chunks_without_embedding': skipped_count,
             'total_chunks': len(chunks),
             'tenant_id': sharepoint_site_id,
         }
@@ -749,7 +757,7 @@ async def embed_document(
             ),
             'table_chunks': len([c for c in chunks if c.is_table]),
             'inserted_to_vector_db': insertion_result['inserted_count'],
-            'skipped_chunks': insertion_result['skipped_count'],
+            'chunks_without_embedding': insertion_result['chunks_without_embedding'],
             'message': 'Document embedded and stored successfully',
         }
 

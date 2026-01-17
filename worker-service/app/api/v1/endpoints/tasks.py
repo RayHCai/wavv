@@ -3,6 +3,7 @@ from celery.result import AsyncResult
 from fastapi import APIRouter, status
 
 from app.schemas.message import (
+    ChatRequest,
     DocumentEmbedRequest,
     DocumentProcessingRequest,
     TaskStatus,
@@ -10,7 +11,11 @@ from app.schemas.message import (
     TaskSubmissionResponse,
 )
 from app.services.celery_app import celery_app
-from app.services.tasks import embed_document_task, process_document_task
+from app.services.tasks import (
+    embed_document_task,
+    process_chat_task,
+    process_document_task,
+)
 
 logger = structlog.get_logger()
 
@@ -176,4 +181,52 @@ async def submit_document_embed_task(
         task_id=result.id,
         status=TaskStatus.PENDING,
         message=f'Document embedding task submitted for document {request.document_key}',
+    )
+
+
+@router.post(
+    '/chat',
+    response_model=TaskSubmissionResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary='Submit a chat processing task',
+)
+async def submit_chat_task(
+    request: ChatRequest,
+) -> TaskSubmissionResponse:
+    """
+    Submit a chat processing task.
+
+    Args:
+        request: Chat processing request
+
+    Returns:
+        Task submission response with task ID
+    """
+    logger.info(
+        'submitting_chat_task',
+        chat_id=request.chat_id,
+        user_id=request.user_id,
+        message=request.message,
+    )
+
+    result = process_chat_task.apply_async(
+        kwargs={
+            'chat_id': request.chat_id,
+            'user_id': request.user_id,
+            'message': request.message,
+            'sharepoint_site_ids': request.sharepoint_site_ids,
+            'created_at': request.created_at,
+        }
+    )
+
+    logger.info(
+        'chat_task_submitted',
+        task_id=result.id,
+        chat_id=request.chat_id,
+    )
+
+    return TaskSubmissionResponse(
+        task_id=result.id,
+        status=TaskStatus.PENDING,
+        message=f'Chat processing task submitted for chat {request.chat_id}',
     )

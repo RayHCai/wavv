@@ -72,3 +72,15 @@ class DocumentEmbedRequest(BaseModel):
     embedding_options: dict[str, Any] = Field(
         default_factory=dict, description='Document embedding options'
     )
+
+
+class ChatRequest(BaseModel):
+    """Request schema for chat processing tasks."""
+
+    chat_id: str = Field(..., description='Unique chat identifier')
+    user_id: str = Field(..., description='User identifier')
+    message: str = Field(..., description='Chat message content')
+    sharepoint_site_ids: list[str] = Field(
+        ..., description='List of SharePoint site IDs'
+    )
+    created_at: str = Field(..., description='Message creation timestamp (ISO format)')

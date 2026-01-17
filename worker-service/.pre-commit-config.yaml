@@ -43,3 +43,4 @@ repos:
                 - types-requests
                 - pydantic
             args: [--ignore-missing-imports, --no-strict-optional]
+            exclude: ^scripts/

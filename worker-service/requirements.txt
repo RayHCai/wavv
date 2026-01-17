@@ -31,6 +31,7 @@ prometheus-fastapi-instrumentator==6.1.0
 docling==2.15.0
 tiktoken==0.8.0
 voyageai==0.3.3
+openai==1.54.0
 
 # Vector Database
 weaviate-client==4.9.3

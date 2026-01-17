@@ -1,0 +1,1081 @@
+import hashlib
+import json
+import re
+from dataclasses import dataclass
+from typing import Any
+
+import redis.asyncio as aioredis
+import structlog
+import tiktoken
+import voyageai
+import weaviate
+from openai import AsyncOpenAI
+
+from app.core.config import settings
+from app.services.core_api_client import CoreAPIClient
+
+logger = structlog.get_logger()
+
+# Constants
+CHUNK_LEVEL_TEXT = 2  # Level 2 chunks are the primary retrieval units
+REDIS_CACHE_TTL = 3600  # 1 hour cache for embeddings
+MAX_CONTEXT_TOKENS = 8000  # Maximum tokens for context window
+TEMPERATURE = 0.2  # Low temperature for factual queries
+
+
+@dataclass
+class SearchParameters:
+    """Parameters for hybrid search based on query analysis."""
+
+    alpha: float  # Hybrid search weight (0=keyword, 1=semantic)
+    filters: dict[str, Any]  # Filters to apply (tax_year, doc_type, etc.)
+    has_specific_identifiers: bool  # Whether query contains specific terms
+
+
+@dataclass
+class ChunkCandidate:
+    """Candidate chunk from search/retrieval."""
+
+    chunk_id: str
+    document_id: str
+    content: str
+    parent_id: str | None
+    section_header: str | None
+    page_number: int | None
+    doc_type: str
+    tax_year: int
+    score: float  # Relevance score
+
+
+@dataclass
+class ParentContext:
+    """Parent context with expanded chunks."""
+
+    parent_id: str
+    parent_content: str
+    section_header: str | None
+    child_chunks: list[ChunkCandidate]
+    doc_type: str
+    tax_year: int
+
+
+def _analyze_query(query: str) -> SearchParameters:
+    """
+    Step 2: Analyze query to determine search parameters.
+
+    Detects specific identifiers (form numbers, tax years, dollar amounts)
+    and sets appropriate hybrid search alpha value and filters.
+
+    Args:
+        query: User query text
+
+    Returns:
+        SearchParameters with alpha, filters, and identifier flags
+    """
+    logger.info('analyzing_query', query=query)
+
+    # Patterns for specific identifiers
+    form_number_pattern = r'\b(Form\s+\d{4}[A-Z]?|\d{4}[A-Z]?\s+form)\b'
+    tax_year_pattern = r'\b(20\d{2})\b'  # Tax years like 2023, 2024
+    dollar_amount_pattern = r'\$[\d,]+'
+
+    # Check for specific identifiers
+    has_form_number = bool(re.search(form_number_pattern, query, re.IGNORECASE))
+    has_tax_year = bool(re.search(tax_year_pattern, query))
+    has_dollar_amount = bool(re.search(dollar_amount_pattern, query))
+
+    has_specific_identifiers = has_form_number or has_tax_year or has_dollar_amount
+
+    # Set alpha based on query type
+    # More keyword weight for specific terms (0.3) vs semantic weight for conceptual questions (0.7)
+    alpha = 0.3 if has_specific_identifiers else 0.7
+
+    # Extract filters
+    filters: dict[str, Any] = {}
+
+    # Extract tax year if present
+    tax_year_match = re.search(tax_year_pattern, query)
+    if tax_year_match:
+        filters['tax_year'] = int(tax_year_match.group(1))
+
+    # Extract document type if mentioned (basic heuristic)
+    doc_type_keywords = {
+        'w-2': 'W-2',
+        'w2': 'W-2',
+        '1040': '1040',
+        'schedule': 'Schedule',
+        'receipt': 'Receipt',
+        'invoice': 'Invoice',
+    }
+    query_lower = query.lower()
+    for keyword, doc_type in doc_type_keywords.items():
+        if keyword in query_lower:
+            filters['doc_type'] = doc_type
+            break
+
+    logger.info(
+        'query_analyzed',
+        alpha=alpha,
+        filters=filters,
+        has_specific_identifiers=has_specific_identifiers,
+    )
+
+    return SearchParameters(
+        alpha=alpha,
+        filters=filters,
+        has_specific_identifiers=has_specific_identifiers,
+    )
+
+
+async def _get_query_embedding(query: str) -> list[float]:
+    """
+    Step 3: Generate query embedding using VoyageAI with Redis cache.
+
+    Checks Redis cache first to avoid redundant API calls.
+    Uses voyage-finance-2 model with input_type="query" for asymmetric search.
+
+    Args:
+        query: User query text
+
+    Returns:
+        Embedding vector as list of floats
+
+    Raises:
+        ValueError: If VOYAGE_AI_API_KEY is not configured
+    """
+    if not settings.VOYAGE_AI_API_KEY:
+        msg = 'VOYAGE_AI_API_KEY not configured'
+        raise ValueError(msg)
+
+    # Generate cache key from query hash
+    query_hash = hashlib.sha256(query.encode()).hexdigest()
+    cache_key = f'query_embedding:{query_hash}'
+
+    # Try to get from Redis cache
+    try:
+        redis_client = await aioredis.from_url(
+            settings.CELERY_BROKER_URL, decode_responses=False
+        )
+        cached_embedding = await redis_client.get(cache_key)
+
+        if cached_embedding:
+            logger.info('query_embedding_cache_hit', query_hash=query_hash)
+            embedding = json.loads(cached_embedding)
+            await redis_client.close()
+            return embedding
+
+        logger.info('query_embedding_cache_miss', query_hash=query_hash)
+
+    except Exception as e:
+        logger.warning('redis_cache_error', error=str(e))
+        redis_client = None
+
+    # Generate embedding with VoyageAI
+    logger.info('generating_query_embedding', query=query[:100])
+
+    client = voyageai.Client(api_key=settings.VOYAGE_AI_API_KEY)
+    result = client.embed(
+        texts=[query],
+        model='voyage-finance-2',
+        input_type='query',  # Asymmetric search - query side
+    )
+
+    embedding = result.embeddings[0]
+
+    # Cache the embedding
+    if redis_client:
+        try:
+            await redis_client.set(cache_key, json.dumps(embedding), ex=REDIS_CACHE_TTL)
+            logger.info('query_embedding_cached', query_hash=query_hash)
+        except Exception as e:
+            logger.warning('redis_cache_set_error', error=str(e))
+        finally:
+            await redis_client.close()
+
+    logger.info(
+        'query_embedding_generated',
+        embedding_dimension=len(embedding),
+    )
+
+    return embedding
+
+
+def _create_weaviate_client() -> weaviate.WeaviateClient:
+    """
+    Create and connect to Weaviate client.
+
+    Returns:
+        Connected Weaviate client
+
+    Raises:
+        ValueError: If Weaviate URL is not configured
+    """
+    if not settings.WEAVIATE_URL:
+        msg = 'WEAVIATE_URL not configured'
+        raise ValueError(msg)
+
+    # Parse URL to extract host and port
+    url = settings.WEAVIATE_URL.replace('http://', '').replace('https://', '')
+    host = url.split(':')[0]
+    port = int(url.split(':')[-1]) if ':' in url else 8080
+    grpc_port = 50051
+
+    # Connect to Weaviate
+    if settings.WEAVIATE_API_KEY:
+        return weaviate.connect_to_custom(
+            http_host=host,
+            http_port=port,
+            http_secure='https://' in settings.WEAVIATE_URL,
+            grpc_port=grpc_port,
+            grpc_secure='https://' in settings.WEAVIATE_URL,
+            auth_credentials=weaviate.auth.AuthApiKey(settings.WEAVIATE_API_KEY),
+            skip_init_checks=False,
+        )
+
+    try:
+        return weaviate.connect_to_local(
+            host=host,
+            port=port,
+            grpc_port=grpc_port,
+        )
+    except Exception:
+        return weaviate.connect_to_local(
+            host=host,
+            port=port,
+            grpc_port=grpc_port,
+            skip_init_checks=True,
+        )
+
+
+def _build_search_filters(search_params: SearchParameters):
+    """
+    Build Weaviate query filters from search parameters.
+
+    Args:
+        search_params: Search parameters with filters
+
+    Returns:
+        Combined Weaviate filter object or None
+    """
+    filters_list = []
+
+    # Only retrieve Level 2 chunks
+    filters_list.append(
+        weaviate.classes.query.Filter.by_property('chunk_level').equal(CHUNK_LEVEL_TEXT)
+    )
+
+    # Apply extracted filters
+    if 'tax_year' in search_params.filters:
+        filters_list.append(
+            weaviate.classes.query.Filter.by_property('tax_year').equal(
+                search_params.filters['tax_year']
+            )
+        )
+
+    if 'doc_type' in search_params.filters:
+        filters_list.append(
+            weaviate.classes.query.Filter.by_property('doc_type').equal(
+                search_params.filters['doc_type']
+            )
+        )
+
+    # Combine filters with AND
+    if len(filters_list) > 1:
+        combined_filter = filters_list[0]
+        for f in filters_list[1:]:
+            combined_filter = combined_filter & f
+        return combined_filter
+
+    return filters_list[0] if filters_list else None
+
+
+def _convert_to_chunk_candidate(obj) -> ChunkCandidate:
+    """
+    Convert Weaviate response object to ChunkCandidate.
+
+    Args:
+        obj: Weaviate query response object
+
+    Returns:
+        ChunkCandidate object
+    """
+    return ChunkCandidate(
+        chunk_id=obj.properties.get('chunk_id', ''),
+        document_id=obj.properties.get('document_id', ''),
+        content=obj.properties.get('content', ''),
+        parent_id=obj.properties.get('parent_id') or None,
+        section_header=obj.properties.get('section_header') or None,
+        page_number=obj.properties.get('page_number') or None,
+        doc_type=obj.properties.get('doc_type', ''),
+        tax_year=obj.properties.get('tax_year', 0),
+        score=obj.metadata.score if obj.metadata else 0.0,
+    )
+
+
+async def _hybrid_search(
+    query_embedding: list[float],
+    search_params: SearchParameters,
+    sharepoint_site_ids: list[str],
+    query_text: str,
+    top_k: int = 50,
+) -> list[ChunkCandidate]:
+    """
+    Step 4: Execute hybrid search on Weaviate.
+
+    Combines vector similarity with BM25 keyword matching.
+    Queries tenant-scoped collections with multi-tenant isolation.
+
+    Args:
+        query_embedding: Query embedding vector from VoyageAI
+        search_params: Search parameters from query analysis
+        sharepoint_site_ids: List of tenant IDs (SharePoint site IDs)
+        query_text: Original query text for BM25
+        top_k: Number of candidates to retrieve (default: 50)
+
+    Returns:
+        List of ChunkCandidate objects sorted by relevance
+
+    Raises:
+        ValueError: If Weaviate URL is not configured
+    """
+    logger.info(
+        'executing_hybrid_search',
+        alpha=search_params.alpha,
+        filters=search_params.filters,
+        top_k=top_k,
+        num_tenants=len(sharepoint_site_ids),
+    )
+
+    # Connect to Weaviate
+    client = _create_weaviate_client()
+    all_candidates: list[ChunkCandidate] = []
+
+    try:
+        collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
+        combined_filter = _build_search_filters(search_params)
+
+        # Search across all specified tenants
+        for site_id in sharepoint_site_ids:
+            logger.info('searching_tenant', tenant_id=site_id)
+
+            tenant_collection = collection.with_tenant(site_id)
+
+            # Execute hybrid search
+            response = tenant_collection.query.hybrid(
+                query=query_text,
+                vector=query_embedding,
+                alpha=search_params.alpha,
+                limit=top_k,
+                filters=combined_filter,
+                return_metadata=weaviate.classes.query.MetadataQuery(score=True),
+            )
+
+            # Convert to ChunkCandidate objects
+            all_candidates.extend(
+                _convert_to_chunk_candidate(obj) for obj in response.objects
+            )
+
+            logger.info(
+                'tenant_search_complete',
+                tenant_id=site_id,
+                num_results=len(response.objects),
+            )
+
+    finally:
+        client.close()
+
+    # Sort all candidates by score (descending)
+    all_candidates.sort(key=lambda c: c.score, reverse=True)
+
+    # Take top_k from all candidates
+    final_candidates = all_candidates[:top_k]
+
+    logger.info(
+        'hybrid_search_complete',
+        total_candidates=len(final_candidates),
+    )
+
+    return final_candidates
+
+
+async def _rerank_candidates(
+    query: str, candidates: list[ChunkCandidate], top_k: int = 10
+) -> list[ChunkCandidate]:
+    """
+    Step 5: Re-rank candidates using VoyageAI's rerank model.
+
+    Uses a cross-encoder to score each candidate on direct relevance to query.
+
+    Args:
+        query: User query text
+        candidates: List of candidate chunks from hybrid search
+        top_k: Number of top candidates to return after re-ranking (default: 10)
+
+    Returns:
+        List of re-ranked ChunkCandidate objects (top_k)
+
+    Raises:
+        ValueError: If VOYAGE_AI_API_KEY is not configured
+    """
+    if not settings.VOYAGE_AI_API_KEY:
+        msg = 'VOYAGE_AI_API_KEY not configured'
+        raise ValueError(msg)
+
+    if not candidates:
+        return []
+
+    logger.info('reranking_candidates', num_candidates=len(candidates), top_k=top_k)
+
+    # Prepare documents for reranking
+    documents = [c.content for c in candidates]
+
+    # Use VoyageAI rerank
+    client = voyageai.Client(api_key=settings.VOYAGE_AI_API_KEY)
+    rerank_result = client.rerank(
+        query=query,
+        documents=documents,
+        model='rerank-2',
+        top_k=top_k,
+    )
+
+    # Map reranked results back to candidates
+    reranked_candidates = []
+    for result in rerank_result.results:
+        # result.index refers to the original position in documents list
+        original_candidate = candidates[result.index]
+        # Update score with rerank score
+        original_candidate.score = result.relevance_score
+        reranked_candidates.append(original_candidate)
+
+    logger.info(
+        'reranking_complete',
+        num_reranked=len(reranked_candidates),
+    )
+
+    return reranked_candidates
+
+
+def _group_candidates_by_parent(
+    candidates: list[ChunkCandidate],
+) -> dict[str, list[ChunkCandidate]]:
+    """
+    Group candidates by their parent_id.
+
+    Args:
+        candidates: List of candidate chunks
+
+    Returns:
+        Dictionary mapping parent_id to list of child candidates
+    """
+    candidate_map: dict[str, list[ChunkCandidate]] = {}
+
+    for candidate in candidates:
+        if not candidate.parent_id:
+            continue
+
+        if candidate.parent_id not in candidate_map:
+            candidate_map[candidate.parent_id] = []
+        candidate_map[candidate.parent_id].append(candidate)
+
+    return candidate_map
+
+
+def _fetch_sibling_chunks(tenant_collection, parent_id: str) -> list[ChunkCandidate]:
+    """
+    Fetch all sibling chunks for a given parent_id.
+
+    Args:
+        tenant_collection: Weaviate tenant collection
+        parent_id: Parent chunk ID
+
+    Returns:
+        List of sibling ChunkCandidate objects
+    """
+    sibling_filter = weaviate.classes.query.Filter.by_property('parent_id').equal(
+        parent_id
+    )
+
+    sibling_response = tenant_collection.query.fetch_objects(
+        filters=sibling_filter,
+        limit=100,
+    )
+
+    return [_convert_to_chunk_candidate(obj) for obj in sibling_response.objects]
+
+
+def _fetch_parent_chunk(
+    tenant_collection, parent_id: str
+) -> tuple[str, str | None] | None:
+    """
+    Fetch parent chunk content and section header.
+
+    Args:
+        tenant_collection: Weaviate tenant collection
+        parent_id: Parent chunk ID
+
+    Returns:
+        Tuple of (parent_content, section_header) or None if not found
+    """
+    parent_filter = weaviate.classes.query.Filter.by_property('chunk_id').equal(
+        parent_id
+    )
+
+    parent_response = tenant_collection.query.fetch_objects(
+        filters=parent_filter,
+        limit=1,
+    )
+
+    if not parent_response.objects:
+        return None
+
+    parent_obj = parent_response.objects[0]
+    parent_content = parent_obj.properties.get('content', '')
+    section_header = parent_obj.properties.get('section_header')
+
+    return parent_content, section_header
+
+
+async def _expand_to_parent_context(
+    candidates: list[ChunkCandidate],
+    sharepoint_site_ids: list[str],
+) -> list[ParentContext]:
+    """
+    Step 6: Expand to parent context (small-to-big retrieval).
+
+    For each selected chunk, fetches its parent and sibling chunks.
+    Deduplicates parents (multiple chunks may share same parent).
+
+    Args:
+        candidates: List of re-ranked candidate chunks
+        sharepoint_site_ids: List of tenant IDs
+
+    Returns:
+        List of ParentContext objects with expanded context
+
+    Raises:
+        ValueError: If Weaviate URL is not configured
+    """
+    logger.info('expanding_to_parent_context', num_candidates=len(candidates))
+
+    # Connect to Weaviate
+    client = _create_weaviate_client()
+    parent_contexts: dict[str, ParentContext] = {}
+
+    try:
+        collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
+
+        # Group candidates by parent_id
+        candidate_map = _group_candidates_by_parent(candidates)
+
+        # For each tenant, fetch parent and sibling chunks
+        for site_id in sharepoint_site_ids:
+            tenant_collection = collection.with_tenant(site_id)
+
+            for parent_id, child_candidates in candidate_map.items():
+                if parent_id in parent_contexts:
+                    # Already fetched this parent
+                    continue
+
+                try:
+                    # Fetch parent chunk (Level 1)
+                    parent_result = _fetch_parent_chunk(tenant_collection, parent_id)
+
+                    if not parent_result:
+                        continue
+
+                    parent_content, section_header = parent_result
+
+                    # Fetch all sibling chunks (same parent_id)
+                    sibling_candidates = _fetch_sibling_chunks(
+                        tenant_collection, parent_id
+                    )
+
+                    # Create parent context
+                    if child_candidates:
+                        parent_contexts[parent_id] = ParentContext(
+                            parent_id=parent_id,
+                            parent_content=parent_content,
+                            section_header=section_header,
+                            child_chunks=sibling_candidates,
+                            doc_type=child_candidates[0].doc_type,
+                            tax_year=child_candidates[0].tax_year,
+                        )
+
+                except Exception as e:
+                    logger.warning(
+                        'parent_expansion_error',
+                        parent_id=parent_id,
+                        error=str(e),
+                    )
+                    continue
+
+    finally:
+        client.close()
+
+    logger.info(
+        'parent_context_expansion_complete',
+        num_parent_contexts=len(parent_contexts),
+    )
+
+    return list(parent_contexts.values())
+
+
+def _count_tokens(text: str) -> int:
+    """Count tokens in text using tiktoken."""
+    encoding = tiktoken.get_encoding('cl100k_base')
+    return len(encoding.encode(text))
+
+
+async def _assemble_context_window(
+    parent_contexts: list[ParentContext],
+    max_tokens: int = MAX_CONTEXT_TOKENS,
+) -> str:
+    """
+    Step 7: Assemble context window with token tracking.
+
+    Orders chunks by document, section, and page number.
+    Formats each chunk with source metadata.
+    Truncates least relevant chunks if context exceeds limit.
+
+    Args:
+        parent_contexts: List of parent contexts with expanded chunks
+        max_tokens: Maximum tokens for context window
+
+    Returns:
+        Formatted context string with source metadata
+    """
+    logger.info(
+        'assembling_context_window',
+        num_parent_contexts=len(parent_contexts),
+        max_tokens=max_tokens,
+    )
+
+    context_parts = []
+    total_tokens = 0
+
+    # Sort parent contexts by tax_year (desc), then doc_type
+    sorted_contexts = sorted(
+        parent_contexts,
+        key=lambda pc: (pc.tax_year, pc.doc_type),
+        reverse=True,
+    )
+
+    for parent_context in sorted_contexts:
+        # Sort child chunks by page number
+        sorted_chunks = sorted(
+            parent_context.child_chunks,
+            key=lambda c: c.page_number if c.page_number else 0,
+        )
+
+        for chunk in sorted_chunks:
+            # Format chunk with metadata
+            source_info = f'[Source: {chunk.doc_type}, Tax Year: {chunk.tax_year}'
+            if chunk.page_number:
+                source_info += f', Page: {chunk.page_number}'
+            if chunk.section_header:
+                source_info += f', Section: {chunk.section_header}'
+            source_info += f', ID: {chunk.chunk_id}]'
+
+            chunk_text = f'{source_info}\n{chunk.content}\n'
+
+            # Check token count
+            chunk_tokens = _count_tokens(chunk_text)
+
+            if total_tokens + chunk_tokens > max_tokens:
+                logger.info(
+                    'context_window_limit_reached',
+                    total_tokens=total_tokens,
+                    max_tokens=max_tokens,
+                )
+                break
+
+            context_parts.append(chunk_text)
+            total_tokens += chunk_tokens
+
+        # Break outer loop if we've hit the limit
+        if total_tokens >= max_tokens:
+            break
+
+    context = '\n---\n'.join(context_parts)
+
+    logger.info(
+        'context_window_assembled',
+        total_tokens=total_tokens,
+        num_chunks_included=len(context_parts),
+    )
+
+    return context
+
+
+async def _generate_llm_response(
+    query: str,
+    context: str,
+) -> str:
+    """
+    Steps 8-9: Construct LLM prompt and generate response.
+
+    Constructs a prompt with system instructions, context, and user query.
+    Generates response using OpenAI GPT-4.
+
+    Args:
+        query: User query text
+        context: Assembled context window with source metadata
+
+    Returns:
+        LLM-generated response text
+
+    Raises:
+        ValueError: If OPENAI_API_KEY is not configured
+    """
+    if not settings.OPENAI_API_KEY:
+        msg = 'OPENAI_API_KEY not configured'
+        raise ValueError(msg)
+
+    logger.info('generating_llm_response', query=query[:100])
+
+    # Construct system prompt
+    system_prompt = """You are a helpful tax and financial document assistant. Your role is to:
+
+1. Answer questions based ONLY on the provided context from tax documents
+2. Always cite your sources using the [ID: chunk_id] format from the context
+3. If information is not found in the context, clearly state "I don't have that information in the provided documents"
+4. Be precise and factual - avoid speculation or information not in the context
+5. When referencing dollar amounts, dates, or form numbers, cite the specific source
+
+Format your citations like this: "According to [ID: abc-123], the amount was $5,000."
+"""
+
+    # Construct user prompt
+    user_prompt = f"""Context from tax documents:
+
+{context}
+
+---
+
+User Question: {query}
+
+Please answer the question based on the context provided above. Remember to cite your sources using the [ID: chunk_id] format."""
+
+    # Generate response with OpenAI
+    client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY)
+
+    response = await client.chat.completions.create(
+        model='gpt-4o',  # 128k context window (upgraded from gpt-4's 8k)
+        messages=[
+            {'role': 'system', 'content': system_prompt},
+            {'role': 'user', 'content': user_prompt},
+        ],
+        temperature=TEMPERATURE,
+        max_tokens=1000,
+    )
+
+    llm_response = response.choices[0].message.content or ''
+
+    logger.info(
+        'llm_response_generated',
+        response_length=len(llm_response),
+    )
+
+    return llm_response
+
+
+async def _parse_and_format_response(
+    llm_response: str,
+    parent_contexts: list[ParentContext],
+) -> dict[str, Any]:
+    """
+    Step 10: Parse and format response with source citations.
+
+    Extracts citation IDs from LLM output and maps them back to document metadata.
+
+    Args:
+        llm_response: Raw LLM response text
+        parent_contexts: Parent contexts for mapping chunk IDs to metadata
+
+    Returns:
+        Formatted response dictionary with answer and sources
+    """
+    logger.info('parsing_and_formatting_response')
+
+    # Extract citation IDs using regex
+    citation_pattern = r'\[ID:\s*([^\]]+)\]'
+    citation_ids = re.findall(citation_pattern, llm_response)
+
+    # Build a map of chunk_id to metadata
+    chunk_metadata_map = {}
+    for parent_context in parent_contexts:
+        for chunk in parent_context.child_chunks:
+            chunk_metadata_map[chunk.chunk_id] = {
+                'doc_type': chunk.doc_type,
+                'tax_year': chunk.tax_year,
+                'page_number': chunk.page_number,
+                'section_header': chunk.section_header,
+            }
+
+    # Map citation IDs to metadata
+    sources = []
+    seen_sources = set()
+
+    for cid in citation_ids:
+        chunk_id = cid.strip()
+        if chunk_id in chunk_metadata_map and chunk_id not in seen_sources:
+            metadata = chunk_metadata_map[chunk_id]
+            source_entry = {
+                'chunk_id': chunk_id,
+                'doc_type': metadata['doc_type'],
+                'tax_year': metadata['tax_year'],
+                'page_number': metadata['page_number'],
+                'section_header': metadata['section_header'],
+            }
+            sources.append(source_entry)
+            seen_sources.add(chunk_id)
+
+    logger.info(
+        'response_formatted',
+        num_citations=len(citation_ids),
+        num_unique_sources=len(sources),
+    )
+
+    return {
+        'answer': llm_response,
+        'sources': sources,
+        'num_citations': len(citation_ids),
+    }
+
+
+async def _send_response_to_core_api(
+    chat_id: str,
+    response: str,
+) -> None:
+    """
+    Step 11: Send the AI-generated response to the core API.
+
+    Sends a PATCH request to update the chat with the AI response.
+
+    Args:
+        chat_id: Unique chat identifier
+        response: AI-generated response text
+
+    Raises:
+        ValueError: If CORE_API_BASE_URL is not configured
+        Exception: If the request fails
+    """
+    if not settings.CORE_API_BASE_URL:
+        logger.warning('core_api_base_url_not_configured', chat_id=chat_id)
+        return
+
+    logger.info('sending_response_to_core_api', chat_id=chat_id)
+
+    core_api_client = CoreAPIClient()
+
+    endpoint = f'api/v1/chats/{chat_id}/response'
+    payload = {
+        'response': response,
+    }
+
+    await core_api_client.make_request(
+        endpoint=endpoint,
+        method='PATCH',
+        data=payload,
+    )
+
+    logger.info(
+        'response_sent_to_core_api',
+        chat_id=chat_id,
+    )
+
+
+async def process_chat(
+    chat_id: str,
+    user_id: str,
+    message: str,
+    sharepoint_site_ids: list[str],
+    created_at: str,
+) -> dict[str, Any]:
+    """
+    Process a chat message asynchronously using RAG pipeline.
+
+    Implements a complete retrieval-augmented generation (RAG) pipeline:
+    1. Query analysis and parameter detection
+    2. Query embedding with caching
+    3. Hybrid search (vector + BM25)
+    4. Re-ranking with cross-encoder
+    5. Parent context expansion (small-to-big retrieval)
+    6. Context window assembly with token tracking
+    7. LLM prompt construction
+    8. Response generation
+    9. Citation parsing and formatting
+    10. Send response to core API
+
+    Args:
+        chat_id: Unique chat identifier
+        user_id: User identifier
+        message: Chat message content (user query)
+        sharepoint_site_ids: List of SharePoint site IDs to search
+        created_at: Message creation timestamp (ISO format)
+
+    Returns:
+        Chat processing result dictionary with answer and sources
+    """
+    logger.info(
+        'processing_chat',
+        chat_id=chat_id,
+        user_id=user_id,
+        message=message,
+        sharepoint_site_ids=sharepoint_site_ids,
+        created_at=created_at,
+    )
+
+    try:
+        # Step 1: Validate inputs
+        if not sharepoint_site_ids:
+            logger.warning('no_sharepoint_sites_provided', chat_id=chat_id)
+            return {
+                'success': False,
+                'chat_id': chat_id,
+                'user_id': user_id,
+                'error': 'No SharePoint sites provided for search',
+                'answer': 'I need at least one SharePoint site to search documents.',
+                'sources': [],
+            }
+
+        # Step 2: Analyze query to determine search parameters
+        search_params = _analyze_query(message)
+
+        # Step 3: Generate query embedding (with Redis cache)
+        query_embedding = await _get_query_embedding(message)
+
+        # Step 4: Execute hybrid search on Weaviate
+        candidates = await _hybrid_search(
+            query_embedding=query_embedding,
+            search_params=search_params,
+            sharepoint_site_ids=sharepoint_site_ids,
+            query_text=message,
+            top_k=50,  # Over-fetch for re-ranking
+        )
+
+        # Check if we found any candidates
+        if not candidates:
+            logger.warning('no_candidates_found', chat_id=chat_id)
+            return {
+                'success': True,
+                'chat_id': chat_id,
+                'user_id': user_id,
+                'answer': "I couldn't find any relevant information in your documents to answer this question.",
+                'sources': [],
+                'metadata': {
+                    'num_candidates': 0,
+                    'num_reranked': 0,
+                    'num_sources': 0,
+                },
+            }
+
+        # Step 5: Re-rank candidates with cross-encoder
+        reranked_candidates = await _rerank_candidates(
+            query=message,
+            candidates=candidates,
+            top_k=10,  # Select top 10 after re-ranking
+        )
+
+        # Step 6: Expand to parent context (small-to-big retrieval)
+        parent_contexts = await _expand_to_parent_context(
+            candidates=reranked_candidates,
+            sharepoint_site_ids=sharepoint_site_ids,
+        )
+
+        # Check if we have any parent contexts
+        if not parent_contexts:
+            logger.warning('no_parent_contexts_found', chat_id=chat_id)
+            return {
+                'success': True,
+                'chat_id': chat_id,
+                'user_id': user_id,
+                'answer': "I found some relevant chunks but couldn't retrieve their full context. Please try rephrasing your question.",
+                'sources': [],
+                'metadata': {
+                    'num_candidates': len(candidates),
+                    'num_reranked': len(reranked_candidates),
+                    'num_sources': 0,
+                },
+            }
+
+        # Step 7: Assemble context window with token tracking
+        context = await _assemble_context_window(
+            parent_contexts=parent_contexts,
+            max_tokens=MAX_CONTEXT_TOKENS,
+        )
+
+        # Step 8-9: Generate LLM response
+        llm_response = await _generate_llm_response(
+            query=message,
+            context=context,
+        )
+
+        # Step 10: Parse and format response with citations
+        formatted_response = await _parse_and_format_response(
+            llm_response=llm_response,
+            parent_contexts=parent_contexts,
+        )
+
+        # Step 11: Send response to core API
+        try:
+            await _send_response_to_core_api(
+                chat_id=chat_id,
+                response=formatted_response['answer'],
+            )
+        except Exception as e:
+            # Log error but don't fail the entire process
+            logger.exception(
+                'failed_to_send_response_to_core_api',
+                chat_id=chat_id,
+                error=str(e),
+            )
+
+        logger.info(
+            'chat_processed_successfully',
+            chat_id=chat_id,
+            user_id=user_id,
+            num_candidates=len(candidates),
+            num_reranked=len(reranked_candidates),
+            num_parent_contexts=len(parent_contexts),
+            num_sources=len(formatted_response['sources']),
+        )
+
+        return {
+            'success': True,
+            'chat_id': chat_id,
+            'user_id': user_id,
+            'message': message,
+            'answer': formatted_response['answer'],
+            'sources': formatted_response['sources'],
+            'metadata': {
+                'num_candidates': len(candidates),
+                'num_reranked': len(reranked_candidates),
+                'num_parent_contexts': len(parent_contexts),
+                'num_sources': len(formatted_response['sources']),
+                'num_citations': formatted_response['num_citations'],
+                'search_params': {
+                    'alpha': search_params.alpha,
+                    'filters': search_params.filters,
+                    'has_specific_identifiers': search_params.has_specific_identifiers,
+                },
+            },
+            'created_at': created_at,
+        }
+
+    except Exception as e:
+        logger.exception(
+            'chat_processing_failed',
+            chat_id=chat_id,
+            user_id=user_id,
+            error=str(e),
+        )
+
+        return {
+            'success': False,
+            'chat_id': chat_id,
+            'user_id': user_id,
+            'error': str(e),
+            'answer': 'An error occurred while processing your question. Please try again.',
+            'sources': [],
+        }
