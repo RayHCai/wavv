@@ -16,6 +16,7 @@ interface EnvConfig {
     AWS_S3_BUCKET_NAME: string;
     AWS_SQS_QUEUE_URL: string;
     AWS_SQS_WORKER_QUEUE_URL: string;
+    AWS_SQS_CHAT_MESSAGE_QUEUE_URL: string;
     SERVICE_SECRET: string;
     CLERK_SECRET_KEY: string;
     ENCRYPTION_KEY: string;
@@ -33,6 +34,7 @@ function parseEnv(): EnvConfig {
         'AWS_S3_BUCKET_NAME',
         'AWS_SQS_QUEUE_URL',
         'AWS_SQS_WORKER_QUEUE_URL',
+        'AWS_SQS_CHAT_MESSAGE_QUEUE_URL',
         'SERVICE_SECRET',
         'CLERK_SECRET_KEY',
         'ENCRYPTION_KEY',
@@ -80,6 +82,8 @@ function parseEnv(): EnvConfig {
         AWS_S3_BUCKET_NAME: process.env.AWS_S3_BUCKET_NAME!,
         AWS_SQS_QUEUE_URL: process.env.AWS_SQS_QUEUE_URL!,
         AWS_SQS_WORKER_QUEUE_URL: process.env.AWS_SQS_WORKER_QUEUE_URL!,
+        AWS_SQS_CHAT_MESSAGE_QUEUE_URL:
+            process.env.AWS_SQS_CHAT_MESSAGE_QUEUE_URL!,
         SERVICE_SECRET: process.env.SERVICE_SECRET!,
         CLERK_SECRET_KEY: process.env.CLERK_SECRET_KEY!,
         ENCRYPTION_KEY: process.env.ENCRYPTION_KEY!,
@@ -116,6 +120,7 @@ export const config = {
         sqs: {
             queueUrl: env.AWS_SQS_QUEUE_URL,
             workerQueueUrl: env.AWS_SQS_WORKER_QUEUE_URL,
+            chatMessageQueueUrl: env.AWS_SQS_CHAT_MESSAGE_QUEUE_URL,
         },
     },
     auth: {
