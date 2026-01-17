@@ -423,7 +423,7 @@ export class WorkspaceService {
                         : Math.round((completedTasks / totalTasks) * 100);
 
                 // Return workspace with progress, omitting the heavy projects/tasks data
-                const { projects, ...workspaceData } = ws;
+                const { projects: _projects, ...workspaceData } = ws;
                 return {
                     ...workspaceData,
                     progress,

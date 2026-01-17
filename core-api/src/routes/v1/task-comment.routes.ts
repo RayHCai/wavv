@@ -16,22 +16,8 @@ router.post(
     requireUserAuth,
     asyncHandler(TaskCommentController.createComment),
 );
-router.get(
-    '/:projectId/tasks/:taskId/comments/:id',
-    requireUserAuth,
-    asyncHandler(TaskCommentController.getComment),
-);
-router.patch(
-    '/:projectId/tasks/:taskId/comments/:id',
-    requireUserAuth,
-    asyncHandler(TaskCommentController.updateComment),
-);
-router.delete(
-    '/:projectId/tasks/:taskId/comments/:id',
-    requireUserAuth,
-    asyncHandler(TaskCommentController.deleteComment),
-);
 
+// Specific routes MUST come before general /:id routes
 // Resolved status operations
 router.patch(
     '/:projectId/tasks/:taskId/comments/:id/resolved',
@@ -49,6 +35,23 @@ router.delete(
     '/:projectId/tasks/:taskId/comments/:id/files/:documentId',
     requireUserAuth,
     asyncHandler(TaskCommentController.unlinkFile),
+);
+
+// General /:id routes come last
+router.get(
+    '/:projectId/tasks/:taskId/comments/:id',
+    requireUserAuth,
+    asyncHandler(TaskCommentController.getComment),
+);
+router.patch(
+    '/:projectId/tasks/:taskId/comments/:id',
+    requireUserAuth,
+    asyncHandler(TaskCommentController.updateComment),
+);
+router.delete(
+    '/:projectId/tasks/:taskId/comments/:id',
+    requireUserAuth,
+    asyncHandler(TaskCommentController.deleteComment),
 );
 
 export default router;

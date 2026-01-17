@@ -16,20 +16,20 @@ router.post(
     requireUserAuth,
     asyncHandler(TaskController.createTask),
 );
-router.get(
-    '/:projectId/tasks/:id',
-    requireUserAuth,
-    asyncHandler(TaskController.getTask),
-);
+
+// Specific routes MUST come before general /:id routes
+// Status operations
 router.patch(
-    '/:projectId/tasks/:id',
+    '/:projectId/tasks/:id/status',
     requireUserAuth,
-    asyncHandler(TaskController.updateTask),
+    asyncHandler(TaskController.changeStatus),
 );
-router.delete(
-    '/:projectId/tasks/:id',
-    requireAdminUserAuth,
-    asyncHandler(TaskController.deleteTask),
+
+// Due date operations
+router.patch(
+    '/:projectId/tasks/:id/due-date',
+    requireUserAuth,
+    asyncHandler(TaskController.changeDueDate),
 );
 
 // Category operations
@@ -49,20 +49,6 @@ router.delete(
     '/:projectId/tasks/:id/files/:documentId',
     requireUserAuth,
     asyncHandler(TaskController.removeFile),
-);
-
-// Due date operations
-router.patch(
-    '/:projectId/tasks/:id/due-date',
-    requireUserAuth,
-    asyncHandler(TaskController.changeDueDate),
-);
-
-// Status operations
-router.patch(
-    '/:projectId/tasks/:id/status',
-    requireUserAuth,
-    asyncHandler(TaskController.changeStatus),
 );
 
 // Preparer management
@@ -87,6 +73,23 @@ router.delete(
     '/:projectId/tasks/:id/reviewers/:userId',
     requireAdminUserAuth,
     asyncHandler(TaskController.removeReviewer),
+);
+
+// General /:id routes come last
+router.get(
+    '/:projectId/tasks/:id',
+    requireUserAuth,
+    asyncHandler(TaskController.getTask),
+);
+router.patch(
+    '/:projectId/tasks/:id',
+    requireUserAuth,
+    asyncHandler(TaskController.updateTask),
+);
+router.delete(
+    '/:projectId/tasks/:id',
+    requireAdminUserAuth,
+    asyncHandler(TaskController.deleteTask),
 );
 
 export default router;
