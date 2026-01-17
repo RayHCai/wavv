@@ -43,63 +43,66 @@ class WorkerCompletionHandler:
         """
         # Parse and validate message
         try:
-            completion_message = WorkerCompletionMessage(**message_body)
+            # Handle both camelCase (from API) and snake_case field names
+            message_data = message_body.get('data', message_body)
+            completion_message = WorkerCompletionMessage(**message_data)
         except Exception as e:
             logger.exception('invalid_worker_completion_message', error=str(e))
             msg = f'Invalid worker completion message: {e!s}'
             raise ValueError(msg) from e
 
-        task_id = completion_message.task_id
-        document_key = completion_message.document_key
-        status = completion_message.status
-        source = completion_message.source
+        document_id = completion_message.document_id
+        s3_key = completion_message.s3_key
+        ocr_s3_key = completion_message.ocr_s3_key
+        sharepoint_site_id = completion_message.sharepoint_site_id
 
         logger.info(
             'processing_worker_completion',
-            task_id=task_id,
-            document_key=document_key,
-            status=status,
-            source=source,
+            document_id=document_id,
+            s3_key=s3_key,
+            ocr_s3_key=ocr_s3_key,
+            sharepoint_site_id=sharepoint_site_id,
         )
 
-        # Only delete files that were successfully processed
-        # and originated from SharePoint (user uploads might be kept)
-        should_delete = status == 'success' and source == 'sharepoint'
+        # Only delete original files that came from SharePoint
+        # (indicated by presence of sharepoint_site_id)
+        # Keep the OCR processed file (ocr_s3_key)
+        should_delete = sharepoint_site_id is not None
 
         s3_deleted = False
         deletion_error = None
 
         if should_delete:
             try:
-                # Delete the file from S3
+                # Delete the original file from S3
                 s3_deleted = await self.s3_service.delete_file(
                     bucket=settings.S3_UPLOAD_BUCKET,
-                    key=document_key,
+                    key=s3_key,
                 )
 
                 # TODO: Send request to core API to inform that the file has been deleted
                 if s3_deleted:
                     logger.info(
                         'sharepoint_file_deleted_after_processing',
-                        task_id=task_id,
-                        document_key=document_key,
-                        chunks_created=completion_message.chunks_created,
-                        processing_duration=completion_message.processing_duration_seconds,
+                        document_id=document_id,
+                        s3_key=s3_key,
+                        ocr_s3_key=ocr_s3_key,
+                        sharepoint_site_id=sharepoint_site_id,
                     )
                 else:
                     deletion_error = 'Failed to delete file from S3'
                     logger.warning(
                         'sharepoint_file_deletion_failed',
-                        task_id=task_id,
-                        document_key=document_key,
+                        document_id=document_id,
+                        s3_key=s3_key,
                     )
 
             except Exception as e:
                 deletion_error = f'S3 deletion error: {e!s}'
                 logger.exception(
                     'sharepoint_file_deletion_error',
-                    task_id=task_id,
-                    document_key=document_key,
+                    document_id=document_id,
+                    s3_key=s3_key,
                     error=str(e),
                 )
                 # Don't fail the message processing if deletion fails
@@ -108,24 +111,21 @@ class WorkerCompletionHandler:
         else:
             logger.info(
                 'skipping_file_deletion',
-                task_id=task_id,
-                document_key=document_key,
-                status=status,
-                source=source,
-                reason=f'Status: {status}, Source: {source} (only deleting successful SharePoint files)',
+                document_id=document_id,
+                s3_key=s3_key,
+                sharepoint_site_id=sharepoint_site_id,
+                reason='Not from SharePoint (only deleting original SharePoint files)',
             )
 
         return ProcessingResult(
             success=True,
             message_type='worker_completion',
             details={
-                'task_id': task_id,
-                'document_key': document_key,
-                'status': status,
-                'source': source,
+                'document_id': document_id,
+                's3_key': s3_key,
+                'ocr_s3_key': ocr_s3_key,
+                'sharepoint_site_id': sharepoint_site_id,
                 's3_deleted': s3_deleted,
                 'deletion_error': deletion_error,
-                'chunks_created': completion_message.chunks_created,
-                'processing_duration_seconds': completion_message.processing_duration_seconds,
             },
         )
