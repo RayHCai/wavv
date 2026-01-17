@@ -13,6 +13,10 @@ export interface UpdateChatStatusParams {
     status: ChatStatus;
 }
 
+export interface UpdateChatResponseParams {
+    response: string;
+}
+
 export class ChatService {
     /**
      * Create a new chat (default status is SENT)
@@ -202,6 +206,58 @@ export class ChatService {
         }
         catch (error) {
             logger.error('Error updating chat status', {
+                error,
+                chatId,
+                params,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Update a chat's response
+     */
+    static async updateChatResponse(
+        chatId: string,
+        params: UpdateChatResponseParams,
+    ) {
+        try {
+            const chat = await prisma.chat.update({
+                where: { id: chatId },
+                data: {
+                    response: params.response,
+                },
+                include: {
+                    sentByUser: {
+                        select: {
+                            id: true,
+                            email: true,
+                            firstName: true,
+                            lastName: true,
+                        },
+                    },
+                    linkedDocuments: {
+                        select: {
+                            id: true,
+                            filename: true,
+                            originalName: true,
+                            filesize: true,
+                            mimeType: true,
+                            status: true,
+                            sharepointSiteId: true,
+                        },
+                    },
+                },
+            });
+
+            logger.info('Updated chat response', {
+                chatId,
+            });
+
+            return chat;
+        }
+        catch (error) {
+            logger.error('Error updating chat response', {
                 error,
                 chatId,
                 params,

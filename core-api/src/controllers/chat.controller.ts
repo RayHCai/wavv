@@ -286,6 +286,74 @@ export class ChatController {
     }
 
     /**
+     * Update a chat's response (service authentication required)
+     * PATCH /api/v1/chats/:id/response
+     */
+    static async updateChatResponse(req: ServiceAuthRequest, res: Response) {
+        if (!req.isServiceAuth) {
+            return ResponseUtil.error(
+                res,
+                'Service authentication required',
+                401,
+                'UNAUTHORIZED',
+            );
+        }
+
+        const { id } = req.params;
+        const { response } = req.body;
+
+        if (response === undefined || response === null) {
+            return ResponseUtil.error(
+                res,
+                'Response is required',
+                400,
+                'VALIDATION_ERROR',
+            );
+        }
+
+        if (typeof response !== 'string') {
+            return ResponseUtil.error(
+                res,
+                'Response must be a string',
+                400,
+                'VALIDATION_ERROR',
+            );
+        }
+
+        try {
+            const chat = await ChatService.getChatById(id);
+            if (!chat) {
+                return ResponseUtil.error(
+                    res,
+                    'Chat not found',
+                    404,
+                    'NOT_FOUND',
+                );
+            }
+
+            const updatedChat = await ChatService.updateChatResponse(id, {
+                response,
+            });
+
+            return ResponseUtil.success(res, updatedChat);
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            logger.error('Failed to update chat response', {
+                error: errorMessage,
+                chatId: id,
+            });
+            return ResponseUtil.error(
+                res,
+                `Failed to update chat response: ${errorMessage}`,
+                500,
+                'INTERNAL_SERVER_ERROR',
+            );
+        }
+    }
+
+    /**
      * Delete a chat (only the owner can delete it)
      * DELETE /api/v1/chats/:id
      */
