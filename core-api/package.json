@@ -9,8 +9,8 @@
         "start": "node -r tsconfig-paths/register dist/index.js",
         "lint": "eslint . --ext .ts",
         "format": "prettier --write .",
-        "prisma:generate": "prisma generate",
-        "prisma:migrate": "prisma migrate dev",
+        "prisma:generate": "prisma generate --schema=prisma/schemas",
+        "prisma:migrate": "prisma migrate dev --schema=prisma/schemas",
         "prepare": "husky"
     },
     "dependencies": {

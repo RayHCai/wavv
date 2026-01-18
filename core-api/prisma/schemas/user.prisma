@@ -1,0 +1,48 @@
+model User {
+    id        String  @id @default(cuid())
+    clerkId   String  @unique // Clerk user ID
+    email     String  @unique
+    firstName String?
+    lastName  String?
+
+    hasCompletedOnboarding Boolean @default(false)
+
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
+
+    // Relations
+    documents               Document[]
+    selectedSharePointSites SelectedSharePointSite[]
+    ownedWorkspaces         Workspace[] @relation("WorkspaceOwners")
+    workspaceMemberships    Workspace[] @relation("WorkspaceMembers")
+    ownedProjects           Project[]   @relation("ProjectOwners")
+    projectMemberships      Project[]   @relation("ProjectMembers")
+    tasksAsPreparer         Task[]      @relation("TaskPreparers")
+    tasksAsReviewer         Task[]      @relation("TaskReviewers")
+    taskComments            TaskComment[]
+    commentReactions        TaskCommentReaction[]
+    resolvedComments        TaskComment[]         @relation("CommentResolvedBy")
+    chats                   Chat[]
+
+    @@map("users")
+}
+
+model SignUpRequest {
+    id           String              @id @default(cuid())
+    name         String
+    email        String
+    organization String
+    message      String?
+    status       SignUpRequestStatus @default(PENDING)
+
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
+
+    @@map("sign_up_requests")
+}
+
+enum SignUpRequestStatus {
+    PENDING
+    APPROVED
+    REJECTED
+}
