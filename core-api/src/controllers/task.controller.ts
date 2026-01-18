@@ -300,7 +300,7 @@ export class TaskController {
         }
 
         const { projectId, id } = req.params;
-        const { name, description } = req.body;
+        const { name, description, categoryId, dueAt } = req.body;
 
         try {
             const user = await UserService.findUserByClerkId(req.clerkUserId);
@@ -350,9 +350,37 @@ export class TaskController {
                 );
             }
 
+            // If categoryId is provided, verify it belongs to the project
+            if (categoryId) {
+                const category =
+                    await CategoryService.getCategoryById(categoryId);
+                if (!category) {
+                    return ResponseUtil.error(
+                        res,
+                        'Category not found',
+                        404,
+                        'NOT_FOUND',
+                    );
+                }
+                if (category.projectId !== projectId) {
+                    return ResponseUtil.error(
+                        res,
+                        'Category does not belong to this project',
+                        400,
+                        'VALIDATION_ERROR',
+                    );
+                }
+            }
+
             const task = await TaskService.updateTask(id, {
                 name,
                 description,
+                categoryId,
+                dueAt: dueAt
+                    ? new Date(dueAt)
+                    : dueAt === null
+                        ? null
+                        : undefined,
             });
 
             return ResponseUtil.success(res, task);

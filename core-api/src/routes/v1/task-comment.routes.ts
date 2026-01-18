@@ -37,6 +37,13 @@ router.delete(
     asyncHandler(TaskCommentController.unlinkFile),
 );
 
+// Reaction operations
+router.post(
+    '/:projectId/tasks/:taskId/comments/:id/reactions',
+    requireUserAuth,
+    asyncHandler(TaskCommentController.toggleReaction),
+);
+
 // General /:id routes come last
 router.get(
     '/:projectId/tasks/:taskId/comments/:id',

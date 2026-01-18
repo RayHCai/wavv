@@ -1,5 +1,5 @@
 import { prisma } from '../lib/prisma';
-import logger from '../utils/logger';
+import { logger } from '../utils/logger';
 
 export interface CreateTaskCommentParams {
     comment: string;
@@ -104,6 +104,24 @@ export class TaskCommentService {
                             lastName: true,
                         },
                     },
+                    resolvedBy: {
+                        select: {
+                            id: true,
+                            firstName: true,
+                            lastName: true,
+                        },
+                    },
+                    reactions: {
+                        include: {
+                            user: {
+                                select: {
+                                    id: true,
+                                    firstName: true,
+                                    lastName: true,
+                                },
+                            },
+                        },
+                    },
                     linkedFiles: {
                         select: {
                             id: true,
@@ -128,6 +146,24 @@ export class TaskCommentService {
                                     email: true,
                                     firstName: true,
                                     lastName: true,
+                                },
+                            },
+                            resolvedBy: {
+                                select: {
+                                    id: true,
+                                    firstName: true,
+                                    lastName: true,
+                                },
+                            },
+                            reactions: {
+                                include: {
+                                    user: {
+                                        select: {
+                                            id: true,
+                                            firstName: true,
+                                            lastName: true,
+                                        },
+                                    },
                                 },
                             },
                             linkedFiles: {
@@ -161,10 +197,10 @@ export class TaskCommentService {
      */
     static async getCommentsByTask(taskId: string) {
         try {
-            const comments = await prisma.taskComment.findMany({
+            // Fetch all comments for the task
+            const allComments = await prisma.taskComment.findMany({
                 where: {
                     parentTaskId: taskId,
-                    parentCommentId: null, // Only get parent comments
                 },
                 include: {
                     postedByUser: {
@@ -173,6 +209,24 @@ export class TaskCommentService {
                             email: true,
                             firstName: true,
                             lastName: true,
+                        },
+                    },
+                    resolvedBy: {
+                        select: {
+                            id: true,
+                            firstName: true,
+                            lastName: true,
+                        },
+                    },
+                    reactions: {
+                        include: {
+                            user: {
+                                select: {
+                                    id: true,
+                                    firstName: true,
+                                    lastName: true,
+                                },
+                            },
                         },
                     },
                     linkedFiles: {
@@ -185,38 +239,41 @@ export class TaskCommentService {
                             status: true,
                         },
                     },
-                    replies: {
-                        include: {
-                            postedByUser: {
-                                select: {
-                                    id: true,
-                                    email: true,
-                                    firstName: true,
-                                    lastName: true,
-                                },
-                            },
-                            linkedFiles: {
-                                select: {
-                                    id: true,
-                                    filename: true,
-                                    originalName: true,
-                                    filesize: true,
-                                    mimeType: true,
-                                    status: true,
-                                },
-                            },
-                        },
-                        orderBy: {
-                            postedAt: 'asc',
-                        },
-                    },
                 },
                 orderBy: {
-                    postedAt: 'desc',
+                    postedAt: 'asc', // Sort by oldest first to maintain thread order
                 },
             });
 
-            return comments;
+            // Build dictionary
+            const commentMap: Record<string, any> = {};
+            allComments.forEach((comment) => {
+                commentMap[comment.id] = { ...comment, replies: [] };
+            });
+
+            // Build tree
+            const rootComments: any[] = [];
+            allComments.forEach((comment) => {
+                if (comment.parentCommentId) {
+                    if (commentMap[comment.parentCommentId]) {
+                        commentMap[comment.parentCommentId].replies.push(
+                            commentMap[comment.id],
+                        );
+                    }
+                }
+                else {
+                    rootComments.push(commentMap[comment.id]);
+                }
+            });
+
+            // Sort root comments by newest first (default for UI)
+            rootComments.sort(
+                (a, b) =>
+                    new Date(b.postedAt).getTime() -
+                    new Date(a.postedAt).getTime(),
+            );
+
+            return rootComments;
         }
         catch (error) {
             logger.error('Error fetching task comments', { error, taskId });
@@ -325,12 +382,17 @@ export class TaskCommentService {
     /**
      * Set resolved status for a comment
      */
-    static async setResolvedStatus(commentId: string, resolved: boolean) {
+    static async setResolvedStatus(
+        commentId: string,
+        resolved: boolean,
+        userId: string,
+    ) {
         try {
             const comment = await prisma.taskComment.update({
                 where: { id: commentId },
                 data: {
                     resolved,
+                    resolvedById: resolved ? userId : null,
                 },
                 include: {
                     postedByUser: {
@@ -555,6 +617,59 @@ export class TaskCommentService {
                 error,
                 commentId,
                 documentId,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Toggle a reaction on a comment
+     */
+    static async toggleReaction(
+        commentId: string,
+        userId: string,
+        emoji: string,
+    ) {
+        try {
+            // Check if reaction exists
+            const existingReaction =
+                await prisma.taskCommentReaction.findUnique({
+                    where: {
+                        commentId_userId_emoji: {
+                            commentId,
+                            userId,
+                            emoji,
+                        },
+                    },
+                });
+
+            if (existingReaction) {
+                // Remove reaction
+                await prisma.taskCommentReaction.delete({
+                    where: { id: existingReaction.id },
+                });
+                logger.info('Removed reaction', { commentId, userId, emoji });
+                return { action: 'removed' };
+            }
+            else {
+                // Add reaction
+                await prisma.taskCommentReaction.create({
+                    data: {
+                        commentId,
+                        userId,
+                        emoji,
+                    },
+                });
+                logger.info('Added reaction', { commentId, userId, emoji });
+                return { action: 'added' };
+            }
+        }
+        catch (error) {
+            logger.error('Error toggling reaction', {
+                error,
+                commentId,
+                userId,
+                emoji,
             });
             throw error;
         }

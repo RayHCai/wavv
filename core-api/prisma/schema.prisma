@@ -29,6 +29,8 @@ model User {
     tasksAsPreparer         Task[]      @relation("TaskPreparers")
     tasksAsReviewer         Task[]      @relation("TaskReviewers")
     taskComments            TaskComment[]
+    commentReactions        TaskCommentReaction[]
+    resolvedComments        TaskComment[]         @relation("CommentResolvedBy")
     chats                   Chat[]
 
     @@map("users")
@@ -202,6 +204,7 @@ model Project {
     // Timestamps
     createdAt DateTime @default(now())
     updatedAt DateTime @updatedAt
+    dueDate   DateTime @default(now())
 
     @@index([workspaceId])
     @@map("projects")
@@ -212,6 +215,7 @@ model Category {
     name        String
     description String?
     color       String? // Hex color code for UI display
+    order       Int     @default(0)
 
     // Project relation
     projectId String
@@ -300,6 +304,11 @@ model TaskComment {
 
     // Resolved status
     resolved Boolean @default(false)
+    resolvedById String?
+    resolvedBy   User?   @relation("CommentResolvedBy", fields: [resolvedById], references: [id])
+
+    // Reactions
+    reactions TaskCommentReaction[]
 
     // Timestamps
     postedAt  DateTime @default(now())
@@ -311,6 +320,25 @@ model TaskComment {
     @@index([postedAt])
     @@index([resolved])
     @@map("task_comments")
+}
+
+model TaskCommentReaction {
+    id        String @id @default(cuid())
+    emoji     String // The emoji character
+    
+    // Relations
+    commentId String
+    comment   TaskComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+    
+    userId    String
+    user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+    createdAt DateTime @default(now())
+
+    @@unique([commentId, userId, emoji]) // User can react with same emoji only once per comment
+    @@index([commentId])
+    @@index([userId])
+    @@map("task_comment_reactions")
 }
 
 model Chat {

@@ -6,6 +6,7 @@ export interface CreateProjectParams {
     description?: string;
     workspaceId: string;
     ownerId: string; // User ID who is creating the project
+    dueDate: Date;
 }
 
 export interface UpdateProjectParams {
@@ -23,6 +24,7 @@ export class ProjectService {
                 data: {
                     name: params.name,
                     description: params.description,
+                    dueDate: params.dueDate,
                     workspace: {
                         connect: { id: params.workspaceId },
                     },

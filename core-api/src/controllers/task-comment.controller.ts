@@ -640,6 +640,7 @@ export class TaskCommentController {
             const updatedComment = await TaskCommentService.setResolvedStatus(
                 id,
                 resolved,
+                user.id,
             );
 
             return ResponseUtil.success(res, updatedComment);
@@ -847,6 +848,7 @@ export class TaskCommentController {
                 );
             }
 
+            // Only comment author or project owners can unlink files
             const isMember = await ProjectService.isUserMember(
                 projectId,
                 user.id,
@@ -856,10 +858,12 @@ export class TaskCommentController {
                 user.id,
             );
 
-            if (!isMember && !isOwner) {
+            const isAuthor = existingComment.postedBy === user.id;
+
+            if (!isAuthor && !isOwner) {
                 return ResponseUtil.error(
                     res,
-                    'Only project members and owners can unlink files from comments',
+                    'Only comment author or project owners can unlink files',
                     403,
                     'FORBIDDEN',
                 );
@@ -886,6 +890,88 @@ export class TaskCommentController {
             return ResponseUtil.error(
                 res,
                 `Failed to unlink file from comment: ${errorMessage}`,
+                500,
+                'INTERNAL_SERVER_ERROR',
+            );
+        }
+    }
+
+    /**
+     * Toggle a reaction on a comment
+     * POST /api/v1/projects/:projectId/tasks/:taskId/comments/:id/reactions
+     */
+    static async toggleReaction(req: ServiceAuthRequest, res: Response) {
+        if (!req.clerkUserId) {
+            return ResponseUtil.error(
+                res,
+                'User not authenticated',
+                401,
+                'UNAUTHORIZED',
+            );
+        }
+
+        const { projectId, taskId, id } = req.params;
+        const { emoji } = req.body;
+
+        if (!emoji) {
+            return ResponseUtil.error(
+                res,
+                'Emoji is required',
+                400,
+                'VALIDATION_ERROR',
+            );
+        }
+
+        try {
+            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            if (!user) {
+                return ResponseUtil.error(
+                    res,
+                    'User not found',
+                    404,
+                    'NOT_FOUND',
+                );
+            }
+
+            const existingComment = await TaskCommentService.getCommentById(id);
+            if (!existingComment) {
+                return ResponseUtil.error(
+                    res,
+                    'Comment not found',
+                    404,
+                    'NOT_FOUND',
+                );
+            }
+
+            // Verify project access
+            const isMember = await ProjectService.isUserMember(
+                projectId,
+                user.id,
+            );
+            const isOwner = await ProjectService.isUserOwner(
+                projectId,
+                user.id,
+            );
+
+            if (!isMember && !isOwner) {
+                return ResponseUtil.error(res, 'Forbidden', 403, 'FORBIDDEN');
+            }
+
+            const result = await TaskCommentService.toggleReaction(
+                id,
+                user.id,
+                emoji,
+            );
+
+            return ResponseUtil.success(res, result);
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            logger.error('Failed to toggle reaction', { error: errorMessage });
+            return ResponseUtil.error(
+                res,
+                'Failed to toggle reaction',
                 500,
                 'INTERNAL_SERVER_ERROR',
             );

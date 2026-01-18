@@ -1,5 +1,5 @@
 import { prisma } from '../lib/prisma';
-import logger from '../utils/logger';
+import { logger } from '../utils/logger';
 import { TaskStatus } from '@prisma/client';
 
 export interface CreateTaskParams {
@@ -14,6 +14,8 @@ export interface CreateTaskParams {
 export interface UpdateTaskParams {
     name?: string;
     description?: string;
+    categoryId?: string | null;
+    dueAt?: Date | null;
 }
 
 export class TaskService {
@@ -228,12 +230,27 @@ export class TaskService {
      */
     static async updateTask(taskId: string, params: UpdateTaskParams) {
         try {
+            const data: any = {
+                name: params.name,
+                description: params.description,
+            };
+
+            if (params.dueAt !== undefined) {
+                data.dueAt = params.dueAt;
+            }
+
+            if (params.categoryId !== undefined) {
+                if (params.categoryId) {
+                    data.category = { connect: { id: params.categoryId } };
+                }
+                else {
+                    data.category = { disconnect: true };
+                }
+            }
+
             const task = await prisma.task.update({
                 where: { id: taskId },
-                data: {
-                    name: params.name,
-                    description: params.description,
-                },
+                data,
                 include: {
                     project: {
                         select: {

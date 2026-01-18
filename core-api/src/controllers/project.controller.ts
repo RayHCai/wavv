@@ -23,12 +23,21 @@ export class ProjectController {
         }
 
         // Validate request body
-        const { name, description, workspaceId } = req.body;
+        const { name, description, workspaceId, dueDate } = req.body;
 
         if (!name) {
             return ResponseUtil.error(
                 res,
                 'Project name is required',
+                400,
+                'VALIDATION_ERROR',
+            );
+        }
+
+        if (!dueDate) {
+            return ResponseUtil.error(
+                res,
+                'Due Date is required',
                 400,
                 'VALIDATION_ERROR',
             );
@@ -60,6 +69,7 @@ export class ProjectController {
                 name,
                 description,
                 workspaceId,
+                dueDate: new Date(dueDate),
                 ownerId: user.id,
             });
 
