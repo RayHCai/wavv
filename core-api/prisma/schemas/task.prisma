@@ -1,0 +1,108 @@
+model Task {
+    id          String  @id @default(cuid())
+    name        String
+    description String?
+
+    // Project relation
+    projectId String
+    project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+    // Category relation (optional)
+    categoryId String?
+    category   Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+    // Preparers relation (many-to-many)
+    preparers User[] @relation("TaskPreparers")
+
+    // Reviewers relation (many-to-many)
+    reviewers User[] @relation("TaskReviewers")
+
+    // Linked files relation (many-to-many)
+    linkedFiles Document[] @relation("TaskLinkedFiles")
+
+    // Comments relation
+    comments TaskComment[]
+
+    // Status
+    status TaskStatus @default(PENDING)
+
+    // Timestamps
+    createdAt DateTime  @default(now())
+    updatedAt DateTime  @updatedAt
+    dueAt     DateTime?
+
+    @@index([projectId])
+    @@index([categoryId])
+    @@index([status])
+    @@index([dueAt])
+    @@map("tasks")
+}
+
+enum TaskStatus {
+    PENDING
+    IN_PROGRESS
+    IN_REVIEW
+    COMPLETED
+    ARCHIVED
+}
+
+model TaskComment {
+    id String @id @default(cuid())
+
+    // Parent task relation
+    parentTaskId String
+    parentTask   Task   @relation(fields: [parentTaskId], references: [id], onDelete: Cascade)
+
+    // Parent comment relation (for threaded comments)
+    parentCommentId String?
+    parentComment   TaskComment?  @relation("CommentReplies", fields: [parentCommentId], references: [id], onDelete: Cascade)
+    replies         TaskComment[] @relation("CommentReplies")
+
+    // Comment content
+    comment String
+
+    // Posted by relation
+    postedBy     String
+    postedByUser User   @relation(fields: [postedBy], references: [id], onDelete: Cascade)
+
+    // Linked files relation (many-to-many)
+    linkedFiles Document[] @relation("TaskCommentLinkedFiles")
+
+    // Resolved status
+    resolved Boolean @default(false)
+    resolvedById String?
+    resolvedBy   User?   @relation("CommentResolvedBy", fields: [resolvedById], references: [id])
+
+    // Reactions
+    reactions TaskCommentReaction[]
+
+    // Timestamps
+    postedAt  DateTime @default(now())
+    updatedAt DateTime @updatedAt
+
+    @@index([parentTaskId])
+    @@index([parentCommentId])
+    @@index([postedBy])
+    @@index([postedAt])
+    @@index([resolved])
+    @@map("task_comments")
+}
+
+model TaskCommentReaction {
+    id        String @id @default(cuid())
+    emoji     String // The emoji character
+
+    // Relations
+    commentId String
+    comment   TaskComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+
+    userId    String
+    user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+    createdAt DateTime @default(now())
+
+    @@unique([commentId, userId, emoji]) // User can react with same emoji only once per comment
+    @@index([commentId])
+    @@index([userId])
+    @@map("task_comment_reactions")
+}

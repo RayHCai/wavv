@@ -1,0 +1,34 @@
+model Chat {
+    id      String @id @default(cuid())
+    message String
+
+    // Sent by relation
+    sentBy     String
+    sentByUser User   @relation(fields: [sentBy], references: [id], onDelete: Cascade)
+
+    // Response from AI
+    response String?
+
+    // Linked documents relation (many-to-many)
+    linkedDocuments Document[] @relation("ChatLinkedDocuments")
+
+    // Status
+    status ChatStatus @default(DRAFT)
+
+    // Timestamps
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
+
+    @@index([sentBy])
+    @@index([status])
+    @@index([createdAt])
+    @@map("chats")
+}
+
+enum ChatStatus {
+    DRAFT
+    SENT
+    PROCESSING
+    FAILED
+    SUCCESS
+}

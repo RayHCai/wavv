@@ -1,0 +1,72 @@
+model Workspace {
+    id          String  @id @default(cuid())
+    name        String
+    description String?
+
+    // Owners relation (many-to-many)
+    owners User[] @relation("WorkspaceOwners")
+
+    // Members relation (many-to-many)
+    members User[] @relation("WorkspaceMembers")
+
+    // Relations
+    projects Project[]
+
+    // Timestamps
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
+
+    @@map("workspaces")
+}
+
+model Project {
+    id          String  @id @default(cuid())
+    name        String
+    description String?
+
+    // Workspace relation
+    workspaceId String
+    workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+    // Owners relation (many-to-many)
+    owners User[] @relation("ProjectOwners")
+
+    // Members relation (many-to-many)
+    members User[] @relation("ProjectMembers")
+
+    // Tasks relation
+    tasks Task[]
+
+    // Categories relation
+    categories Category[]
+
+    // Timestamps
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
+    dueDate   DateTime @default(now())
+
+    @@index([workspaceId])
+    @@map("projects")
+}
+
+model Category {
+    id          String  @id @default(cuid())
+    name        String
+    description String?
+    color       String? // Hex color code for UI display
+    order       Int     @default(0)
+
+    // Project relation
+    projectId String
+    project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+    // Tasks relation
+    tasks Task[]
+
+    // Timestamps
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
+
+    @@index([projectId])
+    @@map("categories")
+}

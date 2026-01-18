@@ -155,6 +155,7 @@ export class SQSService {
                 );
 
                 const command = new SendMessageBatchCommand({
+                    // TODO: This should accept a custom URL as well
                     QueueUrl: SQS_QUEUE_URL,
                     Entries: entries,
                 });
