@@ -12,6 +12,7 @@ export interface CreateProjectParams {
 export interface UpdateProjectParams {
     name?: string;
     description?: string;
+    workspaceId?: string;
 }
 
 export class ProjectService {
@@ -180,6 +181,7 @@ export class ProjectService {
                 data: {
                     name: params.name,
                     description: params.description,
+                    workspaceId: params.workspaceId,
                 },
                 include: {
                     workspace: {

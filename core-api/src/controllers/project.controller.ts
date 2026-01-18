@@ -236,7 +236,7 @@ export class ProjectController {
         }
 
         const { id } = req.params;
-        const { name, description } = req.body;
+        const { name, description, workspaceId } = req.body;
 
         try {
             // Get user database ID
@@ -276,6 +276,7 @@ export class ProjectController {
             const project = await ProjectService.updateProject(id, {
                 name,
                 description,
+                workspaceId,
             });
 
             return ResponseUtil.success(res, project);
