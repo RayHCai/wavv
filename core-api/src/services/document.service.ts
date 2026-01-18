@@ -11,7 +11,8 @@ export interface CreateDocumentParams {
     s3Key?: string;
     s3Bucket?: string;
     s3Region?: string;
-    uploadedBy: string;
+    uploadedBy?: string;
+    organizationId?: string;
     sharepointSiteId?: string;
     status?: DocumentStatus;
     documentType?: DocumentType;
@@ -124,18 +125,22 @@ export class DocumentService {
                     s3Bucket: params.s3Bucket,
                     s3Region: params.s3Region,
                     uploadedBy: params.uploadedBy,
+                    organizationId: params.organizationId,
                     sharepointSiteId: params.sharepointSiteId,
                     status: params.status,
                     documentType: params.documentType,
                     metadata: params.metadata,
                 },
                 include: {
-                    uploadedByUser: {
-                        select: {
-                            id: true,
-                            email: true,
-                        },
-                    },
+                    uploadedByUser: params.uploadedBy
+                        ? {
+                            select: {
+                                id: true,
+                                email: true,
+                            },
+                        }
+                        : false,
+                    organization: params.organizationId ? true : false,
                     sharepointSite: true,
                 },
             });
@@ -144,6 +149,7 @@ export class DocumentService {
                 documentId: document.id,
                 filename: document.filename,
                 uploadedBy: document.uploadedBy,
+                organizationId: document.organizationId,
                 sharepointSiteId: params.sharepointSiteId,
             });
 

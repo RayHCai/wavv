@@ -98,8 +98,8 @@ export async function authMiddleware(
 }
 
 /**
- * Middleware to require authentication (accepts both user and service tokens)
- * Use this when an endpoint should be accessible by any authenticated request
+ * Middleware to require user authentication only (rejects service tokens)
+ * Use this when an endpoint should only be accessible by authenticated users
  */
 export async function requireUserAuth(
     req: ServiceAuthRequest,
@@ -112,34 +112,19 @@ export async function requireUserAuth(
             return;
         }
 
-        // Accept both user and service authentication
-        if (!req.isServiceAuth && !req.user) {
-            next(new UnauthorizedError('Authentication required'));
+        // Reject service authentication
+        if (req.isServiceAuth) {
+            next(
+                new UnauthorizedError(
+                    'This endpoint requires user authentication',
+                ),
+            );
             return;
         }
 
-        next();
-    });
-}
-
-/**
- * Middleware to require admin user authentication (temporarily copies requireUserAuth logic)
- * TODO: Add actual admin role checking
- */
-export async function requireAdminUserAuth(
-    req: ServiceAuthRequest,
-    res: Response,
-    next: NextFunction,
-): Promise<void> {
-    await authMiddleware(req, res, (error) => {
-        if (error) {
-            next(error);
-            return;
-        }
-
-        // Accept both user and service authentication
-        if (!req.isServiceAuth && !req.user) {
-            next(new UnauthorizedError('Authentication required'));
+        // Require user authentication
+        if (!req.user) {
+            next(new UnauthorizedError('User authentication required'));
             return;
         }
 

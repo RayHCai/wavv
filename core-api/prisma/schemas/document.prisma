@@ -17,8 +17,13 @@ model Document {
 
     // Upload status and tracking
     status         DocumentStatus @default(PENDING)
-    uploadedBy     String
-    uploadedByUser User           @relation(fields: [uploadedBy], references: [id])
+
+    // Document can belong to an organization OR a user
+    organizationId String?
+    organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+    uploadedBy     String?
+    uploadedByUser User?           @relation(fields: [uploadedBy], references: [id])
 
     // Optional SharePoint site relation
     sharepointSiteId String?
@@ -53,6 +58,7 @@ model Document {
 
     @@index([deletedAt])
     @@index([uploadedBy])
+    @@index([organizationId])
     @@index([status])
     @@index([createdAt])
     @@index([sharepointSiteId])
@@ -76,20 +82,20 @@ enum DocumentType {
 
 model SelectedSharePointSite {
     id       String               @id @default(cuid())
-    userId   String
+    organizationId String
     siteId   String               @unique
     siteName String
     webUrl   String
     status   SharePointSiteStatus @default(PENDING)
 
-    user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-    documents Document[]
+    organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+    documents    Document[]
 
     createdAt DateTime @default(now())
     updatedAt DateTime @updatedAt
 
-    @@unique([userId, siteId])
-    @@index([userId])
+    @@unique([organizationId, siteId])
+    @@index([organizationId])
     @@index([status])
     @@map("selected_sharepoint_sites")
 }

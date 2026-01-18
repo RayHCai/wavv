@@ -1,7 +1,7 @@
 import { Router } from 'express';
 
 import { WorkspaceController } from '@/controllers/workspace.controller';
-import { requireUserAuth, requireAdminUserAuth } from '@/middleware';
+import { requireUserAuth } from '@/middleware';
 import { asyncHandler } from '@/utils/asyncHandler';
 
 const router = Router();
@@ -26,36 +26,36 @@ router.get(
 );
 router.patch(
     '/:id',
-    requireAdminUserAuth,
+    requireUserAuth,
     asyncHandler(WorkspaceController.updateWorkspace),
 );
 router.delete(
     '/:id',
-    requireAdminUserAuth,
+    requireUserAuth,
     asyncHandler(WorkspaceController.deleteWorkspace),
 );
 
 // Member management
 router.post(
     '/:id/members',
-    requireAdminUserAuth,
+    requireUserAuth,
     asyncHandler(WorkspaceController.addMember),
 );
 router.delete(
     '/:id/members/:userId',
-    requireAdminUserAuth,
+    requireUserAuth,
     asyncHandler(WorkspaceController.removeMember),
 );
 
 // Owner management
 router.post(
     '/:id/owners',
-    requireAdminUserAuth,
+    requireUserAuth,
     asyncHandler(WorkspaceController.addOwner),
 );
 router.delete(
     '/:id/owners/:userId',
-    requireAdminUserAuth,
+    requireUserAuth,
     asyncHandler(WorkspaceController.removeOwner),
 );
 

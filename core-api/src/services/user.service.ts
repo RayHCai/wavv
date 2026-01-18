@@ -123,23 +123,36 @@ export class UserService {
             const user = await prisma.user.findUniqueOrThrow({
                 where: { clerkId },
                 include: {
-                    selectedSharePointSites: true,
+                    organization: {
+                        include: {
+                            sharepointSites: true,
+                        },
+                    },
                 },
             });
 
-            if (
-                !user.selectedSharePointSites ||
-                user.selectedSharePointSites.length === 0
-            ) {
-                logger.warn('No SharePoint sites to ingest', {
+            if (!user.organization) {
+                logger.warn('User has no organization', {
                     userId: user.id,
                     clerkId,
                 });
                 return;
             }
 
+            if (
+                !user.organization.sharepointSites ||
+                user.organization.sharepointSites.length === 0
+            ) {
+                logger.warn('No SharePoint sites to ingest', {
+                    userId: user.id,
+                    organizationId: user.organization.id,
+                    clerkId,
+                });
+                return;
+            }
+
             // Prepare batch messages for all sites
-            const messages = user.selectedSharePointSites.map((site) => ({
+            const messages = user.organization.sharepointSites.map((site) => ({
                 messageType: 'ingest-begin',
                 data: {
                     siteId: site.siteId,
@@ -159,11 +172,9 @@ export class UserService {
                     (s) => s.message.data.siteId,
                 );
 
-                // TODO: I don't think that this works
-
                 await prisma.selectedSharePointSite.updateMany({
                     where: {
-                        userId: user.id,
+                        organizationId: user.organization.id,
                         siteId: {
                             in: successfulSiteIds,
                         },
@@ -177,6 +188,7 @@ export class UserService {
                     'Successfully sent messages and updated site status',
                     {
                         userId: user.id,
+                        organizationId: user.organization.id,
                         successfulCount: result.successful.length,
                         siteIds: successfulSiteIds,
                     },
@@ -191,6 +203,7 @@ export class UserService {
 
                 logger.error('Failed to send some SQS messages', {
                     userId: user.id,
+                    organizationId: user.organization.id,
                     failedCount: result.failed.length,
                     siteIds: failedSiteIds,
                     errors: result.failed.map((f) => ({
@@ -203,7 +216,7 @@ export class UserService {
                 // Optionally update failed sites to FAILED status
                 await prisma.selectedSharePointSite.updateMany({
                     where: {
-                        userId: user.id,
+                        organizationId: user.organization.id,
                         siteId: {
                             in: failedSiteIds,
                         },
@@ -216,7 +229,8 @@ export class UserService {
 
             logger.info('Data ingestion batch completed', {
                 userId: user.id,
-                totalSites: user.selectedSharePointSites.length,
+                organizationId: user.organization.id,
+                totalSites: user.organization.sharepointSites.length,
                 successful: result.successful.length,
                 failed: result.failed.length,
             });
@@ -247,11 +261,15 @@ export class UserService {
                 throw error;
             }
 
-            // Fetch user with selected sites
+            // Fetch user with organization and SharePoint sites
             const user = await prisma.user.findUnique({
                 where: { clerkId },
                 include: {
-                    selectedSharePointSites: true,
+                    organization: {
+                        include: {
+                            sharepointSites: true,
+                        },
+                    },
                 },
             });
 
@@ -271,9 +289,23 @@ export class UserService {
                 return user;
             }
 
+            if (!user.organization) {
+                const error = new Error('User has no organization');
+
+                logger.error(
+                    'Attempted to complete onboarding without organization',
+                    {
+                        userId: user.id,
+                        clerkId,
+                    },
+                );
+
+                throw error;
+            }
+
             if (
-                !user.selectedSharePointSites ||
-                user.selectedSharePointSites.length === 0
+                !user.organization.sharepointSites ||
+                user.organization.sharepointSites.length === 0
             ) {
                 const error = new Error('No SharePoint sites selected');
 
@@ -281,6 +313,7 @@ export class UserService {
                     'Attempted to complete onboarding without SharePoint sites',
                     {
                         userId: user.id,
+                        organizationId: user.organization.id,
                         clerkId,
                     },
                 );
@@ -296,12 +329,17 @@ export class UserService {
                     // hasCompletedOnboarding: true,
                 },
                 include: {
-                    selectedSharePointSites: true,
+                    organization: {
+                        include: {
+                            sharepointSites: true,
+                        },
+                    },
                 },
             });
 
             logger.info('Marked onboarding as complete', {
                 userId: updatedUser.id,
+                organizationId: updatedUser.organization?.id,
                 clerkId,
             });
 
@@ -319,24 +357,24 @@ export class UserService {
     }
 
     /**
-     * Save selected SharePoint sites for a user
+     * Save selected SharePoint sites for an organization
      */
     static async saveSelectedSites(
-        userId: string,
+        organizationId: string,
         sites: Array<{ id: string; name: string; webUrl: string }>,
     ): Promise<
         Array<{ id: string; siteId: string; siteName: string; webUrl: string }>
     > {
         try {
-            // Delete existing selected sites for this user
+            // Delete existing selected sites for this organization
             await prisma.selectedSharePointSite.deleteMany({
-                where: { userId },
+                where: { organizationId },
             });
 
             // Create new selected sites
             await prisma.selectedSharePointSite.createMany({
                 data: sites.map((site) => ({
-                    userId,
+                    organizationId,
                     siteId: site.id,
                     siteName: site.name,
                     webUrl: site.webUrl,
@@ -345,7 +383,7 @@ export class UserService {
 
             // Fetch and return the created sites
             const savedSites = await prisma.selectedSharePointSite.findMany({
-                where: { userId },
+                where: { organizationId },
                 select: {
                     id: true,
                     siteId: true,
@@ -355,7 +393,7 @@ export class UserService {
             });
 
             logger.info('Successfully saved selected SharePoint sites', {
-                userId,
+                organizationId,
                 sitesCount: savedSites.length,
             });
 
@@ -364,23 +402,23 @@ export class UserService {
         catch (error) {
             logger.error('Error saving selected SharePoint sites', {
                 error,
-                userId,
+                organizationId,
             });
             throw error;
         }
     }
 
     /**
-     * Get selected SharePoint sites for a user
+     * Get selected SharePoint sites for an organization
      */
     static async getSelectedSites(
-        userId: string,
+        organizationId: string,
     ): Promise<
         Array<{ id: string; siteId: string; siteName: string; webUrl: string }>
     > {
         try {
             const selectedSites = await prisma.selectedSharePointSite.findMany({
-                where: { userId },
+                where: { organizationId },
                 select: {
                     id: true,
                     siteId: true,
@@ -390,7 +428,7 @@ export class UserService {
             });
 
             logger.info('Successfully fetched selected SharePoint sites', {
-                userId,
+                organizationId,
                 sitesCount: selectedSites.length,
             });
 
@@ -399,7 +437,7 @@ export class UserService {
         catch (error) {
             logger.error('Error fetching selected SharePoint sites', {
                 error,
-                userId,
+                organizationId,
             });
             throw error;
         }
@@ -410,14 +448,14 @@ export class UserService {
      */
     static async updateSharePointSiteStatus(
         siteId: string,
-        userId: string,
+        organizationId: string,
         status: 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED',
     ) {
         try {
             const updatedSite = await prisma.selectedSharePointSite.updateMany({
                 where: {
                     siteId,
-                    userId,
+                    organizationId,
                 },
                 data: {
                     status,
@@ -425,12 +463,14 @@ export class UserService {
             });
 
             if (updatedSite.count === 0) {
-                throw new Error('SharePoint site not found for this user');
+                throw new Error(
+                    'SharePoint site not found for this organization',
+                );
             }
 
             logger.info('Updated SharePoint site status', {
                 siteId,
-                userId,
+                organizationId,
                 status,
             });
 
@@ -440,7 +480,7 @@ export class UserService {
             logger.error('Error updating SharePoint site status', {
                 error,
                 siteId,
-                userId,
+                organizationId,
                 status,
             });
             throw error;
@@ -452,7 +492,7 @@ export class UserService {
      */
     static async updateMultipleSharePointSiteStatus(
         siteIds: string[],
-        userId: string,
+        organizationId: string,
         status: 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED',
     ) {
         try {
@@ -462,7 +502,7 @@ export class UserService {
                         siteId: {
                             in: siteIds,
                         },
-                        userId,
+                        organizationId,
                     },
                     data: {
                         status,
@@ -471,7 +511,7 @@ export class UserService {
             );
 
             logger.info('Updated multiple SharePoint sites status', {
-                userId,
+                organizationId,
                 status,
                 sitesCount: updatedSites.count,
             });
@@ -481,7 +521,7 @@ export class UserService {
         catch (error) {
             logger.error('Error updating multiple SharePoint sites status', {
                 error,
-                userId,
+                organizationId,
                 status,
                 siteIdsCount: siteIds.length,
             });

@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { ProjectController } from '../../controllers/project.controller';
 import { CategoryController } from '../../controllers/category.controller';
-import { requireUserAuth, requireAdminUserAuth } from '../../middleware/auth';
+import { requireUserAuth } from '../../middleware/auth';
+import { requirePermission } from '../../middleware/permissions';
 import { asyncHandler } from '../../utils/asyncHandler';
 
 const router = Router();
@@ -16,42 +17,74 @@ router.get(
 // Project CRUD operations
 router.post(
     '/',
-    requireAdminUserAuth,
+    requireUserAuth,
     asyncHandler(ProjectController.createProject),
 );
-router.get('/:id', requireUserAuth, asyncHandler(ProjectController.getProject));
+router.get(
+    '/:id',
+    requireUserAuth,
+    requirePermission('PROJECT_VIEW', {
+        resourceIdParam: 'id',
+        resourceType: 'project',
+    }),
+    asyncHandler(ProjectController.getProject),
+);
 router.patch(
     '/:id',
-    requireAdminUserAuth,
+    requireUserAuth,
+    requirePermission('PROJECT_EDIT', {
+        resourceIdParam: 'id',
+        resourceType: 'project',
+    }),
     asyncHandler(ProjectController.updateProject),
 );
 router.delete(
     '/:id',
-    requireAdminUserAuth,
+    requireUserAuth,
+    requirePermission('PROJECT_DELETE', {
+        resourceIdParam: 'id',
+        resourceType: 'project',
+    }),
     asyncHandler(ProjectController.deleteProject),
 );
 
 // Owner management
 router.post(
     '/:id/owners',
-    requireAdminUserAuth,
+    requireUserAuth,
+    requirePermission('PROJECT_MANAGE_MEMBERS', {
+        resourceIdParam: 'id',
+        resourceType: 'project',
+    }),
     asyncHandler(ProjectController.addOwner),
 );
 router.delete(
     '/:id/owners/:userId',
-    requireAdminUserAuth,
+    requireUserAuth,
+    requirePermission('PROJECT_MANAGE_MEMBERS', {
+        resourceIdParam: 'id',
+        resourceType: 'project',
+    }),
     asyncHandler(ProjectController.removeOwner),
 );
 
 // Member management
 router.post(
     '/:id/members',
-    requireAdminUserAuth,
+    requireUserAuth,
+    requirePermission('PROJECT_MANAGE_MEMBERS', {
+        resourceIdParam: 'id',
+        resourceType: 'project',
+    }),
     asyncHandler(ProjectController.addMember),
 );
 router.delete(
     '/:id/members/:userId',
-    requireAdminUserAuth,
+    requireUserAuth,
+    requirePermission('PROJECT_MANAGE_MEMBERS', {
+        resourceIdParam: 'id',
+        resourceType: 'project',
+    }),
     asyncHandler(ProjectController.removeMember),
 );
 
@@ -59,21 +92,40 @@ router.delete(
 router.get(
     '/:projectId/categories',
     requireUserAuth,
+    requirePermission('PROJECT_VIEW', {
+        resourceIdParam: 'projectId',
+        resourceType: 'project',
+    }),
     asyncHandler(CategoryController.getCategoriesByProject),
 );
+
 router.post(
     '/:projectId/categories',
-    requireAdminUserAuth,
+    requireUserAuth,
+    requirePermission('PROJECT_EDIT', {
+        resourceIdParam: 'projectId',
+        resourceType: 'project',
+    }),
     asyncHandler(CategoryController.createCategory),
 );
+
 router.patch(
     '/:projectId/categories/:id',
-    requireAdminUserAuth,
+    requireUserAuth,
+    requirePermission('PROJECT_EDIT', {
+        resourceIdParam: 'projectId',
+        resourceType: 'project',
+    }),
     asyncHandler(CategoryController.updateCategory),
 );
+
 router.delete(
     '/:projectId/categories/:id',
-    requireAdminUserAuth,
+    requireUserAuth,
+    requirePermission('PROJECT_EDIT', {
+        resourceIdParam: 'projectId',
+        resourceType: 'project',
+    }),
     asyncHandler(CategoryController.deleteCategory),
 );
 

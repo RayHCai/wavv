@@ -11,6 +11,7 @@
         "format": "prettier --write .",
         "prisma:generate": "prisma generate --schema=prisma/schemas",
         "prisma:migrate": "prisma migrate dev --schema=prisma/schemas",
+        "prisma:seed": "ts-node -r tsconfig-paths/register prisma/seed.ts",
         "prepare": "husky"
     },
     "dependencies": {
@@ -53,5 +54,8 @@
         ],
         "*.js": "eslint --cache --fix",
         "*.{js,css,md}": "prettier --write"
+    },
+    "prisma": {
+        "seed": "ts-node -r tsconfig-paths/register prisma/seed.ts"
     }
 }

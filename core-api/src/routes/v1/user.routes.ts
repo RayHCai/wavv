@@ -6,7 +6,10 @@ import { asyncHandler } from '@/utils/asyncHandler';
 
 const router = Router();
 
-// All user routes require authentication
+// Create a new user (requires clerkId in body)
+router.post('/', asyncHandler(UserController.createUser));
+
+// All other user routes require authentication
 router.get('/me', requireUserAuth, asyncHandler(UserController.getMe));
 router.patch('/me', requireUserAuth, asyncHandler(UserController.updateMe));
 router.post(

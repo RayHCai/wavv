@@ -40,6 +40,9 @@ model Project {
     // Categories relation
     categories Category[]
 
+    // Role assignments
+    roleAssignments RoleAssignment[]
+
     // Timestamps
     createdAt DateTime @default(now())
     updatedAt DateTime @updatedAt

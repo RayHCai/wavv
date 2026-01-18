@@ -11,12 +11,6 @@ model Task {
     categoryId String?
     category   Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
 
-    // Preparers relation (many-to-many)
-    preparers User[] @relation("TaskPreparers")
-
-    // Reviewers relation (many-to-many)
-    reviewers User[] @relation("TaskReviewers")
-
     // Linked files relation (many-to-many)
     linkedFiles Document[] @relation("TaskLinkedFiles")
 

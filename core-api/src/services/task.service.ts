@@ -54,22 +54,6 @@ export class TaskService {
                             color: true,
                         },
                     },
-                    preparers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    reviewers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
                     linkedFiles: {
                         select: {
                             id: true,
@@ -123,22 +107,6 @@ export class TaskService {
                             color: true,
                         },
                     },
-                    preparers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    reviewers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
                     linkedFiles: {
                         select: {
                             id: true,
@@ -180,22 +148,6 @@ export class TaskService {
                             name: true,
                             description: true,
                             color: true,
-                        },
-                    },
-                    preparers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    reviewers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
                         },
                     },
                     linkedFiles: {
@@ -264,22 +216,6 @@ export class TaskService {
                             name: true,
                             description: true,
                             color: true,
-                        },
-                    },
-                    preparers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    reviewers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
                         },
                     },
                     linkedFiles: {
@@ -353,22 +289,6 @@ export class TaskService {
                             color: true,
                         },
                     },
-                    preparers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    reviewers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
                     linkedFiles: {
                         select: {
                             id: true,
@@ -421,22 +341,6 @@ export class TaskService {
                             name: true,
                             description: true,
                             color: true,
-                        },
-                    },
-                    preparers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    reviewers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
                         },
                     },
                     linkedFiles: {
@@ -493,22 +397,6 @@ export class TaskService {
                             color: true,
                         },
                     },
-                    preparers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    reviewers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
                     linkedFiles: {
                         select: {
                             id: true,
@@ -559,22 +447,6 @@ export class TaskService {
                             name: true,
                             description: true,
                             color: true,
-                        },
-                    },
-                    preparers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    reviewers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
                         },
                     },
                     linkedFiles: {
@@ -629,22 +501,6 @@ export class TaskService {
                             color: true,
                         },
                     },
-                    preparers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    reviewers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
                     linkedFiles: {
                         select: {
                             id: true,
@@ -667,286 +523,6 @@ export class TaskService {
                 error,
                 taskId,
                 status,
-            });
-            throw error;
-        }
-    }
-
-    /**
-     * Add a preparer to a task
-     */
-    static async addPreparer(taskId: string, userId: string) {
-        try {
-            const task = await prisma.task.update({
-                where: { id: taskId },
-                data: {
-                    preparers: {
-                        connect: { id: userId },
-                    },
-                },
-                include: {
-                    project: {
-                        select: {
-                            id: true,
-                            description: true,
-                        },
-                    },
-                    category: {
-                        select: {
-                            id: true,
-                            name: true,
-                            description: true,
-                            color: true,
-                        },
-                    },
-                    preparers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    reviewers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    linkedFiles: {
-                        select: {
-                            id: true,
-                            filename: true,
-                            originalName: true,
-                            filesize: true,
-                            mimeType: true,
-                            status: true,
-                        },
-                    },
-                },
-            });
-
-            logger.info('Added preparer to task', { taskId, userId });
-
-            return task;
-        }
-        catch (error) {
-            logger.error('Error adding preparer to task', {
-                error,
-                taskId,
-                userId,
-            });
-            throw error;
-        }
-    }
-
-    /**
-     * Remove a preparer from a task
-     */
-    static async removePreparer(taskId: string, userId: string) {
-        try {
-            const task = await prisma.task.update({
-                where: { id: taskId },
-                data: {
-                    preparers: {
-                        disconnect: { id: userId },
-                    },
-                },
-                include: {
-                    project: {
-                        select: {
-                            id: true,
-                            description: true,
-                        },
-                    },
-                    category: {
-                        select: {
-                            id: true,
-                            name: true,
-                            description: true,
-                            color: true,
-                        },
-                    },
-                    preparers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    reviewers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    linkedFiles: {
-                        select: {
-                            id: true,
-                            filename: true,
-                            originalName: true,
-                            filesize: true,
-                            mimeType: true,
-                            status: true,
-                        },
-                    },
-                },
-            });
-
-            logger.info('Removed preparer from task', { taskId, userId });
-
-            return task;
-        }
-        catch (error) {
-            logger.error('Error removing preparer from task', {
-                error,
-                taskId,
-                userId,
-            });
-            throw error;
-        }
-    }
-
-    /**
-     * Add a reviewer to a task
-     */
-    static async addReviewer(taskId: string, userId: string) {
-        try {
-            const task = await prisma.task.update({
-                where: { id: taskId },
-                data: {
-                    reviewers: {
-                        connect: { id: userId },
-                    },
-                },
-                include: {
-                    project: {
-                        select: {
-                            id: true,
-                            description: true,
-                        },
-                    },
-                    category: {
-                        select: {
-                            id: true,
-                            name: true,
-                            description: true,
-                            color: true,
-                        },
-                    },
-                    preparers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    reviewers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    linkedFiles: {
-                        select: {
-                            id: true,
-                            filename: true,
-                            originalName: true,
-                            filesize: true,
-                            mimeType: true,
-                            status: true,
-                        },
-                    },
-                },
-            });
-
-            logger.info('Added reviewer to task', { taskId, userId });
-
-            return task;
-        }
-        catch (error) {
-            logger.error('Error adding reviewer to task', {
-                error,
-                taskId,
-                userId,
-            });
-            throw error;
-        }
-    }
-
-    /**
-     * Remove a reviewer from a task
-     */
-    static async removeReviewer(taskId: string, userId: string) {
-        try {
-            const task = await prisma.task.update({
-                where: { id: taskId },
-                data: {
-                    reviewers: {
-                        disconnect: { id: userId },
-                    },
-                },
-                include: {
-                    project: {
-                        select: {
-                            id: true,
-                            description: true,
-                        },
-                    },
-                    category: {
-                        select: {
-                            id: true,
-                            name: true,
-                            description: true,
-                            color: true,
-                        },
-                    },
-                    preparers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    reviewers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    linkedFiles: {
-                        select: {
-                            id: true,
-                            filename: true,
-                            originalName: true,
-                            filesize: true,
-                            mimeType: true,
-                            status: true,
-                        },
-                    },
-                },
-            });
-
-            logger.info('Removed reviewer from task', { taskId, userId });
-
-            return task;
-        }
-        catch (error) {
-            logger.error('Error removing reviewer from task', {
-                error,
-                taskId,
-                userId,
             });
             throw error;
         }

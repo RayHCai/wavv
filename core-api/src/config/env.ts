@@ -19,7 +19,6 @@ interface EnvConfig {
     AWS_SQS_CHAT_MESSAGE_QUEUE_URL: string;
     SERVICE_SECRET: string;
     CLERK_SECRET_KEY: string;
-    ENCRYPTION_KEY: string;
     AZURE_CLIENT_ID: string;
     AZURE_CLIENT_SECRET: string;
     AZURE_TENANT_ID: string;
@@ -37,7 +36,6 @@ function parseEnv(): EnvConfig {
         'AWS_SQS_CHAT_MESSAGE_QUEUE_URL',
         'SERVICE_SECRET',
         'CLERK_SECRET_KEY',
-        'ENCRYPTION_KEY',
         'AZURE_CLIENT_ID',
         'AZURE_CLIENT_SECRET',
         'AZURE_TENANT_ID',
@@ -86,7 +84,6 @@ function parseEnv(): EnvConfig {
             process.env.AWS_SQS_CHAT_MESSAGE_QUEUE_URL!,
         SERVICE_SECRET: process.env.SERVICE_SECRET!,
         CLERK_SECRET_KEY: process.env.CLERK_SECRET_KEY!,
-        ENCRYPTION_KEY: process.env.ENCRYPTION_KEY!,
         AZURE_CLIENT_ID: process.env.AZURE_CLIENT_ID!,
         AZURE_CLIENT_SECRET: process.env.AZURE_CLIENT_SECRET!,
         AZURE_TENANT_ID: process.env.AZURE_TENANT_ID!,
@@ -126,7 +123,6 @@ export const config = {
     auth: {
         serviceSecret: env.SERVICE_SECRET,
         clerkSecretKey: env.CLERK_SECRET_KEY,
-        encryptionKey: env.ENCRYPTION_KEY,
     },
     azure: {
         clientId: env.AZURE_CLIENT_ID,

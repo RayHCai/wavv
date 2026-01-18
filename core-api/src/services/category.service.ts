@@ -166,32 +166,4 @@ export class CategoryService {
             throw error;
         }
     }
-    /**
-     * Reorder categories
-     */
-    static async reorderCategories(projectId: string, categoryIds: string[]) {
-        try {
-            await prisma.$transaction(
-                categoryIds.map((id, index) =>
-                    prisma.category.update({
-                        where: { id },
-                        data: { order: index },
-                    }),
-                ),
-            );
-
-            logger.info('Reordered categories', {
-                projectId,
-                count: categoryIds.length,
-            });
-        }
-        catch (error) {
-            logger.error('Error reordering categories', {
-                error,
-                projectId,
-                categoryIds,
-            });
-            throw error;
-        }
-    }
 }
