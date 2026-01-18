@@ -13,6 +13,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { DatePicker } from '@/components/ui/date-picker'
 import { projectApi } from '@/lib/api'
 import { toast } from 'sonner'
 
@@ -32,6 +33,7 @@ export function CreateProjectDialog({
     const { getToken } = useAuth()
     const [name, setName] = useState('')
     const [description, setDescription] = useState('')
+    const [dueDate, setDueDate] = useState<Date | undefined>(undefined)
     const [isLoading, setIsLoading] = useState(false)
 
     const handleSubmit = async (e: React.FormEvent) => {
@@ -39,6 +41,11 @@ export function CreateProjectDialog({
 
         if (!name.trim()) {
             toast.error('Project name is required')
+            return
+        }
+
+        if (!dueDate) {
+            toast.error('Due date is required')
             return
         }
 
@@ -50,12 +57,13 @@ export function CreateProjectDialog({
                 return
             }
 
-            await projectApi.createProject(token, workspaceId, name, description || undefined)
+            await projectApi.createProject(token, workspaceId, name, dueDate.toISOString(), description || undefined)
             toast.success('Project created successfully')
 
             // Reset form
             setName('')
             setDescription('')
+            setDueDate(undefined)
 
             // Close dialog first
             onOpenChange(false)
@@ -95,6 +103,15 @@ export function CreateProjectDialog({
                                 disabled={isLoading}
                                 className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                                 autoFocus
+                            />
+                        </div>
+                        <div className="grid gap-2">
+                            <Label htmlFor="dueDate">Due Date *</Label>
+                            <DatePicker
+                                date={dueDate}
+                                setDate={setDueDate}
+                                disabled={isLoading}
+                                placeholder="Select a due date"
                             />
                         </div>
                         <div className="grid gap-2">
