@@ -3,6 +3,7 @@ import { ServiceAuthRequest } from '../types';
 import { TaskService } from '../services/task.service';
 import { ProjectService } from '../services/project.service';
 import { UserService } from '../services/user.service';
+import { CustomFieldService } from '../services/customField.service';
 import { ResponseUtil } from '../utils/response';
 import { logger } from '../utils/logger';
 import { TaskStatus } from '@prisma/client';
@@ -22,7 +23,7 @@ export class TaskController {
             );
         }
 
-        const { name, description, dueAt, status } = req.body;
+        const { name, description, dueAt, status, customFields } = req.body;
         const { projectId } = req.params;
 
         if (!name) {
@@ -73,12 +74,77 @@ export class TaskController {
                 );
             }
 
+            // Validate custom fields if provided
+            if (customFields) {
+                // Get all custom fields for this project
+                const projectCustomFields =
+                    await CustomFieldService.getCustomFieldsByProject(
+                        projectId,
+                    );
+
+                // Create a map for easy lookup
+                const customFieldMap = new Map(
+                    projectCustomFields.map((cf) => [cf.id, cf]),
+                );
+
+                // Check if all provided customFieldIds exist in the project
+                const providedFieldIds = Object.keys(customFields);
+                for (const fieldId of providedFieldIds) {
+                    if (!customFieldMap.has(fieldId)) {
+                        return ResponseUtil.error(
+                            res,
+                            `Custom field with ID '${fieldId}' does not exist in this project`,
+                            400,
+                            'VALIDATION_ERROR',
+                        );
+                    }
+                }
+
+                // Check if all required fields are provided
+                const requiredFields = projectCustomFields.filter(
+                    (cf) => cf.required,
+                );
+                for (const requiredField of requiredFields) {
+                    if (!customFields[requiredField.id]) {
+                        return ResponseUtil.error(
+                            res,
+                            `Required custom field '${requiredField.name}' is missing`,
+                            400,
+                            'VALIDATION_ERROR',
+                        );
+                    }
+                }
+            }
+            else {
+                // Check if there are any required fields in the project
+                const projectCustomFields =
+                    await CustomFieldService.getCustomFieldsByProject(
+                        projectId,
+                    );
+                const requiredFields = projectCustomFields.filter(
+                    (cf) => cf.required,
+                );
+
+                if (requiredFields.length > 0) {
+                    const missingFieldNames = requiredFields
+                        .map((f) => f.name)
+                        .join(', ');
+                    return ResponseUtil.error(
+                        res,
+                        `Required custom fields are missing: ${missingFieldNames}`,
+                        400,
+                        'VALIDATION_ERROR',
+                    );
+                }
+            }
+
             const task = await TaskService.createTask({
                 name,
                 description,
                 projectId,
                 dueAt: dueAt ? new Date(dueAt) : undefined,
                 status,
+                customFields,
             });
 
             return ResponseUtil.success(res, task, 201);

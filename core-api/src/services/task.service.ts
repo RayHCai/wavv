@@ -8,6 +8,7 @@ export interface CreateTaskParams {
     projectId: string;
     dueAt?: Date;
     status?: TaskStatus;
+    customFields?: Record<string, string>;
 }
 
 export interface UpdateTaskParams {
@@ -22,16 +23,35 @@ export class TaskService {
      */
     static async createTask(params: CreateTaskParams) {
         try {
-            const task = await prisma.task.create({
-                data: {
-                    name: params.name,
-                    description: params.description,
-                    dueAt: params.dueAt,
-                    status: params.status || TaskStatus.PENDING,
-                    project: {
-                        connect: { id: params.projectId },
-                    },
+            const taskData: any = {
+                name: params.name,
+                description: params.description,
+                dueAt: params.dueAt,
+                status: params.status || TaskStatus.PENDING,
+                project: {
+                    connect: { id: params.projectId },
                 },
+            };
+
+            // If custom fields are provided, create the custom field values
+            if (
+                params.customFields &&
+                Object.keys(params.customFields).length > 0
+            ) {
+                taskData.customFieldValues = {
+                    create: Object.entries(params.customFields).map(
+                        ([customFieldId, value]) => ({
+                            value: value,
+                            customField: {
+                                connect: { id: customFieldId },
+                            },
+                        }),
+                    ),
+                };
+            }
+
+            const task = await prisma.task.create({
+                data: taskData,
                 include: {
                     project: {
                         select: {
@@ -49,6 +69,18 @@ export class TaskService {
                             status: true,
                         },
                     },
+                    customFieldValues: {
+                        include: {
+                            customField: {
+                                select: {
+                                    id: true,
+                                    name: true,
+                                    dataType: true,
+                                    required: true,
+                                },
+                            },
+                        },
+                    },
                 },
             });
 
@@ -56,6 +88,9 @@ export class TaskService {
                 taskId: task.id,
                 projectId: params.projectId,
                 name: params.name,
+                customFieldsCount: params.customFields
+                    ? Object.keys(params.customFields).length
+                    : 0,
             });
 
             return task;
