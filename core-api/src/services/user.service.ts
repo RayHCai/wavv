@@ -325,8 +325,7 @@ export class UserService {
             const updatedUser = await prisma.user.update({
                 where: { clerkId },
                 data: {
-                    // ! temp dev
-                    // hasCompletedOnboarding: true,
+                    hasCompletedOnboarding: true,
                 },
                 include: {
                     organization: {
