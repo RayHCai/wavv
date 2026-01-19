@@ -54,18 +54,6 @@ router.patch(
     asyncHandler(TaskController.changeDueDate),
 );
 
-// Category operations
-router.patch(
-    '/:projectId/tasks/:id/category',
-    requireUserAuth,
-    loadAuthContext,
-    requirePermission('TASK_EDIT', {
-        resourceIdParam: 'projectId',
-        resourceType: 'project',
-    }),
-    asyncHandler(TaskController.moveTaskToCategory),
-);
-
 // File operations
 router.post(
     '/:projectId/tasks/:id/files',

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { ProjectController } from '../../controllers/project.controller';
-import { CategoryController } from '../../controllers/category.controller';
+import { CustomFieldController } from '../../controllers/customField.controller';
 import { requireUserAuth, loadAuthContext } from '../../middleware/auth';
 import { requirePermission } from '../../middleware/permissions';
 import { asyncHandler } from '../../utils/asyncHandler';
@@ -95,49 +95,60 @@ router.delete(
     asyncHandler(ProjectController.removeMember),
 );
 
-// Category management
+// Custom field management
 router.get(
-    '/:projectId/categories',
+    '/:projectId/custom-fields',
     requireUserAuth,
     loadAuthContext,
     requirePermission('PROJECT_VIEW', {
         resourceIdParam: 'projectId',
         resourceType: 'project',
     }),
-    asyncHandler(CategoryController.getCategoriesByProject),
+    asyncHandler(CustomFieldController.getCustomFieldsByProject),
 );
 
 router.post(
-    '/:projectId/categories',
+    '/:projectId/custom-fields',
     requireUserAuth,
     loadAuthContext,
     requirePermission('PROJECT_EDIT', {
         resourceIdParam: 'projectId',
         resourceType: 'project',
     }),
-    asyncHandler(CategoryController.createCategory),
+    asyncHandler(CustomFieldController.createCustomField),
+);
+
+router.get(
+    '/:projectId/custom-fields/:id',
+    requireUserAuth,
+    loadAuthContext,
+    requirePermission('PROJECT_VIEW', {
+        resourceIdParam: 'projectId',
+        resourceType: 'project',
+    }),
+    asyncHandler(CustomFieldController.getCustomField),
 );
 
 router.patch(
-    '/:projectId/categories/:id',
+    '/:projectId/custom-fields/:id',
     requireUserAuth,
     loadAuthContext,
     requirePermission('PROJECT_EDIT', {
         resourceIdParam: 'projectId',
         resourceType: 'project',
     }),
-    asyncHandler(CategoryController.updateCategory),
+    asyncHandler(CustomFieldController.updateCustomField),
 );
 
 router.delete(
-    '/:projectId/categories/:id',
+    '/:projectId/custom-fields/:id',
     requireUserAuth,
     loadAuthContext,
     requirePermission('PROJECT_EDIT', {
         resourceIdParam: 'projectId',
         resourceType: 'project',
     }),
-    asyncHandler(CategoryController.deleteCategory),
+    asyncHandler(CustomFieldController.deleteCustomField),
 );
 
 export default router;

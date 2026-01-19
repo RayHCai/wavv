@@ -2,7 +2,6 @@ import { Response } from 'express';
 import { ServiceAuthRequest } from '../types';
 import { TaskService } from '../services/task.service';
 import { ProjectService } from '../services/project.service';
-import { CategoryService } from '../services/category.service';
 import { UserService } from '../services/user.service';
 import { ResponseUtil } from '../utils/response';
 import { logger } from '../utils/logger';
@@ -23,7 +22,7 @@ export class TaskController {
             );
         }
 
-        const { name, description, categoryId, dueAt, status } = req.body;
+        const { name, description, dueAt, status } = req.body;
         const { projectId } = req.params;
 
         if (!name) {
@@ -74,33 +73,10 @@ export class TaskController {
                 );
             }
 
-            // If categoryId is provided, verify it belongs to the project
-            if (categoryId) {
-                const category =
-                    await CategoryService.getCategoryById(categoryId);
-                if (!category) {
-                    return ResponseUtil.error(
-                        res,
-                        'Category not found',
-                        404,
-                        'NOT_FOUND',
-                    );
-                }
-                if (category.projectId !== projectId) {
-                    return ResponseUtil.error(
-                        res,
-                        'Category does not belong to this project',
-                        400,
-                        'VALIDATION_ERROR',
-                    );
-                }
-            }
-
             const task = await TaskService.createTask({
                 name,
                 description,
                 projectId,
-                categoryId,
                 dueAt: dueAt ? new Date(dueAt) : undefined,
                 status,
             });
@@ -300,7 +276,7 @@ export class TaskController {
         }
 
         const { projectId, id } = req.params;
-        const { name, description, categoryId, dueAt } = req.body;
+        const { name, description, dueAt } = req.body;
 
         try {
             const user = await UserService.findUserByClerkId(req.clerkUserId);
@@ -350,32 +326,9 @@ export class TaskController {
                 );
             }
 
-            // If categoryId is provided, verify it belongs to the project
-            if (categoryId) {
-                const category =
-                    await CategoryService.getCategoryById(categoryId);
-                if (!category) {
-                    return ResponseUtil.error(
-                        res,
-                        'Category not found',
-                        404,
-                        'NOT_FOUND',
-                    );
-                }
-                if (category.projectId !== projectId) {
-                    return ResponseUtil.error(
-                        res,
-                        'Category does not belong to this project',
-                        400,
-                        'VALIDATION_ERROR',
-                    );
-                }
-            }
-
             const task = await TaskService.updateTask(id, {
                 name,
                 description,
-                categoryId,
                 dueAt: dueAt
                     ? new Date(dueAt)
                     : dueAt === null
@@ -480,116 +433,6 @@ export class TaskController {
             return ResponseUtil.error(
                 res,
                 `Failed to delete task: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
-        }
-    }
-
-    /**
-     * Move task to a different category
-     * PATCH /api/v1/projects/:projectId/tasks/:id/category
-     */
-    static async moveTaskToCategory(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
-        const { projectId, id } = req.params;
-        const { categoryId } = req.body;
-
-        try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
-
-            const existingTask = await TaskService.getTaskById(id);
-            if (!existingTask) {
-                return ResponseUtil.error(
-                    res,
-                    'Task not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
-
-            if (existingTask.projectId !== projectId) {
-                return ResponseUtil.error(
-                    res,
-                    'Task does not belong to this project',
-                    400,
-                    'VALIDATION_ERROR',
-                );
-            }
-
-            // If categoryId is provided (not null), verify it belongs to the project
-            if (categoryId) {
-                const category =
-                    await CategoryService.getCategoryById(categoryId);
-                if (!category) {
-                    return ResponseUtil.error(
-                        res,
-                        'Category not found',
-                        404,
-                        'NOT_FOUND',
-                    );
-                }
-                if (category.projectId !== projectId) {
-                    return ResponseUtil.error(
-                        res,
-                        'Category does not belong to this project',
-                        400,
-                        'VALIDATION_ERROR',
-                    );
-                }
-            }
-
-            const isMember = await ProjectService.isUserMember(
-                projectId,
-                user.id,
-            );
-            const isOwner = await ProjectService.isUserOwner(
-                projectId,
-                user.id,
-            );
-
-            if (!isMember && !isOwner) {
-                return ResponseUtil.error(
-                    res,
-                    'Only project members and owners can move tasks',
-                    403,
-                    'FORBIDDEN',
-                );
-            }
-
-            const task = await TaskService.moveTaskToCategory(id, categoryId);
-
-            return ResponseUtil.success(res, task);
-        }
-        catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to move task to category', {
-                error: errorMessage,
-                clerkUserId: req.clerkUserId,
-                projectId,
-                taskId: id,
-                categoryId,
-            });
-            return ResponseUtil.error(
-                res,
-                `Failed to move task to category: ${errorMessage}`,
                 500,
                 'INTERNAL_SERVER_ERROR',
             );

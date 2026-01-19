@@ -1,75 +1,53 @@
 model Workspace {
-    id          String  @id @default(cuid())
-    name        String
-    description String?
+  id          String  @id @default(cuid())
+  name        String
+  description String?
 
-    // Owners relation (many-to-many)
-    owners User[] @relation("WorkspaceOwners")
+  // Owners relation (many-to-many)
+  owners User[] @relation("WorkspaceOwners")
 
-    // Members relation (many-to-many)
-    members User[] @relation("WorkspaceMembers")
+  // Members relation (many-to-many)
+  members User[] @relation("WorkspaceMembers")
 
-    // Relations
-    projects Project[]
+  // Relations
+  projects Project[]
 
-    // Timestamps
-    createdAt DateTime @default(now())
-    updatedAt DateTime @updatedAt
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-    @@map("workspaces")
+  @@map("workspaces")
 }
 
 model Project {
-    id          String  @id @default(cuid())
-    name        String
-    description String?
+  id          String  @id @default(cuid())
+  name        String
+  description String?
 
-    // Workspace relation (optional)
-    workspaceId String?
-    workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  // Workspace relation (optional)
+  workspaceId String?
+  workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
-    // Owners relation (many-to-many)
-    owners User[] @relation("ProjectOwners")
+  // Owners relation (many-to-many)
+  owners User[] @relation("ProjectOwners")
 
-    // Members relation (many-to-many)
-    members User[] @relation("ProjectMembers")
+  // Members relation (many-to-many)
+  members User[] @relation("ProjectMembers")
 
-    // Tasks relation
-    tasks Task[]
+  // Tasks relation
+  tasks Task[]
 
-    // Categories relation
-    categories Category[]
+  // Custom fields relation
+  customFields CustomField[]
 
-    // Role assignments
-    roleAssignments RoleAssignment[]
+  // Role assignments
+  roleAssignments RoleAssignment[]
 
-    // Timestamps
-    createdAt DateTime @default(now())
-    updatedAt DateTime @updatedAt
-    dueDate   DateTime @default(now())
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  dueDate   DateTime @default(now())
 
-    @@index([workspaceId])
-    @@map("projects")
-}
-
-model Category {
-    id          String  @id @default(cuid())
-    name        String
-    description String?
-    color       String? // Hex color code for UI display
-    order       Int     @default(0)
-
-    // Project relation
-    projectId String
-    project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
-
-    // Tasks relation
-    tasks Task[]
-
-    // Timestamps
-    createdAt DateTime @default(now())
-    updatedAt DateTime @updatedAt
-
-    @@index([projectId])
-    @@map("categories")
+  @@index([workspaceId])
+  @@map("projects")
 }

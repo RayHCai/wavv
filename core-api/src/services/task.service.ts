@@ -6,7 +6,6 @@ export interface CreateTaskParams {
     name: string;
     description?: string;
     projectId: string;
-    categoryId?: string;
     dueAt?: Date;
     status?: TaskStatus;
 }
@@ -14,7 +13,6 @@ export interface CreateTaskParams {
 export interface UpdateTaskParams {
     name?: string;
     description?: string;
-    categoryId?: string | null;
     dueAt?: Date | null;
 }
 
@@ -33,25 +31,12 @@ export class TaskService {
                     project: {
                         connect: { id: params.projectId },
                     },
-                    ...(params.categoryId && {
-                        category: {
-                            connect: { id: params.categoryId },
-                        },
-                    }),
                 },
                 include: {
                     project: {
                         select: {
                             id: true,
                             description: true,
-                        },
-                    },
-                    category: {
-                        select: {
-                            id: true,
-                            name: true,
-                            description: true,
-                            color: true,
                         },
                     },
                     linkedFiles: {
@@ -99,14 +84,6 @@ export class TaskService {
                             description: true,
                         },
                     },
-                    category: {
-                        select: {
-                            id: true,
-                            name: true,
-                            description: true,
-                            color: true,
-                        },
-                    },
                     linkedFiles: {
                         select: {
                             id: true,
@@ -140,14 +117,6 @@ export class TaskService {
                         select: {
                             id: true,
                             description: true,
-                        },
-                    },
-                    category: {
-                        select: {
-                            id: true,
-                            name: true,
-                            description: true,
-                            color: true,
                         },
                     },
                     linkedFiles: {
@@ -191,15 +160,6 @@ export class TaskService {
                 data.dueAt = params.dueAt;
             }
 
-            if (params.categoryId !== undefined) {
-                if (params.categoryId) {
-                    data.category = { connect: { id: params.categoryId } };
-                }
-                else {
-                    data.category = { disconnect: true };
-                }
-            }
-
             const task = await prisma.task.update({
                 where: { id: taskId },
                 data,
@@ -208,14 +168,6 @@ export class TaskService {
                         select: {
                             id: true,
                             description: true,
-                        },
-                    },
-                    category: {
-                        select: {
-                            id: true,
-                            name: true,
-                            description: true,
-                            color: true,
                         },
                     },
                     linkedFiles: {
@@ -263,60 +215,6 @@ export class TaskService {
     }
 
     /**
-     * Move task to a different category
-     */
-    static async moveTaskToCategory(taskId: string, categoryId: string | null) {
-        try {
-            const task = await prisma.task.update({
-                where: { id: taskId },
-                data: {
-                    category: categoryId
-                        ? { connect: { id: categoryId } }
-                        : { disconnect: true },
-                },
-                include: {
-                    project: {
-                        select: {
-                            id: true,
-                            description: true,
-                        },
-                    },
-                    category: {
-                        select: {
-                            id: true,
-                            name: true,
-                            description: true,
-                            color: true,
-                        },
-                    },
-                    linkedFiles: {
-                        select: {
-                            id: true,
-                            filename: true,
-                            originalName: true,
-                            filesize: true,
-                            mimeType: true,
-                            status: true,
-                        },
-                    },
-                },
-            });
-
-            logger.info('Moved task to category', { taskId, categoryId });
-
-            return task;
-        }
-        catch (error) {
-            logger.error('Error moving task to category', {
-                error,
-                taskId,
-                categoryId,
-            });
-            throw error;
-        }
-    }
-
-    /**
      * Attach a file to a task
      */
     static async attachFile(taskId: string, documentId: string) {
@@ -333,14 +231,6 @@ export class TaskService {
                         select: {
                             id: true,
                             description: true,
-                        },
-                    },
-                    category: {
-                        select: {
-                            id: true,
-                            name: true,
-                            description: true,
-                            color: true,
                         },
                     },
                     linkedFiles: {
@@ -389,14 +279,6 @@ export class TaskService {
                             description: true,
                         },
                     },
-                    category: {
-                        select: {
-                            id: true,
-                            name: true,
-                            description: true,
-                            color: true,
-                        },
-                    },
                     linkedFiles: {
                         select: {
                             id: true,
@@ -441,14 +323,6 @@ export class TaskService {
                             description: true,
                         },
                     },
-                    category: {
-                        select: {
-                            id: true,
-                            name: true,
-                            description: true,
-                            color: true,
-                        },
-                    },
                     linkedFiles: {
                         select: {
                             id: true,
@@ -491,14 +365,6 @@ export class TaskService {
                         select: {
                             id: true,
                             description: true,
-                        },
-                    },
-                    category: {
-                        select: {
-                            id: true,
-                            name: true,
-                            description: true,
-                            color: true,
                         },
                     },
                     linkedFiles: {
