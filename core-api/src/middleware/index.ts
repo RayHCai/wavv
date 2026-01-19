@@ -3,6 +3,7 @@ export {
     requireUserAuth,
     requireServiceAuth,
     optionalAuth,
+    loadAuthContext,
 } from './auth';
 export { errorHandler, notFoundHandler } from './errorHandler';
 export { requestLogger } from './requestLogger';

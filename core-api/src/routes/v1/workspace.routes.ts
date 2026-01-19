@@ -6,8 +6,6 @@ import { asyncHandler } from '@/utils/asyncHandler';
 
 const router = Router();
 
-// All workspace routes require authentication
-
 // Workspace CRUD operations
 router.get(
     '/',

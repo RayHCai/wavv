@@ -1,7 +1,11 @@
 import { Router } from 'express';
 
 import { OrganizationController } from '@/controllers/organization.controller';
-import { requireUserAuth, requirePermission } from '@/middleware';
+import {
+    requireUserAuth,
+    loadAuthContext,
+    requirePermission,
+} from '@/middleware';
 import { asyncHandler } from '@/utils/asyncHandler';
 
 const router = Router();
@@ -19,6 +23,7 @@ router.post(
 router.get(
     '/:id',
     requireUserAuth,
+    loadAuthContext,
     requirePermission('ORG_VIEW', {
         resourceIdParam: 'id',
         resourceType: 'organization',
@@ -30,6 +35,7 @@ router.get(
 router.patch(
     '/:id',
     requireUserAuth,
+    loadAuthContext,
     requirePermission('ORG_EDIT', {
         resourceIdParam: 'id',
         resourceType: 'organization',
@@ -41,6 +47,7 @@ router.patch(
 router.delete(
     '/:id',
     requireUserAuth,
+    loadAuthContext,
     requirePermission('ORG_DELETE', {
         resourceIdParam: 'id',
         resourceType: 'organization',
@@ -52,6 +59,7 @@ router.delete(
 router.delete(
     '/:id/users/:userId',
     requireUserAuth,
+    loadAuthContext,
     requirePermission('ORG_MANAGE_MEMBERS', {
         resourceIdParam: 'id',
         resourceType: 'organization',

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { ProjectController } from '../../controllers/project.controller';
 import { CategoryController } from '../../controllers/category.controller';
-import { requireUserAuth } from '../../middleware/auth';
+import { requireUserAuth, loadAuthContext } from '../../middleware/auth';
 import { requirePermission } from '../../middleware/permissions';
 import { asyncHandler } from '../../utils/asyncHandler';
 
@@ -23,6 +23,7 @@ router.post(
 router.get(
     '/:id',
     requireUserAuth,
+    loadAuthContext,
     requirePermission('PROJECT_VIEW', {
         resourceIdParam: 'id',
         resourceType: 'project',
@@ -32,6 +33,7 @@ router.get(
 router.patch(
     '/:id',
     requireUserAuth,
+    loadAuthContext,
     requirePermission('PROJECT_EDIT', {
         resourceIdParam: 'id',
         resourceType: 'project',
@@ -41,6 +43,7 @@ router.patch(
 router.delete(
     '/:id',
     requireUserAuth,
+    loadAuthContext,
     requirePermission('PROJECT_DELETE', {
         resourceIdParam: 'id',
         resourceType: 'project',
@@ -52,6 +55,7 @@ router.delete(
 router.post(
     '/:id/owners',
     requireUserAuth,
+    loadAuthContext,
     requirePermission('PROJECT_MANAGE_MEMBERS', {
         resourceIdParam: 'id',
         resourceType: 'project',
@@ -61,6 +65,7 @@ router.post(
 router.delete(
     '/:id/owners/:userId',
     requireUserAuth,
+    loadAuthContext,
     requirePermission('PROJECT_MANAGE_MEMBERS', {
         resourceIdParam: 'id',
         resourceType: 'project',
@@ -72,6 +77,7 @@ router.delete(
 router.post(
     '/:id/members',
     requireUserAuth,
+    loadAuthContext,
     requirePermission('PROJECT_MANAGE_MEMBERS', {
         resourceIdParam: 'id',
         resourceType: 'project',
@@ -81,6 +87,7 @@ router.post(
 router.delete(
     '/:id/members/:userId',
     requireUserAuth,
+    loadAuthContext,
     requirePermission('PROJECT_MANAGE_MEMBERS', {
         resourceIdParam: 'id',
         resourceType: 'project',
@@ -92,6 +99,7 @@ router.delete(
 router.get(
     '/:projectId/categories',
     requireUserAuth,
+    loadAuthContext,
     requirePermission('PROJECT_VIEW', {
         resourceIdParam: 'projectId',
         resourceType: 'project',
@@ -102,6 +110,7 @@ router.get(
 router.post(
     '/:projectId/categories',
     requireUserAuth,
+    loadAuthContext,
     requirePermission('PROJECT_EDIT', {
         resourceIdParam: 'projectId',
         resourceType: 'project',
@@ -112,6 +121,7 @@ router.post(
 router.patch(
     '/:projectId/categories/:id',
     requireUserAuth,
+    loadAuthContext,
     requirePermission('PROJECT_EDIT', {
         resourceIdParam: 'projectId',
         resourceType: 'project',
@@ -122,6 +132,7 @@ router.patch(
 router.delete(
     '/:projectId/categories/:id',
     requireUserAuth,
+    loadAuthContext,
     requirePermission('PROJECT_EDIT', {
         resourceIdParam: 'projectId',
         resourceType: 'project',

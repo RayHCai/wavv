@@ -1,16 +1,13 @@
 import { Response, NextFunction } from 'express';
-import { PrismaClient } from '@prisma/client';
 import { ServiceAuthRequest } from '@/types';
 import { ForbiddenError, UnauthorizedError } from '@/utils/errors';
 import { logger } from '@/utils/logger';
 
-const prisma = new PrismaClient();
-
 /**
  * Permission checking middleware factory
- * Creates middleware that checks if a user has a specific permission
+ * Creates middleware that checks if a user has a specific permission using AuthContext
  *
- * @param permissionKey - The permission key to check (e.g., 'tasks.update', 'projects.update')
+ * @param permissionKey - The permission key to check (e.g., 'TASK_VIEW', 'PROJECT_EDIT')
  * @param options - Optional configuration for permission checking
  * @returns Express middleware function
  */
@@ -27,40 +24,23 @@ export function requirePermission(
         next: NextFunction,
     ): Promise<void> => {
         try {
-            // Ensure user is authenticated
-            if (!req.user || !req.clerkUserId) {
-                throw new UnauthorizedError('Authentication required');
-            }
-
-            // Get the user from database
-            const user = await prisma.user.findUnique({
-                where: { clerkId: req.clerkUserId },
-                select: { id: true },
-            });
-
-            if (!user) {
-                throw new UnauthorizedError('User not found');
-            }
-
             // If service auth, bypass permission checks
             if (req.isServiceAuth) {
                 next();
                 return;
             }
 
-            // Build the query to find role assignments with the required permission
-            const whereClause: any = {
-                userId: user.id,
-                role: {
-                    permissions: {
-                        some: {
-                            key: permissionKey,
-                        },
-                    },
-                },
-            };
+            // Ensure auth context is loaded
+            if (!req.authContext) {
+                throw new UnauthorizedError(
+                    'Auth context not loaded. Ensure loadAuthContext middleware is applied.',
+                );
+            }
 
-            // Add resource-specific filtering if specified
+            const { authContext } = req;
+            let hasPermission = false;
+
+            // Check if resource-specific permission check is needed
             if (options?.resourceType && options?.resourceIdParam) {
                 const resourceId = req.params[options.resourceIdParam];
 
@@ -69,51 +49,52 @@ export function requirePermission(
                         expectedParam: options.resourceIdParam,
                         availableParams: Object.keys(req.params),
                     });
+                    throw new ForbiddenError(
+                        'Resource ID not found in request parameters',
+                    );
                 }
 
-                if (options.resourceType === 'project' && resourceId) {
-                    whereClause.OR = [
-                        { projectId: resourceId },
-                        // Also check organization-level permissions
-                        {
-                            organizationId: {
-                                not: null,
-                            },
-                            project: {
-                                workspace: {
-                                    projects: {
-                                        some: {
-                                            id: resourceId,
-                                        },
-                                    },
-                                },
-                            },
-                        },
-                    ];
+                if (options.resourceType === 'project') {
+                    // Check project-level permissions
+                    const projectPermissions =
+                        authContext.permissions.projects[resourceId];
+                    if (
+                        projectPermissions &&
+                        projectPermissions.includes(permissionKey)
+                    ) {
+                        hasPermission = true;
+                    }
+
+                    // TODO: Also check organization-level permissions for projects
+                    // This requires knowing which organization the project belongs to
+                    // We may need to load this mapping in authContext as well
                 }
-                else if (
-                    options.resourceType === 'organization' &&
-                    resourceId
-                ) {
-                    whereClause.organizationId = resourceId;
+                else if (options.resourceType === 'organization') {
+                    // Check organization-level permissions
+                    const orgPermissions =
+                        authContext.permissions.organizations[resourceId];
+                    if (
+                        orgPermissions &&
+                        orgPermissions.includes(permissionKey)
+                    ) {
+                        hasPermission = true;
+                    }
                 }
             }
+            else {
+                // Global permission check - check if user has this permission anywhere
+                hasPermission =
+                    Object.values(authContext.permissions.projects).some(
+                        (perms) => perms.includes(permissionKey),
+                    ) ||
+                    Object.values(authContext.permissions.organizations).some(
+                        (perms) => perms.includes(permissionKey),
+                    );
+            }
 
-            // Check if user has a role assignment with the required permission
-            const roleAssignment = await prisma.roleAssignment.findFirst({
-                where: whereClause,
-                include: {
-                    role: {
-                        include: {
-                            permissions: true,
-                        },
-                    },
-                },
-            });
-
-            if (!roleAssignment) {
+            if (!hasPermission) {
                 logger.warn('Permission denied', {
-                    userId: user.id,
+                    userId: authContext.userId,
                     permissionKey,
                     resourceType: options?.resourceType,
                     resourceId: options?.resourceIdParam
@@ -126,9 +107,12 @@ export function requirePermission(
             }
 
             logger.debug('Permission check passed', {
-                userId: user.id,
+                userId: authContext.userId,
                 permissionKey,
-                roleId: roleAssignment.roleId,
+                resourceType: options?.resourceType,
+                resourceId: options?.resourceIdParam
+                    ? req.params[options.resourceIdParam]
+                    : undefined,
             });
 
             next();
@@ -155,50 +139,62 @@ export function requirePermission(
  * Checks if a user has a specific permission without throwing an error
  * Useful for conditional logic in controllers
  *
- * @param userId - The database user ID
+ * @param authContext - The auth context from the request
  * @param permissionKey - The permission key to check
  * @param options - Optional resource filtering
- * @returns Promise<boolean> - True if user has the permission
+ * @returns boolean - True if user has the permission
  */
-export async function hasPermission(
-    userId: string,
+export function hasPermission(
+    authContext: ServiceAuthRequest['authContext'],
     permissionKey: string,
     options?: {
         projectId?: string;
         organizationId?: string;
     },
-): Promise<boolean> {
+): boolean {
     try {
-        const whereClause: any = {
-            userId,
-            role: {
-                permissions: {
-                    some: {
-                        key: permissionKey,
-                    },
-                },
-            },
-        };
+        if (!authContext) {
+            logger.error('Auth context not provided to hasPermission');
+            return false;
+        }
 
+        // Check specific resource permissions
         if (options?.projectId) {
-            whereClause.OR = [
-                { projectId: options.projectId },
-                { organizationId: { not: null } },
-            ];
-        }
-        else if (options?.organizationId) {
-            whereClause.organizationId = options.organizationId;
+            const projectPermissions =
+                authContext.permissions.projects[options.projectId];
+            if (
+                projectPermissions &&
+                projectPermissions.includes(permissionKey)
+            ) {
+                return true;
+            }
         }
 
-        const roleAssignment = await prisma.roleAssignment.findFirst({
-            where: whereClause,
-        });
+        if (options?.organizationId) {
+            const orgPermissions =
+                authContext.permissions.organizations[options.organizationId];
+            if (orgPermissions && orgPermissions.includes(permissionKey)) {
+                return true;
+            }
+        }
 
-        return !!roleAssignment;
+        // If no specific resource is specified, check if user has the permission anywhere
+        if (!options?.projectId && !options?.organizationId) {
+            return (
+                Object.values(authContext.permissions.projects).some((perms) =>
+                    perms.includes(permissionKey),
+                ) ||
+                Object.values(authContext.permissions.organizations).some(
+                    (perms) => perms.includes(permissionKey),
+                )
+            );
+        }
+
+        return false;
     }
     catch (error) {
         logger.error('Error checking user permission', {
-            userId,
+            userId: authContext?.userId,
             permissionKey,
             error: error instanceof Error ? error.message : error,
         });

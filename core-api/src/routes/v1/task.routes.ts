@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { TaskController } from '../../controllers/task.controller';
-import { requireUserAuth } from '../../middleware/auth';
+import { requireUserAuth, loadAuthContext } from '../../middleware/auth';
 import { requirePermission } from '../../middleware/permissions';
 import { asyncHandler } from '../../utils/asyncHandler';
 
@@ -10,6 +10,7 @@ const router = Router();
 router.get(
     '/:projectId/tasks',
     requireUserAuth,
+    loadAuthContext,
     requirePermission('TASK_VIEW', {
         resourceIdParam: 'projectId',
         resourceType: 'project',
@@ -20,6 +21,7 @@ router.get(
 router.post(
     '/:projectId/tasks',
     requireUserAuth,
+    loadAuthContext,
     requirePermission('TASK_CREATE', {
         resourceIdParam: 'projectId',
         resourceType: 'project',
@@ -32,6 +34,7 @@ router.post(
 router.patch(
     '/:projectId/tasks/:id/status',
     requireUserAuth,
+    loadAuthContext,
     requirePermission('TASK_EDIT', {
         resourceIdParam: 'projectId',
         resourceType: 'project',
@@ -43,6 +46,7 @@ router.patch(
 router.patch(
     '/:projectId/tasks/:id/due-date',
     requireUserAuth,
+    loadAuthContext,
     requirePermission('TASK_EDIT', {
         resourceIdParam: 'projectId',
         resourceType: 'project',
@@ -54,6 +58,7 @@ router.patch(
 router.patch(
     '/:projectId/tasks/:id/category',
     requireUserAuth,
+    loadAuthContext,
     requirePermission('TASK_EDIT', {
         resourceIdParam: 'projectId',
         resourceType: 'project',
@@ -65,6 +70,7 @@ router.patch(
 router.post(
     '/:projectId/tasks/:id/files',
     requireUserAuth,
+    loadAuthContext,
     requirePermission('TASK_EDIT', {
         resourceIdParam: 'projectId',
         resourceType: 'project',
@@ -75,6 +81,7 @@ router.post(
 router.delete(
     '/:projectId/tasks/:id/files/:documentId',
     requireUserAuth,
+    loadAuthContext,
     requirePermission('TASK_EDIT', {
         resourceIdParam: 'projectId',
         resourceType: 'project',
@@ -86,6 +93,7 @@ router.delete(
 router.get(
     '/:projectId/tasks/:id',
     requireUserAuth,
+    loadAuthContext,
     requirePermission('TASK_VIEW', {
         resourceIdParam: 'projectId',
         resourceType: 'project',
@@ -96,6 +104,7 @@ router.get(
 router.patch(
     '/:projectId/tasks/:id',
     requireUserAuth,
+    loadAuthContext,
     requirePermission('TASK_EDIT', {
         resourceIdParam: 'projectId',
         resourceType: 'project',
@@ -106,6 +115,7 @@ router.patch(
 router.delete(
     '/:projectId/tasks/:id',
     requireUserAuth,
+    loadAuthContext,
     requirePermission('TASK_DELETE', {
         resourceIdParam: 'projectId',
         resourceType: 'project',

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { TaskCommentController } from '../../controllers/task-comment.controller';
-import { requireUserAuth } from '../../middleware/auth';
+import { requireUserAuth, loadAuthContext } from '../../middleware/auth';
 import { requirePermission } from '../../middleware/permissions';
 import { asyncHandler } from '../../utils/asyncHandler';
 
@@ -10,6 +10,7 @@ const router = Router();
 router.get(
     '/:projectId/tasks/:taskId/comments',
     requireUserAuth,
+    loadAuthContext,
     requirePermission('TASK_VIEW', {
         resourceIdParam: 'projectId',
         resourceType: 'project',
@@ -20,6 +21,7 @@ router.get(
 router.post(
     '/:projectId/tasks/:taskId/comments',
     requireUserAuth,
+    loadAuthContext,
     requirePermission('TASK_EDIT', {
         resourceIdParam: 'projectId',
         resourceType: 'project',
@@ -32,6 +34,7 @@ router.post(
 router.patch(
     '/:projectId/tasks/:taskId/comments/:id/resolved',
     requireUserAuth,
+    loadAuthContext,
     requirePermission('TASK_EDIT', {
         resourceIdParam: 'projectId',
         resourceType: 'project',
@@ -43,6 +46,7 @@ router.patch(
 router.post(
     '/:projectId/tasks/:taskId/comments/:id/files',
     requireUserAuth,
+    loadAuthContext,
     requirePermission('TASK_EDIT', {
         resourceIdParam: 'projectId',
         resourceType: 'project',
@@ -52,6 +56,7 @@ router.post(
 router.delete(
     '/:projectId/tasks/:taskId/comments/:id/files/:documentId',
     requireUserAuth,
+    loadAuthContext,
     requirePermission('TASK_EDIT', {
         resourceIdParam: 'projectId',
         resourceType: 'project',
@@ -63,6 +68,7 @@ router.delete(
 router.post(
     '/:projectId/tasks/:taskId/comments/:id/reactions',
     requireUserAuth,
+    loadAuthContext,
     requirePermission('TASK_EDIT', {
         resourceIdParam: 'projectId',
         resourceType: 'project',
@@ -74,6 +80,7 @@ router.post(
 router.get(
     '/:projectId/tasks/:taskId/comments/:id',
     requireUserAuth,
+    loadAuthContext,
     requirePermission('TASK_VIEW', {
         resourceIdParam: 'projectId',
         resourceType: 'project',
@@ -84,6 +91,7 @@ router.get(
 router.patch(
     '/:projectId/tasks/:taskId/comments/:id',
     requireUserAuth,
+    loadAuthContext,
     requirePermission('TASK_EDIT', {
         resourceIdParam: 'projectId',
         resourceType: 'project',
@@ -94,6 +102,7 @@ router.patch(
 router.delete(
     '/:projectId/tasks/:taskId/comments/:id',
     requireUserAuth,
+    loadAuthContext,
     requirePermission('TASK_EDIT', {
         resourceIdParam: 'projectId',
         resourceType: 'project',
