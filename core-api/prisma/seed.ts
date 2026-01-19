@@ -1,5 +1,6 @@
 import { PrismaClient } from '@prisma/client';
 import { seedPermissions } from './seeds/permissions.seed';
+import { seedRoles } from './seeds/roles.seed';
 
 const prisma = new PrismaClient();
 
@@ -9,6 +10,8 @@ async function main() {
     try {
         // Run all seed functions
         await seedPermissions(prisma);
+        console.log(''); // Empty line for better readability
+        await seedRoles(prisma);
 
         console.log('\n✓ Database seeding completed successfully!');
     }

@@ -16,23 +16,52 @@ export class OrganizationService {
      */
     static async createOrganization(params: CreateOrganizationParams) {
         try {
-            const organization = await prisma.organization.create({
-                data: {
-                    name: params.name,
-                    users: {
-                        connect: { id: params.userId },
-                    },
-                },
-                include: {
-                    users: true,
-                },
+            // Find the OrganizationAdmin role
+            const organizationAdminRole = await prisma.role.findFirst({
+                where: { name: 'OrganizationAdmin' },
             });
 
-            logger.info('Created new organization', {
-                organizationId: organization.id,
-                organizationName: params.name,
-                userId: params.userId,
+            if (!organizationAdminRole) {
+                throw new Error(
+                    'OrganizationAdmin role not found. Please run the seed script.',
+                );
+            }
+
+            // Create organization, connect user, and assign OrganizationAdmin role in a transaction
+            const organization = await prisma.$transaction(async (tx) => {
+                // Create the organization and connect the user
+                const newOrg = await tx.organization.create({
+                    data: {
+                        name: params.name,
+                        users: {
+                            connect: { id: params.userId },
+                        },
+                    },
+                    include: {
+                        users: true,
+                    },
+                });
+
+                // Create role assignment for the creating user
+                await tx.roleAssignment.create({
+                    data: {
+                        roleId: organizationAdminRole.id,
+                        userId: params.userId,
+                        organizationId: newOrg.id,
+                    },
+                });
+
+                return newOrg;
             });
+
+            logger.info(
+                'Created new organization with OrganizationAdmin role assignment',
+                {
+                    organizationId: organization.id,
+                    organizationName: params.name,
+                    userId: params.userId,
+                },
+            );
 
             return organization;
         }

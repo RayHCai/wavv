@@ -24,9 +24,9 @@ model Project {
     name        String
     description String?
 
-    // Workspace relation
-    workspaceId String
-    workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+    // Workspace relation (optional)
+    workspaceId String?
+    workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
     // Owners relation (many-to-many)
     owners User[] @relation("ProjectOwners")

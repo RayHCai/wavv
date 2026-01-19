@@ -43,15 +43,6 @@ export class ProjectController {
             );
         }
 
-        if (!workspaceId) {
-            return ResponseUtil.error(
-                res,
-                'Workspace ID is required',
-                400,
-                'VALIDATION_ERROR',
-            );
-        }
-
         try {
             // Get user database ID
             const user = await UserService.findUserByClerkId(req.clerkUserId);

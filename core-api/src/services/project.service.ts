@@ -4,7 +4,7 @@ import { logger } from '../utils/logger';
 export interface CreateProjectParams {
     name: string;
     description?: string;
-    workspaceId: string;
+    workspaceId?: string;
     ownerId: string; // User ID who is creating the project
     dueDate: Date;
 }
@@ -20,53 +20,84 @@ export class ProjectService {
      */
     static async createProject(params: CreateProjectParams) {
         try {
-            const project = await prisma.project.create({
-                data: {
-                    name: params.name,
-                    description: params.description,
-                    dueDate: params.dueDate,
-                    workspace: {
-                        connect: { id: params.workspaceId },
-                    },
-                    owners: {
-                        connect: { id: params.ownerId },
-                    },
-                    members: {
-                        connect: { id: params.ownerId },
-                    },
-                },
-                include: {
-                    workspace: {
-                        select: {
-                            id: true,
-                            name: true,
-                            description: true,
-                        },
-                    },
-                    owners: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    members: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                },
+            // Find the ProjectAdmin role
+            const projectAdminRole = await prisma.role.findFirst({
+                where: { name: 'ProjectAdmin' },
             });
 
-            logger.info('Created new project', {
-                projectId: project.id,
-                workspaceId: params.workspaceId,
-                ownerId: params.ownerId,
+            if (!projectAdminRole) {
+                throw new Error(
+                    'ProjectAdmin role not found. Please run the seed script.',
+                );
+            }
+
+            // Create project, connect user, and assign ProjectAdmin role in a transaction
+            const project = await prisma.$transaction(async (tx) => {
+                // Create the project and connect the owner
+                const newProject = await tx.project.create({
+                    data: {
+                        name: params.name,
+                        description: params.description,
+                        dueDate: params.dueDate,
+                        ...(params.workspaceId && {
+                            workspace: {
+                                connect: { id: params.workspaceId },
+                            },
+                        }),
+                        owners: {
+                            connect: { id: params.ownerId },
+                        },
+                        members: {
+                            connect: { id: params.ownerId },
+                        },
+                    },
+                    include: {
+                        workspace: {
+                            select: {
+                                id: true,
+                                name: true,
+                                description: true,
+                            },
+                        },
+                        owners: {
+                            select: {
+                                id: true,
+                                email: true,
+                                firstName: true,
+                                lastName: true,
+                            },
+                        },
+                        members: {
+                            select: {
+                                id: true,
+                                email: true,
+                                firstName: true,
+                                lastName: true,
+                            },
+                        },
+                    },
+                });
+
+                // Create role assignment for the project creator
+                await tx.roleAssignment.create({
+                    data: {
+                        roleId: projectAdminRole.id,
+                        userId: params.ownerId,
+                        projectId: newProject.id,
+                    },
+                });
+
+                return newProject;
             });
+
+            logger.info(
+                'Created new project with ProjectAdmin role assignment',
+                {
+                    projectId: project.id,
+                    workspaceId: params.workspaceId,
+                    ownerId: params.ownerId,
+                },
+            );
 
             return project;
         }
