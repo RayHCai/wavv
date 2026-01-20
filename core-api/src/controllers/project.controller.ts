@@ -55,6 +55,15 @@ export class ProjectController {
                 );
             }
 
+            if (!user.organizationId) {
+                return ResponseUtil.error(
+                    res,
+                    'User must belong to an organization',
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
+
             // Create project
             const project = await ProjectService.createProject({
                 name,
@@ -62,6 +71,7 @@ export class ProjectController {
                 workspaceId,
                 dueDate: new Date(dueDate),
                 ownerId: user.id,
+                organizationId: user.organizationId,
             });
 
             return ResponseUtil.success(res, project, 201);
@@ -705,6 +715,57 @@ export class ProjectController {
             return ResponseUtil.error(
                 res,
                 `Failed to remove member: ${errorMessage}`,
+                500,
+                'INTERNAL_SERVER_ERROR',
+            );
+        }
+    }
+
+    /**
+     * Reorder project
+     * PATCH /api/v1/projects/:id/reorder
+     */
+    static async reorderProject(req: ServiceAuthRequest, res: Response) {
+        // Check authentication
+        if (!req.clerkUserId) {
+            return ResponseUtil.error(
+                res,
+                'User not authenticated',
+                401,
+                'UNAUTHORIZED',
+            );
+        }
+
+        const { id } = req.params;
+        const { order } = req.body;
+
+        if (typeof order !== 'number' || order < 0) {
+            return ResponseUtil.error(
+                res,
+                'Valid order number is required',
+                400,
+                'VALIDATION_ERROR',
+            );
+        }
+
+        try {
+            // Note: Permission check (PROJECT_EDIT) is handled by middleware
+            const project = await ProjectService.reorderProject(id, order);
+
+            return ResponseUtil.success(res, project);
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            logger.error('Failed to reorder project', {
+                error: errorMessage,
+                clerkUserId: req.clerkUserId,
+                projectId: id,
+                order,
+            });
+            return ResponseUtil.error(
+                res,
+                `Failed to reorder project: ${errorMessage}`,
                 500,
                 'INTERNAL_SERVER_ERROR',
             );

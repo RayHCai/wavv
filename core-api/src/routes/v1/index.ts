@@ -11,6 +11,7 @@ import projectRoutes from './project.routes';
 import taskRoutes from './task.routes';
 import taskCommentRoutes from './task-comment.routes';
 import chatRoutes from './chat.routes';
+import accessLinkRoutes from './access-link.routes';
 
 const router = Router();
 
@@ -27,6 +28,7 @@ router.use('/projects', projectRoutes);
 router.use('/projects', taskRoutes);
 router.use('/projects', taskCommentRoutes);
 router.use('/chats', chatRoutes);
+router.use('/access-links', accessLinkRoutes);
 
 // Internal service routes (require SERVICE_SECRET authentication)
 router.use('/internal/auth', internalAuthRoutes);

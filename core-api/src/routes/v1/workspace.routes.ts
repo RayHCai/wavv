@@ -57,4 +57,11 @@ router.delete(
     asyncHandler(WorkspaceController.removeOwner),
 );
 
+// Reorder workspace
+router.patch(
+    '/:id/reorder',
+    requireUserAuth,
+    asyncHandler(WorkspaceController.reorderWorkspace),
+);
+
 export default router;

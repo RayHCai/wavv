@@ -1,6 +1,7 @@
 import { Router } from 'express';
 
 import { OrganizationController } from '@/controllers/organization.controller';
+import { AccessLinkController } from '@/controllers/access-link.controller';
 import {
     requireUserAuth,
     loadAuthContext,
@@ -67,6 +68,27 @@ router.delete(
     asyncHandler(OrganizationController.removeUser),
 );
 
-// TODO: Invite a user to organization
+// Member access link management
+router.post(
+    '/:organizationId/access-links/member',
+    requireUserAuth,
+    loadAuthContext,
+    requirePermission('ORG_MANAGE_MEMBERS', {
+        resourceIdParam: 'organizationId',
+        resourceType: 'organization',
+    }),
+    asyncHandler(AccessLinkController.createMemberAccessLink),
+);
+
+router.delete(
+    '/:organizationId/access-links/:linkId',
+    requireUserAuth,
+    loadAuthContext,
+    requirePermission('ORG_MANAGE_MEMBERS', {
+        resourceIdParam: 'organizationId',
+        resourceType: 'organization',
+    }),
+    asyncHandler(AccessLinkController.archiveMemberAccessLink),
+);
 
 export default router;

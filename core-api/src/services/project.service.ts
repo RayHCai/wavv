@@ -7,6 +7,7 @@ export interface CreateProjectParams {
     workspaceId?: string;
     ownerId: string; // User ID who is creating the project
     dueDate: Date;
+    organizationId: string; // Organization ID
 }
 
 export interface UpdateProjectParams {
@@ -31,6 +32,22 @@ export class ProjectService {
                 );
             }
 
+            // Find the highest order for projects in the same workspace or organization
+            const highestOrderProject = await prisma.project.findFirst({
+                where: params.workspaceId
+                    ? { workspaceId: params.workspaceId }
+                    : {
+                        organizationId: params.organizationId,
+                        workspaceId: null,
+                    },
+                orderBy: { order: 'desc' },
+                select: { order: true },
+            });
+
+            const newOrder = highestOrderProject
+                ? highestOrderProject.order + 1
+                : 0;
+
             // Create project, connect user, and assign ProjectAdmin role in a transaction
             const project = await prisma.$transaction(async (tx) => {
                 // Create the project and connect the owner
@@ -39,6 +56,10 @@ export class ProjectService {
                         name: params.name,
                         description: params.description,
                         dueDate: params.dueDate,
+                        order: newOrder,
+                        organization: {
+                            connect: { id: params.organizationId },
+                        },
                         ...(params.workspaceId && {
                             workspace: {
                                 connect: { id: params.workspaceId },
@@ -96,6 +117,7 @@ export class ProjectService {
                     projectId: project.id,
                     workspaceId: params.workspaceId,
                     ownerId: params.ownerId,
+                    order: newOrder,
                 },
             );
 
@@ -186,7 +208,7 @@ export class ProjectService {
                     },
                 },
                 orderBy: {
-                    createdAt: 'desc',
+                    order: 'asc',
                 },
             });
 
@@ -535,6 +557,154 @@ export class ProjectService {
                 error,
                 projectId,
                 userId,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Reorder project
+     */
+    static async reorderProject(projectId: string, newOrder: number) {
+        try {
+            return await prisma.$transaction(async (tx) => {
+                // Get the project with its current order, workspaceId, and organizationId
+                const project = await tx.project.findUnique({
+                    where: { id: projectId },
+                    select: {
+                        order: true,
+                        workspaceId: true,
+                        organizationId: true,
+                    },
+                });
+
+                if (!project) {
+                    throw new Error('Project not found');
+                }
+
+                const currentOrder = project.order;
+
+                // If the order hasn't changed, return early
+                if (currentOrder === newOrder) {
+                    return await tx.project.findUnique({
+                        where: { id: projectId },
+                        include: {
+                            workspace: {
+                                select: {
+                                    id: true,
+                                    name: true,
+                                    description: true,
+                                },
+                            },
+                            owners: {
+                                select: {
+                                    id: true,
+                                    email: true,
+                                    firstName: true,
+                                    lastName: true,
+                                },
+                            },
+                            members: {
+                                select: {
+                                    id: true,
+                                    email: true,
+                                    firstName: true,
+                                    lastName: true,
+                                },
+                            },
+                        },
+                    });
+                }
+
+                // Determine the scope: same workspace or same organization (if no workspace)
+                const whereClause = project.workspaceId
+                    ? { workspaceId: project.workspaceId }
+                    : {
+                        organizationId: project.organizationId,
+                        workspaceId: null,
+                    };
+
+                // Shift other projects in the same scope
+                if (newOrder < currentOrder) {
+                    // Moving up: increment order for items between newOrder and currentOrder
+                    await tx.project.updateMany({
+                        where: {
+                            ...whereClause,
+                            order: {
+                                gte: newOrder,
+                                lt: currentOrder,
+                            },
+                        },
+                        data: {
+                            order: {
+                                increment: 1,
+                            },
+                        },
+                    });
+                }
+                else {
+                    // Moving down: decrement order for items between currentOrder and newOrder
+                    await tx.project.updateMany({
+                        where: {
+                            ...whereClause,
+                            order: {
+                                gt: currentOrder,
+                                lte: newOrder,
+                            },
+                        },
+                        data: {
+                            order: {
+                                decrement: 1,
+                            },
+                        },
+                    });
+                }
+
+                // Update the project's order
+                const updatedProject = await tx.project.update({
+                    where: { id: projectId },
+                    data: { order: newOrder },
+                    include: {
+                        workspace: {
+                            select: {
+                                id: true,
+                                name: true,
+                                description: true,
+                            },
+                        },
+                        owners: {
+                            select: {
+                                id: true,
+                                email: true,
+                                firstName: true,
+                                lastName: true,
+                            },
+                        },
+                        members: {
+                            select: {
+                                id: true,
+                                email: true,
+                                firstName: true,
+                                lastName: true,
+                            },
+                        },
+                    },
+                });
+
+                logger.info('Reordered project', {
+                    projectId,
+                    oldOrder: currentOrder,
+                    newOrder,
+                });
+
+                return updatedProject;
+            });
+        }
+        catch (error) {
+            logger.error('Error reordering project', {
+                error,
+                projectId,
+                newOrder,
             });
             throw error;
         }

@@ -43,6 +43,16 @@ const roles: RoleDefinition[] = [
             'TASK_DELETE',
         ],
     },
+    {
+        name: 'OrganizationMember',
+        description: 'Basic member with view access to organization',
+        permissions: ['ORG_VIEW'],
+    },
+    {
+        name: 'ProjectGuest',
+        description: 'Read-only access to projects and tasks',
+        permissions: ['PROJECT_VIEW', 'TASK_VIEW'],
+    },
 ];
 
 export async function seedRoles(prisma: PrismaClient) {

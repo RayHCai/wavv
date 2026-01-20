@@ -19,11 +19,19 @@ export class UserService {
     /**
      * Find a user by Clerk ID
      * Returns null if user doesn't exist
+     * Includes organization details (needed for onboarding status checks)
      */
     static async findUserByClerkId(clerkId: string) {
         try {
             const user = await prisma.user.findUnique({
                 where: { clerkId },
+                include: {
+                    organization: {
+                        include: {
+                            sharepointSites: true,
+                        },
+                    },
+                },
             });
 
             return user;
@@ -38,12 +46,20 @@ export class UserService {
     }
 
     /**
-     * Create a new user
+     * Create a new user (idempotent - returns existing user if already exists)
+     * Uses upsert to prevent race conditions
      */
     static async createUser(params: CreateUserParams) {
         try {
-            const user = await prisma.user.create({
-                data: {
+            const user = await prisma.user.upsert({
+                where: { clerkId: params.clerkId },
+                update: {
+                    // Update email/name if they've changed in Clerk
+                    email: params.email,
+                    firstName: params.firstName,
+                    lastName: params.lastName,
+                },
+                create: {
                     clerkId: params.clerkId,
                     email: params.email,
                     firstName: params.firstName,
@@ -51,7 +67,7 @@ export class UserService {
                 },
             });
 
-            logger.info('Created new user', {
+            logger.info('Created or retrieved user', {
                 userId: user.id,
                 clerkId: params.clerkId,
                 email: params.email,
@@ -60,7 +76,7 @@ export class UserService {
             return user;
         }
         catch (error) {
-            logger.error('Error creating user', {
+            logger.error('Error creating/retrieving user', {
                 error,
                 clerkId: params.clerkId,
                 email: params.email,

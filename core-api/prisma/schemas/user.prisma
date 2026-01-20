@@ -7,6 +7,8 @@ model Organization {
 
   // Relations
   users           User[]
+  workspaces      Workspace[]
+  projects        Project[]
   sharepointSites SelectedSharePointSite[]
   documents       Document[]
   roleAssignments RoleAssignment[]
@@ -46,6 +48,7 @@ model User {
   createdRoles         Role[]                @relation("RoleCreatedBy")
   roleAssignments      RoleAssignment[]
   customFields         CustomField[]
+  createdAccessLinks   AccessLink[]
 
   @@index([organizationId])
   @@map("users")
@@ -107,4 +110,34 @@ model RoleAssignment {
   @@index([organizationId])
   @@index([projectId])
   @@map("role_assignments")
+}
+
+enum AccessLinkType {
+  GUEST
+  MEMBER
+}
+
+model AccessLink {
+  id   String         @id @default(cuid())
+  type AccessLinkType
+
+  email String?
+
+  active Boolean @default(true)
+
+  createdAt  DateTime  @default(now())
+  accessedAt DateTime?
+  expiresAt  DateTime
+
+  // Relations
+  createdById String
+  createdBy   User   @relation(fields: [createdById], references: [id], onDelete: Cascade)
+
+  projectId String?
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([createdById])
+  @@index([projectId])
+  @@index([email])
+  @@map("access_links")
 }

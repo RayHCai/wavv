@@ -2,6 +2,11 @@ model Workspace {
   id          String  @id @default(cuid())
   name        String
   description String?
+  order       Int     @default(0)
+
+  // Organization relation
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   // Owners relation (many-to-many)
   owners User[] @relation("WorkspaceOwners")
@@ -16,6 +21,7 @@ model Workspace {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@index([organizationId])
   @@map("workspaces")
 }
 
@@ -23,6 +29,11 @@ model Project {
   id          String  @id @default(cuid())
   name        String
   description String?
+  order       Int     @default(0)
+
+  // Organization relation
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   // Workspace relation (optional)
   workspaceId String?
@@ -43,11 +54,15 @@ model Project {
   // Role assignments
   roleAssignments RoleAssignment[]
 
+  // Access links
+  accessLinks AccessLink[]
+
   // Timestamps
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   dueDate   DateTime @default(now())
 
+  @@index([organizationId])
   @@index([workspaceId])
   @@map("projects")
 }

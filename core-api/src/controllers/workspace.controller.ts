@@ -45,10 +45,20 @@ export class WorkspaceController {
                 );
             }
 
+            if (!user.organizationId) {
+                return ResponseUtil.error(
+                    res,
+                    'User must belong to an organization',
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
+
             const workspace = await WorkspaceService.createWorkspace({
                 name,
                 description,
                 ownerId: user.id,
+                organizationId: user.organizationId,
             });
 
             return ResponseUtil.success(res, workspace, 201);
@@ -607,6 +617,82 @@ export class WorkspaceController {
             return ResponseUtil.error(
                 res,
                 `Failed to delete workspace: ${errorMessage}`,
+                500,
+                'INTERNAL_SERVER_ERROR',
+            );
+        }
+    }
+
+    /**
+     * Reorder workspace
+     * PATCH /api/v1/workspaces/:id/reorder
+     */
+    static async reorderWorkspace(req: ServiceAuthRequest, res: Response) {
+        if (!req.clerkUserId) {
+            return ResponseUtil.error(
+                res,
+                'User not authenticated',
+                401,
+                'UNAUTHORIZED',
+            );
+        }
+
+        const { id } = req.params;
+        const { order } = req.body;
+
+        if (typeof order !== 'number' || order < 0) {
+            return ResponseUtil.error(
+                res,
+                'Valid order number is required',
+                400,
+                'VALIDATION_ERROR',
+            );
+        }
+
+        try {
+            // Get the authenticated user's database ID
+            const user = await UserService.findUserByClerkId(req.clerkUserId);
+
+            if (!user) {
+                return ResponseUtil.error(
+                    res,
+                    'User not found',
+                    404,
+                    'NOT_FOUND',
+                );
+            }
+
+            // Check if user is an owner of the workspace
+            const isOwner = await WorkspaceService.isUserOwner(id, user.id);
+
+            if (!isOwner) {
+                return ResponseUtil.error(
+                    res,
+                    'Only workspace owners can reorder workspaces',
+                    403,
+                    'FORBIDDEN',
+                );
+            }
+
+            const workspace = await WorkspaceService.reorderWorkspace(
+                id,
+                order,
+            );
+
+            return ResponseUtil.success(res, workspace);
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            logger.error('Failed to reorder workspace', {
+                error: errorMessage,
+                workspaceId: id,
+                order,
+                clerkUserId: req.clerkUserId,
+            });
+            return ResponseUtil.error(
+                res,
+                `Failed to reorder workspace: ${errorMessage}`,
                 500,
                 'INTERNAL_SERVER_ERROR',
             );
