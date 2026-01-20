@@ -1,102 +1,108 @@
 model Document {
-    id String @id @default(cuid())
+  id String @id @default(cuid())
 
-    // File metadata
-    filename     String
-    originalName String
-    filesize     Int
-    mimeType     String
-    fileHash     String @unique
+  // File metadata
+  filename     String
+  originalName String
+  filesize     Int
+  mimeType     String
+  fileHash     String @unique
 
-    // TODO: Consider multi part uploads
+  // TODO: Consider multi part uploads
 
-    // S3 storage information (optional - documents can be from SharePoint)
-    s3Key    String? @unique
-    s3Bucket String?
-    s3Region String?
+  // S3 storage information (optional - documents can be from SharePoint)
+  s3Key    String? @unique
+  s3Bucket String?
+  s3Region String?
 
-    // Upload status and tracking
-    status         DocumentStatus @default(PENDING)
-    uploadedBy     String
-    uploadedByUser User           @relation(fields: [uploadedBy], references: [id])
+  // Upload status and tracking
+  status DocumentStatus @default(PENDING)
 
-    // Optional SharePoint site relation
-    sharepointSiteId String?
-    sharepointSite   SelectedSharePointSite? @relation(fields: [sharepointSiteId], references: [id])
+  // Document can belong to an organization OR a user
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-    // Document information
-    // TODO: Consider ENUM
-    documentType DocumentType?
-    // TODO: Consider how to link to OCR + vector DB
-    // TODO: Consider versioning of documents
-    // TODO: Consider where to higher-level metadata (tax year, etc)
+  uploadedBy     String?
+  uploadedByUser User?   @relation(fields: [uploadedBy], references: [id])
 
-    // S3 key for the processed OCR document (JSON file)
-    ocrS3Key String?
+  // Optional SharePoint site relation
+  sharepointSiteId String?
+  sharepointSite   SelectedSharePointSite? @relation(fields: [sharepointSiteId], references: [id])
 
-    // Additional metadata (flexible JSON field)
-    metadata Json?
+  // Document information
+  // TODO: Consider ENUM
+  documentType DocumentType?
+  // TODO: Consider how to link to OCR + vector DB
+  // TODO: Consider versioning of documents
+  // TODO: Consider where to higher-level metadata (tax year, etc)
 
-    // Task relations
-    linkedToTasks Task[] @relation("TaskLinkedFiles")
+  // S3 key for the processed OCR document (JSON file)
+  ocrS3Key String?
 
-    // TaskComment relations
-    linkedToComments TaskComment[] @relation("TaskCommentLinkedFiles")
+  // Additional metadata (flexible JSON field)
+  metadata Json?
 
-    // Chat relations
-    linkedToChats Chat[] @relation("ChatLinkedDocuments")
+  // Task relations
+  linkedToTasks Task[] @relation("TaskLinkedFiles")
 
-    // Timestamps
-    createdAt DateTime  @default(now())
-    updatedAt DateTime  @updatedAt
-    deletedAt DateTime?
+  // TaskComment relations
+  linkedToComments TaskComment[] @relation("TaskCommentLinkedFiles")
 
-    @@index([deletedAt])
-    @@index([uploadedBy])
-    @@index([status])
-    @@index([createdAt])
-    @@index([sharepointSiteId])
-    @@map("documents")
+  // Chat relations
+  linkedToChats Chat[] @relation("ChatLinkedDocuments")
+
+  // Timestamps
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([deletedAt])
+  @@index([uploadedBy])
+  @@index([organizationId])
+  @@index([status])
+  @@index([createdAt])
+  @@index([sharepointSiteId])
+  @@map("documents")
 }
 
 enum DocumentStatus {
-    PENDING
-    PROCESSING
-    COMPLETED
-    FAILED
-    ARCHIVED
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  ARCHIVED
 }
 
 enum DocumentType {
-    TAX_RETURN
-    WORKPAPER
-    SUPPORTING_DOC
-    OTHER
+  TAX_RETURN
+  WORKPAPER
+  SUPPORTING_DOC
+  OTHER
 }
 
 model SelectedSharePointSite {
-    id       String               @id @default(cuid())
-    userId   String
-    siteId   String               @unique
-    siteName String
-    webUrl   String
-    status   SharePointSiteStatus @default(PENDING)
+  id             String               @id @default(cuid())
+  organizationId String
+  siteId         String               @unique
+  siteName       String
+  webUrl         String
+  status         SharePointSiteStatus @default(PENDING)
 
-    user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-    documents Document[]
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  documents    Document[]
 
-    createdAt DateTime @default(now())
-    updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-    @@unique([userId, siteId])
-    @@index([userId])
-    @@index([status])
-    @@map("selected_sharepoint_sites")
+  @@unique([organizationId, siteId])
+  @@index([organizationId])
+  @@index([status])
+  @@map("selected_sharepoint_sites")
 }
 
 enum SharePointSiteStatus {
-    PENDING
-    PROCESSING
-    COMPLETED
-    FAILED
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
 }

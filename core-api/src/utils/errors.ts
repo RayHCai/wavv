@@ -23,18 +23,6 @@ export class AppError extends Error {
     }
 }
 
-export class ValidationError extends AppError {
-    constructor(message: string, details?: any) {
-        super(message, 400, ErrorCode.VALIDATION_ERROR, true, details);
-    }
-}
-
-export class NotFoundError extends AppError {
-    constructor(message: string = 'Resource not found') {
-        super(message, 404, ErrorCode.NOT_FOUND);
-    }
-}
-
 export class UnauthorizedError extends AppError {
     constructor(message: string = 'Unauthorized access') {
         super(message, 401, ErrorCode.UNAUTHORIZED);
@@ -44,11 +32,5 @@ export class UnauthorizedError extends AppError {
 export class ForbiddenError extends AppError {
     constructor(message: string = 'Forbidden access') {
         super(message, 403, ErrorCode.FORBIDDEN);
-    }
-}
-
-export class BadRequestError extends AppError {
-    constructor(message: string, details?: any) {
-        super(message, 400, ErrorCode.BAD_REQUEST, true, details);
     }
 }

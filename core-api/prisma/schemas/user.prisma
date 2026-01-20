@@ -1,48 +1,110 @@
+model Organization {
+  id   String @id @default(cuid())
+  name String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  users           User[]
+  sharepointSites SelectedSharePointSite[]
+  documents       Document[]
+  roleAssignments RoleAssignment[]
+
+  @@map("organizations")
+}
+
 model User {
-    id        String  @id @default(cuid())
-    clerkId   String  @unique // Clerk user ID
-    email     String  @unique
-    firstName String?
-    lastName  String?
+  id        String  @id @default(cuid())
+  clerkId   String  @unique // Clerk user ID
+  email     String  @unique
+  firstName String?
+  lastName  String?
 
-    hasCompletedOnboarding Boolean @default(false)
+  active Boolean @default(true)
 
-    createdAt DateTime @default(now())
-    updatedAt DateTime @updatedAt
+  hasCompletedOnboarding Boolean @default(false)
 
-    // Relations
-    documents               Document[]
-    selectedSharePointSites SelectedSharePointSite[]
-    ownedWorkspaces         Workspace[] @relation("WorkspaceOwners")
-    workspaceMemberships    Workspace[] @relation("WorkspaceMembers")
-    ownedProjects           Project[]   @relation("ProjectOwners")
-    projectMemberships      Project[]   @relation("ProjectMembers")
-    tasksAsPreparer         Task[]      @relation("TaskPreparers")
-    tasksAsReviewer         Task[]      @relation("TaskReviewers")
-    taskComments            TaskComment[]
-    commentReactions        TaskCommentReaction[]
-    resolvedComments        TaskComment[]         @relation("CommentResolvedBy")
-    chats                   Chat[]
+  // Organization relation (optional)
+  // ! If there is no organization -> onboarding will be false
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-    @@map("users")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  documents            Document[]
+  ownedWorkspaces      Workspace[]           @relation("WorkspaceOwners")
+  workspaceMemberships Workspace[]           @relation("WorkspaceMembers")
+  ownedProjects        Project[]             @relation("ProjectOwners")
+  projectMemberships   Project[]             @relation("ProjectMembers")
+  taskComments         TaskComment[]
+  commentReactions     TaskCommentReaction[]
+  resolvedComments     TaskComment[]         @relation("CommentResolvedBy")
+  chats                Chat[]
+  createdRoles         Role[]                @relation("RoleCreatedBy")
+  roleAssignments      RoleAssignment[]
+  customFields         CustomField[]
+
+  @@index([organizationId])
+  @@map("users")
 }
 
-model SignUpRequest {
-    id           String              @id @default(cuid())
-    name         String
-    email        String
-    organization String
-    message      String?
-    status       SignUpRequestStatus @default(PENDING)
+model Permission {
+  id  String @id @default(cuid())
+  key String @unique
 
-    createdAt DateTime @default(now())
-    updatedAt DateTime @updatedAt
+  // Relations
+  roles Role[] @relation("RolePermissions")
 
-    @@map("sign_up_requests")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("permissions")
 }
 
-enum SignUpRequestStatus {
-    PENDING
-    APPROVED
-    REJECTED
+model Role {
+  id          String  @id @default(cuid())
+  name        String
+  description String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  permissions     Permission[]     @relation("RolePermissions")
+  roleAssignments RoleAssignment[]
+
+  createdById String?
+  createdBy   User?   @relation("RoleCreatedBy", fields: [createdById], references: [id])
+
+  @@index([createdById])
+  @@map("roles")
+}
+
+model RoleAssignment {
+  id String @id @default(cuid())
+
+  // Relations
+  roleId String
+  role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  projectId String?
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([roleId])
+  @@index([userId])
+  @@index([organizationId])
+  @@index([projectId])
+  @@map("role_assignments")
 }

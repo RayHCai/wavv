@@ -55,7 +55,7 @@ export class DocumentController {
             const sharepointSite =
                 await prisma.selectedSharePointSite.findUnique({
                     where: { siteId: sharepointSiteId },
-                    select: { userId: true, id: true },
+                    select: { organizationId: true, id: true },
                 });
 
             if (!sharepointSite) {
@@ -63,10 +63,10 @@ export class DocumentController {
                 return;
             }
 
-            const userId = sharepointSite.userId;
-            logger.info('Using userId from SharePoint site', {
+            const organizationId = sharepointSite.organizationId;
+            logger.info('Using organizationId from SharePoint site', {
                 sharepointSiteId,
-                userId,
+                organizationId,
             });
 
             // Check if document with same hash already exists

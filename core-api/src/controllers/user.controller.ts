@@ -10,6 +10,67 @@ import { ServiceAuthRequest } from '@/types';
 
 export class UserController {
     /**
+     * Create a new user
+     * POST /api/v1/users
+     */
+    static async createUser(req: ServiceAuthRequest, res: Response) {
+        try {
+            const { clerkId } = req.body;
+
+            if (
+                !clerkId ||
+                typeof clerkId !== 'string' ||
+                clerkId.trim() === ''
+            ) {
+                return ResponseUtil.error(
+                    res,
+                    'clerkId is required',
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
+
+            // Check if user already exists
+            const existingUser = await UserService.findUserByClerkId(clerkId);
+            if (existingUser) {
+                return ResponseUtil.error(
+                    res,
+                    'User with this clerkId already exists',
+                    409,
+                    'USER_ALREADY_EXISTS',
+                );
+            }
+
+            // Fetch user data from Clerk
+            const clerk = createClerkClient({
+                secretKey: config.auth.clerkSecretKey,
+            });
+
+            const clerkUser = await clerk.users.getUser(clerkId);
+
+            // Create user in database
+            const user = await UserService.createUser({
+                clerkId,
+                email: clerkUser.emailAddresses[0]?.emailAddress || '',
+                firstName: clerkUser.firstName || undefined,
+                lastName: clerkUser.lastName || undefined,
+            });
+
+            return ResponseUtil.success(res, user, 201);
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            return ResponseUtil.error(
+                res,
+                `Failed to create user: ${errorMessage}`,
+                500,
+                'INTERNAL_ERROR',
+            );
+        }
+    }
+
+    /**
      * Get current user profile
      * GET /api/v1/users/me
      */
@@ -23,22 +84,15 @@ export class UserController {
             );
         }
 
-        const clerk = createClerkClient({
-            secretKey: config.auth.clerkSecretKey,
-        });
-
-        let user = await UserService.findUserByClerkId(req.clerkUserId);
+        const user = await UserService.findUserByClerkId(req.clerkUserId);
 
         if (!user) {
-            const clerkUser = await clerk.users.getUser(req.clerkUserId);
-
-            // Create user in database
-            user = await UserService.createUser({
-                clerkId: req.clerkUserId,
-                email: clerkUser.emailAddresses[0]?.emailAddress || '',
-                firstName: clerkUser.firstName || undefined,
-                lastName: clerkUser.lastName || undefined,
-            });
+            return ResponseUtil.error(
+                res,
+                'User not found. Please create a user account first.',
+                404,
+                'USER_NOT_FOUND',
+            );
         }
 
         return ResponseUtil.success(res, user);

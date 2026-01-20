@@ -6,15 +6,14 @@ export interface CreateTaskParams {
     name: string;
     description?: string;
     projectId: string;
-    categoryId?: string;
     dueAt?: Date;
     status?: TaskStatus;
+    customFields?: Record<string, string>;
 }
 
 export interface UpdateTaskParams {
     name?: string;
     description?: string;
-    categoryId?: string | null;
     dueAt?: Date | null;
 }
 
@@ -24,50 +23,40 @@ export class TaskService {
      */
     static async createTask(params: CreateTaskParams) {
         try {
-            const task = await prisma.task.create({
-                data: {
-                    name: params.name,
-                    description: params.description,
-                    dueAt: params.dueAt,
-                    status: params.status || TaskStatus.PENDING,
-                    project: {
-                        connect: { id: params.projectId },
-                    },
-                    ...(params.categoryId && {
-                        category: {
-                            connect: { id: params.categoryId },
-                        },
-                    }),
+            const taskData: any = {
+                name: params.name,
+                description: params.description,
+                dueAt: params.dueAt,
+                status: params.status || TaskStatus.PENDING,
+                project: {
+                    connect: { id: params.projectId },
                 },
+            };
+
+            // If custom fields are provided, create the custom field values
+            if (
+                params.customFields &&
+                Object.keys(params.customFields).length > 0
+            ) {
+                taskData.customFieldValues = {
+                    create: Object.entries(params.customFields).map(
+                        ([customFieldId, value]) => ({
+                            value: value,
+                            customField: {
+                                connect: { id: customFieldId },
+                            },
+                        }),
+                    ),
+                };
+            }
+
+            const task = await prisma.task.create({
+                data: taskData,
                 include: {
                     project: {
                         select: {
                             id: true,
                             description: true,
-                        },
-                    },
-                    category: {
-                        select: {
-                            id: true,
-                            name: true,
-                            description: true,
-                            color: true,
-                        },
-                    },
-                    preparers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    reviewers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
                         },
                     },
                     linkedFiles: {
@@ -80,6 +69,18 @@ export class TaskService {
                             status: true,
                         },
                     },
+                    customFieldValues: {
+                        include: {
+                            customField: {
+                                select: {
+                                    id: true,
+                                    name: true,
+                                    dataType: true,
+                                    required: true,
+                                },
+                            },
+                        },
+                    },
                 },
             });
 
@@ -87,6 +88,9 @@ export class TaskService {
                 taskId: task.id,
                 projectId: params.projectId,
                 name: params.name,
+                customFieldsCount: params.customFields
+                    ? Object.keys(params.customFields).length
+                    : 0,
             });
 
             return task;
@@ -113,30 +117,6 @@ export class TaskService {
                         select: {
                             id: true,
                             description: true,
-                        },
-                    },
-                    category: {
-                        select: {
-                            id: true,
-                            name: true,
-                            description: true,
-                            color: true,
-                        },
-                    },
-                    preparers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    reviewers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
                         },
                     },
                     linkedFiles: {
@@ -172,30 +152,6 @@ export class TaskService {
                         select: {
                             id: true,
                             description: true,
-                        },
-                    },
-                    category: {
-                        select: {
-                            id: true,
-                            name: true,
-                            description: true,
-                            color: true,
-                        },
-                    },
-                    preparers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    reviewers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
                         },
                     },
                     linkedFiles: {
@@ -239,15 +195,6 @@ export class TaskService {
                 data.dueAt = params.dueAt;
             }
 
-            if (params.categoryId !== undefined) {
-                if (params.categoryId) {
-                    data.category = { connect: { id: params.categoryId } };
-                }
-                else {
-                    data.category = { disconnect: true };
-                }
-            }
-
             const task = await prisma.task.update({
                 where: { id: taskId },
                 data,
@@ -256,30 +203,6 @@ export class TaskService {
                         select: {
                             id: true,
                             description: true,
-                        },
-                    },
-                    category: {
-                        select: {
-                            id: true,
-                            name: true,
-                            description: true,
-                            color: true,
-                        },
-                    },
-                    preparers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    reviewers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
                         },
                     },
                     linkedFiles: {
@@ -327,76 +250,6 @@ export class TaskService {
     }
 
     /**
-     * Move task to a different category
-     */
-    static async moveTaskToCategory(taskId: string, categoryId: string | null) {
-        try {
-            const task = await prisma.task.update({
-                where: { id: taskId },
-                data: {
-                    category: categoryId
-                        ? { connect: { id: categoryId } }
-                        : { disconnect: true },
-                },
-                include: {
-                    project: {
-                        select: {
-                            id: true,
-                            description: true,
-                        },
-                    },
-                    category: {
-                        select: {
-                            id: true,
-                            name: true,
-                            description: true,
-                            color: true,
-                        },
-                    },
-                    preparers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    reviewers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    linkedFiles: {
-                        select: {
-                            id: true,
-                            filename: true,
-                            originalName: true,
-                            filesize: true,
-                            mimeType: true,
-                            status: true,
-                        },
-                    },
-                },
-            });
-
-            logger.info('Moved task to category', { taskId, categoryId });
-
-            return task;
-        }
-        catch (error) {
-            logger.error('Error moving task to category', {
-                error,
-                taskId,
-                categoryId,
-            });
-            throw error;
-        }
-    }
-
-    /**
      * Attach a file to a task
      */
     static async attachFile(taskId: string, documentId: string) {
@@ -413,30 +266,6 @@ export class TaskService {
                         select: {
                             id: true,
                             description: true,
-                        },
-                    },
-                    category: {
-                        select: {
-                            id: true,
-                            name: true,
-                            description: true,
-                            color: true,
-                        },
-                    },
-                    preparers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    reviewers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
                         },
                     },
                     linkedFiles: {
@@ -485,30 +314,6 @@ export class TaskService {
                             description: true,
                         },
                     },
-                    category: {
-                        select: {
-                            id: true,
-                            name: true,
-                            description: true,
-                            color: true,
-                        },
-                    },
-                    preparers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    reviewers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
                     linkedFiles: {
                         select: {
                             id: true,
@@ -551,30 +356,6 @@ export class TaskService {
                         select: {
                             id: true,
                             description: true,
-                        },
-                    },
-                    category: {
-                        select: {
-                            id: true,
-                            name: true,
-                            description: true,
-                            color: true,
-                        },
-                    },
-                    preparers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    reviewers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
                         },
                     },
                     linkedFiles: {
@@ -621,30 +402,6 @@ export class TaskService {
                             description: true,
                         },
                     },
-                    category: {
-                        select: {
-                            id: true,
-                            name: true,
-                            description: true,
-                            color: true,
-                        },
-                    },
-                    preparers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    reviewers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
                     linkedFiles: {
                         select: {
                             id: true,
@@ -667,286 +424,6 @@ export class TaskService {
                 error,
                 taskId,
                 status,
-            });
-            throw error;
-        }
-    }
-
-    /**
-     * Add a preparer to a task
-     */
-    static async addPreparer(taskId: string, userId: string) {
-        try {
-            const task = await prisma.task.update({
-                where: { id: taskId },
-                data: {
-                    preparers: {
-                        connect: { id: userId },
-                    },
-                },
-                include: {
-                    project: {
-                        select: {
-                            id: true,
-                            description: true,
-                        },
-                    },
-                    category: {
-                        select: {
-                            id: true,
-                            name: true,
-                            description: true,
-                            color: true,
-                        },
-                    },
-                    preparers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    reviewers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    linkedFiles: {
-                        select: {
-                            id: true,
-                            filename: true,
-                            originalName: true,
-                            filesize: true,
-                            mimeType: true,
-                            status: true,
-                        },
-                    },
-                },
-            });
-
-            logger.info('Added preparer to task', { taskId, userId });
-
-            return task;
-        }
-        catch (error) {
-            logger.error('Error adding preparer to task', {
-                error,
-                taskId,
-                userId,
-            });
-            throw error;
-        }
-    }
-
-    /**
-     * Remove a preparer from a task
-     */
-    static async removePreparer(taskId: string, userId: string) {
-        try {
-            const task = await prisma.task.update({
-                where: { id: taskId },
-                data: {
-                    preparers: {
-                        disconnect: { id: userId },
-                    },
-                },
-                include: {
-                    project: {
-                        select: {
-                            id: true,
-                            description: true,
-                        },
-                    },
-                    category: {
-                        select: {
-                            id: true,
-                            name: true,
-                            description: true,
-                            color: true,
-                        },
-                    },
-                    preparers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    reviewers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    linkedFiles: {
-                        select: {
-                            id: true,
-                            filename: true,
-                            originalName: true,
-                            filesize: true,
-                            mimeType: true,
-                            status: true,
-                        },
-                    },
-                },
-            });
-
-            logger.info('Removed preparer from task', { taskId, userId });
-
-            return task;
-        }
-        catch (error) {
-            logger.error('Error removing preparer from task', {
-                error,
-                taskId,
-                userId,
-            });
-            throw error;
-        }
-    }
-
-    /**
-     * Add a reviewer to a task
-     */
-    static async addReviewer(taskId: string, userId: string) {
-        try {
-            const task = await prisma.task.update({
-                where: { id: taskId },
-                data: {
-                    reviewers: {
-                        connect: { id: userId },
-                    },
-                },
-                include: {
-                    project: {
-                        select: {
-                            id: true,
-                            description: true,
-                        },
-                    },
-                    category: {
-                        select: {
-                            id: true,
-                            name: true,
-                            description: true,
-                            color: true,
-                        },
-                    },
-                    preparers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    reviewers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    linkedFiles: {
-                        select: {
-                            id: true,
-                            filename: true,
-                            originalName: true,
-                            filesize: true,
-                            mimeType: true,
-                            status: true,
-                        },
-                    },
-                },
-            });
-
-            logger.info('Added reviewer to task', { taskId, userId });
-
-            return task;
-        }
-        catch (error) {
-            logger.error('Error adding reviewer to task', {
-                error,
-                taskId,
-                userId,
-            });
-            throw error;
-        }
-    }
-
-    /**
-     * Remove a reviewer from a task
-     */
-    static async removeReviewer(taskId: string, userId: string) {
-        try {
-            const task = await prisma.task.update({
-                where: { id: taskId },
-                data: {
-                    reviewers: {
-                        disconnect: { id: userId },
-                    },
-                },
-                include: {
-                    project: {
-                        select: {
-                            id: true,
-                            description: true,
-                        },
-                    },
-                    category: {
-                        select: {
-                            id: true,
-                            name: true,
-                            description: true,
-                            color: true,
-                        },
-                    },
-                    preparers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    reviewers: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    linkedFiles: {
-                        select: {
-                            id: true,
-                            filename: true,
-                            originalName: true,
-                            filesize: true,
-                            mimeType: true,
-                            status: true,
-                        },
-                    },
-                },
-            });
-
-            logger.info('Removed reviewer from task', { taskId, userId });
-
-            return task;
-        }
-        catch (error) {
-            logger.error('Error removing reviewer from task', {
-                error,
-                taskId,
-                userId,
             });
             throw error;
         }

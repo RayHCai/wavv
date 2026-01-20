@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { createClerkClient } from '@clerk/backend';
 
 import { logger } from '@/utils/logger';
+import { SQSService } from './sqs.service';
 
 export interface SharePointTokenResponse {
     accessToken: string;
@@ -165,6 +166,287 @@ export class SharePointService {
             logger.error('Error fetching SharePoint sites', {
                 error,
                 userId,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Save selected SharePoint sites for an organization
+     */
+    static async saveSelectedSites(
+        organizationId: string,
+        sites: Array<{ id: string; name: string; webUrl: string }>,
+    ): Promise<
+        Array<{ id: string; siteId: string; siteName: string; webUrl: string }>
+    > {
+        try {
+            // Delete existing selected sites for this organization
+            await prisma.selectedSharePointSite.deleteMany({
+                where: { organizationId },
+            });
+
+            // Create new selected sites
+            await prisma.selectedSharePointSite.createMany({
+                data: sites.map((site) => ({
+                    organizationId,
+                    siteId: site.id,
+                    siteName: site.name,
+                    webUrl: site.webUrl,
+                })),
+            });
+
+            // Fetch and return the created sites
+            const savedSites = await prisma.selectedSharePointSite.findMany({
+                where: { organizationId },
+                select: {
+                    id: true,
+                    siteId: true,
+                    siteName: true,
+                    webUrl: true,
+                },
+            });
+
+            logger.info('Successfully saved selected SharePoint sites', {
+                organizationId,
+                sitesCount: savedSites.length,
+            });
+
+            return savedSites;
+        }
+        catch (error) {
+            logger.error('Error saving selected SharePoint sites', {
+                error,
+                organizationId,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Get selected SharePoint sites for an organization
+     */
+    static async getSelectedSites(
+        organizationId: string,
+    ): Promise<
+        Array<{ id: string; siteId: string; siteName: string; webUrl: string }>
+    > {
+        try {
+            const selectedSites = await prisma.selectedSharePointSite.findMany({
+                where: { organizationId },
+                select: {
+                    id: true,
+                    siteId: true,
+                    siteName: true,
+                    webUrl: true,
+                },
+            });
+
+            logger.info('Successfully fetched selected SharePoint sites', {
+                organizationId,
+                sitesCount: selectedSites.length,
+            });
+
+            return selectedSites;
+        }
+        catch (error) {
+            logger.error('Error fetching selected SharePoint sites', {
+                error,
+                organizationId,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Update the status of a specific SharePoint site
+     */
+    static async updateSharePointSiteStatus(
+        siteId: string,
+        organizationId: string,
+        status: 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED',
+    ) {
+        try {
+            const updatedSite = await prisma.selectedSharePointSite.updateMany({
+                where: {
+                    siteId,
+                    organizationId,
+                },
+                data: {
+                    status,
+                },
+            });
+
+            if (updatedSite.count === 0) {
+                throw new Error(
+                    'SharePoint site not found for this organization',
+                );
+            }
+
+            logger.info('Updated SharePoint site status', {
+                siteId,
+                organizationId,
+                status,
+            });
+
+            return updatedSite;
+        }
+        catch (error) {
+            logger.error('Error updating SharePoint site status', {
+                error,
+                siteId,
+                organizationId,
+                status,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Update the status of multiple SharePoint sites
+     */
+    static async updateMultipleSharePointSiteStatus(
+        siteIds: string[],
+        organizationId: string,
+        status: 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED',
+    ) {
+        try {
+            const updatedSites = await prisma.selectedSharePointSite.updateMany(
+                {
+                    where: {
+                        siteId: {
+                            in: siteIds,
+                        },
+                        organizationId,
+                    },
+                    data: {
+                        status,
+                    },
+                },
+            );
+
+            logger.info('Updated multiple SharePoint sites status', {
+                organizationId,
+                status,
+                sitesCount: updatedSites.count,
+            });
+
+            return updatedSites;
+        }
+        catch (error) {
+            logger.error('Error updating multiple SharePoint sites status', {
+                error,
+                organizationId,
+                status,
+                siteIdsCount: siteIds.length,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Ingest SharePoint data for an organization
+     */
+    static async ingestOrganizationSharePoint(organizationId: string) {
+        try {
+            const organization = await prisma.organization.findUniqueOrThrow({
+                where: { id: organizationId },
+                include: {
+                    sharepointSites: true,
+                },
+            });
+
+            const sharepointSites = organization.sharepointSites;
+
+            if (!sharepointSites || sharepointSites.length === 0) {
+                logger.warn('No SharePoint sites to ingest', {
+                    organizationId,
+                });
+                return;
+            }
+
+            // Prepare batch messages for all sites
+            const messages = sharepointSites.map((site) => ({
+                messageType: 'ingest-begin',
+                data: {
+                    siteId: site.siteId,
+                    organizationId: organizationId,
+                },
+            }));
+
+            // Send batch messages to SQS
+            const result = await SQSService.publishBatchMessages(messages);
+
+            // Update status to PROCESSING only for successfully sent messages
+            if (result.successful.length > 0) {
+                const successfulSiteIds = result.successful.map(
+                    (s) => s.message.data.siteId,
+                );
+
+                await prisma.selectedSharePointSite.updateMany({
+                    where: {
+                        organizationId,
+                        siteId: {
+                            in: successfulSiteIds,
+                        },
+                    },
+                    data: {
+                        status: 'PROCESSING',
+                    },
+                });
+
+                logger.info(
+                    'Successfully sent messages and updated site status',
+                    {
+                        organizationId,
+                        successfulCount: result.successful.length,
+                        siteIds: successfulSiteIds,
+                    },
+                );
+            }
+
+            // Log failed messages
+            if (result.failed.length > 0) {
+                const failedSiteIds = result.failed.map(
+                    (f) => f.message.data.siteId,
+                );
+
+                logger.error('Failed to send some SQS messages', {
+                    organizationId,
+                    failedCount: result.failed.length,
+                    siteIds: failedSiteIds,
+                    errors: result.failed.map((f) => ({
+                        siteId: f.message.data.siteId,
+                        error: f.error,
+                        code: f.code,
+                    })),
+                });
+
+                // Optionally update failed sites to FAILED status
+                await prisma.selectedSharePointSite.updateMany({
+                    where: {
+                        organizationId,
+                        siteId: {
+                            in: failedSiteIds,
+                        },
+                    },
+                    data: {
+                        status: 'FAILED',
+                    },
+                });
+            }
+
+            logger.info('Data ingestion batch completed', {
+                organizationId,
+                totalSites: sharepointSites.length,
+                successful: result.successful.length,
+                failed: result.failed.length,
+            });
+        }
+        catch (error) {
+            logger.error('Error triggering SharePoint ingestion', {
+                error,
+                organizationId,
             });
             throw error;
         }

@@ -77,6 +77,15 @@ export class SharePointController {
                 );
             }
 
+            if (!user.organizationId) {
+                return ResponseUtil.error(
+                    res,
+                    'User is not part of an organization',
+                    400,
+                    'NO_ORGANIZATION',
+                );
+            }
+
             // Validate request body
             const { sites } = req.body;
 
@@ -101,9 +110,9 @@ export class SharePointController {
                 }
             }
 
-            // Save user's selected sites
-            const savedSites = await UserService.saveSelectedSites(
-                user.id,
+            // Save organization's selected sites
+            const savedSites = await SharePointService.saveSelectedSites(
+                user.organizationId,
                 sites,
             );
 
@@ -122,7 +131,7 @@ export class SharePointController {
     }
 
     /**
-     * Get selected SharePoint sites for the current user
+     * Get selected SharePoint sites for the current user's organization
      * GET /api/v1/sharepoint/sites/selected
      */
     static async getSelectedSites(req: ServiceAuthRequest, res: Response) {
@@ -148,8 +157,19 @@ export class SharePointController {
                 );
             }
 
-            // Get selected sites
-            const selectedSites = await UserService.getSelectedSites(user.id);
+            if (!user.organizationId) {
+                return ResponseUtil.error(
+                    res,
+                    'User is not part of an organization',
+                    400,
+                    'NO_ORGANIZATION',
+                );
+            }
+
+            // Get selected sites for the organization
+            const selectedSites = await SharePointService.getSelectedSites(
+                user.organizationId,
+            );
 
             return ResponseUtil.success(res, { selectedSites });
         }
@@ -204,18 +224,27 @@ export class SharePointController {
                 );
             }
 
+            if (!user.organizationId) {
+                return ResponseUtil.error(
+                    res,
+                    'User is not part of an organization',
+                    400,
+                    'NO_ORGANIZATION',
+                );
+            }
+
             // Update status to COMPLETED
             if (siteId) {
-                await UserService.updateSharePointSiteStatus(
+                await SharePointService.updateSharePointSiteStatus(
                     siteId,
-                    user.id,
+                    user.organizationId,
                     'COMPLETED',
                 );
             }
             else {
-                await UserService.updateMultipleSharePointSiteStatus(
+                await SharePointService.updateMultipleSharePointSiteStatus(
                     siteIds,
-                    user.id,
+                    user.organizationId,
                     'COMPLETED',
                 );
             }
@@ -275,18 +304,27 @@ export class SharePointController {
                 );
             }
 
+            if (!user.organizationId) {
+                return ResponseUtil.error(
+                    res,
+                    'User is not part of an organization',
+                    400,
+                    'NO_ORGANIZATION',
+                );
+            }
+
             // Update status to FAILED
             if (siteId) {
-                await UserService.updateSharePointSiteStatus(
+                await SharePointService.updateSharePointSiteStatus(
                     siteId,
-                    user.id,
+                    user.organizationId,
                     'FAILED',
                 );
             }
             else {
-                await UserService.updateMultipleSharePointSiteStatus(
+                await SharePointService.updateMultipleSharePointSiteStatus(
                     siteIds,
-                    user.id,
+                    user.organizationId,
                     'FAILED',
                 );
             }

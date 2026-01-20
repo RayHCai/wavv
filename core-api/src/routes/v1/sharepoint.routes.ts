@@ -9,6 +9,7 @@ const router = Router();
 // All SharePoint routes require authentication
 router.get(
     '/sites',
+    // TODO: Figure this out
     requireUserAuth,
     asyncHandler(SharePointController.getSites),
 );

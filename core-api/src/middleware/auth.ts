@@ -1,9 +1,12 @@
 import { Response, NextFunction } from 'express';
 import { verifyToken } from '@clerk/backend';
+import { PrismaClient } from '@prisma/client';
 import { config } from '@/config/env';
 import { UnauthorizedError } from '@/utils/errors';
-import { ServiceAuthRequest } from '@/types';
+import { ServiceAuthRequest, AuthContext, PermissionMap } from '@/types';
 import { logger } from '@/utils/logger';
+
+const prisma = new PrismaClient();
 
 /**
  * Authentication middleware that handles two authentication scenarios:
@@ -98,8 +101,8 @@ export async function authMiddleware(
 }
 
 /**
- * Middleware to require authentication (accepts both user and service tokens)
- * Use this when an endpoint should be accessible by any authenticated request
+ * Middleware to require user authentication only (rejects service tokens)
+ * Use this when an endpoint should only be accessible by authenticated users
  */
 export async function requireUserAuth(
     req: ServiceAuthRequest,
@@ -112,34 +115,19 @@ export async function requireUserAuth(
             return;
         }
 
-        // Accept both user and service authentication
-        if (!req.isServiceAuth && !req.user) {
-            next(new UnauthorizedError('Authentication required'));
+        // Reject service authentication
+        if (req.isServiceAuth) {
+            next(
+                new UnauthorizedError(
+                    'This endpoint requires user authentication',
+                ),
+            );
             return;
         }
 
-        next();
-    });
-}
-
-/**
- * Middleware to require admin user authentication (temporarily copies requireUserAuth logic)
- * TODO: Add actual admin role checking
- */
-export async function requireAdminUserAuth(
-    req: ServiceAuthRequest,
-    res: Response,
-    next: NextFunction,
-): Promise<void> {
-    await authMiddleware(req, res, (error) => {
-        if (error) {
-            next(error);
-            return;
-        }
-
-        // Accept both user and service authentication
-        if (!req.isServiceAuth && !req.user) {
-            next(new UnauthorizedError('Authentication required'));
+        // Require user authentication
+        if (!req.user) {
+            next(new UnauthorizedError('User authentication required'));
             return;
         }
 
@@ -197,4 +185,116 @@ export async function optionalAuth(
 
     // If auth header is present, validate it
     await authMiddleware(req, res, next);
+}
+
+/**
+ * Middleware to load auth context with all user permissions
+ * Should be called after requireUserAuth
+ * Loads all permissions for the authenticated user into req.authContext
+ */
+export async function loadAuthContext(
+    req: ServiceAuthRequest,
+    _res: Response,
+    next: NextFunction,
+): Promise<void> {
+    try {
+        // Skip if service auth (services have all permissions)
+        if (req.isServiceAuth) {
+            next();
+            return;
+        }
+
+        // Ensure user is authenticated
+        if (!req.user || !req.clerkUserId) {
+            throw new UnauthorizedError('Authentication required');
+        }
+
+        // Get the user from database
+        const user = await prisma.user.findUnique({
+            where: { clerkId: req.clerkUserId },
+            select: { id: true },
+        });
+
+        if (!user) {
+            throw new UnauthorizedError('User not found');
+        }
+
+        // Fetch all role assignments with their permissions
+        const roleAssignments = await prisma.roleAssignment.findMany({
+            where: {
+                userId: user.id,
+            },
+            include: {
+                role: {
+                    include: {
+                        permissions: {
+                            select: {
+                                key: true,
+                            },
+                        },
+                    },
+                },
+            },
+        });
+
+        // Build permission map
+        const permissionMap: PermissionMap = {
+            organizations: {},
+            projects: {},
+        };
+
+        for (const assignment of roleAssignments) {
+            const permissionKeys = assignment.role.permissions.map(
+                (p) => p.key,
+            );
+
+            if (assignment.organizationId) {
+                // Organization-level permission
+                if (!permissionMap.organizations[assignment.organizationId]) {
+                    permissionMap.organizations[assignment.organizationId] = [];
+                }
+                permissionMap.organizations[assignment.organizationId].push(
+                    ...permissionKeys,
+                );
+            }
+
+            if (assignment.projectId) {
+                // Project-level permission
+                if (!permissionMap.projects[assignment.projectId]) {
+                    permissionMap.projects[assignment.projectId] = [];
+                }
+                permissionMap.projects[assignment.projectId].push(
+                    ...permissionKeys,
+                );
+            }
+        }
+
+        // Create and attach auth context to request
+        const authContext: AuthContext = {
+            userId: user.id,
+            clerkUserId: req.clerkUserId,
+            permissions: permissionMap,
+        };
+
+        req.authContext = authContext;
+
+        logger.debug('Auth context loaded', {
+            userId: user.id,
+            organizationCount: Object.keys(permissionMap.organizations).length,
+            projectCount: Object.keys(permissionMap.projects).length,
+        });
+
+        next();
+    }
+    catch (error) {
+        if (error instanceof UnauthorizedError) {
+            next(error);
+        }
+        else {
+            logger.error('Error loading auth context', {
+                error: error instanceof Error ? error.message : error,
+            });
+            next(new UnauthorizedError('Failed to load auth context'));
+        }
+    }
 }

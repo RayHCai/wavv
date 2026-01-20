@@ -1,108 +1,159 @@
 model Task {
-    id          String  @id @default(cuid())
-    name        String
-    description String?
+  id          String  @id @default(cuid())
+  name        String
+  description String?
 
-    // Project relation
-    projectId String
-    project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  // Project relation
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
-    // Category relation (optional)
-    categoryId String?
-    category   Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  // Linked files relation (many-to-many)
+  linkedFiles Document[] @relation("TaskLinkedFiles")
 
-    // Preparers relation (many-to-many)
-    preparers User[] @relation("TaskPreparers")
+  // Comments relation
+  comments TaskComment[]
 
-    // Reviewers relation (many-to-many)
-    reviewers User[] @relation("TaskReviewers")
+  // Custom field values relation
+  customFieldValues CustomFieldValue[]
 
-    // Linked files relation (many-to-many)
-    linkedFiles Document[] @relation("TaskLinkedFiles")
+  // Status
+  status TaskStatus @default(PENDING)
 
-    // Comments relation
-    comments TaskComment[]
+  // Timestamps
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  dueAt     DateTime?
 
-    // Status
-    status TaskStatus @default(PENDING)
-
-    // Timestamps
-    createdAt DateTime  @default(now())
-    updatedAt DateTime  @updatedAt
-    dueAt     DateTime?
-
-    @@index([projectId])
-    @@index([categoryId])
-    @@index([status])
-    @@index([dueAt])
-    @@map("tasks")
+  @@index([projectId])
+  @@index([status])
+  @@index([dueAt])
+  @@map("tasks")
 }
 
 enum TaskStatus {
-    PENDING
-    IN_PROGRESS
-    IN_REVIEW
-    COMPLETED
-    ARCHIVED
+  PENDING
+  IN_PROGRESS
+  IN_REVIEW
+  COMPLETED
+  ARCHIVED
 }
 
 model TaskComment {
-    id String @id @default(cuid())
+  id String @id @default(cuid())
 
-    // Parent task relation
-    parentTaskId String
-    parentTask   Task   @relation(fields: [parentTaskId], references: [id], onDelete: Cascade)
+  // Parent task relation
+  parentTaskId String
+  parentTask   Task   @relation(fields: [parentTaskId], references: [id], onDelete: Cascade)
 
-    // Parent comment relation (for threaded comments)
-    parentCommentId String?
-    parentComment   TaskComment?  @relation("CommentReplies", fields: [parentCommentId], references: [id], onDelete: Cascade)
-    replies         TaskComment[] @relation("CommentReplies")
+  // Parent comment relation (for threaded comments)
+  parentCommentId String?
+  parentComment   TaskComment?  @relation("CommentReplies", fields: [parentCommentId], references: [id], onDelete: Cascade)
+  replies         TaskComment[] @relation("CommentReplies")
 
-    // Comment content
-    comment String
+  // Comment content
+  comment String
 
-    // Posted by relation
-    postedBy     String
-    postedByUser User   @relation(fields: [postedBy], references: [id], onDelete: Cascade)
+  // Posted by relation
+  postedBy     String
+  postedByUser User   @relation(fields: [postedBy], references: [id], onDelete: Cascade)
 
-    // Linked files relation (many-to-many)
-    linkedFiles Document[] @relation("TaskCommentLinkedFiles")
+  // Linked files relation (many-to-many)
+  linkedFiles Document[] @relation("TaskCommentLinkedFiles")
 
-    // Resolved status
-    resolved Boolean @default(false)
-    resolvedById String?
-    resolvedBy   User?   @relation("CommentResolvedBy", fields: [resolvedById], references: [id])
+  // Resolved status
+  resolved     Boolean @default(false)
+  resolvedById String?
+  resolvedBy   User?   @relation("CommentResolvedBy", fields: [resolvedById], references: [id])
 
-    // Reactions
-    reactions TaskCommentReaction[]
+  // Reactions
+  reactions TaskCommentReaction[]
 
-    // Timestamps
-    postedAt  DateTime @default(now())
-    updatedAt DateTime @updatedAt
+  // Timestamps
+  postedAt  DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-    @@index([parentTaskId])
-    @@index([parentCommentId])
-    @@index([postedBy])
-    @@index([postedAt])
-    @@index([resolved])
-    @@map("task_comments")
+  @@index([parentTaskId])
+  @@index([parentCommentId])
+  @@index([postedBy])
+  @@index([postedAt])
+  @@index([resolved])
+  @@map("task_comments")
 }
 
 model TaskCommentReaction {
-    id        String @id @default(cuid())
-    emoji     String // The emoji character
+  id    String @id @default(cuid())
+  emoji String // The emoji character
 
-    // Relations
-    commentId String
-    comment   TaskComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  // Relations
+  commentId String
+  comment   TaskComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
 
-    userId    String
-    user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-    createdAt DateTime @default(now())
+  createdAt DateTime @default(now())
 
-    @@unique([commentId, userId, emoji]) // User can react with same emoji only once per comment
-    @@index([commentId])
-    @@index([userId])
-    @@map("task_comment_reactions")
+  @@unique([commentId, userId, emoji]) // User can react with same emoji only once per comment
+  @@index([commentId])
+  @@index([userId])
+  @@map("task_comment_reactions")
+}
+
+enum DataType {
+  STRING
+  NUMBER
+  TASK
+  USER
+  DATE
+}
+
+model CustomField {
+  id           String   @id @default(cuid())
+  name         String
+  description  String?
+  defaultValue String
+  dataType     DataType
+  color        String?
+  required     Boolean  @default(false)
+
+  // Project relation
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  // Created by relation
+  createdById String
+  createdBy   User   @relation(fields: [createdById], references: [id], onDelete: Cascade)
+
+  // Relations
+  customFieldValues CustomFieldValue[]
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([projectId])
+  @@index([createdById])
+  @@index([dataType])
+  @@map("custom_fields")
+}
+
+model CustomFieldValue {
+  id    String @id @default(cuid())
+  value String
+
+  // Custom field relation
+  customFieldId String
+  customField   CustomField @relation(fields: [customFieldId], references: [id], onDelete: Cascade)
+
+  // Task relation
+  taskId String
+  task   Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([customFieldId])
+  @@index([taskId])
+  @@map("custom_field_values")
 }

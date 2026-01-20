@@ -35,6 +35,28 @@ export interface AuthRequest extends Request {
 
 export interface ServiceAuthRequest extends AuthRequest {
     isServiceAuth?: boolean;
+    authContext?: AuthContext;
+}
+
+/**
+ * AuthContext contains pre-loaded permissions and user data
+ * Populated by loadAuthContext middleware to avoid repeated DB queries
+ */
+export interface AuthContext {
+    userId: string; // Database user ID
+    clerkUserId: string; // Clerk user ID
+    permissions: PermissionMap;
+}
+
+/**
+ * Permission mapping structure
+ * Maps resource IDs to their permission keys
+ */
+export interface PermissionMap {
+    // Organization-level permissions: organizationId -> permission keys
+    organizations: Record<string, string[]>;
+    // Project-level permissions: projectId -> permission keys
+    projects: Record<string, string[]>;
 }
 
 export enum ErrorCode {
