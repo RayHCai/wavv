@@ -69,20 +69,7 @@ export class DocumentController {
                 organizationId,
             });
 
-            // Check if document with same hash already exists
-            const existingDocument =
-                await DocumentService.findDocumentByFilename(filename, userId);
-
-            if (existingDocument) {
-                ResponseUtil.error(
-                    res,
-                    'Document with this filename already exists for this user',
-                    409,
-                );
-                return;
-            }
-
-            // Create document
+            // Create document (SharePoint documents don't have uploadedBy user)
             const document = await DocumentService.createDocument({
                 filename,
                 originalName,
@@ -92,7 +79,8 @@ export class DocumentController {
                 s3Key,
                 s3Bucket,
                 s3Region,
-                uploadedBy: userId,
+                organizationId,
+                uploadedBy: undefined, // SharePoint documents have no specific uploader
                 sharepointSiteId: sharepointSite.id,
                 status: success
                     ? DocumentStatus.PROCESSING
@@ -102,7 +90,7 @@ export class DocumentController {
 
             logger.info('Document created via create-document endpoint', {
                 documentId: document.id,
-                userId,
+                organizationId,
                 hasS3: !!s3Key,
                 hasSharePoint: !!sharepointSiteId,
             });

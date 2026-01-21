@@ -849,10 +849,6 @@ export class TaskCommentController {
             }
 
             // Only comment author or project owners can unlink files
-            const isMember = await ProjectService.isUserMember(
-                projectId,
-                user.id,
-            );
             const isOwner = await ProjectService.isUserOwner(
                 projectId,
                 user.id,
@@ -910,7 +906,7 @@ export class TaskCommentController {
             );
         }
 
-        const { projectId, taskId, id } = req.params;
+        const { projectId, id } = req.params;
         const { emoji } = req.body;
 
         if (!emoji) {

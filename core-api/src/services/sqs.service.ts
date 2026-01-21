@@ -97,9 +97,11 @@ export class SQSService {
      * Publish multiple messages to the SQS queue in batches
      * SQS supports up to 10 messages per batch
      * Returns information about successful and failed messages
+     * Messages will be grouped by their queue URL (or default queue) before sending
      */
     static async publishBatchMessages<T = any>(
         messages: PublishMessageParams<T>[],
+        defaultQueueUrl?: string,
     ): Promise<BatchMessageResult<T>> {
         try {
             if (messages.length === 0) {
@@ -112,78 +114,94 @@ export class SQSService {
                 failed: [],
             };
 
-            // Process in chunks of 10 (SQS batch limit)
-            const BATCH_SIZE = 10;
-            for (let i = 0; i < messages.length; i += BATCH_SIZE) {
-                const batch = messages.slice(i, i + BATCH_SIZE);
-
-                // Convert messages to SQS batch format
-                const entries: SendMessageBatchRequestEntry[] = batch.map(
-                    (msg, index) => {
-                        const messageBody = JSON.stringify({
-                            type: msg.messageType,
-                            data: msg.data,
-                            timestamp: new Date().toISOString(),
-                        });
-
-                        // Convert string attributes to SQS message attribute format
-                        const formattedAttributes: Record<string, any> = {};
-                        if (msg.messageAttributes) {
-                            for (const [key, value] of Object.entries(
-                                msg.messageAttributes,
-                            )) {
-                                formattedAttributes[key] = {
-                                    DataType: 'String',
-                                    StringValue: value,
-                                };
-                            }
-                        }
-
-                        // Add messageType as a message attribute
-                        formattedAttributes['MessageType'] = {
-                            DataType: 'String',
-                            StringValue: msg.messageType,
-                        };
-
-                        return {
-                            Id: `${i + index}`, // Unique ID for this batch
-                            MessageBody: messageBody,
-                            DelaySeconds: msg.delaySeconds || 0,
-                            MessageAttributes: formattedAttributes,
-                        };
-                    },
-                );
-
-                const command = new SendMessageBatchCommand({
-                    // TODO: This should accept a custom URL as well
-                    QueueUrl: SQS_QUEUE_URL,
-                    Entries: entries,
-                });
-
-                const response = await sqsClient.send(command);
-
-                // Process successful messages
-                if (response.Successful) {
-                    for (const success of response.Successful) {
-                        const originalIndex = parseInt(success.Id!);
-                        const originalMessage = messages[originalIndex];
-                        results.successful.push({
-                            messageId: success.MessageId!,
-                            message: originalMessage,
-                        });
-                    }
+            // Group messages by queue URL
+            const messagesByQueue = new Map<
+                string,
+                PublishMessageParams<T>[]
+            >();
+            for (const message of messages) {
+                const queueUrl =
+                    message.queueUrl || defaultQueueUrl || SQS_QUEUE_URL;
+                if (!messagesByQueue.has(queueUrl)) {
+                    messagesByQueue.set(queueUrl, []);
                 }
+                messagesByQueue.get(queueUrl)!.push(message);
+            }
 
-                // Process failed messages
-                if (response.Failed) {
-                    for (const failure of response.Failed) {
-                        const originalIndex = parseInt(failure.Id!);
-                        const originalMessage = messages[originalIndex];
-                        results.failed.push({
-                            message: originalMessage,
-                            error: failure.Message || 'Unknown error',
-                            code: failure.Code,
-                        });
+            // Process each queue separately
+            for (const [queueUrl, queueMessages] of messagesByQueue.entries()) {
+                // Process in chunks of 10 (SQS batch limit)
+                const BATCH_SIZE = 10;
+                for (let i = 0; i < queueMessages.length; i += BATCH_SIZE) {
+                    const batch = queueMessages.slice(i, i + BATCH_SIZE);
+
+                    // Convert messages to SQS batch format
+                    const entries: SendMessageBatchRequestEntry[] = batch.map(
+                        (msg, index) => {
+                            const messageBody = JSON.stringify({
+                                type: msg.messageType,
+                                data: msg.data,
+                                timestamp: new Date().toISOString(),
+                            });
+
+                            // Convert string attributes to SQS message attribute format
+                            const formattedAttributes: Record<string, any> = {};
+                            if (msg.messageAttributes) {
+                                for (const [key, value] of Object.entries(
+                                    msg.messageAttributes,
+                                )) {
+                                    formattedAttributes[key] = {
+                                        DataType: 'String',
+                                        StringValue: value,
+                                    };
+                                }
+                            }
+
+                            // Add messageType as a message attribute
+                            formattedAttributes['MessageType'] = {
+                                DataType: 'String',
+                                StringValue: msg.messageType,
+                            };
+
+                            return {
+                                Id: `${i + index}`, // Unique ID for this batch
+                                MessageBody: messageBody,
+                                DelaySeconds: msg.delaySeconds || 0,
+                                MessageAttributes: formattedAttributes,
+                            };
+                        },
+                    );
+
+                    const command = new SendMessageBatchCommand({
+                        QueueUrl: queueUrl,
+                        Entries: entries,
+                    });
+
+                    const response = await sqsClient.send(command);
+
+                    // Process successful messages
+                    if (response.Successful) {
+                        for (const success of response.Successful) {
+                            const batchIndex = parseInt(success.Id!);
+                            const originalMessage = batch[batchIndex - i];
+                            results.successful.push({
+                                messageId: success.MessageId!,
+                                message: originalMessage,
+                            });
+                        }
+                    }
+
+                    // Process failed messages
+                    if (response.Failed) {
+                        for (const failure of response.Failed) {
+                            const batchIndex = parseInt(failure.Id!);
+                            const originalMessage = batch[batchIndex - i];
+                            results.failed.push({
+                                message: originalMessage,
+                                error: failure.Message || 'Unknown error',
+                                code: failure.Code,
+                            });
+                        }
                     }
                 }
             }

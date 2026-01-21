@@ -65,9 +65,32 @@ export function requirePermission(
                         hasPermission = true;
                     }
 
-                    // TODO: Also check organization-level permissions for projects
-                    // This requires knowing which organization the project belongs to
-                    // We may need to load this mapping in authContext as well
+                    // Check organization-level permissions for this project (permission cascading)
+                    if (!hasPermission) {
+                        const organizationId =
+                            authContext.projectToOrganization[resourceId];
+                        if (organizationId) {
+                            const orgPermissions =
+                                authContext.permissions.organizations[
+                                    organizationId
+                                ];
+                            if (
+                                orgPermissions &&
+                                orgPermissions.includes(permissionKey)
+                            ) {
+                                hasPermission = true;
+                                logger.debug(
+                                    'Permission granted via organization-level cascading',
+                                    {
+                                        userId: authContext.userId,
+                                        permissionKey,
+                                        projectId: resourceId,
+                                        organizationId,
+                                    },
+                                );
+                            }
+                        }
+                    }
                 }
                 else if (options.resourceType === 'organization') {
                     // Check organization-level permissions
@@ -167,6 +190,17 @@ export function hasPermission(
                 projectPermissions.includes(permissionKey)
             ) {
                 return true;
+            }
+
+            // Check organization-level permissions for this project (permission cascading)
+            const organizationId =
+                authContext.projectToOrganization?.[options.projectId];
+            if (organizationId) {
+                const orgPermissions =
+                    authContext.permissions.organizations[organizationId];
+                if (orgPermissions && orgPermissions.includes(permissionKey)) {
+                    return true;
+                }
             }
         }
 

@@ -1,0 +1,477 @@
+import { prisma } from '@/lib/prisma';
+import { logger } from '@/utils/logger';
+import { AccessLinkType } from '@prisma/client';
+
+export interface CreateMemberAccessLinkParams {
+    email?: string;
+    expiresAt: Date;
+    createdById: string;
+    organizationId: string;
+}
+
+export interface CreateGuestAccessLinkParams {
+    email?: string;
+    expiresAt: Date;
+    createdById: string;
+    projectId: string;
+}
+
+export interface AcceptAccessLinkParams {
+    accessLinkId: string;
+    clerkId?: string;
+    email: string;
+    firstName?: string;
+    lastName?: string;
+}
+
+export class AccessLinkService {
+    /**
+     * Create a member access link for an organization
+     */
+    static async createMemberAccessLink(params: CreateMemberAccessLinkParams) {
+        try {
+            const accessLink = await prisma.accessLink.create({
+                data: {
+                    type: AccessLinkType.MEMBER,
+                    email: params.email,
+                    expiresAt: params.expiresAt,
+                    createdById: params.createdById,
+                    active: true,
+                },
+                include: {
+                    createdBy: {
+                        select: {
+                            id: true,
+                            email: true,
+                            firstName: true,
+                            lastName: true,
+                        },
+                    },
+                },
+            });
+
+            logger.info('Created member access link', {
+                accessLinkId: accessLink.id,
+                email: params.email,
+                organizationId: params.organizationId,
+                createdById: params.createdById,
+            });
+
+            return accessLink;
+        }
+        catch (error) {
+            logger.error('Error creating member access link', {
+                error,
+                params,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Create a guest access link for a project
+     */
+    static async createGuestAccessLink(params: CreateGuestAccessLinkParams) {
+        try {
+            const accessLink = await prisma.accessLink.create({
+                data: {
+                    type: AccessLinkType.GUEST,
+                    email: params.email,
+                    expiresAt: params.expiresAt,
+                    createdById: params.createdById,
+                    projectId: params.projectId,
+                    active: true,
+                },
+                include: {
+                    createdBy: {
+                        select: {
+                            id: true,
+                            email: true,
+                            firstName: true,
+                            lastName: true,
+                        },
+                    },
+                    project: {
+                        select: {
+                            id: true,
+                            name: true,
+                            description: true,
+                        },
+                    },
+                },
+            });
+
+            logger.info('Created guest access link', {
+                accessLinkId: accessLink.id,
+                email: params.email,
+                projectId: params.projectId,
+                createdById: params.createdById,
+            });
+
+            return accessLink;
+        }
+        catch (error) {
+            logger.error('Error creating guest access link', {
+                error,
+                params,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Archive (deactivate) an access link
+     */
+    static async archiveAccessLink(accessLinkId: string) {
+        try {
+            const accessLink = await prisma.accessLink.update({
+                where: { id: accessLinkId },
+                data: { active: false },
+            });
+
+            logger.info('Archived access link', { accessLinkId });
+
+            return accessLink;
+        }
+        catch (error) {
+            logger.error('Error archiving access link', {
+                error,
+                accessLinkId,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Get access link by ID
+     */
+    static async getAccessLinkById(accessLinkId: string) {
+        try {
+            const accessLink = await prisma.accessLink.findUnique({
+                where: { id: accessLinkId },
+                include: {
+                    createdBy: {
+                        select: {
+                            id: true,
+                            email: true,
+                            firstName: true,
+                            lastName: true,
+                        },
+                    },
+                    project: {
+                        select: {
+                            id: true,
+                            name: true,
+                            description: true,
+                        },
+                    },
+                },
+            });
+
+            return accessLink;
+        }
+        catch (error) {
+            logger.error('Error getting access link', { error, accessLinkId });
+            throw error;
+        }
+    }
+
+    /**
+     * Validate and accept a guest access link
+     * Creates a temporary user and assigns ProjectGuest role
+     */
+    static async acceptGuestAccessLink(params: AcceptAccessLinkParams) {
+        try {
+            // Get the access link
+            const accessLink = await prisma.accessLink.findUnique({
+                where: { id: params.accessLinkId },
+                include: {
+                    project: {
+                        include: {
+                            workspace: {
+                                include: {
+                                    owners: true,
+                                },
+                            },
+                        },
+                    },
+                },
+            });
+
+            if (!accessLink) {
+                throw new Error('Access link not found');
+            }
+
+            if (!accessLink.active) {
+                throw new Error('Access link is not active');
+            }
+
+            if (accessLink.type !== AccessLinkType.GUEST) {
+                throw new Error('Invalid access link type');
+            }
+
+            if (new Date() > accessLink.expiresAt) {
+                throw new Error('Access link has expired');
+            }
+
+            if (accessLink.email && accessLink.email !== params.email) {
+                throw new Error('Email does not match access link');
+            }
+
+            if (!accessLink.projectId) {
+                throw new Error('Access link is not associated with a project');
+            }
+
+            // Get the organization from the project's workspace
+            const project = await prisma.project.findUnique({
+                where: { id: accessLink.projectId },
+                include: {
+                    workspace: {
+                        include: {
+                            owners: {
+                                include: {
+                                    organization: true,
+                                },
+                            },
+                        },
+                    },
+                },
+            });
+
+            if (!project) {
+                throw new Error('Project not found');
+            }
+
+            // Find organization from workspace owners
+            const organizationId = project.workspace?.owners[0]?.organizationId;
+
+            if (!organizationId) {
+                throw new Error('Unable to determine organization for project');
+            }
+
+            // Find the ProjectGuest role
+            const projectGuestRole = await prisma.role.findFirst({
+                where: { name: 'ProjectGuest' },
+            });
+
+            if (!projectGuestRole) {
+                throw new Error(
+                    'ProjectGuest role not found. Please run the seed script.',
+                );
+            }
+
+            // Generate a temporary Clerk ID if not provided
+            const tempClerkId =
+                params.clerkId || `temp_${Date.now()}_${Math.random()}`;
+
+            // Create user and role assignment in a transaction
+            const result = await prisma.$transaction(async (tx) => {
+                // Create or update the user
+                const user = await tx.user.upsert({
+                    where: { email: params.email },
+                    update: {
+                        clerkId: params.clerkId || tempClerkId,
+                        firstName: params.firstName,
+                        lastName: params.lastName,
+                        active: true,
+                        organizationId,
+                    },
+                    create: {
+                        clerkId: params.clerkId || tempClerkId,
+                        email: params.email,
+                        firstName: params.firstName,
+                        lastName: params.lastName,
+                        active: true,
+                        organizationId,
+                    },
+                });
+
+                // Create role assignment for ProjectGuest on this project
+                const roleAssignment = await tx.roleAssignment.create({
+                    data: {
+                        roleId: projectGuestRole.id,
+                        userId: user.id,
+                        projectId: accessLink.projectId!,
+                    },
+                });
+
+                // Update access link with accessed timestamp
+                await tx.accessLink.update({
+                    where: { id: params.accessLinkId },
+                    data: { accessedAt: new Date() },
+                });
+
+                return { user, roleAssignment };
+            });
+
+            logger.info('Guest access link accepted', {
+                accessLinkId: params.accessLinkId,
+                userId: result.user.id,
+                projectId: accessLink.projectId,
+            });
+
+            return result;
+        }
+        catch (error) {
+            logger.error('Error accepting guest access link', {
+                error,
+                params,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Validate and accept a member access link
+     * Creates a temporary user and assigns OrganizationMember role
+     */
+    static async acceptMemberAccessLink(params: AcceptAccessLinkParams) {
+        try {
+            // Get the access link
+            const accessLink = await prisma.accessLink.findUnique({
+                where: { id: params.accessLinkId },
+                include: {
+                    createdBy: {
+                        include: {
+                            organization: true,
+                        },
+                    },
+                },
+            });
+
+            if (!accessLink) {
+                throw new Error('Access link not found');
+            }
+
+            if (!accessLink.active) {
+                throw new Error('Access link is not active');
+            }
+
+            if (accessLink.type !== AccessLinkType.MEMBER) {
+                throw new Error('Invalid access link type');
+            }
+
+            if (new Date() > accessLink.expiresAt) {
+                throw new Error('Access link has expired');
+            }
+
+            if (accessLink.email && accessLink.email !== params.email) {
+                throw new Error('Email does not match access link');
+            }
+
+            const organizationId = accessLink.createdBy.organizationId;
+
+            if (!organizationId) {
+                throw new Error(
+                    'Unable to determine organization for member link',
+                );
+            }
+
+            // Find the OrganizationMember role
+            const organizationMemberRole = await prisma.role.findFirst({
+                where: { name: 'OrganizationMember' },
+            });
+
+            if (!organizationMemberRole) {
+                throw new Error(
+                    'OrganizationMember role not found. Please run the seed script.',
+                );
+            }
+
+            // Generate a temporary Clerk ID if not provided
+            const tempClerkId =
+                params.clerkId || `temp_${Date.now()}_${Math.random()}`;
+
+            // Create user and role assignment in a transaction
+            const result = await prisma.$transaction(async (tx) => {
+                // Create or update the user
+                const user = await tx.user.upsert({
+                    where: { email: params.email },
+                    update: {
+                        clerkId: params.clerkId || tempClerkId,
+                        firstName: params.firstName,
+                        lastName: params.lastName,
+                        active: true,
+                        organizationId,
+                    },
+                    create: {
+                        clerkId: params.clerkId || tempClerkId,
+                        email: params.email,
+                        firstName: params.firstName,
+                        lastName: params.lastName,
+                        active: true,
+                        organizationId,
+                    },
+                });
+
+                // Create role assignment for OrganizationMember
+                const roleAssignment = await tx.roleAssignment.create({
+                    data: {
+                        roleId: organizationMemberRole.id,
+                        userId: user.id,
+                        organizationId,
+                    },
+                });
+
+                // Update access link with accessed timestamp
+                await tx.accessLink.update({
+                    where: { id: params.accessLinkId },
+                    data: { accessedAt: new Date() },
+                });
+
+                return { user, roleAssignment };
+            });
+
+            logger.info('Member access link accepted', {
+                accessLinkId: params.accessLinkId,
+                userId: result.user.id,
+                organizationId,
+            });
+
+            return result;
+        }
+        catch (error) {
+            logger.error('Error accepting member access link', {
+                error,
+                params,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Complete account creation by updating temp user with real Clerk ID
+     */
+    static async completeAccountCreation(params: {
+        userId: string;
+        clerkId: string;
+        firstName?: string;
+        lastName?: string;
+    }) {
+        try {
+            const user = await prisma.user.update({
+                where: { id: params.userId },
+                data: {
+                    clerkId: params.clerkId,
+                    firstName: params.firstName,
+                    lastName: params.lastName,
+                    hasCompletedOnboarding: true,
+                },
+            });
+
+            logger.info('Completed account creation', {
+                userId: params.userId,
+                clerkId: params.clerkId,
+            });
+
+            return user;
+        }
+        catch (error) {
+            logger.error('Error completing account creation', {
+                error,
+                params,
+            });
+            throw error;
+        }
+    }
+}

@@ -2,7 +2,7 @@ import { Router } from 'express';
 
 import { DocumentController } from '@/controllers/document.controller';
 import { asyncHandler } from '@/utils/asyncHandler';
-import { optionalAuth, requireServiceAuth } from '@/middleware';
+import { requireUserAuth, requireServiceAuth } from '@/middleware';
 
 const router = Router();
 
@@ -13,11 +13,10 @@ router.post(
     asyncHandler(DocumentController.createDocument),
 );
 
-// TODO: Update with proper auth
 // Require user authentication for document upload
 router.post(
     '/upload',
-    optionalAuth,
+    requireUserAuth,
     asyncHandler(DocumentController.uploadDocument),
 );
 

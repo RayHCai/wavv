@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { ProjectController } from '../../controllers/project.controller';
 import { CustomFieldController } from '../../controllers/customField.controller';
+import { AccessLinkController } from '../../controllers/access-link.controller';
 import { requireUserAuth, loadAuthContext } from '../../middleware/auth';
 import { requirePermission } from '../../middleware/permissions';
 import { asyncHandler } from '../../utils/asyncHandler';
@@ -149,6 +150,41 @@ router.delete(
         resourceType: 'project',
     }),
     asyncHandler(CustomFieldController.deleteCustomField),
+);
+
+// Guest access link management
+router.post(
+    '/:projectId/access-links/guest',
+    requireUserAuth,
+    loadAuthContext,
+    requirePermission('PROJECT_MANAGE_MEMBERS', {
+        resourceIdParam: 'projectId',
+        resourceType: 'project',
+    }),
+    asyncHandler(AccessLinkController.createGuestAccessLink),
+);
+
+router.delete(
+    '/:projectId/access-links/:linkId',
+    requireUserAuth,
+    loadAuthContext,
+    requirePermission('PROJECT_MANAGE_MEMBERS', {
+        resourceIdParam: 'projectId',
+        resourceType: 'project',
+    }),
+    asyncHandler(AccessLinkController.archiveGuestAccessLink),
+);
+
+// Reorder project
+router.patch(
+    '/:id/reorder',
+    requireUserAuth,
+    loadAuthContext,
+    requirePermission('PROJECT_EDIT', {
+        resourceIdParam: 'id',
+        resourceType: 'project',
+    }),
+    asyncHandler(ProjectController.reorderProject),
 );
 
 export default router;

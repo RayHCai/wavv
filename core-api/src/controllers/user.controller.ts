@@ -30,25 +30,42 @@ export class UserController {
                 );
             }
 
-            // Check if user already exists
-            const existingUser = await UserService.findUserByClerkId(clerkId);
-            if (existingUser) {
-                return ResponseUtil.error(
-                    res,
-                    'User with this clerkId already exists',
-                    409,
-                    'USER_ALREADY_EXISTS',
-                );
-            }
-
-            // Fetch user data from Clerk
+            // Fetch user data from Clerk with retry logic
             const clerk = createClerkClient({
                 secretKey: config.auth.clerkSecretKey,
             });
 
-            const clerkUser = await clerk.users.getUser(clerkId);
+            let clerkUser;
+            let retries = 3;
+            let lastError;
 
-            // Create user in database
+            while (retries > 0) {
+                try {
+                    clerkUser = await clerk.users.getUser(clerkId);
+                    break;
+                }
+                catch (error) {
+                    lastError = error;
+                    retries--;
+                    if (retries > 0) {
+                        // Exponential backoff: 100ms, 200ms, 400ms
+                        await new Promise((resolve) =>
+                            setTimeout(resolve, 100 * Math.pow(2, 3 - retries)),
+                        );
+                    }
+                }
+            }
+
+            if (!clerkUser) {
+                return ResponseUtil.error(
+                    res,
+                    `Failed to fetch user from Clerk after retries: ${lastError instanceof Error ? lastError.message : 'Unknown error'}`,
+                    503,
+                    'CLERK_API_ERROR',
+                );
+            }
+
+            // Create or retrieve existing user (idempotent, prevents race conditions)
             const user = await UserService.createUser({
                 clerkId,
                 email: clerkUser.emailAddresses[0]?.emailAddress || '',
@@ -56,7 +73,8 @@ export class UserController {
                 lastName: clerkUser.lastName || undefined,
             });
 
-            return ResponseUtil.success(res, user, 201);
+            // Return 200 for idempotent operation (could be create or retrieve)
+            return ResponseUtil.success(res, user, 200);
         }
         catch (error) {
             const errorMessage =
