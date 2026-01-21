@@ -46,6 +46,7 @@ export interface AuthContext {
     userId: string; // Database user ID
     clerkUserId: string; // Clerk user ID
     permissions: PermissionMap;
+    projectToOrganization: Record<string, string>; // Maps projectId -> organizationId for permission cascading
 }
 
 /**

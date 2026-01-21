@@ -163,30 +163,6 @@ export function requireServiceAuth(
     });
 }
 
-// TODO: Development auth middleware
-
-/**
- * Optional authentication middleware
- * Attempts authentication but doesn't fail if no token is provided
- * Useful for endpoints that have different behavior for authenticated vs anonymous users
- */
-export async function optionalAuth(
-    req: ServiceAuthRequest,
-    res: Response,
-    next: NextFunction,
-): Promise<void> {
-    const authHeader = req.headers.authorization;
-
-    if (!authHeader) {
-        // No auth header, continue without authentication
-        next();
-        return;
-    }
-
-    // If auth header is present, validate it
-    await authMiddleware(req, res, next);
-}
-
 /**
  * Middleware to load auth context with all user permissions
  * Should be called after requireUserAuth
@@ -269,11 +245,34 @@ export async function loadAuthContext(
             }
         }
 
+        // Fetch all projects from organizations the user belongs to for permission cascading
+        const organizationIds = Object.keys(permissionMap.organizations);
+        const projectToOrganization: Record<string, string> = {};
+
+        if (organizationIds.length > 0) {
+            const projects = await prisma.project.findMany({
+                where: {
+                    organizationId: {
+                        in: organizationIds,
+                    },
+                },
+                select: {
+                    id: true,
+                    organizationId: true,
+                },
+            });
+
+            for (const project of projects) {
+                projectToOrganization[project.id] = project.organizationId;
+            }
+        }
+
         // Create and attach auth context to request
         const authContext: AuthContext = {
             userId: user.id,
             clerkUserId: req.clerkUserId,
             permissions: permissionMap,
+            projectToOrganization,
         };
 
         req.authContext = authContext;
