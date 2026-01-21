@@ -214,12 +214,12 @@ export class WorkspaceController {
         }
 
         const { id } = req.params;
-        const { name, description } = req.body;
+        const { name, description, order } = req.body;
 
-        if (!name && !description) {
+        if (!name && !description && order === undefined) {
             return ResponseUtil.error(
                 res,
-                'At least name or description must be provided',
+                'At least name, description or order must be provided',
                 400,
                 'VALIDATION_ERROR',
             );
@@ -229,6 +229,7 @@ export class WorkspaceController {
             const workspace = await WorkspaceService.updateWorkspace(id, {
                 name,
                 description,
+                order,
             });
 
             return ResponseUtil.success(res, workspace);
@@ -587,6 +588,17 @@ export class WorkspaceController {
         const { id } = req.params;
 
         try {
+            // Get the user's database ID
+            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            if (!user) {
+                return ResponseUtil.error(
+                    res,
+                    'User not found',
+                    404,
+                    'NOT_FOUND',
+                );
+            }
+
             // Check if workspace exists
             const workspace = await WorkspaceService.getWorkspaceById(id);
 
@@ -599,7 +611,18 @@ export class WorkspaceController {
                 );
             }
 
-            await WorkspaceService.deleteWorkspace(id);
+            // Check if user is an owner
+            const isOwner = await WorkspaceService.isUserOwner(id, user.id);
+            if (!isOwner) {
+                return ResponseUtil.error(
+                    res,
+                    'Only workspace owners can delete the workspace',
+                    403,
+                    'FORBIDDEN',
+                );
+            }
+
+            await WorkspaceService.deleteWorkspace(id, user.id);
 
             return ResponseUtil.success(res, {
                 message: 'Workspace deleted successfully',

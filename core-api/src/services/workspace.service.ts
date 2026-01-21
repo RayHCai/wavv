@@ -11,6 +11,7 @@ export interface CreateWorkspaceParams {
 export interface UpdateWorkspaceParams {
     name?: string;
     description?: string;
+    order?: number;
 }
 
 export class WorkspaceService {
@@ -130,37 +131,95 @@ export class WorkspaceService {
         params: UpdateWorkspaceParams,
     ) {
         try {
-            const workspace = await prisma.workspace.update({
-                where: { id: workspaceId },
-                data: {
-                    name: params.name,
-                    description: params.description,
-                },
-                include: {
-                    owners: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
+            return await prisma.$transaction(async (tx) => {
+                const workspace = await tx.workspace.findUnique({
+                    where: { id: workspaceId },
+                    select: { order: true, organizationId: true },
+                });
+
+                if (!workspace) {
+                    throw new Error('Workspace not found');
+                }
+
+                const currentOrder = workspace.order;
+                const newOrder =
+                    params.order !== undefined ? params.order : currentOrder;
+
+                // Handle reordering if order changed
+                if (
+                    params.order !== undefined &&
+                    params.order !== currentOrder
+                ) {
+                    if (newOrder < currentOrder) {
+                        // Moving up: increment order for items between newOrder and currentOrder
+                        await tx.workspace.updateMany({
+                            where: {
+                                organizationId: workspace.organizationId,
+                                order: {
+                                    gte: newOrder,
+                                    lt: currentOrder,
+                                },
+                            },
+                            data: {
+                                order: {
+                                    increment: 1,
+                                },
+                            },
+                        });
+                    }
+                    else {
+                        // Moving down: decrement order for items between currentOrder and newOrder
+                        await tx.workspace.updateMany({
+                            where: {
+                                organizationId: workspace.organizationId,
+                                order: {
+                                    gt: currentOrder,
+                                    lte: newOrder,
+                                },
+                            },
+                            data: {
+                                order: {
+                                    decrement: 1,
+                                },
+                            },
+                        });
+                    }
+                }
+
+                const updatedWorkspace = await tx.workspace.update({
+                    where: { id: workspaceId },
+                    data: {
+                        name: params.name,
+                        description: params.description,
+                        order: newOrder,
+                    },
+                    include: {
+                        owners: {
+                            select: {
+                                id: true,
+                                email: true,
+                                firstName: true,
+                                lastName: true,
+                            },
+                        },
+                        members: {
+                            select: {
+                                id: true,
+                                email: true,
+                                firstName: true,
+                                lastName: true,
+                            },
                         },
                     },
-                    members: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                },
-            });
+                });
 
-            logger.info('Updated workspace', {
-                workspaceId,
-            });
+                logger.info('Updated workspace', {
+                    workspaceId,
+                    params,
+                });
 
-            return workspace;
+                return updatedWorkspace;
+            });
         }
         catch (error) {
             logger.error('Error updating workspace', {
@@ -372,6 +431,35 @@ export class WorkspaceService {
      */
     static async getUserWorkspaces(userId: string) {
         try {
+            // Ensure "My Workspace" exists for the user
+            const user = await prisma.user.findUnique({
+                where: { id: userId },
+                select: { organizationId: true },
+            });
+
+            if (user?.organizationId) {
+                const myWorkspace = await prisma.workspace.findFirst({
+                    where: {
+                        name: 'My Workspace',
+                        organizationId: user.organizationId,
+                        owners: {
+                            some: {
+                                id: userId,
+                            },
+                        },
+                    },
+                });
+
+                if (!myWorkspace) {
+                    await this.createWorkspace({
+                        name: 'My Workspace',
+                        description: 'Default workspace',
+                        ownerId: userId,
+                        organizationId: user.organizationId,
+                    });
+                }
+            }
+
             const workspaces = await prisma.workspace.findMany({
                 where: {
                     OR: [
@@ -542,15 +630,59 @@ export class WorkspaceService {
     /**
      * Delete workspace (admin only)
      */
-    static async deleteWorkspace(workspaceId: string) {
+    static async deleteWorkspace(workspaceId: string, userId: string) {
         try {
-            const workspace = await prisma.workspace.delete({
+            const workspace = await prisma.workspace.findUnique({
                 where: { id: workspaceId },
+                select: { name: true, organizationId: true },
             });
 
-            logger.info('Deleted workspace', {
+            if (!workspace) {
+                throw new Error('Workspace not found');
+            }
+
+            if (workspace.name === 'My Workspace') {
+                throw new Error('Cannot delete "My Workspace"');
+            }
+
+            // Ensure "My Workspace" exists for the user to move projects to
+            let myWorkspace = await prisma.workspace.findFirst({
+                where: {
+                    name: 'My Workspace',
+                    organizationId: workspace.organizationId,
+                    owners: { some: { id: userId } },
+                },
+            });
+
+            if (!myWorkspace) {
+                // Should exist for active users, but create if missing (defensive)
+                myWorkspace = await prisma.workspace.create({
+                    data: {
+                        name: 'My Workspace',
+                        description: 'Default workspace',
+                        owners: { connect: { id: userId } },
+                        organizationId: workspace.organizationId,
+                    },
+                });
+            }
+
+            await prisma.$transaction(async (tx) => {
+                // Move projects to My Workspace
+                await tx.project.updateMany({
+                    where: { workspaceId },
+                    data: { workspaceId: myWorkspace.id },
+                });
+
+                // Delete the workspace
+                await tx.workspace.delete({
+                    where: { id: workspaceId },
+                });
+            });
+
+            logger.info('Deleted workspace and moved projects', {
                 workspaceId,
                 workspaceName: workspace.name,
+                movedToWorkspaceId: myWorkspace.id,
             });
 
             return workspace;

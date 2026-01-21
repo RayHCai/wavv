@@ -60,7 +60,6 @@ model Project {
   // Timestamps
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
-  dueDate   DateTime @default(now())
 
   @@index([organizationId])
   @@index([workspaceId])

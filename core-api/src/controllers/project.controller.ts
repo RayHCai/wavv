@@ -34,15 +34,6 @@ export class ProjectController {
             );
         }
 
-        if (!dueDate) {
-            return ResponseUtil.error(
-                res,
-                'Due Date is required',
-                400,
-                'VALIDATION_ERROR',
-            );
-        }
-
         try {
             // Get user database ID
             const user = await UserService.findUserByClerkId(req.clerkUserId);
@@ -69,7 +60,7 @@ export class ProjectController {
                 name,
                 description,
                 workspaceId,
-                dueDate: new Date(dueDate),
+                dueDate: dueDate ? new Date(dueDate) : undefined,
                 ownerId: user.id,
                 organizationId: user.organizationId,
             });
@@ -237,7 +228,7 @@ export class ProjectController {
         }
 
         const { id } = req.params;
-        const { name, description, workspaceId } = req.body;
+        const { name, description, workspaceId, order } = req.body;
 
         try {
             // Get user database ID
@@ -278,6 +269,7 @@ export class ProjectController {
                 name,
                 description,
                 workspaceId,
+                order,
             });
 
             return ResponseUtil.success(res, project);
