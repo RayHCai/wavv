@@ -35,15 +35,6 @@ export class CustomFieldController {
             );
         }
 
-        if (!defaultValue) {
-            return ResponseUtil.error(
-                res,
-                'Default value is required',
-                400,
-                'VALIDATION_ERROR',
-            );
-        }
-
         if (!dataType) {
             return ResponseUtil.error(
                 res,
@@ -86,7 +77,7 @@ export class CustomFieldController {
             const customField = await CustomFieldService.createCustomField({
                 name,
                 description,
-                defaultValue,
+                defaultValue: defaultValue || '',
                 dataType,
                 color,
                 required,

@@ -105,13 +105,14 @@ enum DataType {
   TASK
   USER
   DATE
+  DOCUMENT
 }
 
 model CustomField {
   id           String   @id @default(cuid())
   name         String
   description  String?
-  defaultValue String
+  defaultValue String?
   dataType     DataType
   color        String?
   required     Boolean  @default(false)
