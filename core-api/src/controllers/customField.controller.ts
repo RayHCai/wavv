@@ -22,8 +22,15 @@ export class CustomFieldController {
             );
         }
 
-        const { name, description, defaultValue, dataType, color, required } =
-            req.body;
+        const {
+            name,
+            description,
+            defaultValue,
+            dataType,
+            customOptions,
+            color,
+            required,
+        } = req.body;
         const { projectId } = req.params;
 
         if (!name) {
@@ -53,6 +60,31 @@ export class CustomFieldController {
             );
         }
 
+        if (dataType === DataType.CUSTOM) {
+            if (
+                !customOptions ||
+                !Array.isArray(customOptions) ||
+                customOptions.length === 0
+            ) {
+                return ResponseUtil.error(
+                    res,
+                    'Custom options array is required for CUSTOM data type',
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
+            if (
+                !customOptions.every((opt: unknown) => typeof opt === 'string')
+            ) {
+                return ResponseUtil.error(
+                    res,
+                    'All custom options must be strings',
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
+        }
+
         try {
             const user = await UserService.findUserByClerkId(req.clerkUserId);
             if (!user) {
@@ -77,8 +109,9 @@ export class CustomFieldController {
             const customField = await CustomFieldService.createCustomField({
                 name,
                 description,
-                defaultValue: defaultValue || '',
+                defaultValue,
                 dataType,
+                customOptions,
                 color,
                 required,
                 projectId,
@@ -248,8 +281,15 @@ export class CustomFieldController {
         }
 
         const { projectId, id } = req.params;
-        const { name, description, defaultValue, dataType, color, required } =
-            req.body;
+        const {
+            name,
+            description,
+            defaultValue,
+            dataType,
+            customOptions,
+            color,
+            required,
+        } = req.body;
 
         if (dataType && !Object.values(DataType).includes(dataType)) {
             return ResponseUtil.error(
@@ -258,6 +298,27 @@ export class CustomFieldController {
                 400,
                 'VALIDATION_ERROR',
             );
+        }
+
+        if (customOptions !== undefined) {
+            if (!Array.isArray(customOptions)) {
+                return ResponseUtil.error(
+                    res,
+                    'Custom options must be an array',
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
+            if (
+                !customOptions.every((opt: unknown) => typeof opt === 'string')
+            ) {
+                return ResponseUtil.error(
+                    res,
+                    'All custom options must be strings',
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
         }
 
         try {
@@ -296,6 +357,7 @@ export class CustomFieldController {
                 description,
                 defaultValue,
                 dataType,
+                customOptions,
                 color,
                 required,
             });

@@ -106,16 +106,18 @@ enum DataType {
   USER
   DATE
   DOCUMENT
+  CUSTOM
 }
 
 model CustomField {
-  id           String   @id @default(cuid())
-  name         String
-  description  String?
-  defaultValue String?
-  dataType     DataType
-  color        String?
-  required     Boolean  @default(false)
+  id            String   @id @default(cuid())
+  name          String
+  description   String?
+  defaultValue  String?
+  dataType      DataType
+  customOptions String[] @default([])
+  color         String?
+  required      Boolean  @default(false)
 
   // Project relation
   projectId String

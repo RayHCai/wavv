@@ -5,8 +5,9 @@ import { DataType } from '@prisma/client';
 export interface CreateCustomFieldParams {
     name: string;
     description?: string;
-    defaultValue: string;
+    defaultValue?: string;
     dataType: DataType;
+    customOptions?: string[];
     color?: string;
     required?: boolean;
     projectId: string;
@@ -18,6 +19,7 @@ export interface UpdateCustomFieldParams {
     description?: string;
     defaultValue?: string;
     dataType?: DataType;
+    customOptions?: string[];
     color?: string;
     required?: boolean;
 }
@@ -34,6 +36,7 @@ export class CustomFieldService {
                     description: params.description,
                     defaultValue: params.defaultValue,
                     dataType: params.dataType,
+                    customOptions: params.customOptions ?? [],
                     color: params.color,
                     required: params.required ?? false,
                     project: {
@@ -170,6 +173,8 @@ export class CustomFieldService {
             if (params.defaultValue !== undefined)
                 data.defaultValue = params.defaultValue;
             if (params.dataType !== undefined) data.dataType = params.dataType;
+            if (params.customOptions !== undefined)
+                data.customOptions = params.customOptions;
             if (params.color !== undefined) data.color = params.color;
             if (params.required !== undefined) data.required = params.required;
 

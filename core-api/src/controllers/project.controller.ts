@@ -2,6 +2,8 @@ import { Response } from 'express';
 import { ServiceAuthRequest } from '../types';
 import { ProjectService } from '../services/project.service';
 import { UserService } from '../services/user.service';
+import { CustomFieldService } from '../services/customField.service';
+import { DataType } from '@prisma/client';
 
 import { ResponseUtil } from '../utils/response';
 import { logger } from '../utils/logger';
@@ -64,6 +66,32 @@ export class ProjectController {
                 ownerId: user.id,
                 organizationId: user.organizationId,
             });
+
+            // Create default custom fields for the project
+            await Promise.all([
+                CustomFieldService.createCustomField({
+                    name: 'AssignedTo',
+                    dataType: DataType.USER,
+                    required: true,
+                    projectId: project.id,
+                    createdById: user.id,
+                }),
+                CustomFieldService.createCustomField({
+                    name: 'Status',
+                    dataType: 'CUSTOM' as DataType,
+                    required: true,
+                    customOptions: ['ToDo', 'In Progress', 'Done'],
+                    projectId: project.id,
+                    createdById: user.id,
+                }),
+                CustomFieldService.createCustomField({
+                    name: 'Primary Reviewer',
+                    dataType: DataType.USER,
+                    required: true,
+                    projectId: project.id,
+                    createdById: user.id,
+                }),
+            ]);
 
             return ResponseUtil.success(res, project, 201);
         }
