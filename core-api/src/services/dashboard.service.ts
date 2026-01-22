@@ -1,6 +1,5 @@
 import { prisma } from '../lib/prisma';
 import { logger } from '../utils/logger';
-import { TaskStatus } from '@prisma/client';
 
 export class DashboardService {
     /**
@@ -143,7 +142,7 @@ export class DashboardService {
                     parentId: t.projectId,
                     workspaceName: t.project.workspace?.name || '',
                     workspaceId: t.project.workspace?.id || '',
-                    status: t.status,
+                    status: null,
                     updatedAt: t.updatedAt,
                     icon: 'file-text',
                 })),
@@ -228,38 +227,18 @@ export class DashboardService {
                 },
             };
 
-            const [total, pending, inProgress, completed, overdue] =
-                await Promise.all([
-                    prisma.task.count({ where: projectFilter }),
-                    prisma.task.count({
-                        where: { ...projectFilter, status: TaskStatus.PENDING },
-                    }),
-                    prisma.task.count({
-                        where: {
-                            ...projectFilter,
-                            status: TaskStatus.IN_PROGRESS,
-                        },
-                    }),
-                    prisma.task.count({
-                        where: {
-                            ...projectFilter,
-                            status: TaskStatus.COMPLETED,
-                        },
-                    }),
-                    prisma.task.count({
-                        where: {
-                            ...projectFilter,
-                            status: { not: TaskStatus.COMPLETED },
-                            dueAt: { lt: new Date() },
-                        },
-                    }),
-                ]);
+            const [total, overdue] = await Promise.all([
+                prisma.task.count({ where: projectFilter }),
+                prisma.task.count({
+                    where: {
+                        ...projectFilter,
+                        dueAt: { lt: new Date() },
+                    },
+                }),
+            ]);
 
             return {
                 totalTasks: total,
-                pendingTasks: pending,
-                inProgressTasks: inProgress,
-                completedTasks: completed,
                 overdueTasks: overdue,
             };
         }

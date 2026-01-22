@@ -1,6 +1,6 @@
 import { prisma } from '../lib/prisma';
 import { logger } from '../utils/logger';
-import { DataType } from '@prisma/client';
+import { DataType, CustomField } from '@prisma/client';
 
 export interface CreateCustomFieldParams {
     name: string;
@@ -228,6 +228,114 @@ export class CustomFieldService {
             logger.error('Error deleting custom field', {
                 error,
                 customFieldId,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Validate a custom field value against its data type
+     * Returns { valid: true } if valid, or { valid: false, error: string } if invalid
+     */
+    static async validateCustomFieldValue(
+        customField: CustomField,
+        value: string,
+    ): Promise<{ valid: true } | { valid: false; error: string }> {
+        try {
+            switch (customField.dataType) {
+            case DataType.STRING:
+                // Any string is valid
+                return { valid: true };
+
+            case DataType.NUMBER:
+                // Check if the value is a valid number
+                if (isNaN(Number(value))) {
+                    return {
+                        valid: false,
+                        error: `Value '${value}' is not a valid number for field '${customField.name}'`,
+                    };
+                }
+                return { valid: true };
+
+            case DataType.DATE: {
+                // Check if the value is a valid date
+                const date = new Date(value);
+                if (isNaN(date.getTime())) {
+                    return {
+                        valid: false,
+                        error: `Value '${value}' is not a valid date for field '${customField.name}'`,
+                    };
+                }
+                return { valid: true };
+            }
+
+            case DataType.USER: {
+                // Verify that a user with this ID exists
+                const user = await prisma.user.findUnique({
+                    where: { id: value },
+                    select: { id: true },
+                });
+                if (!user) {
+                    return {
+                        valid: false,
+                        error: `User with ID '${value}' does not exist for field '${customField.name}'`,
+                    };
+                }
+                return { valid: true };
+            }
+
+            case DataType.TASK: {
+                // Verify that a task with this ID exists
+                const task = await prisma.task.findUnique({
+                    where: { id: value },
+                    select: { id: true },
+                });
+                if (!task) {
+                    return {
+                        valid: false,
+                        error: `Task with ID '${value}' does not exist for field '${customField.name}'`,
+                    };
+                }
+                return { valid: true };
+            }
+
+            case DataType.DOCUMENT: {
+                // Verify that a document with this ID exists
+                const document = await prisma.document.findUnique({
+                    where: { id: value },
+                    select: { id: true },
+                });
+                if (!document) {
+                    return {
+                        valid: false,
+                        error: `Document with ID '${value}' does not exist for field '${customField.name}'`,
+                    };
+                }
+                return { valid: true };
+            }
+
+            case DataType.CUSTOM:
+                // Verify that the value is in the customOptions
+                if (!customField.customOptions.includes(value)) {
+                    return {
+                        valid: false,
+                        error: `Value '${value}' is not a valid option for field '${customField.name}'. Valid options: ${customField.customOptions.join(', ')}`,
+                    };
+                }
+                return { valid: true };
+
+            default:
+                return {
+                    valid: false,
+                    error: `Unknown data type for field '${customField.name}'`,
+                };
+            }
+        }
+        catch (error) {
+            logger.error('Error validating custom field value', {
+                error,
+                customFieldId: customField.id,
+                value,
             });
             throw error;
         }

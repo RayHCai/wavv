@@ -52,6 +52,18 @@ router.delete(
     asyncHandler(ProjectController.deleteProject),
 );
 
+// Copy project
+router.post(
+    '/:id/copy',
+    requireUserAuth,
+    loadAuthContext,
+    requirePermission('PROJECT_EDIT', {
+        resourceIdParam: 'id',
+        resourceType: 'project',
+    }),
+    asyncHandler(ProjectController.copyProject),
+);
+
 // Owner management
 router.post(
     '/:id/owners',

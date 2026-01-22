@@ -30,16 +30,16 @@ router.post(
 );
 
 // Specific routes MUST come before general /:id routes
-// Status operations
-router.patch(
-    '/:projectId/tasks/:id/status',
+// Copy task operation
+router.post(
+    '/:projectId/tasks/:id/copy',
     requireUserAuth,
     loadAuthContext,
-    requirePermission('TASK_EDIT', {
+    requirePermission('TASK_CREATE', {
         resourceIdParam: 'projectId',
         resourceType: 'project',
     }),
-    asyncHandler(TaskController.changeStatus),
+    asyncHandler(TaskController.copyTask),
 );
 
 // Due date operations

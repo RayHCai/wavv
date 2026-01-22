@@ -498,9 +498,10 @@ export class WorkspaceService {
                     },
                     projects: {
                         select: {
+                            id: true,
                             tasks: {
                                 select: {
-                                    status: true,
+                                    id: true,
                                 },
                             },
                         },
@@ -513,28 +514,9 @@ export class WorkspaceService {
 
             // Calculate progress for each workspace
             const workspacesWithProgress = workspaces.map((ws) => {
-                let totalTasks = 0;
-                let completedTasks = 0;
-
-                ws.projects.forEach((project) => {
-                    project.tasks.forEach((task) => {
-                        totalTasks++;
-                        if (task.status === 'COMPLETED') {
-                            completedTasks++;
-                        }
-                    });
-                });
-
-                const progress =
-                    totalTasks === 0
-                        ? 0
-                        : Math.round((completedTasks / totalTasks) * 100);
-
-                // Return workspace with progress, omitting the heavy projects/tasks data
                 const { projects: _projects, ...workspaceData } = ws;
                 return {
                     ...workspaceData,
-                    progress,
                 };
             });
 

@@ -6,7 +6,6 @@ import { UserService } from '../services/user.service';
 import { CustomFieldService } from '../services/customField.service';
 import { ResponseUtil } from '../utils/response';
 import { logger } from '../utils/logger';
-import { TaskStatus } from '@prisma/client';
 
 export class TaskController {
     /**
@@ -23,7 +22,7 @@ export class TaskController {
             );
         }
 
-        const { name, description, dueAt, status, customFields } = req.body;
+        const { name, description, dueAt, customFields } = req.body;
         const { projectId } = req.params;
 
         if (!name) {
@@ -100,6 +99,27 @@ export class TaskController {
                     }
                 }
 
+                // Validate each custom field value against its data type
+                for (const fieldId of providedFieldIds) {
+                    const customField = customFieldMap.get(fieldId)!;
+                    const value = customFields[fieldId];
+
+                    const validation =
+                        await CustomFieldService.validateCustomFieldValue(
+                            customField,
+                            value,
+                        );
+
+                    if (!validation.valid) {
+                        return ResponseUtil.error(
+                            res,
+                            validation.error,
+                            400,
+                            'VALIDATION_ERROR',
+                        );
+                    }
+                }
+
                 // Check if all required fields are provided
                 const requiredFields = projectCustomFields.filter(
                     (cf) => cf.required,
@@ -143,7 +163,6 @@ export class TaskController {
                 description,
                 projectId,
                 dueAt: dueAt ? new Date(dueAt) : undefined,
-                status,
                 customFields,
             });
 
@@ -781,10 +800,10 @@ export class TaskController {
     }
 
     /**
-     * Change task status
-     * PATCH /api/v1/projects/:projectId/tasks/:id/status
+     * Copy a task
+     * POST /api/v1/projects/:projectId/tasks/:id/copy
      */
-    static async changeStatus(req: ServiceAuthRequest, res: Response) {
+    static async copyTask(req: ServiceAuthRequest, res: Response) {
         if (!req.clerkUserId) {
             return ResponseUtil.error(
                 res,
@@ -795,25 +814,6 @@ export class TaskController {
         }
 
         const { projectId, id } = req.params;
-        const { status } = req.body;
-
-        if (!status) {
-            return ResponseUtil.error(
-                res,
-                'Status is required',
-                400,
-                'VALIDATION_ERROR',
-            );
-        }
-
-        if (!Object.values(TaskStatus).includes(status)) {
-            return ResponseUtil.error(
-                res,
-                'Invalid status value',
-                400,
-                'VALIDATION_ERROR',
-            );
-        }
 
         try {
             const user = await UserService.findUserByClerkId(req.clerkUserId);
@@ -857,29 +857,28 @@ export class TaskController {
             if (!isMember && !isOwner) {
                 return ResponseUtil.error(
                     res,
-                    'Only project members and owners can change task status',
+                    'Only project members and owners can copy tasks',
                     403,
                     'FORBIDDEN',
                 );
             }
 
-            const task = await TaskService.changeStatus(id, status);
+            const copiedTask = await TaskService.copyTask(id);
 
-            return ResponseUtil.success(res, task);
+            return ResponseUtil.success(res, copiedTask, 201);
         }
         catch (error) {
             const errorMessage =
                 error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to change task status', {
+            logger.error('Failed to copy task', {
                 error: errorMessage,
                 clerkUserId: req.clerkUserId,
                 projectId,
                 taskId: id,
-                status,
             });
             return ResponseUtil.error(
                 res,
-                `Failed to change task status: ${errorMessage}`,
+                `Failed to copy task: ${errorMessage}`,
                 500,
                 'INTERNAL_SERVER_ERROR',
             );

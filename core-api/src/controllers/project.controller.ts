@@ -792,4 +792,53 @@ export class ProjectController {
             );
         }
     }
+
+    /**
+     * Copy a project to its current workspace
+     * POST /api/v1/projects/:id/copy
+     */
+    static async copyProject(req: ServiceAuthRequest, res: Response) {
+        // Check authentication
+        if (!req.clerkUserId) {
+            return ResponseUtil.error(
+                res,
+                'User not authenticated',
+                401,
+                'UNAUTHORIZED',
+            );
+        }
+
+        const { id } = req.params;
+
+        try {
+            // Note: Permission check (PROJECT_EDIT) is handled by middleware
+            const copiedProject = await ProjectService.copyProject(id);
+
+            if (!copiedProject) {
+                return ResponseUtil.error(
+                    res,
+                    'Project not found',
+                    404,
+                    'NOT_FOUND',
+                );
+            }
+
+            return ResponseUtil.success(res, copiedProject, 201);
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            logger.error('Failed to copy project', {
+                error: errorMessage,
+                clerkUserId: req.clerkUserId,
+                projectId: id,
+            });
+            return ResponseUtil.error(
+                res,
+                `Failed to copy project: ${errorMessage}`,
+                500,
+                'INTERNAL_SERVER_ERROR',
+            );
+        }
+    }
 }

@@ -1,13 +1,11 @@
 import { prisma } from '../lib/prisma';
 import { logger } from '../utils/logger';
-import { TaskStatus } from '@prisma/client';
 
 export interface CreateTaskParams {
     name: string;
     description?: string;
     projectId: string;
     dueAt?: Date;
-    status?: TaskStatus;
     customFields?: Record<string, string>;
 }
 
@@ -27,7 +25,6 @@ export class TaskService {
                 name: params.name,
                 description: params.description,
                 dueAt: params.dueAt,
-                status: params.status || TaskStatus.PENDING,
                 project: {
                     connect: { id: params.projectId },
                 },
@@ -386,14 +383,89 @@ export class TaskService {
     }
 
     /**
-     * Change task status
+     * Copy a task including custom field values and linked files (but not comments)
+     * @param taskId - The ID of the task to copy
+     * @param options - Optional parameters for copying to a different project
+     * @param options.targetProjectId - If provided, copy to this project instead of the original
+     * @param options.customFieldMapping - Map of original custom field IDs to new custom field IDs (required when copying to new project)
      */
-    static async changeStatus(taskId: string, status: TaskStatus) {
+    static async copyTask(
+        taskId: string,
+        options?: {
+            targetProjectId?: string;
+            customFieldMapping?: Map<string, string>;
+        },
+    ) {
         try {
-            const task = await prisma.task.update({
+            // Get the original task with all related data
+            const originalTask = await prisma.task.findUnique({
                 where: { id: taskId },
+                include: {
+                    linkedFiles: {
+                        select: {
+                            id: true,
+                        },
+                    },
+                    customFieldValues: {
+                        select: {
+                            customFieldId: true,
+                            value: true,
+                        },
+                    },
+                },
+            });
+
+            if (!originalTask) {
+                return null;
+            }
+
+            const targetProjectId =
+                options?.targetProjectId ?? originalTask.projectId;
+            const customFieldMapping = options?.customFieldMapping;
+
+            // Build custom field values for the copied task
+            const customFieldValuesCreate = originalTask.customFieldValues
+                .map((cfv) => {
+                    // If we have a mapping, use the new custom field ID
+                    const newCustomFieldId = customFieldMapping
+                        ? customFieldMapping.get(cfv.customFieldId)
+                        : cfv.customFieldId;
+
+                    // Skip if no mapping found for this custom field (shouldn't happen normally)
+                    if (!newCustomFieldId) {
+                        return null;
+                    }
+
+                    return {
+                        value: cfv.value,
+                        customField: {
+                            connect: { id: newCustomFieldId },
+                        },
+                    };
+                })
+                .filter(
+                    (item): item is NonNullable<typeof item> => item !== null,
+                );
+
+            // Create the copied task with all related data
+            const copiedTask = await prisma.task.create({
                 data: {
-                    status: status,
+                    name: `Copy of ${originalTask.name}`,
+                    description: originalTask.description,
+                    dueAt: originalTask.dueAt,
+                    project: {
+                        connect: { id: targetProjectId },
+                    },
+                    // Link to the same documents (not copying, just referencing)
+                    linkedFiles: {
+                        connect: originalTask.linkedFiles.map((file) => ({
+                            id: file.id,
+                        })),
+                    },
+                    // Copy custom field values
+                    customFieldValues: {
+                        create: customFieldValuesCreate,
+                    },
                 },
                 include: {
                     project: {
@@ -412,19 +484,31 @@ export class TaskService {
                             status: true,
                         },
                     },
+                    customFieldValues: {
+                        include: {
+                            customField: {
+                                select: {
+                                    id: true,
+                                    name: true,
+                                    dataType: true,
+                                    required: true,
+                                },
+                            },
+                        },
+                    },
                 },
             });
 
-            logger.info('Changed task status', { taskId, status });
+            logger.info('Copied task', {
+                originalTaskId: taskId,
+                copiedTaskId: copiedTask.id,
+                projectId: targetProjectId,
+            });
 
-            return task;
+            return copiedTask;
         }
         catch (error) {
-            logger.error('Error changing task status', {
-                error,
-                taskId,
-                status,
-            });
+            logger.error('Error copying task', { error, taskId });
             throw error;
         }
     }

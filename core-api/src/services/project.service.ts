@@ -1,5 +1,6 @@
 import { prisma } from '../lib/prisma';
 import { logger } from '../utils/logger';
+import { TaskService } from './task.service';
 
 export interface CreateProjectParams {
     name: string;
@@ -856,6 +857,207 @@ export class ProjectService {
                 projectId,
                 newOrder,
             });
+            throw error;
+        }
+    }
+
+    /**
+     * Copy a project to its current workspace
+     * Copies: name (with prefix), description, customFields, roleAssignments, tasks, owners, members
+     * Does NOT copy: accessLinks
+     */
+    static async copyProject(projectId: string) {
+        try {
+            // Get the original project with all related data
+            const originalProject = await prisma.project.findUnique({
+                where: { id: projectId },
+                include: {
+                    owners: {
+                        select: { id: true },
+                    },
+                    members: {
+                        select: { id: true },
+                    },
+                    customFields: {
+                        select: {
+                            id: true,
+                            name: true,
+                            description: true,
+                            defaultValue: true,
+                            dataType: true,
+                            customOptions: true,
+                            color: true,
+                            required: true,
+                            createdById: true,
+                        },
+                    },
+                    roleAssignments: {
+                        select: {
+                            roleId: true,
+                            userId: true,
+                        },
+                    },
+                    tasks: {
+                        select: { id: true },
+                    },
+                },
+            });
+
+            if (!originalProject) {
+                return null;
+            }
+
+            // Use a transaction to ensure atomicity
+            const copiedProject = await prisma.$transaction(async (tx) => {
+                // Find the highest order for projects in the target workspace
+                const highestOrderProject = await tx.project.findFirst({
+                    where: originalProject.workspaceId
+                        ? { workspaceId: originalProject.workspaceId }
+                        : {
+                            organizationId: originalProject.organizationId,
+                            workspaceId: null,
+                        },
+                    orderBy: { order: 'desc' },
+                    select: { order: true },
+                });
+
+                const newOrder = highestOrderProject
+                    ? highestOrderProject.order + 1
+                    : 0;
+
+                // Create the new project
+                const newProject = await tx.project.create({
+                    data: {
+                        name: `Copy of ${originalProject.name}`,
+                        description: originalProject.description,
+                        order: newOrder,
+                        organization: {
+                            connect: { id: originalProject.organizationId },
+                        },
+                        ...(originalProject.workspaceId && {
+                            workspace: {
+                                connect: { id: originalProject.workspaceId },
+                            },
+                        }),
+                        // Connect same owners (references, not copies)
+                        owners: {
+                            connect: originalProject.owners.map((owner) => ({
+                                id: owner.id,
+                            })),
+                        },
+                        // Connect same members (references, not copies)
+                        members: {
+                            connect: originalProject.members.map((member) => ({
+                                id: member.id,
+                            })),
+                        },
+                    },
+                });
+
+                // Create a mapping from old custom field IDs to new custom field IDs
+                const customFieldMapping = new Map<string, string>();
+
+                // Copy custom fields (complete copies, new objects)
+                for (const cf of originalProject.customFields) {
+                    const newCustomField = await tx.customField.create({
+                        data: {
+                            name: cf.name,
+                            description: cf.description,
+                            defaultValue: cf.defaultValue,
+                            dataType: cf.dataType,
+                            customOptions: cf.customOptions,
+                            color: cf.color,
+                            required: cf.required,
+                            project: {
+                                connect: { id: newProject.id },
+                            },
+                            createdBy: {
+                                connect: { id: cf.createdById },
+                            },
+                        },
+                    });
+                    customFieldMapping.set(cf.id, newCustomField.id);
+                }
+
+                // Copy role assignments (complete copies, new objects)
+                for (const ra of originalProject.roleAssignments) {
+                    await tx.roleAssignment.create({
+                        data: {
+                            roleId: ra.roleId,
+                            userId: ra.userId,
+                            projectId: newProject.id,
+                        },
+                    });
+                }
+
+                return { newProject, customFieldMapping };
+            });
+
+            // Copy tasks outside the transaction (TaskService has its own DB calls)
+            for (const task of originalProject.tasks) {
+                await TaskService.copyTask(task.id, {
+                    targetProjectId: copiedProject.newProject.id,
+                    customFieldMapping: copiedProject.customFieldMapping,
+                });
+            }
+
+            // Fetch the complete copied project with all relations
+            const fullCopiedProject = await prisma.project.findUnique({
+                where: { id: copiedProject.newProject.id },
+                include: {
+                    workspace: {
+                        select: {
+                            id: true,
+                            name: true,
+                            description: true,
+                        },
+                    },
+                    owners: {
+                        select: {
+                            id: true,
+                            email: true,
+                            firstName: true,
+                            lastName: true,
+                        },
+                    },
+                    members: {
+                        select: {
+                            id: true,
+                            email: true,
+                            firstName: true,
+                            lastName: true,
+                        },
+                    },
+                    customFields: {
+                        select: {
+                            id: true,
+                            name: true,
+                            dataType: true,
+                            required: true,
+                        },
+                    },
+                    tasks: {
+                        select: {
+                            id: true,
+                            name: true,
+                        },
+                    },
+                },
+            });
+
+            logger.info('Copied project', {
+                originalProjectId: projectId,
+                copiedProjectId: copiedProject.newProject.id,
+                workspaceId: originalProject.workspaceId,
+                tasksCount: originalProject.tasks.length,
+                customFieldsCount: originalProject.customFields.length,
+                roleAssignmentsCount: originalProject.roleAssignments.length,
+            });
+
+            return fullCopiedProject;
+        }
+        catch (error) {
+            logger.error('Error copying project', { error, projectId });
             throw error;
         }
     }

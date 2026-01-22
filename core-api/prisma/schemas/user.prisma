@@ -1,143 +1,143 @@
 model Organization {
-  id   String @id @default(cuid())
-  name String
+    id   String @id @default(cuid())
+    name String
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
 
-  // Relations
-  users           User[]
-  workspaces      Workspace[]
-  projects        Project[]
-  sharepointSites SelectedSharePointSite[]
-  documents       Document[]
-  roleAssignments RoleAssignment[]
+    // Relations
+    users           User[]
+    workspaces      Workspace[]
+    projects        Project[]
+    sharepointSites SelectedSharePointSite[]
+    documents       Document[]
+    roleAssignments RoleAssignment[]
 
-  @@map("organizations")
+    @@map("organizations")
 }
 
 model User {
-  id        String  @id @default(cuid())
-  clerkId   String  @unique // Clerk user ID
-  email     String  @unique
-  firstName String?
-  lastName  String?
+    id        String  @id @default(cuid())
+    clerkId   String  @unique // Clerk user ID
+    email     String  @unique
+    firstName String?
+    lastName  String?
 
-  active Boolean @default(true)
+    active Boolean @default(true)
 
-  hasCompletedOnboarding Boolean @default(false)
+    hasCompletedOnboarding Boolean @default(false)
 
-  // Organization relation (optional)
-  // ! If there is no organization -> onboarding will be false
-  organizationId String?
-  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+    // Organization relation (optional)
+    // ! If there is no organization -> onboarding will be false
+    organizationId String?
+    organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
 
-  // Relations
-  documents            Document[]
-  ownedWorkspaces      Workspace[]           @relation("WorkspaceOwners")
-  workspaceMemberships Workspace[]           @relation("WorkspaceMembers")
-  ownedProjects        Project[]             @relation("ProjectOwners")
-  projectMemberships   Project[]             @relation("ProjectMembers")
-  taskComments         TaskComment[]
-  commentReactions     TaskCommentReaction[]
-  resolvedComments     TaskComment[]         @relation("CommentResolvedBy")
-  chats                Chat[]
-  createdRoles         Role[]                @relation("RoleCreatedBy")
-  roleAssignments      RoleAssignment[]
-  customFields         CustomField[]
-  createdAccessLinks   AccessLink[]
+    // Relations
+    documents            Document[]
+    ownedWorkspaces      Workspace[]           @relation("WorkspaceOwners")
+    workspaceMemberships Workspace[]           @relation("WorkspaceMembers")
+    ownedProjects        Project[]             @relation("ProjectOwners")
+    projectMemberships   Project[]             @relation("ProjectMembers")
+    taskComments         TaskComment[]
+    commentReactions     TaskCommentReaction[]
+    resolvedComments     TaskComment[]         @relation("CommentResolvedBy")
+    chats                Chat[]
+    createdRoles         Role[]                @relation("RoleCreatedBy")
+    roleAssignments      RoleAssignment[]
+    customFields         CustomField[]
+    createdAccessLinks   AccessLink[]
 
-  @@index([organizationId])
-  @@map("users")
+    @@index([organizationId])
+    @@map("users")
 }
 
 model Permission {
-  id  String @id @default(cuid())
-  key String @unique
+    id  String @id @default(cuid())
+    key String @unique
 
-  // Relations
-  roles Role[] @relation("RolePermissions")
+    // Relations
+    roles Role[] @relation("RolePermissions")
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
 
-  @@map("permissions")
+    @@map("permissions")
 }
 
 model Role {
-  id          String  @id @default(cuid())
-  name        String
-  description String?
+    id          String  @id @default(cuid())
+    name        String
+    description String?
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
 
-  // Relations
-  permissions     Permission[]     @relation("RolePermissions")
-  roleAssignments RoleAssignment[]
+    // Relations
+    permissions     Permission[]     @relation("RolePermissions")
+    roleAssignments RoleAssignment[]
 
-  createdById String?
-  createdBy   User?   @relation("RoleCreatedBy", fields: [createdById], references: [id])
+    createdById String?
+    createdBy   User?   @relation("RoleCreatedBy", fields: [createdById], references: [id])
 
-  @@index([createdById])
-  @@map("roles")
+    @@index([createdById])
+    @@map("roles")
 }
 
 model RoleAssignment {
-  id String @id @default(cuid())
+    id String @id @default(cuid())
 
-  // Relations
-  roleId String
-  role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+    // Relations
+    roleId String
+    role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
 
-  userId String
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+    userId String
+    user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  organizationId String?
-  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+    organizationId String?
+    organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  projectId String?
-  project   Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+    projectId String?
+    project   Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
 
-  @@index([roleId])
-  @@index([userId])
-  @@index([organizationId])
-  @@index([projectId])
-  @@map("role_assignments")
+    @@index([roleId])
+    @@index([userId])
+    @@index([organizationId])
+    @@index([projectId])
+    @@map("role_assignments")
 }
 
 enum AccessLinkType {
-  GUEST
-  MEMBER
+    GUEST
+    MEMBER
 }
 
 model AccessLink {
-  id   String         @id @default(cuid())
-  type AccessLinkType
+    id   String         @id @default(cuid())
+    type AccessLinkType
 
-  email String?
+    email String?
 
-  active Boolean @default(true)
+    active Boolean @default(true)
 
-  createdAt  DateTime  @default(now())
-  accessedAt DateTime?
-  expiresAt  DateTime
+    createdAt  DateTime  @default(now())
+    accessedAt DateTime?
+    expiresAt  DateTime
 
-  // Relations
-  createdById String
-  createdBy   User   @relation(fields: [createdById], references: [id], onDelete: Cascade)
+    // Relations
+    createdById String
+    createdBy   User   @relation(fields: [createdById], references: [id], onDelete: Cascade)
 
-  projectId String?
-  project   Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+    projectId String?
+    project   Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
-  @@index([createdById])
-  @@index([projectId])
-  @@index([email])
-  @@map("access_links")
+    @@index([createdById])
+    @@index([projectId])
+    @@index([email])
+    @@map("access_links")
 }
