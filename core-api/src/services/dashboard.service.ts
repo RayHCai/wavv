@@ -11,12 +11,18 @@ export class DashboardService {
             // where the user is a member or owner.
             const tasks = await prisma.task.findMany({
                 where: {
-                    project: {
-                        OR: [
-                            { owners: { some: { id: userId } } },
-                            { members: { some: { id: userId } } },
-                        ],
-                    },
+                    OR: [
+                        { project: { owners: { some: { id: userId } } } }, // Project owners
+                        { project: { members: { some: { id: userId } } } }, // Project members
+                        {
+                            customFieldValues: {
+                                some: {
+                                    value: userId, // User ID stored as value
+                                    customField: { dataType: 'USER' },
+                                },
+                            },
+                        },
+                    ],
                 },
                 include: {
                     project: {
@@ -30,6 +36,27 @@ export class DashboardService {
                                     name: true,
                                 },
                             },
+                            owners: {
+                                select: {
+                                    id: true,
+                                    firstName: true,
+                                    lastName: true,
+                                    email: true,
+                                },
+                            },
+                            members: {
+                                select: {
+                                    id: true,
+                                    firstName: true,
+                                    lastName: true,
+                                    email: true,
+                                },
+                            },
+                        },
+                    },
+                    customFieldValues: {
+                        include: {
+                            customField: true,
                         },
                     },
                     // We need to return preparers/reviewers eventually, but for now empty
