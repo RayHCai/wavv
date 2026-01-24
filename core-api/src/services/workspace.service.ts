@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/utils/logger';
 
@@ -131,95 +132,99 @@ export class WorkspaceService {
         params: UpdateWorkspaceParams,
     ) {
         try {
-            return await prisma.$transaction(async (tx) => {
-                const workspace = await tx.workspace.findUnique({
-                    where: { id: workspaceId },
-                    select: { order: true, organizationId: true },
-                });
+            return await prisma.$transaction(
+                async (tx: Prisma.TransactionClient) => {
+                    const workspace = await tx.workspace.findUnique({
+                        where: { id: workspaceId },
+                        select: { order: true, organizationId: true },
+                    });
 
-                if (!workspace) {
-                    throw new Error('Workspace not found');
-                }
-
-                const currentOrder = workspace.order;
-                const newOrder =
-                    params.order !== undefined ? params.order : currentOrder;
-
-                // Handle reordering if order changed
-                if (
-                    params.order !== undefined &&
-                    params.order !== currentOrder
-                ) {
-                    if (newOrder < currentOrder) {
-                        // Moving up: increment order for items between newOrder and currentOrder
-                        await tx.workspace.updateMany({
-                            where: {
-                                organizationId: workspace.organizationId,
-                                order: {
-                                    gte: newOrder,
-                                    lt: currentOrder,
-                                },
-                            },
-                            data: {
-                                order: {
-                                    increment: 1,
-                                },
-                            },
-                        });
+                    if (!workspace) {
+                        throw new Error('Workspace not found');
                     }
-                    else {
-                        // Moving down: decrement order for items between currentOrder and newOrder
-                        await tx.workspace.updateMany({
-                            where: {
-                                organizationId: workspace.organizationId,
-                                order: {
-                                    gt: currentOrder,
-                                    lte: newOrder,
-                                },
-                            },
-                            data: {
-                                order: {
-                                    decrement: 1,
-                                },
-                            },
-                        });
-                    }
-                }
 
-                const updatedWorkspace = await tx.workspace.update({
-                    where: { id: workspaceId },
-                    data: {
-                        name: params.name,
-                        description: params.description,
-                        order: newOrder,
-                    },
-                    include: {
-                        owners: {
-                            select: {
-                                id: true,
-                                email: true,
-                                firstName: true,
-                                lastName: true,
+                    const currentOrder = workspace.order;
+                    const newOrder =
+                        params.order !== undefined
+                            ? params.order
+                            : currentOrder;
+
+                    // Handle reordering if order changed
+                    if (
+                        params.order !== undefined &&
+                        params.order !== currentOrder
+                    ) {
+                        if (newOrder < currentOrder) {
+                            // Moving up: increment order for items between newOrder and currentOrder
+                            await tx.workspace.updateMany({
+                                where: {
+                                    organizationId: workspace.organizationId,
+                                    order: {
+                                        gte: newOrder,
+                                        lt: currentOrder,
+                                    },
+                                },
+                                data: {
+                                    order: {
+                                        increment: 1,
+                                    },
+                                },
+                            });
+                        }
+                        else {
+                            // Moving down: decrement order for items between currentOrder and newOrder
+                            await tx.workspace.updateMany({
+                                where: {
+                                    organizationId: workspace.organizationId,
+                                    order: {
+                                        gt: currentOrder,
+                                        lte: newOrder,
+                                    },
+                                },
+                                data: {
+                                    order: {
+                                        decrement: 1,
+                                    },
+                                },
+                            });
+                        }
+                    }
+
+                    const updatedWorkspace = await tx.workspace.update({
+                        where: { id: workspaceId },
+                        data: {
+                            name: params.name,
+                            description: params.description,
+                            order: newOrder,
+                        },
+                        include: {
+                            owners: {
+                                select: {
+                                    id: true,
+                                    email: true,
+                                    firstName: true,
+                                    lastName: true,
+                                },
+                            },
+                            members: {
+                                select: {
+                                    id: true,
+                                    email: true,
+                                    firstName: true,
+                                    lastName: true,
+                                },
                             },
                         },
-                        members: {
-                            select: {
-                                id: true,
-                                email: true,
-                                firstName: true,
-                                lastName: true,
-                            },
-                        },
-                    },
-                });
+                    });
 
-                logger.info('Updated workspace', {
-                    workspaceId,
-                    params,
-                });
+                    logger.info('Updated workspace', {
+                        workspaceId,
+                        params,
+                    });
 
-                return updatedWorkspace;
-            });
+                    return updatedWorkspace;
+                },
+            );
         }
         catch (error) {
             logger.error('Error updating workspace', {
@@ -513,12 +518,14 @@ export class WorkspaceService {
             });
 
             // Calculate progress for each workspace
-            const workspacesWithProgress = workspaces.map((ws) => {
-                const { projects: _projects, ...workspaceData } = ws;
-                return {
-                    ...workspaceData,
-                };
-            });
+            const workspacesWithProgress = workspaces.map(
+                (ws: (typeof workspaces)[number]) => {
+                    const { projects: _projects, ...workspaceData } = ws;
+                    return {
+                        ...workspaceData,
+                    };
+                },
+            );
 
             logger.info('Retrieved user workspaces', {
                 userId,
@@ -648,7 +655,7 @@ export class WorkspaceService {
                 });
             }
 
-            await prisma.$transaction(async (tx) => {
+            await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
                 // Move projects to My Workspace
                 await tx.project.updateMany({
                     where: { workspaceId },
@@ -683,23 +690,85 @@ export class WorkspaceService {
      */
     static async reorderWorkspace(workspaceId: string, newOrder: number) {
         try {
-            return await prisma.$transaction(async (tx) => {
-                // Get the workspace with its current order and organizationId
-                const workspace = await tx.workspace.findUnique({
-                    where: { id: workspaceId },
-                    select: { order: true, organizationId: true },
-                });
-
-                if (!workspace) {
-                    throw new Error('Workspace not found');
-                }
-
-                const currentOrder = workspace.order;
-
-                // If the order hasn't changed, return early
-                if (currentOrder === newOrder) {
-                    return await tx.workspace.findUnique({
+            return await prisma.$transaction(
+                async (tx: Prisma.TransactionClient) => {
+                    // Get the workspace with its current order and organizationId
+                    const workspace = await tx.workspace.findUnique({
                         where: { id: workspaceId },
+                        select: { order: true, organizationId: true },
+                    });
+
+                    if (!workspace) {
+                        throw new Error('Workspace not found');
+                    }
+
+                    const currentOrder = workspace.order;
+
+                    // If the order hasn't changed, return early
+                    if (currentOrder === newOrder) {
+                        return await tx.workspace.findUnique({
+                            where: { id: workspaceId },
+                            include: {
+                                owners: {
+                                    select: {
+                                        id: true,
+                                        email: true,
+                                        firstName: true,
+                                        lastName: true,
+                                    },
+                                },
+                                members: {
+                                    select: {
+                                        id: true,
+                                        email: true,
+                                        firstName: true,
+                                        lastName: true,
+                                    },
+                                },
+                            },
+                        });
+                    }
+
+                    // Shift other workspaces in the same organization
+                    if (newOrder < currentOrder) {
+                        // Moving up: increment order for items between newOrder and currentOrder
+                        await tx.workspace.updateMany({
+                            where: {
+                                organizationId: workspace.organizationId,
+                                order: {
+                                    gte: newOrder,
+                                    lt: currentOrder,
+                                },
+                            },
+                            data: {
+                                order: {
+                                    increment: 1,
+                                },
+                            },
+                        });
+                    }
+                    else {
+                        // Moving down: decrement order for items between currentOrder and newOrder
+                        await tx.workspace.updateMany({
+                            where: {
+                                organizationId: workspace.organizationId,
+                                order: {
+                                    gt: currentOrder,
+                                    lte: newOrder,
+                                },
+                            },
+                            data: {
+                                order: {
+                                    decrement: 1,
+                                },
+                            },
+                        });
+                    }
+
+                    // Update the workspace's order
+                    const updatedWorkspace = await tx.workspace.update({
+                        where: { id: workspaceId },
+                        data: { order: newOrder },
                         include: {
                             owners: {
                                 select: {
@@ -719,76 +788,16 @@ export class WorkspaceService {
                             },
                         },
                     });
-                }
 
-                // Shift other workspaces in the same organization
-                if (newOrder < currentOrder) {
-                    // Moving up: increment order for items between newOrder and currentOrder
-                    await tx.workspace.updateMany({
-                        where: {
-                            organizationId: workspace.organizationId,
-                            order: {
-                                gte: newOrder,
-                                lt: currentOrder,
-                            },
-                        },
-                        data: {
-                            order: {
-                                increment: 1,
-                            },
-                        },
+                    logger.info('Reordered workspace', {
+                        workspaceId,
+                        oldOrder: currentOrder,
+                        newOrder,
                     });
-                }
-                else {
-                    // Moving down: decrement order for items between currentOrder and newOrder
-                    await tx.workspace.updateMany({
-                        where: {
-                            organizationId: workspace.organizationId,
-                            order: {
-                                gt: currentOrder,
-                                lte: newOrder,
-                            },
-                        },
-                        data: {
-                            order: {
-                                decrement: 1,
-                            },
-                        },
-                    });
-                }
 
-                // Update the workspace's order
-                const updatedWorkspace = await tx.workspace.update({
-                    where: { id: workspaceId },
-                    data: { order: newOrder },
-                    include: {
-                        owners: {
-                            select: {
-                                id: true,
-                                email: true,
-                                firstName: true,
-                                lastName: true,
-                            },
-                        },
-                        members: {
-                            select: {
-                                id: true,
-                                email: true,
-                                firstName: true,
-                                lastName: true,
-                            },
-                        },
-                    },
-                });
-
-                logger.info('Reordered workspace', {
-                    workspaceId,
-                    oldOrder: currentOrder,
-                    newOrder,
-                });
-
-                return updatedWorkspace;
-            });
+                    return updatedWorkspace;
+                },
+            );
         }
         catch (error) {
             logger.error('Error reordering workspace', {

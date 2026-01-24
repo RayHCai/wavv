@@ -247,24 +247,28 @@ export class TaskCommentService {
 
             // Build dictionary
             const commentMap: Record<string, any> = {};
-            allComments.forEach((comment) => {
-                commentMap[comment.id] = { ...comment, replies: [] };
-            });
+            allComments.forEach(
+                (comment: { id: string; parentCommentId: string | null }) => {
+                    commentMap[comment.id] = { ...comment, replies: [] };
+                },
+            );
 
             // Build tree
             const rootComments: any[] = [];
-            allComments.forEach((comment) => {
-                if (comment.parentCommentId) {
-                    if (commentMap[comment.parentCommentId]) {
-                        commentMap[comment.parentCommentId].replies.push(
-                            commentMap[comment.id],
-                        );
+            allComments.forEach(
+                (comment: { id: string; parentCommentId: string | null }) => {
+                    if (comment.parentCommentId) {
+                        if (commentMap[comment.parentCommentId]) {
+                            commentMap[comment.parentCommentId].replies.push(
+                                commentMap[comment.id],
+                            );
+                        }
                     }
-                }
-                else {
-                    rootComments.push(commentMap[comment.id]);
-                }
-            });
+                    else {
+                        rootComments.push(commentMap[comment.id]);
+                    }
+                },
+            );
 
             // Sort root comments by newest first (default for UI)
             rootComments.sort(

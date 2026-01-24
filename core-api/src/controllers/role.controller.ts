@@ -172,11 +172,13 @@ export class RoleController {
             }
 
             // Check if user has required permissions based on permission types
-            const permissionKeys = permissions.map((p) => p.key);
-            const hasOrgPermissions = permissionKeys.some((key) =>
+            const permissionKeys = permissions.map(
+                (p: { key: string }) => p.key,
+            );
+            const hasOrgPermissions = permissionKeys.some((key: string) =>
                 ORG_PERMISSIONS.includes(key),
             );
-            const hasProjectPermissions = permissionKeys.some((key) =>
+            const hasProjectPermissions = permissionKeys.some((key: string) =>
                 PROJECT_PERMISSIONS.includes(key),
             );
 
@@ -299,12 +301,14 @@ export class RoleController {
                     );
                 }
 
-                const permissionKeys = permissions.map((p) => p.key);
-                const hasOrgPermissions = permissionKeys.some((key) =>
+                const permissionKeys = permissions.map(
+                    (p: { key: string }) => p.key,
+                );
+                const hasOrgPermissions = permissionKeys.some((key: string) =>
                     ORG_PERMISSIONS.includes(key),
                 );
-                const hasProjectPermissions = permissionKeys.some((key) =>
-                    PROJECT_PERMISSIONS.includes(key),
+                const hasProjectPermissions = permissionKeys.some(
+                    (key: string) => PROJECT_PERMISSIONS.includes(key),
                 );
 
                 if (hasOrgPermissions) {
@@ -403,11 +407,13 @@ export class RoleController {
             }
 
             // Check what type of permissions this role has
-            const permissionKeys = role.permissions.map((p) => p.key);
-            const hasOrgPermissions = permissionKeys.some((key) =>
+            const permissionKeys = role.permissions.map(
+                (p: { key: string }) => p.key,
+            );
+            const hasOrgPermissions = permissionKeys.some((key: string) =>
                 ORG_PERMISSIONS.includes(key),
             );
-            const hasProjectPermissions = permissionKeys.some((key) =>
+            const hasProjectPermissions = permissionKeys.some((key: string) =>
                 PROJECT_PERMISSIONS.includes(key),
             );
 

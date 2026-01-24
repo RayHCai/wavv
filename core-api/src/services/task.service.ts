@@ -425,7 +425,7 @@ export class TaskService {
 
             // Build custom field values for the copied task
             const customFieldValuesCreate = originalTask.customFieldValues
-                .map((cfv) => {
+                .map((cfv: { customFieldId: string; value: string }) => {
                     // If we have a mapping, use the new custom field ID
                     const newCustomFieldId = customFieldMapping
                         ? customFieldMapping.get(cfv.customFieldId)
@@ -444,7 +444,12 @@ export class TaskService {
                     };
                 })
                 .filter(
-                    (item): item is NonNullable<typeof item> => item !== null,
+                    (
+                        item: {
+                            value: string;
+                            customField: { connect: { id: string } };
+                        } | null,
+                    ): item is NonNullable<typeof item> => item !== null,
                 );
 
             // Create the copied task with all related data
@@ -458,9 +463,11 @@ export class TaskService {
                     },
                     // Link to the same documents (not copying, just referencing)
                     linkedFiles: {
-                        connect: originalTask.linkedFiles.map((file) => ({
-                            id: file.id,
-                        })),
+                        connect: originalTask.linkedFiles.map(
+                            (file: { id: string }) => ({
+                                id: file.id,
+                            }),
+                        ),
                     },
                     // Copy custom field values
                     customFieldValues: {

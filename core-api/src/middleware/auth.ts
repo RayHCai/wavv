@@ -221,7 +221,7 @@ export async function loadAuthContext(
 
         for (const assignment of roleAssignments) {
             const permissionKeys = assignment.role.permissions.map(
-                (p) => p.key,
+                (p: { key: string }) => p.key,
             );
 
             if (assignment.organizationId) {

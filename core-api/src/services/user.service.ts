@@ -168,16 +168,18 @@ export class UserService {
             }
 
             // Prepare batch messages for all sites
-            const messages = user.organization.sharepointSites.map((site) => ({
-                messageType: 'ingest-begin',
-                data: {
-                    siteId: site.siteId,
-                    user: {
-                        clerkId: user.clerkId,
-                        userId: user.id,
+            const messages = user.organization.sharepointSites.map(
+                (site: { siteId: string }) => ({
+                    messageType: 'ingest-begin',
+                    data: {
+                        siteId: site.siteId,
+                        user: {
+                            clerkId: user.clerkId,
+                            userId: user.id,
+                        },
                     },
-                },
-            }));
+                }),
+            );
 
             // Send batch messages to SQS
             const result = await SQSService.publishBatchMessages(messages);

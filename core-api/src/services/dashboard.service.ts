@@ -134,45 +134,73 @@ export class DashboardService {
 
             // Combine and sort
             const items = [
-                ...workspaces.map((w) => ({
-                    id: w.id,
-                    type: 'workspace' as const,
-                    name: w.name,
-                    description: w.description,
-                    parentName: null,
-                    parentId: null,
-                    workspaceName: w.name,
-                    workspaceId: w.id,
-                    status: null,
-                    updatedAt: w.updatedAt,
-                    icon: 'layers', // Frontend handles icons based on type, but passing helper if needed
-                })),
-                ...projects.map((p) => ({
-                    id: p.id,
-                    type: 'project' as const,
-                    name: p.name,
-                    description: p.description,
-                    parentName: p.workspace?.name || null,
-                    parentId: p.workspaceId,
-                    workspaceName: p.workspace?.name || '',
-                    workspaceId: p.workspaceId || '',
-                    status: null,
-                    updatedAt: p.updatedAt,
-                    icon: 'folder',
-                })),
-                ...tasks.map((t) => ({
-                    id: t.id,
-                    type: 'task' as const,
-                    name: t.name,
-                    description: t.description,
-                    parentName: t.project.name,
-                    parentId: t.projectId,
-                    workspaceName: t.project.workspace?.name || '',
-                    workspaceId: t.project.workspace?.id || '',
-                    status: null,
-                    updatedAt: t.updatedAt,
-                    icon: 'file-text',
-                })),
+                ...workspaces.map(
+                    (w: {
+                        id: string;
+                        name: string;
+                        description: string | null;
+                        updatedAt: Date;
+                    }) => ({
+                        id: w.id,
+                        type: 'workspace' as const,
+                        name: w.name,
+                        description: w.description,
+                        parentName: null,
+                        parentId: null,
+                        workspaceName: w.name,
+                        workspaceId: w.id,
+                        status: null,
+                        updatedAt: w.updatedAt,
+                        icon: 'layers', // Frontend handles icons based on type, but passing helper if needed
+                    }),
+                ),
+                ...projects.map(
+                    (p: {
+                        id: string;
+                        name: string;
+                        description: string | null;
+                        workspaceId: string | null;
+                        updatedAt: Date;
+                        workspace: { name: string } | null;
+                    }) => ({
+                        id: p.id,
+                        type: 'project' as const,
+                        name: p.name,
+                        description: p.description,
+                        parentName: p.workspace?.name || null,
+                        parentId: p.workspaceId,
+                        workspaceName: p.workspace?.name || '',
+                        workspaceId: p.workspaceId || '',
+                        status: null,
+                        updatedAt: p.updatedAt,
+                        icon: 'folder',
+                    }),
+                ),
+                ...tasks.map(
+                    (t: {
+                        id: string;
+                        name: string;
+                        description: string | null;
+                        projectId: string;
+                        updatedAt: Date;
+                        project: {
+                            name: string;
+                            workspace: { id: string; name: string } | null;
+                        };
+                    }) => ({
+                        id: t.id,
+                        type: 'task' as const,
+                        name: t.name,
+                        description: t.description,
+                        parentName: t.project.name,
+                        parentId: t.projectId,
+                        workspaceName: t.project.workspace?.name || '',
+                        workspaceId: t.project.workspace?.id || '',
+                        status: null,
+                        updatedAt: t.updatedAt,
+                        icon: 'file-text',
+                    }),
+                ),
             ].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
 
             return items.slice(0, limit);

@@ -1,4 +1,5 @@
 import { Response } from 'express';
+import { CustomField } from '@prisma/client';
 import { ServiceAuthRequest } from '../types';
 import { TaskService } from '../services/task.service';
 import { ProjectService } from '../services/project.service';
@@ -83,7 +84,7 @@ export class TaskController {
 
                 // Create a map for easy lookup
                 const customFieldMap = new Map(
-                    projectCustomFields.map((cf) => [cf.id, cf]),
+                    projectCustomFields.map((cf: CustomField) => [cf.id, cf]),
                 );
 
                 // Check if all provided customFieldIds exist in the project
@@ -122,7 +123,7 @@ export class TaskController {
 
                 // Check if all required fields are provided
                 const requiredFields = projectCustomFields.filter(
-                    (cf) => cf.required,
+                    (cf: CustomField) => cf.required,
                 );
                 for (const requiredField of requiredFields) {
                     if (!customFields[requiredField.id]) {
@@ -142,12 +143,12 @@ export class TaskController {
                         projectId,
                     );
                 const requiredFields = projectCustomFields.filter(
-                    (cf) => cf.required,
+                    (cf: CustomField) => cf.required,
                 );
 
                 if (requiredFields.length > 0) {
                     const missingFieldNames = requiredFields
-                        .map((f) => f.name)
+                        .map((f: CustomField) => f.name)
                         .join(', ');
                     return ResponseUtil.error(
                         res,

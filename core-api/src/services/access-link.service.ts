@@ -1,6 +1,6 @@
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/utils/logger';
-import { AccessLinkType } from '@prisma/client';
+import { AccessLinkType, Prisma } from '@prisma/client';
 
 export interface CreateMemberAccessLinkParams {
     email?: string;
@@ -265,44 +265,46 @@ export class AccessLinkService {
                 params.clerkId || `temp_${Date.now()}_${Math.random()}`;
 
             // Create user and role assignment in a transaction
-            const result = await prisma.$transaction(async (tx) => {
-                // Create or update the user
-                const user = await tx.user.upsert({
-                    where: { email: params.email },
-                    update: {
-                        clerkId: params.clerkId || tempClerkId,
-                        firstName: params.firstName,
-                        lastName: params.lastName,
-                        active: true,
-                        organizationId,
-                    },
-                    create: {
-                        clerkId: params.clerkId || tempClerkId,
-                        email: params.email,
-                        firstName: params.firstName,
-                        lastName: params.lastName,
-                        active: true,
-                        organizationId,
-                    },
-                });
+            const result = await prisma.$transaction(
+                async (tx: Prisma.TransactionClient) => {
+                    // Create or update the user
+                    const user = await tx.user.upsert({
+                        where: { email: params.email },
+                        update: {
+                            clerkId: params.clerkId || tempClerkId,
+                            firstName: params.firstName,
+                            lastName: params.lastName,
+                            active: true,
+                            organizationId,
+                        },
+                        create: {
+                            clerkId: params.clerkId || tempClerkId,
+                            email: params.email,
+                            firstName: params.firstName,
+                            lastName: params.lastName,
+                            active: true,
+                            organizationId,
+                        },
+                    });
 
-                // Create role assignment for ProjectGuest on this project
-                const roleAssignment = await tx.roleAssignment.create({
-                    data: {
-                        roleId: projectGuestRole.id,
-                        userId: user.id,
-                        projectId: accessLink.projectId!,
-                    },
-                });
+                    // Create role assignment for ProjectGuest on this project
+                    const roleAssignment = await tx.roleAssignment.create({
+                        data: {
+                            roleId: projectGuestRole.id,
+                            userId: user.id,
+                            projectId: accessLink.projectId!,
+                        },
+                    });
 
-                // Update access link with accessed timestamp
-                await tx.accessLink.update({
-                    where: { id: params.accessLinkId },
-                    data: { accessedAt: new Date() },
-                });
+                    // Update access link with accessed timestamp
+                    await tx.accessLink.update({
+                        where: { id: params.accessLinkId },
+                        data: { accessedAt: new Date() },
+                    });
 
-                return { user, roleAssignment };
-            });
+                    return { user, roleAssignment };
+                },
+            );
 
             logger.info('Guest access link accepted', {
                 accessLinkId: params.accessLinkId,
@@ -383,44 +385,46 @@ export class AccessLinkService {
                 params.clerkId || `temp_${Date.now()}_${Math.random()}`;
 
             // Create user and role assignment in a transaction
-            const result = await prisma.$transaction(async (tx) => {
-                // Create or update the user
-                const user = await tx.user.upsert({
-                    where: { email: params.email },
-                    update: {
-                        clerkId: params.clerkId || tempClerkId,
-                        firstName: params.firstName,
-                        lastName: params.lastName,
-                        active: true,
-                        organizationId,
-                    },
-                    create: {
-                        clerkId: params.clerkId || tempClerkId,
-                        email: params.email,
-                        firstName: params.firstName,
-                        lastName: params.lastName,
-                        active: true,
-                        organizationId,
-                    },
-                });
+            const result = await prisma.$transaction(
+                async (tx: Prisma.TransactionClient) => {
+                    // Create or update the user
+                    const user = await tx.user.upsert({
+                        where: { email: params.email },
+                        update: {
+                            clerkId: params.clerkId || tempClerkId,
+                            firstName: params.firstName,
+                            lastName: params.lastName,
+                            active: true,
+                            organizationId,
+                        },
+                        create: {
+                            clerkId: params.clerkId || tempClerkId,
+                            email: params.email,
+                            firstName: params.firstName,
+                            lastName: params.lastName,
+                            active: true,
+                            organizationId,
+                        },
+                    });
 
-                // Create role assignment for OrganizationMember
-                const roleAssignment = await tx.roleAssignment.create({
-                    data: {
-                        roleId: organizationMemberRole.id,
-                        userId: user.id,
-                        organizationId,
-                    },
-                });
+                    // Create role assignment for OrganizationMember
+                    const roleAssignment = await tx.roleAssignment.create({
+                        data: {
+                            roleId: organizationMemberRole.id,
+                            userId: user.id,
+                            organizationId,
+                        },
+                    });
 
-                // Update access link with accessed timestamp
-                await tx.accessLink.update({
-                    where: { id: params.accessLinkId },
-                    data: { accessedAt: new Date() },
-                });
+                    // Update access link with accessed timestamp
+                    await tx.accessLink.update({
+                        where: { id: params.accessLinkId },
+                        data: { accessedAt: new Date() },
+                    });
 
-                return { user, roleAssignment };
-            });
+                    return { user, roleAssignment };
+                },
+            );
 
             logger.info('Member access link accepted', {
                 accessLinkId: params.accessLinkId,

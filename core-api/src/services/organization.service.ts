@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/utils/logger';
 
@@ -28,31 +29,33 @@ export class OrganizationService {
             }
 
             // Create organization, connect user, and assign OrganizationAdmin role in a transaction
-            const organization = await prisma.$transaction(async (tx) => {
-                // Create the organization and connect the user
-                const newOrg = await tx.organization.create({
-                    data: {
-                        name: params.name,
-                        users: {
-                            connect: { id: params.userId },
+            const organization = await prisma.$transaction(
+                async (tx: Prisma.TransactionClient) => {
+                    // Create the organization and connect the user
+                    const newOrg = await tx.organization.create({
+                        data: {
+                            name: params.name,
+                            users: {
+                                connect: { id: params.userId },
+                            },
                         },
-                    },
-                    include: {
-                        users: true,
-                    },
-                });
+                        include: {
+                            users: true,
+                        },
+                    });
 
-                // Create role assignment for the creating user
-                await tx.roleAssignment.create({
-                    data: {
-                        roleId: organizationAdminRole.id,
-                        userId: params.userId,
-                        organizationId: newOrg.id,
-                    },
-                });
+                    // Create role assignment for the creating user
+                    await tx.roleAssignment.create({
+                        data: {
+                            roleId: organizationAdminRole.id,
+                            userId: params.userId,
+                            organizationId: newOrg.id,
+                        },
+                    });
 
-                return newOrg;
-            });
+                    return newOrg;
+                },
+            );
 
             logger.info(
                 'Created new organization with OrganizationAdmin role assignment',
