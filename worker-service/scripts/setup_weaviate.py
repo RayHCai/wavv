@@ -42,26 +42,40 @@ def setup_weaviate_collection() -> bool:
     """
     logger.info('connecting_to_weaviate', url=settings.WEAVIATE_URL)
 
-    # Parse URL to extract host and port
-    url = settings.WEAVIATE_URL.replace('http://', '').replace('https://', '')
-    host = url.split(':')[0]
-    port = int(url.split(':')[-1]) if ':' in url else 8080
-    grpc_port = 50051  # Default gRPC port
+    # Check if this is a Weaviate Cloud URL
+    is_weaviate_cloud = 'weaviate.cloud' in settings.WEAVIATE_URL
 
     # Connect to Weaviate
-    if settings.WEAVIATE_API_KEY:
+    if settings.WEAVIATE_API_KEY and is_weaviate_cloud:
+        # Use connect_to_weaviate_cloud for WCS instances
+        # Strip port from URL as connect_to_weaviate_cloud handles it automatically
+        cloud_url = settings.WEAVIATE_URL.replace('http://', '').replace('https://', '')
+        cloud_host = cloud_url.split(':')[0]  # Remove port if present
+        client = weaviate.connect_to_weaviate_cloud(
+            cluster_url=f'https://{cloud_host}',
+            auth_credentials=weaviate.auth.AuthApiKey(settings.WEAVIATE_API_KEY),
+            skip_init_checks=True,
+        )
+    elif settings.WEAVIATE_API_KEY:
+        # Custom deployment with API key
+        url = settings.WEAVIATE_URL.replace('http://', '').replace('https://', '')
+        host = url.split(':')[0]
+        port = int(url.split(':')[-1]) if ':' in url else 8080
         client = weaviate.connect_to_custom(
             http_host=host,
             http_port=port,
             http_secure='https://' in settings.WEAVIATE_URL,
-            grpc_port=grpc_port,
+            grpc_host=host,
+            grpc_port=50051,
             grpc_secure='https://' in settings.WEAVIATE_URL,
             auth_credentials=weaviate.auth.AuthApiKey(settings.WEAVIATE_API_KEY),
-            skip_init_checks=False,
         )
     else:
         # Local connection without authentication
-        # Use connect_to_local which handles both HTTP and gRPC
+        url = settings.WEAVIATE_URL.replace('http://', '').replace('https://', '')
+        host = url.split(':')[0]
+        port = int(url.split(':')[-1]) if ':' in url else 8080
+        grpc_port = 50051
         try:
             client = weaviate.connect_to_local(
                 host=host,
@@ -69,7 +83,6 @@ def setup_weaviate_collection() -> bool:
                 grpc_port=grpc_port,
             )
         except Exception as e:
-            # If gRPC connection fails, try with skip_init_checks
             logger.warning(
                 'grpc_connection_failed_retrying',
                 error=str(e),
@@ -162,24 +175,36 @@ def verify_collection() -> None:
         'verifying_collection', collection_name=settings.WEAVIATE_COLLECTION_NAME
     )
 
-    # Parse URL to extract host and port
-    url = settings.WEAVIATE_URL.replace('http://', '').replace('https://', '')
-    host = url.split(':')[0]
-    port = int(url.split(':')[-1]) if ':' in url else 8080
-    grpc_port = 50051  # Default gRPC port
+    # Check if this is a Weaviate Cloud URL
+    is_weaviate_cloud = 'weaviate.cloud' in settings.WEAVIATE_URL
 
     # Connect to Weaviate
-    if settings.WEAVIATE_API_KEY:
+    if settings.WEAVIATE_API_KEY and is_weaviate_cloud:
+        cloud_url = settings.WEAVIATE_URL.replace('http://', '').replace('https://', '')
+        cloud_host = cloud_url.split(':')[0]
+        client = weaviate.connect_to_weaviate_cloud(
+            cluster_url=f'https://{cloud_host}',
+            auth_credentials=weaviate.auth.AuthApiKey(settings.WEAVIATE_API_KEY),
+            skip_init_checks=True,
+        )
+    elif settings.WEAVIATE_API_KEY:
+        url = settings.WEAVIATE_URL.replace('http://', '').replace('https://', '')
+        host = url.split(':')[0]
+        port = int(url.split(':')[-1]) if ':' in url else 8080
         client = weaviate.connect_to_custom(
             http_host=host,
             http_port=port,
             http_secure='https://' in settings.WEAVIATE_URL,
-            grpc_port=grpc_port,
+            grpc_host=host,
+            grpc_port=50051,
             grpc_secure='https://' in settings.WEAVIATE_URL,
             auth_credentials=weaviate.auth.AuthApiKey(settings.WEAVIATE_API_KEY),
-            skip_init_checks=False,
         )
     else:
+        url = settings.WEAVIATE_URL.replace('http://', '').replace('https://', '')
+        host = url.split(':')[0]
+        port = int(url.split(':')[-1]) if ':' in url else 8080
+        grpc_port = 50051
         try:
             client = weaviate.connect_to_local(
                 host=host,
@@ -187,7 +212,6 @@ def verify_collection() -> None:
                 grpc_port=grpc_port,
             )
         except Exception:
-            # If gRPC connection fails, try with skip_init_checks
             client = weaviate.connect_to_local(
                 host=host,
                 port=port,
