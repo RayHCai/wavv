@@ -170,3 +170,6 @@ docker-compose.override.yml
 tmp/
 temp/
 *.tmp
+
+
+.env.production
