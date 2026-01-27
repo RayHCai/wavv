@@ -27,14 +27,17 @@ services:
         ports:
             - '7000:7000'
         env_file:
-            - .env
+            - ${ENV_FILE:-.env}
         environment:
             # Override URLs for Docker networking
             - CELERY_BROKER_URL=redis://redis:6379/0
             - CELERY_RESULT_BACKEND=redis://redis:6379/0
             - WEAVIATE_URL=http://weaviate:8080
+            # Set to 'true' to use CORE_API_BASE_URL from .env.development
+            - USE_DEV_CORE_API=${USE_DEV_CORE_API:-false}
         volumes:
             - ./app:/app/app
+            - ./.env.development:/app/.env.development:ro
         depends_on:
             redis:
                 condition: service_healthy
@@ -56,14 +59,17 @@ services:
             dockerfile: Dockerfile
         container_name: worker-service-celery
         env_file:
-            - .env
+            - ${ENV_FILE:-.env}
         environment:
             # Override URLs for Docker networking
             - CELERY_BROKER_URL=redis://redis:6379/0
             - CELERY_RESULT_BACKEND=redis://redis:6379/0
             - WEAVIATE_URL=http://weaviate:8080
+            # Set to 'true' to use CORE_API_BASE_URL from .env.development
+            - USE_DEV_CORE_API=${USE_DEV_CORE_API:-false}
         volumes:
             - ./app:/app/app
+            - ./.env.development:/app/.env.development:ro
         depends_on:
             redis:
                 condition: service_healthy
@@ -85,7 +91,7 @@ services:
             dockerfile: Dockerfile
         container_name: worker-service-flower
         env_file:
-            - .env
+            - ${ENV_FILE:-.env}
         environment:
             # Override URLs for Docker networking
             - CELERY_BROKER_URL=redis://redis:6379/0

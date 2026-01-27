@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+import anthropic
 import redis.asyncio as aioredis
 import structlog
 import tiktoken
@@ -21,6 +22,28 @@ CHUNK_LEVEL_TEXT = 2  # Level 2 chunks are the primary retrieval units
 REDIS_CACHE_TTL = 3600  # 1 hour cache for embeddings
 MAX_CONTEXT_TOKENS = 8000  # Maximum tokens for context window
 TEMPERATURE = 0.2  # Low temperature for factual queries
+
+# LLM Prompts
+SYSTEM_PROMPT = """You are a helpful tax and financial document assistant. Your role is to:
+
+1. Answer questions based ONLY on the provided context from tax documents
+2. Always cite your sources using the [ID: chunk_id] format from the context
+3. If information is not found in the context, clearly state "I don't have that information in the provided documents"
+4. Be precise and factual - avoid speculation or information not in the context
+5. When referencing dollar amounts, dates, or form numbers, cite the specific source
+
+Format your citations like this: "According to [ID: abc-123], the amount was $5,000."
+"""
+
+USER_PROMPT_TEMPLATE = """Context from tax documents:
+
+{context}
+
+---
+
+User Question: {query}
+
+Please answer the question based on the context provided above. Remember to cite your sources using the [ID: chunk_id] format."""
 
 
 @dataclass
@@ -720,19 +743,16 @@ async def _assemble_context_window(
     return context
 
 
-async def _generate_llm_response(
-    query: str,
-    context: str,
+async def _generate_gpt4o_response(
+    system_prompt: str,
+    user_prompt: str,
 ) -> str:
     """
-    Steps 8-9: Construct LLM prompt and generate response.
-
-    Constructs a prompt with system instructions, context, and user query.
-    Generates response using OpenAI GPT-4.
+    Generate a response using OpenAI GPT-4o.
 
     Args:
-        query: User query text
-        context: Assembled context window with source metadata
+        system_prompt: System instructions for the model
+        user_prompt: User message with context and query
 
     Returns:
         LLM-generated response text
@@ -744,36 +764,12 @@ async def _generate_llm_response(
         msg = 'OPENAI_API_KEY not configured'
         raise ValueError(msg)
 
-    logger.info('generating_llm_response', query=query[:100])
+    logger.info('generating_gpt4o_response')
 
-    # Construct system prompt
-    system_prompt = """You are a helpful tax and financial document assistant. Your role is to:
-
-1. Answer questions based ONLY on the provided context from tax documents
-2. Always cite your sources using the [ID: chunk_id] format from the context
-3. If information is not found in the context, clearly state "I don't have that information in the provided documents"
-4. Be precise and factual - avoid speculation or information not in the context
-5. When referencing dollar amounts, dates, or form numbers, cite the specific source
-
-Format your citations like this: "According to [ID: abc-123], the amount was $5,000."
-"""
-
-    # Construct user prompt
-    user_prompt = f"""Context from tax documents:
-
-{context}
-
----
-
-User Question: {query}
-
-Please answer the question based on the context provided above. Remember to cite your sources using the [ID: chunk_id] format."""
-
-    # Generate response with OpenAI
     client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY)
 
     response = await client.chat.completions.create(
-        model='gpt-4o',  # 128k context window (upgraded from gpt-4's 8k)
+        model='gpt-4o',
         messages=[
             {'role': 'system', 'content': system_prompt},
             {'role': 'user', 'content': user_prompt},
@@ -782,7 +778,73 @@ Please answer the question based on the context provided above. Remember to cite
         max_tokens=1000,
     )
 
-    llm_response = response.choices[0].message.content or ''
+    return response.choices[0].message.content or ''
+
+
+async def _generate_claude_sonnet_response(
+    system_prompt: str,
+    user_prompt: str,
+) -> str:
+    """
+    Generate a response using Anthropic Claude Sonnet.
+
+    Args:
+        system_prompt: System instructions for the model
+        user_prompt: User message with context and query
+
+    Returns:
+        LLM-generated response text
+
+    Raises:
+        ValueError: If ANTHROPIC_API_KEY is not configured
+    """
+    if not settings.ANTHROPIC_API_KEY:
+        msg = 'ANTHROPIC_API_KEY not configured'
+        raise ValueError(msg)
+
+    logger.info('generating_claude_sonnet_response')
+
+    client = anthropic.AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY)
+
+    response = await client.messages.create(
+        model='claude-sonnet-4-20250514',
+        max_tokens=1000,
+        system=system_prompt,
+        messages=[
+            {'role': 'user', 'content': user_prompt},
+        ],
+    )
+
+    return response.content[0].text if response.content else ''
+
+
+async def _generate_llm_response(
+    query: str,
+    context: str,
+) -> str:
+    """
+    Steps 8-9: Construct LLM prompt and generate response.
+
+    Constructs a prompt with system instructions, context, and user query.
+    Generates response using Claude Sonnet.
+
+    Args:
+        query: User query text
+        context: Assembled context window with source metadata
+
+    Returns:
+        LLM-generated response text
+    """
+    logger.info('generating_llm_response', query=query[:100])
+
+    # Construct user prompt from template
+    user_prompt = USER_PROMPT_TEMPLATE.format(context=context, query=query)
+
+    # Generate response with Claude Sonnet
+    llm_response = await _generate_claude_sonnet_response(
+        system_prompt=SYSTEM_PROMPT,
+        user_prompt=user_prompt,
+    )
 
     logger.info(
         'llm_response_generated',

@@ -3,8 +3,19 @@ Core configuration settings for the orchestrator service.
 """
 import json
 
+from dotenv import dotenv_values
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def get_dev_core_api_url() -> str | None:
+    """
+    Load CORE_API_BASE_URL from .env.development file.
+
+    Returns the URL if found, None otherwise.
+    """
+    dev_env = dotenv_values('.env.development')
+    return dev_env.get('CORE_API_BASE_URL')
 
 
 class Settings(BaseSettings):
@@ -56,6 +67,10 @@ class Settings(BaseSettings):
     CORE_API_SERVICE_SECRET: str | None = None
     CORE_API_TIMEOUT: int = 30
 
+    # Flag to use development Core API URL (from .env.development)
+    # Usage: USE_DEV_CORE_API=true python -m app.main
+    USE_DEV_CORE_API: bool = False
+
     # Logging
     LOG_LEVEL: str = 'INFO'
     LOG_FORMAT: str = 'json'  # json or console
@@ -68,6 +83,7 @@ class Settings(BaseSettings):
 
     # AI Services
     OPENAI_API_KEY: str | None = None
+    ANTHROPIC_API_KEY: str | None = None
     VOYAGE_AI_API_KEY: str | None = None
 
     # Weaviate Configuration
@@ -78,6 +94,13 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file='.env', env_file_encoding='utf-8', case_sensitive=True, extra='ignore'
     )
+
+    def model_post_init(self, __context) -> None:
+        """Override CORE_API_BASE_URL if USE_DEV_CORE_API is enabled."""
+        if self.USE_DEV_CORE_API:
+            dev_url = get_dev_core_api_url()
+            if dev_url:
+                object.__setattr__(self, 'CORE_API_BASE_URL', dev_url)
 
 
 # Global settings instance
