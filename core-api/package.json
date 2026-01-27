@@ -21,6 +21,7 @@
         "@aws-sdk/client-sqs": "^3.946.0",
         "@aws-sdk/s3-request-presigner": "^3.937.0",
         "@clerk/backend": "^2.25.1",
+        "@knocklabs/node": "^1.28.0",
         "@prisma/client": "^6.9.0",
         "cors": "^2.8.5",
         "express": "^5.1.0",

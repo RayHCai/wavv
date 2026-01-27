@@ -146,5 +146,6 @@ model CustomFieldValue {
 
     @@index([customFieldId])
     @@index([taskId])
+    @@unique([customFieldId, taskId])
     @@map("custom_field_values")
 }
