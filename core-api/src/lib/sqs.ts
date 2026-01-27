@@ -12,7 +12,8 @@ export const sqsClient = new SQSClient({
 });
 
 // Get the SQS queue URL from config
-export const SQS_QUEUE_URL = config.aws.sqs.queueUrl;
+export const SQS_SHAREPOINT_SYNC_QUEUE_URL =
+    config.aws.sqs.sharepointSyncQueueUrl;
 
 // Graceful shutdown for SQS client
 export function destroySQSClient() {

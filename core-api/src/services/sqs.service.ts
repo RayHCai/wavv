@@ -4,7 +4,7 @@ import {
     SendMessageBatchRequestEntry,
 } from '@aws-sdk/client-sqs';
 
-import { sqsClient, SQS_QUEUE_URL } from '@/lib/sqs';
+import { sqsClient, SQS_SHAREPOINT_SYNC_QUEUE_URL } from '@/lib/sqs';
 import { logger } from '@/utils/logger';
 
 export interface PublishMessageParams<T = any> {
@@ -12,7 +12,7 @@ export interface PublishMessageParams<T = any> {
     data: T;
     delaySeconds?: number; // Optional delay in seconds (0-900)
     messageAttributes?: Record<string, string>; // Optional message attributes
-    queueUrl?: string; // Optional custom queue URL (defaults to SQS_QUEUE_URL)
+    queueUrl?: string; // Optional custom queue URL (defaults to SQS_SHAREPOINT_SYNC_QUEUE_URL)
 }
 
 export interface BatchMessageResult<T = any> {
@@ -39,8 +39,8 @@ export class SQSService {
         queueUrl,
     }: PublishMessageParams<T>): Promise<string> {
         try {
-            // Use provided queue URL or default to SQS_QUEUE_URL
-            const targetQueueUrl = queueUrl || SQS_QUEUE_URL;
+            // Use provided queue URL or default to SQS_SHAREPOINT_SYNC_QUEUE_URL
+            const targetQueueUrl = queueUrl || SQS_SHAREPOINT_SYNC_QUEUE_URL;
 
             // Create the message body with type and data
             const messageBody = JSON.stringify({
@@ -121,7 +121,9 @@ export class SQSService {
             >();
             for (const message of messages) {
                 const queueUrl =
-                    message.queueUrl || defaultQueueUrl || SQS_QUEUE_URL;
+                    message.queueUrl ||
+                    defaultQueueUrl ||
+                    SQS_SHAREPOINT_SYNC_QUEUE_URL;
                 if (!messagesByQueue.has(queueUrl)) {
                     messagesByQueue.set(queueUrl, []);
                 }
