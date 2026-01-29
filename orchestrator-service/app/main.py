@@ -15,7 +15,6 @@ from app.core.config import settings
 from app.handlers.chat_message_handler import ChatMessageHandler
 from app.handlers.s3_event_handler import S3EventHandler
 from app.handlers.sharepoint_sync_handler import SharePointSyncHandler
-from app.handlers.worker_completion_handler import WorkerCompletionHandler
 from app.middleware.logging import LoggingMiddleware
 from app.services.sqs_consumer import SQSConsumer
 
@@ -42,11 +41,9 @@ logger = structlog.get_logger()
 # Global SQS consumer instances
 s3_consumer = None
 sharepoint_consumer = None
-worker_completion_consumer = None
 chat_message_consumer = None
 s3_polling_task = None
 sharepoint_polling_task = None
-worker_completion_polling_task = None
 chat_message_polling_task = None
 
 
@@ -105,15 +102,15 @@ async def lifespan(_app: FastAPI):
     Args:
         _app: FastAPI application instance (unused but required by FastAPI)
     """
-    global s3_consumer, sharepoint_consumer, worker_completion_consumer, chat_message_consumer, s3_polling_task, sharepoint_polling_task, worker_completion_polling_task, chat_message_polling_task  # noqa: PLW0603
+    global s3_consumer, sharepoint_consumer, chat_message_consumer, s3_polling_task, sharepoint_polling_task, chat_message_polling_task  # noqa: PLW0603
 
     # Startup
     logger.info('application_starting', environment=settings.ENVIRONMENT)
 
     # Initialize S3 event consumer
-    if settings.SQS_POLLING_ENABLED and settings.SQS_QUEUE_URL:
+    if settings.SQS_POLLING_ENABLED and settings.S3_EVENTS_QUEUE_URL:
         s3_consumer = _initialize_consumer(
-            S3EventHandler(), settings.SQS_QUEUE_URL, 's3_event_consumer'
+            S3EventHandler(), settings.S3_EVENTS_QUEUE_URL, 's3_event_consumer'
         )
         s3_polling_task = asyncio.create_task(s3_consumer.start_polling())
 
@@ -126,20 +123,6 @@ async def lifespan(_app: FastAPI):
         )
         sharepoint_polling_task = asyncio.create_task(
             sharepoint_consumer.start_polling()
-        )
-
-    # Initialize Worker Completion consumer
-    if (
-        settings.WORKER_COMPLETION_QUEUE_ENABLED
-        and settings.WORKER_COMPLETION_QUEUE_URL
-    ):
-        worker_completion_consumer = _initialize_consumer(
-            WorkerCompletionHandler(),
-            settings.WORKER_COMPLETION_QUEUE_URL,
-            'worker_completion_consumer',
-        )
-        worker_completion_polling_task = asyncio.create_task(
-            worker_completion_consumer.start_polling()
         )
 
     # Initialize Chat Message consumer
@@ -163,7 +146,6 @@ async def lifespan(_app: FastAPI):
     # Stop all consumers
     await _shutdown_consumer(s3_consumer, s3_polling_task)
     await _shutdown_consumer(sharepoint_consumer, sharepoint_polling_task)
-    await _shutdown_consumer(worker_completion_consumer, worker_completion_polling_task)
     await _shutdown_consumer(chat_message_consumer, chat_message_polling_task)
 
     logger.info('application_stopped')

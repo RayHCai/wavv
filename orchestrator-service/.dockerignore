@@ -1,0 +1,61 @@
+# Git
+.git
+.gitignore
+
+# Python
+__pycache__
+*.py[cod]
+*$py.class
+*.so
+.Python
+.pytest_cache
+.mypy_cache
+.ruff_cache
+*.egg-info
+dist
+build
+eggs
+*.egg
+
+# Virtual environments
+.env
+.venv
+env
+venv
+ENV
+
+# IDE
+.idea
+.vscode
+*.swp
+*.swo
+
+# Docker
+docker-compose*.yml
+Dockerfile
+.dockerignore
+
+# Terraform
+terraform/
+*.tfstate
+*.tfstate.*
+.terraform/
+
+# CI/CD
+.github/
+
+# Scripts (not needed in container)
+scripts/
+
+# Documentation
+*.md
+docs/
+
+# Testing
+tests/
+.coverage
+htmlcov/
+
+# Misc
+.pre-commit-config.yaml
+.editorconfig

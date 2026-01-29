@@ -27,9 +27,10 @@ class Settings(BaseSettings):
     AWS_REGION: str = 'us-east-2'
     AWS_ACCESS_KEY_ID: Optional[str] = None
     AWS_SECRET_ACCESS_KEY: Optional[str] = None
+    AWS_ENDPOINT_URL: Optional[str] = None  # For LocalStack in development
 
     # SQS Configuration (S3 Events)
-    SQS_QUEUE_URL: str = ''
+    S3_EVENTS_QUEUE_URL: str = ''
     SQS_MAX_MESSAGES: int = 10
     SQS_WAIT_TIME_SECONDS: int = 20
     SQS_VISIBILITY_TIMEOUT: int = 30
@@ -38,10 +39,6 @@ class Settings(BaseSettings):
     # SQS Configuration (SharePoint Sync)
     SHAREPOINT_SYNC_QUEUE_URL: str = ''
     SHAREPOINT_SYNC_QUEUE_ENABLED: bool = False
-
-    # SQS Configuration (Worker Completion)
-    WORKER_COMPLETION_QUEUE_URL: str = ''
-    WORKER_COMPLETION_QUEUE_ENABLED: bool = False
 
     # SQS Configuration (Chat Message)
     CHAT_MESSAGE_QUEUE_URL: str = ''
