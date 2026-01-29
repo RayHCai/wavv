@@ -141,18 +141,6 @@ export class ProjectController {
                 );
             }
 
-            // Get project
-            const project = await ProjectService.getProjectById(id);
-
-            if (!project) {
-                return ResponseUtil.error(
-                    res,
-                    'Project not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
-
             // Check if user is a member or owner of the project
             const isMember = await ProjectService.isUserMember(id, user.id);
             const isOwner = await ProjectService.isUserOwner(id, user.id);
@@ -163,6 +151,18 @@ export class ProjectController {
                     'You do not have permission to view this project',
                     403,
                     'FORBIDDEN',
+                );
+            }
+
+            // Get project
+            const project = await ProjectService.getProjectById(id);
+
+            if (!project) {
+                return ResponseUtil.error(
+                    res,
+                    'Project not found',
+                    404,
+                    'NOT_FOUND',
                 );
             }
 
