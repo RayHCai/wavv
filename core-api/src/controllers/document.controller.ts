@@ -434,36 +434,11 @@ export class DocumentController {
             const document =
                 await DocumentService.archiveDocumentByOcrS3Key(ocrS3Key);
 
-            // Check if this is a SharePoint document
-            if (document.sharepointSiteId) {
-                // Publish message to Worker Queue SQS
-                await SQSService.publishMessage({
-                    messageType: 'DOCUMENT_ARCHIVED',
-                    data: {
-                        documentId: document.id,
-                        ocrS3Key: document.ocrS3Key,
-                        sharepointSiteId: document.sharepointSiteId,
-                        s3Key: document.s3Key,
-                    },
-                    queueUrl: config.aws.sqs.workerQueueUrl,
-                });
-
-                logger.info(
-                    'Published DOCUMENT_ARCHIVED message to Worker Queue',
-                    {
-                        documentId: document.id,
-                        sharepointSiteId: document.sharepointSiteId,
-                    },
-                );
-            }
-
             ResponseUtil.success(res, {
                 document: {
                     id: document.id,
                     status: document.status,
-                    sharepointSiteId: document.sharepointSiteId,
                 },
-                messageSent: !!document.sharepointSiteId,
             });
         }
         catch (error) {

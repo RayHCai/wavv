@@ -5,6 +5,7 @@
     "license": "MIT",
     "scripts": {
         "dev": "ts-node-dev --respawn --transpile-only -r tsconfig-paths/register src/index.ts",
+        "dev:local": "ts-node-dev --respawn --transpile-only -r tsconfig-paths/register src/index.ts local",
         "build": "prisma generate --schema=prisma/schemas && tsc && tsc-alias",
         "start": "prisma migrate deploy --schema=prisma/schemas && prisma db seed && node dist/index.js",
         "lint": "eslint . --ext .ts",

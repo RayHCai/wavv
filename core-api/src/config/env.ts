@@ -1,6 +1,23 @@
 import dotenv from 'dotenv';
+import path from 'path';
 
-dotenv.config();
+// Check if "local" argument is passed (e.g., yarn run dev local)
+const isLocalMode =
+    process.env.USE_LOCAL_AWS === 'true' || process.argv.includes('local');
+
+// Always load .env as base configuration
+dotenv.config({ path: path.resolve(process.cwd(), '.env') });
+
+// Load .env.development to override S3/SQS with AWS hosted values (unless local mode)
+if (!isLocalMode) {
+    dotenv.config({
+        path: path.resolve(process.cwd(), '.env.development'),
+        override: true,
+    });
+}
+else {
+    console.log('🏠 Running in local mode (using localstack endpoints)');
+}
 
 interface EnvConfig {
     NODE_ENV: 'development' | 'production' | 'test';
@@ -15,7 +32,6 @@ interface EnvConfig {
     AWS_SECRET_ACCESS_KEY: string;
     AWS_S3_BUCKET_NAME: string;
     AWS_SQS_SHAREPOINT_SYNC_QUEUE_URL: string;
-    AWS_SQS_WORKER_QUEUE_URL: string;
     AWS_SQS_CHAT_MESSAGE_QUEUE_URL: string;
     SERVICE_SECRET: string;
     CLERK_SECRET_KEY: string;
@@ -32,7 +48,6 @@ function parseEnv(): EnvConfig {
         'AWS_SECRET_ACCESS_KEY',
         'AWS_S3_BUCKET_NAME',
         'AWS_SQS_SHAREPOINT_SYNC_QUEUE_URL',
-        'AWS_SQS_WORKER_QUEUE_URL',
         'AWS_SQS_CHAT_MESSAGE_QUEUE_URL',
         'SERVICE_SECRET',
         'CLERK_SECRET_KEY',
@@ -80,7 +95,6 @@ function parseEnv(): EnvConfig {
         AWS_S3_BUCKET_NAME: process.env.AWS_S3_BUCKET_NAME!,
         AWS_SQS_SHAREPOINT_SYNC_QUEUE_URL:
             process.env.AWS_SQS_SHAREPOINT_SYNC_QUEUE_URL!,
-        AWS_SQS_WORKER_QUEUE_URL: process.env.AWS_SQS_WORKER_QUEUE_URL!,
         AWS_SQS_CHAT_MESSAGE_QUEUE_URL:
             process.env.AWS_SQS_CHAT_MESSAGE_QUEUE_URL!,
         SERVICE_SECRET: process.env.SERVICE_SECRET!,
@@ -117,7 +131,6 @@ export const config = {
         },
         sqs: {
             sharepointSyncQueueUrl: env.AWS_SQS_SHAREPOINT_SYNC_QUEUE_URL,
-            workerQueueUrl: env.AWS_SQS_WORKER_QUEUE_URL,
             chatMessageQueueUrl: env.AWS_SQS_CHAT_MESSAGE_QUEUE_URL,
         },
     },
