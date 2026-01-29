@@ -1,7 +1,3 @@
-# =============================================================================
-# GitHub Actions CI/CD Pipeline for AWS ECS Fargate Deployment
-# =============================================================================
-
 name: Build and Deploy to ECS
 
 on:
