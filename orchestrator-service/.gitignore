@@ -164,3 +164,9 @@ temp/
 *.tmp
 
 .terraform/
+
+*.tfstate
+terraform/terraform.tfstate
+terraform/terraform.tfstate.d/staging/terraform.tfstate
+terraform/terraform.tfstate.backup
+terraform/terraform.tfstate.d/staging/terraform.tfstate.backup
