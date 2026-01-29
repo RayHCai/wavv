@@ -14,6 +14,12 @@ if (!isLocalMode) {
         path: path.resolve(process.cwd(), '.env.development'),
         override: true,
     });
+
+    // Load .env.development.local for local developer overrides (highest priority)
+    dotenv.config({
+        path: path.resolve(process.cwd(), '.env.development.local'),
+        override: true,
+    });
 }
 else {
     console.log('🏠 Running in local mode (using localstack endpoints)');
