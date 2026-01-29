@@ -170,6 +170,12 @@ if settings.ENABLE_METRICS:
     Instrumentator().instrument(app).expose(app, endpoint='/metrics')
 
 
+@app.get('/health')
+async def health():
+    """Health check endpoint for ECS container health checks."""
+    return {'status': 'healthy'}
+
+
 if __name__ == '__main__':
     import uvicorn
 
