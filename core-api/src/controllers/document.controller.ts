@@ -5,7 +5,6 @@ import { DocumentStatus } from '@prisma/client';
 
 import { s3Service } from '@/services/s3.service';
 import { DocumentService } from '@/services/document.service';
-import { SQSService } from '@/services/sqs.service';
 import { prisma } from '@/lib/prisma';
 
 import { ResponseUtil } from '@/utils/response';
