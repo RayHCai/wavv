@@ -88,7 +88,7 @@ export default function SignupCallbackPage() {
             toast.success('Invitation accepted!')
             sessionStorage.removeItem('pendingAccessLinkId')
             sessionStorage.removeItem('pendingAccessLinkEmail')
-            redirect('/dashboard')
+            redirect('/home')
             return
           } catch (inviteErr) {
             console.error('Error accepting invite:', inviteErr)
@@ -104,7 +104,7 @@ export default function SignupCallbackPage() {
             if (!verifiedUser.data) {
               throw new Error('User verification failed')
             }
-            redirect('/dashboard')
+            redirect('/home')
           } catch (verifyErr) {
             console.error('Error verifying user:', verifyErr)
             setError('Failed to verify your account. Please try again.')
