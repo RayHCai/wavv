@@ -10,22 +10,10 @@ const router = Router();
 // Get access link by ID
 router.get('/:linkId', asyncHandler(AccessLinkController.getAccessLink));
 
-// Accept guest access link
+// Accept access link (handles both guest and member types)
 router.post(
-    '/:linkId/accept/guest',
-    asyncHandler(AccessLinkController.acceptGuestAccessLink),
-);
-
-// Accept member access link
-router.post(
-    '/:linkId/accept/member',
-    asyncHandler(AccessLinkController.acceptMemberAccessLink),
-);
-
-// Complete account creation
-router.post(
-    '/complete-account',
-    asyncHandler(AccessLinkController.completeAccountCreation),
+    '/:linkId/accept',
+    asyncHandler(AccessLinkController.acceptAccessLink),
 );
 
 export default router;

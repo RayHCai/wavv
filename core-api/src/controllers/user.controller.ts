@@ -113,7 +113,13 @@ export class UserController {
             );
         }
 
-        return ResponseUtil.success(res, user);
+        return ResponseUtil.success(res, {
+            ...user,
+            permissions: req.authContext?.permissions ?? {
+                organizations: {},
+                projects: {},
+            },
+        });
     }
 
     /**

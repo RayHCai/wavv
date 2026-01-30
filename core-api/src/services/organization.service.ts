@@ -181,6 +181,37 @@ export class OrganizationService {
     }
 
     /**
+     * Get all members of an organization
+     */
+    static async getOrganizationMembers(organizationId: string) {
+        try {
+            const members = await prisma.user.findMany({
+                where: {
+                    organizationId,
+                    active: true,
+                },
+                select: {
+                    id: true,
+                    email: true,
+                    firstName: true,
+                    lastName: true,
+                    active: true,
+                    createdAt: true,
+                },
+            });
+
+            return members;
+        }
+        catch (error) {
+            logger.error('Error getting organization members', {
+                error,
+                organizationId,
+            });
+            throw error;
+        }
+    }
+
+    /**
      * Remove a user from an organization - marks the user as inactive
      */
     static async removeUserFromOrganization(

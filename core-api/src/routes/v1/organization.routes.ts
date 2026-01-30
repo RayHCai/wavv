@@ -56,6 +56,18 @@ router.delete(
     asyncHandler(OrganizationController.deleteOrganization),
 );
 
+// Get all members of an organization
+router.get(
+    '/:id/members',
+    requireUserAuth,
+    loadAuthContext,
+    requirePermission('ORG_MANAGE_MEMBERS', {
+        resourceIdParam: 'id',
+        resourceType: 'organization',
+    }),
+    asyncHandler(OrganizationController.getMembers),
+);
+
 // Remove a user from an organization (marks user as inactive)
 router.delete(
     '/:id/users/:userId',

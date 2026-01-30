@@ -26,7 +26,7 @@ export class AccessLinkController {
             }
 
             const { organizationId } = req.params;
-            const { email, expiresAt } = req.body;
+            const { email } = req.body;
 
             if (!organizationId) {
                 return ResponseUtil.error(
@@ -37,33 +37,9 @@ export class AccessLinkController {
                 );
             }
 
-            if (!expiresAt) {
-                return ResponseUtil.error(
-                    res,
-                    'Expiration date is required',
-                    400,
-                    'VALIDATION_ERROR',
-                );
-            }
-
-            const expirationDate = new Date(expiresAt);
-            if (isNaN(expirationDate.getTime())) {
-                return ResponseUtil.error(
-                    res,
-                    'Invalid expiration date',
-                    400,
-                    'VALIDATION_ERROR',
-                );
-            }
-
-            if (expirationDate <= new Date()) {
-                return ResponseUtil.error(
-                    res,
-                    'Expiration date must be in the future',
-                    400,
-                    'VALIDATION_ERROR',
-                );
-            }
+            // Set expiration date to 1 week from now
+            const expirationDate = new Date();
+            expirationDate.setDate(expirationDate.getDate() + 7);
 
             // Get the user's database ID
             const user = await UserService.findUserByClerkId(req.clerkUserId);
@@ -83,6 +59,8 @@ export class AccessLinkController {
                 createdById: user.id,
                 organizationId,
             });
+
+            console.log(accessLink);
 
             return ResponseUtil.success(res, accessLink, 201);
         }
@@ -326,11 +304,11 @@ export class AccessLinkController {
     }
 
     /**
-     * Accept a guest access link
-     * POST /api/v1/access-links/:linkId/accept/guest
+     * Accept an access link (handles both guest and member types)
+     * POST /api/v1/access-links/:linkId/accept
      * No authentication required (public endpoint)
      */
-    static async acceptGuestAccessLink(req: ServiceAuthRequest, res: Response) {
+    static async acceptAccessLink(req: ServiceAuthRequest, res: Response) {
         try {
             const { linkId } = req.params;
             const { email, firstName, lastName, clerkId } = req.body;
@@ -353,13 +331,38 @@ export class AccessLinkController {
                 );
             }
 
-            const result = await AccessLinkService.acceptGuestAccessLink({
+            // Get the access link to determine its type
+            const accessLink =
+                await AccessLinkService.getAccessLinkById(linkId);
+
+            if (!accessLink) {
+                return ResponseUtil.error(
+                    res,
+                    'Access link not found',
+                    404,
+                    'NOT_FOUND',
+                );
+            }
+
+            const acceptParams = {
                 accessLinkId: linkId,
                 email: email.trim().toLowerCase(),
                 firstName,
                 lastName,
                 clerkId,
-            });
+            };
+
+            console.log('accepting link: ', clerkId, accessLink.type);
+
+            // Call the appropriate service method based on link type
+            const result =
+                accessLink.type === 'GUEST'
+                    ? await AccessLinkService.acceptGuestAccessLink(
+                        acceptParams,
+                    )
+                    : await AccessLinkService.acceptMemberAccessLink(
+                        acceptParams,
+                    );
 
             return ResponseUtil.success(res, result, 201);
         }
@@ -390,124 +393,7 @@ export class AccessLinkController {
 
             return ResponseUtil.error(
                 res,
-                `Failed to accept guest access link: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
-            );
-        }
-    }
-
-    /**
-     * Accept a member access link
-     * POST /api/v1/access-links/:linkId/accept/member
-     * No authentication required (public endpoint)
-     */
-    static async acceptMemberAccessLink(
-        req: ServiceAuthRequest,
-        res: Response,
-    ) {
-        try {
-            const { linkId } = req.params;
-            const { email, firstName, lastName, clerkId } = req.body;
-
-            if (!linkId) {
-                return ResponseUtil.error(
-                    res,
-                    'Access link ID is required',
-                    400,
-                    'VALIDATION_ERROR',
-                );
-            }
-
-            if (!email || typeof email !== 'string' || !email.includes('@')) {
-                return ResponseUtil.error(
-                    res,
-                    'Valid email is required',
-                    400,
-                    'VALIDATION_ERROR',
-                );
-            }
-
-            const result = await AccessLinkService.acceptMemberAccessLink({
-                accessLinkId: linkId,
-                email: email.trim().toLowerCase(),
-                firstName,
-                lastName,
-                clerkId,
-            });
-
-            return ResponseUtil.success(res, result, 201);
-        }
-        catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-
-            // Return appropriate status code based on error message
-            if (
-                errorMessage.includes('not found') ||
-                errorMessage.includes('not active') ||
-                errorMessage.includes('expired')
-            ) {
-                return ResponseUtil.error(res, errorMessage, 404, 'NOT_FOUND');
-            }
-
-            if (
-                errorMessage.includes('does not match') ||
-                errorMessage.includes('Invalid')
-            ) {
-                return ResponseUtil.error(
-                    res,
-                    errorMessage,
-                    400,
-                    'VALIDATION_ERROR',
-                );
-            }
-
-            return ResponseUtil.error(
-                res,
-                `Failed to accept member access link: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
-            );
-        }
-    }
-
-    /**
-     * Complete account creation by updating temp user with real Clerk ID
-     * POST /api/v1/access-links/complete-account
-     * No authentication required (public endpoint)
-     */
-    static async completeAccountCreation(
-        req: ServiceAuthRequest,
-        res: Response,
-    ) {
-        try {
-            const { userId, clerkId, firstName, lastName } = req.body;
-
-            if (!userId || !clerkId) {
-                return ResponseUtil.error(
-                    res,
-                    'User ID and Clerk ID are required',
-                    400,
-                    'VALIDATION_ERROR',
-                );
-            }
-
-            const user = await AccessLinkService.completeAccountCreation({
-                userId,
-                clerkId,
-                firstName,
-                lastName,
-            });
-
-            return ResponseUtil.success(res, user);
-        }
-        catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
-                res,
-                `Failed to complete account creation: ${errorMessage}`,
+                `Failed to accept access link: ${errorMessage}`,
                 500,
                 'INTERNAL_ERROR',
             );

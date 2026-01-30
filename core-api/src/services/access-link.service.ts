@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/utils/logger';
 import { AccessLinkType, Prisma } from '@prisma/client';
+import { EmailService } from './email.service';
 
 export interface CreateMemberAccessLinkParams {
     email?: string;
@@ -57,6 +58,20 @@ export class AccessLinkService {
                 createdById: params.createdById,
             });
 
+            // Send invitation email if email is provided
+            if (params.email) {
+                const inviterName = accessLink.createdBy
+                    ? `${accessLink.createdBy.firstName || ''} ${accessLink.createdBy.lastName || ''}`.trim()
+                    : undefined;
+
+                await EmailService.sendAccessLinkEmail({
+                    email: params.email,
+                    accessLinkId: accessLink.id,
+                    type: 'MEMBER',
+                    inviterName: inviterName || undefined,
+                });
+            }
+
             return accessLink;
         }
         catch (error) {
@@ -107,6 +122,21 @@ export class AccessLinkService {
                 projectId: params.projectId,
                 createdById: params.createdById,
             });
+
+            // Send invitation email if email is provided
+            if (params.email) {
+                const inviterName = accessLink.createdBy
+                    ? `${accessLink.createdBy.firstName || ''} ${accessLink.createdBy.lastName || ''}`.trim()
+                    : undefined;
+
+                await EmailService.sendAccessLinkEmail({
+                    email: params.email,
+                    accessLinkId: accessLink.id,
+                    type: 'GUEST',
+                    inviterName: inviterName || undefined,
+                    projectName: accessLink.project?.name,
+                });
+            }
 
             return accessLink;
         }
@@ -276,6 +306,7 @@ export class AccessLinkService {
                             lastName: params.lastName,
                             active: true,
                             organizationId,
+                            hasCompletedOnboarding: true,
                         },
                         create: {
                             clerkId: params.clerkId || tempClerkId,
@@ -284,6 +315,7 @@ export class AccessLinkService {
                             lastName: params.lastName,
                             active: true,
                             organizationId,
+                            hasCompletedOnboarding: true,
                         },
                     });
 
@@ -296,10 +328,10 @@ export class AccessLinkService {
                         },
                     });
 
-                    // Update access link with accessed timestamp
+                    // Update access link with accessed timestamp and deactivate it
                     await tx.accessLink.update({
                         where: { id: params.accessLinkId },
-                        data: { accessedAt: new Date() },
+                        data: { accessedAt: new Date(), active: false },
                     });
 
                     return { user, roleAssignment };
@@ -396,6 +428,7 @@ export class AccessLinkService {
                             lastName: params.lastName,
                             active: true,
                             organizationId,
+                            hasCompletedOnboarding: true,
                         },
                         create: {
                             clerkId: params.clerkId || tempClerkId,
@@ -404,6 +437,7 @@ export class AccessLinkService {
                             lastName: params.lastName,
                             active: true,
                             organizationId,
+                            hasCompletedOnboarding: true,
                         },
                     });
 
@@ -416,10 +450,10 @@ export class AccessLinkService {
                         },
                     });
 
-                    // Update access link with accessed timestamp
+                    // Update access link with accessed timestamp and deactivate it
                     await tx.accessLink.update({
                         where: { id: params.accessLinkId },
-                        data: { accessedAt: new Date() },
+                        data: { accessedAt: new Date(), active: false },
                     });
 
                     return { user, roleAssignment };
@@ -436,42 +470,6 @@ export class AccessLinkService {
         }
         catch (error) {
             logger.error('Error accepting member access link', {
-                error,
-                params,
-            });
-            throw error;
-        }
-    }
-
-    /**
-     * Complete account creation by updating temp user with real Clerk ID
-     */
-    static async completeAccountCreation(params: {
-        userId: string;
-        clerkId: string;
-        firstName?: string;
-        lastName?: string;
-    }) {
-        try {
-            const user = await prisma.user.update({
-                where: { id: params.userId },
-                data: {
-                    clerkId: params.clerkId,
-                    firstName: params.firstName,
-                    lastName: params.lastName,
-                    hasCompletedOnboarding: true,
-                },
-            });
-
-            logger.info('Completed account creation', {
-                userId: params.userId,
-                clerkId: params.clerkId,
-            });
-
-            return user;
-        }
-        catch (error) {
-            logger.error('Error completing account creation', {
                 error,
                 params,
             });

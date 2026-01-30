@@ -215,6 +215,49 @@ export class OrganizationController {
     }
 
     /**
+     * Get all members of an organization
+     * GET /api/v1/organizations/:id/members
+     */
+    static async getMembers(req: ServiceAuthRequest, res: Response) {
+        try {
+            if (!req.clerkUserId) {
+                return ResponseUtil.error(
+                    res,
+                    'User not authenticated',
+                    401,
+                    'UNAUTHORIZED',
+                );
+            }
+
+            const { id } = req.params;
+
+            if (!id) {
+                return ResponseUtil.error(
+                    res,
+                    'Organization ID is required',
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
+
+            const members =
+                await OrganizationService.getOrganizationMembers(id);
+
+            return ResponseUtil.success(res, members);
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            return ResponseUtil.error(
+                res,
+                `Failed to get organization members: ${errorMessage}`,
+                500,
+                'INTERNAL_ERROR',
+            );
+        }
+    }
+
+    /**
      * Remove a user from an organization (marks user as inactive)
      * DELETE /api/v1/organizations/:id/users/:userId
      */
