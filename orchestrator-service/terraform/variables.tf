@@ -34,6 +34,11 @@ variable "private_subnet_ids" {
   type        = list(string)
 }
 
+variable "public_subnet_ids" {
+  description = "List of public subnet IDs for ECS tasks (required for assign_public_ip)"
+  type        = list(string)
+}
+
 # =============================================================================
 # ECS Configuration
 # =============================================================================

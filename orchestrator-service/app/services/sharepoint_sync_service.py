@@ -199,9 +199,7 @@ class SharePointSyncService:
         Raises:
             TokenFetchError: If fetching token fails
         """
-        token_url = (
-            f'{settings.CORE_API_BASE_URL}/api/v1/internal/auth/sharepoint-token'
-        )
+        token_url = f'{settings.CORE_API_BASE_URL}api/v1/internal/auth/sharepoint-token'
 
         headers = {
             'Content-Type': 'application/json',
