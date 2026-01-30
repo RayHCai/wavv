@@ -7,12 +7,14 @@ Handles the full sync flow:
 3. Upload files to S3
 4. Retry token fetch if token becomes invalid
 """
+import json
 import time
 from typing import List, Optional
 
 import aioboto3
 import aiohttp
 import structlog
+from pydantic import ValidationError
 
 from app.core.config import settings
 from app.schemas.sharepoint import (
@@ -157,8 +159,13 @@ class SharePointSyncService:
 
         except TokenFetchError as e:
             error_msg = f'Failed to fetch access token: {e!s}'
+            # Include the original cause if available
+            cause_type = type(e.__cause__).__name__ if e.__cause__ else None
             logger.exception(
-                'sharepoint_sync_token_fetch_failed', user_id=user_id, error=error_msg
+                'sharepoint_sync_token_fetch_failed',
+                user_id=user_id,
+                error=error_msg,
+                cause_type=cause_type,
             )
             result.errors.append(error_msg)
             # This is a permanent error
@@ -248,9 +255,41 @@ class SharePointSyncService:
             logger.exception('token_fetch_network_error', user_id=user_id, error=str(e))
             msg = f'Network error during token fetch: {e!s}'
             raise TokenFetchError(msg) from e
+        except ValidationError as e:
+            # Pydantic validation failed - Core API response doesn't match expected schema
+            error_details = e.errors() if hasattr(e, 'errors') else str(e)
+            logger.exception(
+                'token_fetch_validation_error',
+                user_id=user_id,
+                error=str(e),
+                validation_errors=error_details,
+            )
+            msg = f'Token response validation failed: {error_details}'
+            raise TokenFetchError(msg) from e
+        except json.JSONDecodeError as e:
+            # Response is not valid JSON
+            logger.exception(
+                'token_fetch_json_error',
+                user_id=user_id,
+                error=str(e),
+                position=e.pos,
+                doc_preview=e.doc[:200] if e.doc else None,
+            )
+            msg = f'Token response is not valid JSON: {e.msg} at position {e.pos}'
+            raise TokenFetchError(msg) from e
         except Exception as e:
-            logger.exception('token_fetch_error', user_id=user_id, error=str(e))
-            msg = f'Token fetch error: {e!s}'
+            # Catch-all with detailed exception info
+            exception_type = type(e).__name__
+            exception_module = type(e).__module__
+            error_str = str(e) or '(empty error message)'
+            logger.exception(
+                'token_fetch_error',
+                user_id=user_id,
+                error=error_str,
+                exception_type=exception_type,
+                exception_module=exception_module,
+            )
+            msg = f'Token fetch error ({exception_type}): {error_str}'
             raise TokenFetchError(msg) from e
 
     async def _list_all_sites(self, access_token: str) -> List[dict]:

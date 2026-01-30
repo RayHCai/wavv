@@ -59,6 +59,11 @@ output "security_group_id" {
   value       = aws_security_group.ecs_tasks.id
 }
 
+output "sqs_vpc_endpoint_id" {
+  description = "ID of the SQS VPC endpoint"
+  value       = aws_vpc_endpoint.sqs.id
+}
+
 # =============================================================================
 # Logging Outputs
 # =============================================================================
