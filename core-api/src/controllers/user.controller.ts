@@ -224,4 +224,50 @@ export class UserController {
             );
         }
     }
+
+    /**
+     * Trigger SharePoint ingestion for a user
+     * POST /api/v1/users/ingest-sharepoint
+     */
+    static async ingestSharePoint(req: ServiceAuthRequest, res: Response) {
+        try {
+            const { clerkId } = req.body;
+
+            if (
+                !clerkId ||
+                typeof clerkId !== 'string' ||
+                clerkId.trim() === ''
+            ) {
+                return ResponseUtil.error(
+                    res,
+                    'clerkId is required',
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
+
+            await UserService.ingestUserSharePoint(clerkId);
+
+            return ResponseUtil.success(res, {
+                message: 'SharePoint ingestion triggered successfully',
+            });
+        }
+        catch (error: any) {
+            if (error.code === 'P2025') {
+                return ResponseUtil.error(
+                    res,
+                    'User not found',
+                    404,
+                    'USER_NOT_FOUND',
+                );
+            }
+
+            return ResponseUtil.error(
+                res,
+                'An error occurred while triggering SharePoint ingestion',
+                500,
+                'INTERNAL_SERVER_ERROR',
+            );
+        }
+    }
 }

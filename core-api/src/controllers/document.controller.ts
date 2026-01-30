@@ -223,13 +223,22 @@ export class DocumentController {
             return;
         }
 
-        if (document.status === DocumentStatus.COMPLETED) {
-            ResponseUtil.error(
-                res,
-                `Cannot set document to PROCESSING from status: ${document.status}`,
-                400,
-            );
-
+        // Check if document is already completed or archived - skip processing
+        if (
+            document.status === DocumentStatus.COMPLETED ||
+            document.status === DocumentStatus.ARCHIVED
+        ) {
+            logger.info('Document already processed, skipping', {
+                key,
+                documentId: document.id,
+                status: document.status,
+            });
+            ResponseUtil.success(res, {
+                signedS3Url: null,
+                documentId: document.id,
+                status: document.status,
+                alreadyProcessed: true,
+            });
             return;
         }
 
@@ -244,6 +253,9 @@ export class DocumentController {
 
             ResponseUtil.success(res, {
                 signedS3Url,
+                documentId: document.id,
+                status: document.status,
+                alreadyProcessed: false,
             });
         }
         catch (_error) {
@@ -287,6 +299,28 @@ export class DocumentController {
             return;
         }
 
+        // Check if document is already completed or archived - return existing OCR key
+        if (
+            document.status === DocumentStatus.COMPLETED ||
+            document.status === DocumentStatus.ARCHIVED
+        ) {
+            logger.info(
+                'Document already completed, returning existing OCR key',
+                {
+                    key,
+                    documentId: document.id,
+                    status: document.status,
+                    ocrS3Key: document.ocrS3Key,
+                },
+            );
+            ResponseUtil.success(res, {
+                s3Url: null,
+                ocrS3Key: document.ocrS3Key,
+                alreadyCompleted: true,
+            });
+            return;
+        }
+
         try {
             // Get new key for processed document
             const ocrDocumentKey = `${key.replace(/\/[^/]*$/, '/')}PROCESSED/${getFilenameWithoutExtension(document.filename)}_processed.json`;
@@ -295,18 +329,14 @@ export class DocumentController {
                 key: ocrDocumentKey,
             });
 
-            // Stop idempotency
-            if (document.status !== DocumentStatus.COMPLETED) {
-                await DocumentService.updateDocumentStatus(key, 'COMPLETED');
-
-                await DocumentService.updateDocumentOcrS3Key(
-                    key,
-                    ocrDocumentKey,
-                );
-            }
+            // Update status to COMPLETED
+            await DocumentService.updateDocumentStatus(key, 'COMPLETED');
+            await DocumentService.updateDocumentOcrS3Key(key, ocrDocumentKey);
 
             ResponseUtil.success(res, {
                 s3Url,
+                ocrS3Key: ocrDocumentKey,
+                alreadyCompleted: false,
             });
         }
         catch (_error) {
@@ -339,6 +369,25 @@ export class DocumentController {
                 return;
             }
 
+            // Check if document is already completed or archived - skip processing
+            if (
+                document.status === DocumentStatus.COMPLETED ||
+                document.status === DocumentStatus.ARCHIVED
+            ) {
+                logger.info('Document already processed, skipping', {
+                    s3Key,
+                    documentId: document.id,
+                    status: document.status,
+                });
+                ResponseUtil.success(res, {
+                    signedS3Url: null,
+                    documentId: document.id,
+                    status: document.status,
+                    alreadyProcessed: true,
+                });
+                return;
+            }
+
             // Generate pre-signed download URL
             const downloadUrl = await s3Service.getSignedDownloadUrl({
                 key: s3Key,
@@ -349,6 +398,8 @@ export class DocumentController {
                 signedS3Url: downloadUrl,
                 expiresIn: expiresIn || 3600,
                 documentId: document.id,
+                status: document.status,
+                alreadyProcessed: false,
             });
         }
         catch (error) {
