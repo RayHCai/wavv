@@ -183,6 +183,15 @@ def _create_level_2_chunks(
 
     for item in section_content:
         if item['type'] == 'table':
+            # Skip tables with empty content
+            if not item['content'] or not item['content'].strip():
+                logger.debug(
+                    'skipping_empty_table_chunk',
+                    section_header=current_section_header,
+                    page_number=item.get('page_number'),
+                )
+                continue
+
             # Tables are never split - each table is a single chunk
             table_chunk_id = str(uuid.uuid4())
             chunks.append(
@@ -442,7 +451,7 @@ async def embed_chunk(chunk: DocumentChunk) -> list[float]:
         Embedding vector as list of floats
 
     Raises:
-        ValueError: If chunk is not level 2 or if API key is not configured
+        ValueError: If chunk is not level 2, has empty content, or API key is not configured
         Exception: If Voyage AI API call fails
     """
     # Validate chunk level
@@ -450,6 +459,13 @@ async def embed_chunk(chunk: DocumentChunk) -> list[float]:
         msg = (
             f'Expected level 2 chunk, got level {chunk.chunk_level}. '
             f'Only level 2 (text) chunks should be embedded.'
+        )
+        raise ValueError(msg)
+
+    # Validate chunk has non-empty content
+    if not chunk.content or not chunk.content.strip():
+        msg = (
+            f'Chunk {chunk.chunk_id} has empty content. ' f'Cannot embed empty strings.'
         )
         raise ValueError(msg)
 
