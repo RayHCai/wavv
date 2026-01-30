@@ -191,6 +191,25 @@ class S3EventHandler:
                     message='Core API processing failed',
                     response=core_api_response,
                 )
+
+            # Check if document is already processed - skip worker submission
+            response_data = core_api_response.get('data', {})
+            if response_data.get('alreadyProcessed', False):
+                logger.info(
+                    'document_already_processed_skipping',
+                    key=key,
+                    document_id=response_data.get('documentId'),
+                    status=response_data.get('status'),
+                )
+                return {
+                    'processed': False,
+                    'bucket': bucket,
+                    'key': key,
+                    'size': size,
+                    'source': file_source['type'],
+                    'message': 'Document already processed, skipping',
+                    'already_processed': True,
+                }
         elif file_source['type'] == 'sharepoint':
             # Request pre-signed S3 URL from Core API for SharePoint files
             core_api_response = await self.core_api_client.post(
@@ -206,6 +225,25 @@ class S3EventHandler:
                     message='Core API processing failed',
                     response=core_api_response,
                 )
+
+            # Check if document is already processed - skip worker submission
+            response_data = core_api_response.get('data', {})
+            if response_data.get('alreadyProcessed', False):
+                logger.info(
+                    'document_already_processed_skipping',
+                    key=key,
+                    document_id=response_data.get('documentId'),
+                    status=response_data.get('status'),
+                )
+                return {
+                    'processed': False,
+                    'bucket': bucket,
+                    'key': key,
+                    'size': size,
+                    'source': file_source['type'],
+                    'message': 'Document already processed, skipping',
+                    'already_processed': True,
+                }
         else:
             return {
                 'processed': False,
