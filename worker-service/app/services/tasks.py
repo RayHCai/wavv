@@ -1,6 +1,8 @@
 import asyncio
+from http import HTTPStatus
 from typing import Any
 
+import httpx
 import structlog
 
 from app.core.exceptions import CoreAPIError
@@ -56,6 +58,33 @@ def process_document_task(
 
         # Validate response after async execution
         validate_result(result)
+
+    except httpx.HTTPStatusError as e:
+        # Handle HTTP errors - don't retry on 404 (document not found/URL expired)
+        if e.response.status_code == HTTPStatus.NOT_FOUND:
+            logger.exception(
+                'document_not_found_permanent_failure',
+                document_key=document_key,
+                status_code=e.response.status_code,
+                task_id=self.request.id,
+                error=str(e),
+            )
+            # Don't retry - this is a permanent failure
+            return {
+                'success': False,
+                'document_key': document_key,
+                'error': 'Document not found or URL expired (404)',
+                'permanent_failure': True,
+            }
+        # Retry on other HTTP errors (5xx, etc.)
+        logger.exception(
+            'document_download_http_error',
+            document_key=document_key,
+            status_code=e.response.status_code,
+            error=str(e),
+            task_id=self.request.id,
+        )
+        raise self.retry(exc=e) from e
 
     except CoreAPIError as e:
         logger.exception(

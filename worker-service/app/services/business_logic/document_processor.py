@@ -121,8 +121,23 @@ async def process_document(
                 response=response,
             )
 
+        response_data = response.get('data', {})
+
+        # Check if document was already completed by another worker
+        if response_data.get('alreadyCompleted', False):
+            logger.info(
+                'document_already_completed_skipping_upload',
+                document_key=document_key,
+                ocr_s3_key=response_data.get('ocrS3Key'),
+            )
+            return {
+                'success': True,
+                'already_completed': True,
+                'ocr_s3_key': response_data.get('ocrS3Key'),
+            }
+
         # Get signed S3 URL from response
-        s3_url = response.get('data', {}).get('s3Url')
+        s3_url = response_data.get('s3Url')
         if not s3_url:
             msg = 'No s3Url provided in core API response'
             raise ValueError(msg)
