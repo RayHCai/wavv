@@ -73,11 +73,11 @@ class ChatMessageHandler:
 
             # Prepare the request payload
             payload = {
-                'chatId': chat_message.chat_id,
-                'userId': chat_message.user_id,
+                'chat_id': chat_message.chat_id,
+                'user_id': chat_message.user_id,
                 'message': chat_message.message,
-                'sharepointSiteIds': chat_message.sharepoint_site_ids,
-                'createdAt': chat_message.created_at.isoformat(),
+                'sharepoint_site_ids': chat_message.sharepoint_site_ids,
+                'created_at': chat_message.created_at.isoformat(),
             }
 
             # Send POST request to worker service /chat endpoint
