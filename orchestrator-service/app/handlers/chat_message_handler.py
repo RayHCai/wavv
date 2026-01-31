@@ -81,7 +81,7 @@ class ChatMessageHandler:
             }
 
             # Send POST request to worker service /chat endpoint
-            response = await self.worker_client.post('/chat', data=payload)
+            response = await self.worker_client.post('/api/v1/tasks/chat', data=payload)
 
             logger.info(
                 'chat_message_sent_to_worker',
