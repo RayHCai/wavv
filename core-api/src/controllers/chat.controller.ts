@@ -56,10 +56,10 @@ export class ChatController {
             try {
                 // Get user's selected SharePoint sites to extract site IDs
                 const selectedSites = await UserService.getSelectedSites(
-                    user.id,
+                    user.organizationId!,
                 );
                 const uniqueSharepointSiteIds = selectedSites.map(
-                    (site) => site.siteId,
+                    (site) => site.id,
                 );
 
                 await SQSService.publishMessage({

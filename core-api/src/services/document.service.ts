@@ -54,6 +54,41 @@ export class DocumentService {
         }
     }
 
+    static async findDocumentById(id: string) {
+        try {
+            const document = await prisma.document.findFirst({
+                where: {
+                    id,
+                    deletedAt: null,
+                },
+                include: {
+                    uploadedByUser: {
+                        select: {
+                            id: true,
+                            email: true,
+                        },
+                    },
+                    sharepointSite: {
+                        select: {
+                            id: true,
+                            siteId: true,
+                        },
+                    },
+                },
+            });
+
+            return document;
+        }
+        catch (error) {
+            logger.error('Error finding document by ID', {
+                error,
+                id,
+            });
+
+            throw error;
+        }
+    }
+
     static async findDocumentByKey(s3Key: string) {
         try {
             const document = await prisma.document.findFirst({
@@ -225,6 +260,45 @@ export class DocumentService {
                 key,
                 ocrS3Key,
             });
+            throw error;
+        }
+    }
+
+    static async findDocumentsByOrganizationId(organizationId: string) {
+        try {
+            const documents = await prisma.document.findMany({
+                where: {
+                    organizationId,
+                    deletedAt: null,
+                },
+                include: {
+                    uploadedByUser: {
+                        select: {
+                            id: true,
+                            email: true,
+                        },
+                    },
+                    sharepointSite: {
+                        select: {
+                            id: true,
+                            siteId: true,
+                            siteName: true,
+                        },
+                    },
+                },
+                orderBy: {
+                    createdAt: 'desc',
+                },
+            });
+
+            return documents;
+        }
+        catch (error) {
+            logger.error('Error finding documents by organization ID', {
+                error,
+                organizationId,
+            });
+
             throw error;
         }
     }

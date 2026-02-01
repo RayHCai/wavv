@@ -2,7 +2,12 @@ import { Router } from 'express';
 
 import { DocumentController } from '@/controllers/document.controller';
 import { asyncHandler } from '@/utils/asyncHandler';
-import { requireUserAuth, requireServiceAuth } from '@/middleware';
+import {
+    requireUserAuth,
+    requireServiceAuth,
+    loadAuthContext,
+    requirePermission,
+} from '@/middleware';
 
 const router = Router();
 
@@ -49,6 +54,42 @@ router.post(
     '/archive',
     requireServiceAuth,
     asyncHandler(DocumentController.archiveDocument),
+);
+
+// Re-embed a document (requires user auth and ORG_EDIT permission)
+router.post(
+    '/:id/reembed',
+    requireUserAuth,
+    loadAuthContext,
+    asyncHandler(DocumentController.reEmbedDocument),
+);
+
+// Re-process a document with Docling (requires user auth and ORG_EDIT permission)
+router.post(
+    '/:id/reprocess',
+    requireUserAuth,
+    loadAuthContext,
+    asyncHandler(DocumentController.reProcessDocument),
+);
+
+// Get all documents for an organization (requires user auth and ORG_VIEW permission)
+router.get(
+    '/organization/:organizationId',
+    requireUserAuth,
+    loadAuthContext,
+    requirePermission('ORG_VIEW', {
+        resourceType: 'organization',
+        resourceIdParam: 'organizationId',
+    }),
+    asyncHandler(DocumentController.getOrganizationDocuments),
+);
+
+// Get a document by ID (requires user auth and ORG_VIEW permission)
+router.get(
+    '/:id',
+    requireUserAuth,
+    loadAuthContext,
+    asyncHandler(DocumentController.getDocumentById),
 );
 
 export default router;

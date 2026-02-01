@@ -5,14 +5,17 @@ import { DocumentStatus } from '@prisma/client';
 
 import { s3Service } from '@/services/s3.service';
 import { DocumentService } from '@/services/document.service';
+import { SQSService } from '@/services/sqs.service';
 import { prisma } from '@/lib/prisma';
 
 import { ResponseUtil } from '@/utils/response';
 import { logger } from '@/utils/logger';
 import getFilenameWithoutExtension from '@/utils/getFilenameWithoutExtension';
+import { ForbiddenError } from '@/utils/errors';
 
 import { config } from '@/config/env';
 import { ServiceAuthRequest } from '@/types';
+import { hasPermission } from '@/middleware/permissions';
 
 export class DocumentController {
     static async createDocument(
@@ -497,6 +500,300 @@ export class DocumentController {
                 ocrS3Key,
             });
             ResponseUtil.error(res, 'Error archiving document', 500);
+        }
+    }
+
+    static async getDocumentById(
+        req: ServiceAuthRequest,
+        res: Response,
+    ): Promise<void> {
+        const { id } = req.params;
+
+        if (!id) {
+            ResponseUtil.error(res, 'Document ID is required', 400);
+            return;
+        }
+
+        try {
+            const document = await DocumentService.findDocumentById(id);
+
+            if (!document) {
+                ResponseUtil.error(res, 'Document not found', 404);
+                return;
+            }
+
+            if (!document.organizationId) {
+                ResponseUtil.error(
+                    res,
+                    'Document is not associated with an organization',
+                    400,
+                );
+                return;
+            }
+
+            const userHasPermission = hasPermission(
+                req.authContext,
+                'ORG_VIEW',
+                { organizationId: document.organizationId },
+            );
+
+            if (!userHasPermission) {
+                throw new ForbiddenError(
+                    'You do not have permission to view this document',
+                );
+            }
+
+            ResponseUtil.success(res, { document });
+        }
+        catch (error) {
+            if (error instanceof ForbiddenError) {
+                throw error;
+            }
+
+            logger.error('Error fetching document', {
+                error,
+                documentId: id,
+            });
+            ResponseUtil.error(res, 'Error fetching document', 500);
+        }
+    }
+
+    static async getOrganizationDocuments(
+        req: ServiceAuthRequest,
+        res: Response,
+    ): Promise<void> {
+        const { organizationId } = req.params;
+
+        if (!organizationId) {
+            ResponseUtil.error(res, 'Organization ID is required', 400);
+            return;
+        }
+
+        try {
+            const documents =
+                await DocumentService.findDocumentsByOrganizationId(
+                    organizationId,
+                );
+
+            ResponseUtil.success(res, { documents });
+        }
+        catch (error) {
+            logger.error('Error fetching organization documents', {
+                error,
+                organizationId,
+            });
+            ResponseUtil.error(
+                res,
+                'Error fetching organization documents',
+                500,
+            );
+        }
+    }
+
+    static async reEmbedDocument(
+        req: ServiceAuthRequest,
+        res: Response,
+    ): Promise<void> {
+        const { id } = req.params;
+
+        if (!id) {
+            ResponseUtil.error(res, 'Document ID is required', 400);
+            return;
+        }
+
+        try {
+            // Find the document by ID
+            const document = await DocumentService.findDocumentById(id);
+
+            if (!document) {
+                ResponseUtil.error(res, 'Document not found', 404);
+                return;
+            }
+
+            // Check if user has ORG_EDIT permission on the document's organization
+            if (!document.organizationId) {
+                ResponseUtil.error(
+                    res,
+                    'Document is not associated with an organization',
+                    400,
+                );
+                return;
+            }
+
+            const userHasPermission = hasPermission(
+                req.authContext,
+                'ORG_EDIT',
+                { organizationId: document.organizationId },
+            );
+
+            if (!userHasPermission) {
+                throw new ForbiddenError(
+                    'You do not have permission to re-embed this document',
+                );
+            }
+
+            // Check if document has been processed (has OCR key)
+            if (!document.ocrS3Key) {
+                ResponseUtil.error(
+                    res,
+                    'Document has not been processed yet. Cannot re-embed.',
+                    400,
+                );
+                return;
+            }
+
+            // Get signed URL for the OCR document
+            const signedUrl = await s3Service.getSignedDownloadUrl({
+                key: document.ocrS3Key,
+                expiresIn: 3600,
+            });
+
+            // Get the SharePoint site ID
+            const sharepointSiteId =
+                document.sharepointSite?.siteId || document.sharepointSiteId;
+
+            if (!sharepointSiteId) {
+                ResponseUtil.error(
+                    res,
+                    'Document is not associated with a SharePoint site',
+                    400,
+                );
+                return;
+            }
+
+            // Publish SQS message for re-embedding
+            const messageId = await SQSService.publishMessage({
+                messageType: 'reembed-document',
+                data: {
+                    documentId: document.id,
+                    documentKey: document.ocrS3Key,
+                    documentUrl: signedUrl,
+                    sharepointSiteId,
+                },
+                queueUrl: config.aws.sqs.reembedQueueUrl,
+            });
+
+            logger.info('Re-embed document request published to SQS', {
+                documentId: document.id,
+                messageId,
+                sharepointSiteId,
+            });
+
+            ResponseUtil.success(res, {
+                message: 'Re-embed request submitted successfully',
+                documentId: document.id,
+                messageId,
+            });
+        }
+        catch (error) {
+            if (error instanceof ForbiddenError) {
+                throw error;
+            }
+
+            logger.error('Error submitting re-embed request', {
+                error,
+                documentId: id,
+            });
+            ResponseUtil.error(res, 'Error submitting re-embed request', 500);
+        }
+    }
+
+    static async reProcessDocument(
+        req: ServiceAuthRequest,
+        res: Response,
+    ): Promise<void> {
+        const { id } = req.params;
+
+        if (!id) {
+            ResponseUtil.error(res, 'Document ID is required', 400);
+            return;
+        }
+
+        try {
+            // Find the document by ID
+            const document = await DocumentService.findDocumentById(id);
+
+            if (!document) {
+                ResponseUtil.error(res, 'Document not found', 404);
+                return;
+            }
+
+            // Check if user has ORG_EDIT permission on the document's organization
+            if (!document.organizationId) {
+                ResponseUtil.error(
+                    res,
+                    'Document is not associated with an organization',
+                    400,
+                );
+                return;
+            }
+
+            const userHasPermission = hasPermission(
+                req.authContext,
+                'ORG_EDIT',
+                { organizationId: document.organizationId },
+            );
+
+            if (!userHasPermission) {
+                throw new ForbiddenError(
+                    'You do not have permission to re-process this document',
+                );
+            }
+
+            // Check if document has an S3 key (original document)
+            if (!document.s3Key) {
+                ResponseUtil.error(
+                    res,
+                    'Document does not have an associated S3 file',
+                    400,
+                );
+                return;
+            }
+
+            // Get signed URL for the original document
+            const signedUrl = await s3Service.getSignedDownloadUrl({
+                key: document.s3Key,
+                expiresIn: 3600,
+            });
+
+            // Update document status to PROCESSING
+            await DocumentService.updateDocumentStatus(
+                document.s3Key,
+                'PROCESSING',
+            );
+
+            // Publish SQS message for re-processing
+            const messageId = await SQSService.publishMessage({
+                messageType: 'reprocess-document',
+                data: {
+                    documentId: document.id,
+                    documentKey: document.s3Key,
+                    documentUrl: signedUrl,
+                },
+                queueUrl: config.aws.sqs.reprocessQueueUrl,
+            });
+
+            logger.info('Re-process document request published to SQS', {
+                documentId: document.id,
+                messageId,
+            });
+
+            ResponseUtil.success(res, {
+                message: 'Re-process request submitted successfully',
+                documentId: document.id,
+                messageId,
+            });
+        }
+        catch (error) {
+            if (error instanceof ForbiddenError) {
+                throw error;
+            }
+
+            logger.error('Error submitting re-process request', {
+                error,
+                documentId: id,
+            });
+            ResponseUtil.error(res, 'Error submitting re-process request', 500);
         }
     }
 }

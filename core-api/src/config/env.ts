@@ -39,6 +39,8 @@ interface EnvConfig {
     AWS_S3_BUCKET_NAME: string;
     AWS_SQS_SHAREPOINT_SYNC_QUEUE_URL: string;
     AWS_SQS_CHAT_MESSAGE_QUEUE_URL: string;
+    AWS_SQS_REEMBED_QUEUE_URL: string;
+    AWS_SQS_REPROCESS_QUEUE_URL: string;
     SERVICE_SECRET: string;
     CLERK_SECRET_KEY: string;
     AZURE_CLIENT_ID: string;
@@ -56,6 +58,8 @@ function parseEnv(): EnvConfig {
         'AWS_S3_BUCKET_NAME',
         'AWS_SQS_SHAREPOINT_SYNC_QUEUE_URL',
         'AWS_SQS_CHAT_MESSAGE_QUEUE_URL',
+        'AWS_SQS_REEMBED_QUEUE_URL',
+        'AWS_SQS_REPROCESS_QUEUE_URL',
         'SERVICE_SECRET',
         'CLERK_SECRET_KEY',
         'AZURE_CLIENT_ID',
@@ -105,6 +109,8 @@ function parseEnv(): EnvConfig {
             process.env.AWS_SQS_SHAREPOINT_SYNC_QUEUE_URL!,
         AWS_SQS_CHAT_MESSAGE_QUEUE_URL:
             process.env.AWS_SQS_CHAT_MESSAGE_QUEUE_URL!,
+        AWS_SQS_REEMBED_QUEUE_URL: process.env.AWS_SQS_REEMBED_QUEUE_URL!,
+        AWS_SQS_REPROCESS_QUEUE_URL: process.env.AWS_SQS_REPROCESS_QUEUE_URL!,
         SERVICE_SECRET: process.env.SERVICE_SECRET!,
         CLERK_SECRET_KEY: process.env.CLERK_SECRET_KEY!,
         AZURE_CLIENT_ID: process.env.AZURE_CLIENT_ID!,
@@ -141,6 +147,8 @@ export const config = {
         sqs: {
             sharepointSyncQueueUrl: env.AWS_SQS_SHAREPOINT_SYNC_QUEUE_URL,
             chatMessageQueueUrl: env.AWS_SQS_CHAT_MESSAGE_QUEUE_URL,
+            reembedQueueUrl: env.AWS_SQS_REEMBED_QUEUE_URL,
+            reprocessQueueUrl: env.AWS_SQS_REPROCESS_QUEUE_URL,
         },
     },
     auth: {
