@@ -650,7 +650,7 @@ export class DocumentController {
 
             // Get the SharePoint site ID
             const sharepointSiteId =
-                document.sharepointSite?.siteId || document.sharepointSiteId;
+                document.sharepointSite?.id || document.sharepointSiteId;
 
             if (!sharepointSiteId) {
                 ResponseUtil.error(

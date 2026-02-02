@@ -2,6 +2,7 @@ import { Response } from 'express';
 import { ServiceAuthRequest } from '../types';
 import { ChatService } from '../services/chat.service';
 import { UserService } from '../services/user.service';
+import { WorkerService } from '../services/worker.service';
 import { ResponseUtil } from '../utils/response';
 import { logger } from '../utils/logger';
 import { ChatStatus } from '@prisma/client';
@@ -108,6 +109,9 @@ export class ChatController {
     /**
      * Get a chat by ID (only the owner can view it)
      * GET /api/v1/chats/:id
+     *
+     * If the chat has a response with citations, enriches the response
+     * with chunk details from the Worker Service.
      */
     static async getChatById(req: ServiceAuthRequest, res: Response) {
         if (!req.clerkUserId) {
@@ -152,7 +156,48 @@ export class ChatController {
                 );
             }
 
-            return ResponseUtil.success(res, chat);
+            // Enrich with chunk details if response contains citations
+            let sources = null;
+            if (chat.response) {
+                const citationIds = WorkerService.parseCitationIds(
+                    chat.response,
+                );
+
+                if (citationIds.length > 0) {
+                    try {
+                        // Get user's selected SharePoint sites
+                        const selectedSites =
+                            await UserService.getSelectedSites(
+                                user.organizationId!,
+                            );
+                        const siteIds = selectedSites.map((site) => site.id);
+
+                        if (siteIds.length > 0) {
+                            const chunksResponse =
+                                await WorkerService.getChunksByIds(
+                                    citationIds,
+                                    siteIds,
+                                );
+                            sources = chunksResponse.chunks;
+                        }
+                    }
+                    catch (enrichError) {
+                        // Log error but don't fail the request
+                        logger.warn(
+                            'Failed to enrich chat with chunk details',
+                            {
+                                error: enrichError,
+                                chatId: id,
+                            },
+                        );
+                    }
+                }
+            }
+
+            return ResponseUtil.success(res, {
+                ...chat,
+                sources,
+            });
         }
         catch (error) {
             const errorMessage =

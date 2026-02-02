@@ -47,6 +47,7 @@ interface EnvConfig {
     AZURE_CLIENT_SECRET: string;
     AZURE_TENANT_ID: string;
     FRONTEND_URL: string;
+    WORKER_SERVICE_BASE_URL: string;
 }
 
 function parseEnv(): EnvConfig {
@@ -66,6 +67,7 @@ function parseEnv(): EnvConfig {
         'AZURE_CLIENT_SECRET',
         'AZURE_TENANT_ID',
         'FRONTEND_URL',
+        'WORKER_SERVICE_BASE_URL',
     ];
 
     for (const envVar of requiredEnvVars) {
@@ -117,6 +119,7 @@ function parseEnv(): EnvConfig {
         AZURE_CLIENT_SECRET: process.env.AZURE_CLIENT_SECRET!,
         AZURE_TENANT_ID: process.env.AZURE_TENANT_ID!,
         FRONTEND_URL: process.env.FRONTEND_URL!,
+        WORKER_SERVICE_BASE_URL: process.env.WORKER_SERVICE_BASE_URL!,
     };
 }
 
@@ -161,4 +164,7 @@ export const config = {
         tenantId: env.AZURE_TENANT_ID,
     },
     frontendUrl: env.FRONTEND_URL,
+    workerService: {
+        baseUrl: env.WORKER_SERVICE_BASE_URL,
+    },
 };
