@@ -58,7 +58,7 @@ export class WorkerService {
                 );
             }
 
-            const data: ChunksResponse = await response.json();
+            const data = (await response.json()) as ChunksResponse;
 
             logger.info('Chunks retrieved from Worker Service', {
                 numFound: data.chunks.length,
