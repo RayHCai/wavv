@@ -139,6 +139,16 @@ variable "chat_message_queue_url" {
   type        = string
 }
 
+variable "reembed_queue_url" {
+  description = "SQS queue URL for reembed events"
+  type        = string
+}
+
+variable "reprocess_queue_url" {
+  description = "SQS queue URL for reprocess events"
+  type        = string
+}
+
 # =============================================================================
 # Feature Flags
 # =============================================================================
@@ -157,6 +167,18 @@ variable "sharepoint_sync_queue_enabled" {
 
 variable "chat_message_queue_enabled" {
   description = "Enable chat message queue polling"
+  type        = bool
+  default     = false
+}
+
+variable "reembed_queue_enabled" {
+  description = "Enable reembed queue polling"
+  type        = bool
+  default     = false
+}
+
+variable "reprocess_queue_enabled" {
+  description = "Enable reprocess queue polling"
   type        = bool
   default     = false
 }

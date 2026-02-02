@@ -368,6 +368,10 @@ resource "aws_ecs_task_definition" "orchestrator" {
         { name = "SHAREPOINT_SYNC_QUEUE_ENABLED", value = tostring(var.sharepoint_sync_queue_enabled) },
         { name = "CHAT_MESSAGE_QUEUE_URL", value = var.chat_message_queue_url },
         { name = "CHAT_MESSAGE_QUEUE_ENABLED", value = tostring(var.chat_message_queue_enabled) },
+        { name = "REEMBED_QUEUE_URL", value = var.reembed_queue_url },
+        { name = "REEMBED_QUEUE_ENABLED", value = tostring(var.reembed_queue_enabled) },
+        { name = "REPROCESS_QUEUE_URL", value = var.reprocess_queue_url },
+        { name = "REPROCESS_QUEUE_ENABLED", value = tostring(var.reprocess_queue_enabled) },
       ]
 
       secrets = [

@@ -44,6 +44,14 @@ class Settings(BaseSettings):
     CHAT_MESSAGE_QUEUE_URL: str = ''
     CHAT_MESSAGE_QUEUE_ENABLED: bool = False
 
+    # SQS Configuration (Document Re-embed)
+    REEMBED_QUEUE_URL: str = ''
+    REEMBED_QUEUE_ENABLED: bool = False
+
+    # SQS Configuration (Document Re-process)
+    REPROCESS_QUEUE_URL: str = ''
+    REPROCESS_QUEUE_ENABLED: bool = False
+
     # External API Configuration
     CORE_API_BASE_URL: str = ''
     CORE_API_SERVICE_SECRET: Optional[str] = None

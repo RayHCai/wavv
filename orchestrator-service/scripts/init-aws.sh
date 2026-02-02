@@ -8,6 +8,8 @@ echo "Creating SQS queues..."
 awslocal sqs create-queue --queue-name s3-events-queue
 awslocal sqs create-queue --queue-name sharepoint-sync-queue
 awslocal sqs create-queue --queue-name chat-message-queue
+awslocal sqs create-queue --queue-name reembed-queue
+awslocal sqs create-queue --queue-name reprocess-queue
 
 # Create S3 bucket
 echo "Creating S3 bucket..."

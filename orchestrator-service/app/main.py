@@ -13,6 +13,8 @@ from prometheus_fastapi_instrumentator import Instrumentator
 
 from app.core.config import settings
 from app.handlers.chat_message_handler import ChatMessageHandler
+from app.handlers.reembed_handler import ReembedHandler
+from app.handlers.reprocess_handler import ReprocessHandler
 from app.handlers.s3_event_handler import S3EventHandler
 from app.handlers.sharepoint_sync_handler import SharePointSyncHandler
 from app.middleware.logging import LoggingMiddleware
@@ -42,9 +44,13 @@ logger = structlog.get_logger()
 s3_consumer = None
 sharepoint_consumer = None
 chat_message_consumer = None
+reembed_consumer = None
+reprocess_consumer = None
 s3_polling_task = None
 sharepoint_polling_task = None
 chat_message_polling_task = None
+reembed_polling_task = None
+reprocess_polling_task = None
 
 
 def _initialize_consumer(
@@ -102,7 +108,7 @@ async def lifespan(_app: FastAPI):
     Args:
         _app: FastAPI application instance (unused but required by FastAPI)
     """
-    global s3_consumer, sharepoint_consumer, chat_message_consumer, s3_polling_task, sharepoint_polling_task, chat_message_polling_task  # noqa: PLW0603
+    global s3_consumer, sharepoint_consumer, chat_message_consumer, reembed_consumer, reprocess_consumer, s3_polling_task, sharepoint_polling_task, chat_message_polling_task, reembed_polling_task, reprocess_polling_task  # noqa: PLW0603
 
     # Startup
     logger.info('application_starting', environment=settings.ENVIRONMENT)
@@ -136,6 +142,24 @@ async def lifespan(_app: FastAPI):
             chat_message_consumer.start_polling()
         )
 
+    # Initialize Reembed consumer
+    if settings.REEMBED_QUEUE_ENABLED and settings.REEMBED_QUEUE_URL:
+        reembed_consumer = _initialize_consumer(
+            ReembedHandler(),
+            settings.REEMBED_QUEUE_URL,
+            'reembed_consumer',
+        )
+        reembed_polling_task = asyncio.create_task(reembed_consumer.start_polling())
+
+    # Initialize Reprocess consumer
+    if settings.REPROCESS_QUEUE_ENABLED and settings.REPROCESS_QUEUE_URL:
+        reprocess_consumer = _initialize_consumer(
+            ReprocessHandler(),
+            settings.REPROCESS_QUEUE_URL,
+            'reprocess_consumer',
+        )
+        reprocess_polling_task = asyncio.create_task(reprocess_consumer.start_polling())
+
     logger.info('application_started')
 
     yield
@@ -147,6 +171,8 @@ async def lifespan(_app: FastAPI):
     await _shutdown_consumer(s3_consumer, s3_polling_task)
     await _shutdown_consumer(sharepoint_consumer, sharepoint_polling_task)
     await _shutdown_consumer(chat_message_consumer, chat_message_polling_task)
+    await _shutdown_consumer(reembed_consumer, reembed_polling_task)
+    await _shutdown_consumer(reprocess_consumer, reprocess_polling_task)
 
     logger.info('application_stopped')
 
