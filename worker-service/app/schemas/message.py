@@ -84,3 +84,43 @@ class ChatRequest(BaseModel):
         ..., description='List of SharePoint site IDs'
     )
     created_at: str = Field(..., description='Message creation timestamp (ISO format)')
+
+
+class ChunkDetail(BaseModel):
+    """Schema for individual chunk details."""
+
+    chunk_id: str = Field(..., description='Unique chunk identifier')
+    document_id: str = Field(..., description='Parent document identifier')
+    content: str = Field(..., description='Chunk text content')
+    page_number: int | None = Field(None, description='Page number in source document')
+    section_header: str | None = Field(None, description='Section header')
+    doc_type: str = Field(..., description='Document type')
+    tax_year: int = Field(..., description='Tax year')
+    parent_id: str | None = Field(None, description='Parent chunk ID')
+    sibling_index: int | None = Field(
+        None, description='Position of this chunk among siblings (0-indexed)'
+    )
+    total_siblings: int | None = Field(
+        None, description='Total number of sibling chunks'
+    )
+    sharepoint_site_id: str | None = Field(
+        None, description='SharePoint site ID where the chunk was found'
+    )
+
+
+class ChunksRequest(BaseModel):
+    """Request schema for retrieving chunk details."""
+
+    chunk_ids: list[str] = Field(..., description='List of chunk IDs to retrieve')
+    sharepoint_site_ids: list[str] = Field(
+        ..., description='List of SharePoint site IDs (tenants) to search'
+    )
+
+
+class ChunksResponse(BaseModel):
+    """Response schema for chunk retrieval."""
+
+    chunks: list[ChunkDetail] = Field(..., description='List of chunk details')
+    not_found: list[str] = Field(
+        default_factory=list, description='List of chunk IDs that were not found'
+    )

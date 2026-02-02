@@ -960,6 +960,139 @@ async def _send_response_to_core_api(
     )
 
 
+async def get_chunks_by_ids(
+    chunk_ids: list[str],
+    sharepoint_site_ids: list[str],
+) -> dict[str, Any]:
+    """
+    Retrieve chunk details by their IDs from Weaviate.
+
+    Fetches chunks and their sibling information to provide position context.
+    Searches across all provided SharePoint sites (tenants).
+
+    Args:
+        chunk_ids: List of chunk IDs to retrieve
+        sharepoint_site_ids: List of SharePoint site IDs (tenants) to search
+
+    Returns:
+        Dictionary with 'chunks' list and 'not_found' list
+    """
+    logger.info(
+        'retrieving_chunks_by_ids',
+        num_chunk_ids=len(chunk_ids),
+        num_sites=len(sharepoint_site_ids),
+    )
+
+    chunks: list[dict[str, Any]] = []
+    found_chunk_ids: set[str] = set()
+
+    client = _create_weaviate_client()
+
+    try:
+        collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
+
+        # Search for each chunk across all sites
+        for chunk_id in chunk_ids:
+            if chunk_id in found_chunk_ids:
+                continue
+
+            for site_id in sharepoint_site_ids:
+                try:
+                    tenant_collection = collection.with_tenant(site_id)
+
+                    # Fetch the chunk by chunk_id
+                    chunk_filter = weaviate.classes.query.Filter.by_property(
+                        'chunk_id'
+                    ).equal(chunk_id)
+
+                    response = tenant_collection.query.fetch_objects(
+                        filters=chunk_filter,
+                        limit=1,
+                    )
+
+                    if not response.objects:
+                        continue
+
+                    obj = response.objects[0]
+                    props = obj.properties
+
+                    # Get sibling information if parent_id exists
+                    sibling_index = None
+                    total_siblings = None
+                    parent_id = props.get('parent_id')
+
+                    if parent_id:
+                        # Fetch all siblings with same parent_id
+                        sibling_filter = weaviate.classes.query.Filter.by_property(
+                            'parent_id'
+                        ).equal(parent_id)
+
+                        sibling_response = tenant_collection.query.fetch_objects(
+                            filters=sibling_filter,
+                            limit=100,
+                        )
+
+                        if sibling_response.objects:
+                            # Sort siblings by page_number to determine position
+                            siblings = sorted(
+                                sibling_response.objects,
+                                key=lambda s: (
+                                    s.properties.get('page_number') or 0,
+                                    s.properties.get('chunk_id', ''),
+                                ),
+                            )
+                            total_siblings = len(siblings)
+
+                            # Find index of current chunk
+                            for idx, sibling in enumerate(siblings):
+                                if sibling.properties.get('chunk_id') == chunk_id:
+                                    sibling_index = idx
+                                    break
+
+                    chunk_detail = {
+                        'chunk_id': props.get('chunk_id', ''),
+                        'document_id': props.get('document_id', ''),
+                        'content': props.get('content', ''),
+                        'page_number': props.get('page_number'),
+                        'section_header': props.get('section_header'),
+                        'doc_type': props.get('doc_type', ''),
+                        'tax_year': props.get('tax_year', 0),
+                        'parent_id': parent_id,
+                        'sibling_index': sibling_index,
+                        'total_siblings': total_siblings,
+                        'sharepoint_site_id': site_id,
+                    }
+
+                    chunks.append(chunk_detail)
+                    found_chunk_ids.add(chunk_id)
+                    break  # Found the chunk, no need to search other sites
+
+                except Exception as e:
+                    logger.warning(
+                        'failed_to_retrieve_chunk_from_site',
+                        chunk_id=chunk_id,
+                        site_id=site_id,
+                        error=str(e),
+                    )
+                    continue
+
+    finally:
+        client.close()
+
+    not_found = [cid for cid in chunk_ids if cid not in found_chunk_ids]
+
+    logger.info(
+        'chunks_retrieved',
+        num_found=len(chunks),
+        num_not_found=len(not_found),
+    )
+
+    return {
+        'chunks': chunks,
+        'not_found': not_found,
+    }
+
+
 async def process_chat(
     chat_id: str,
     user_id: str,
