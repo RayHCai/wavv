@@ -378,7 +378,8 @@ def chunk_docling_document(  # noqa: PLR0915
     for text_item in texts:
         text_type = text_item.get('type', 'text')
         text_content = text_item.get('text', '')
-        page_num = text_item.get('prov', [{}])[0].get('page', None)
+        prov_list = text_item.get('prov') or [{}]
+        page_num = prov_list[0].get('page', None)
 
         # Check if this is a heading (start new section)
         if text_type in ['title', 'section_header', 'subtitle']:
@@ -404,7 +405,8 @@ def chunk_docling_document(  # noqa: PLR0915
     # Process tables
     for table_item in tables:
         table_text = table_item.get('text', '')
-        page_num = table_item.get('prov', [{}])[0].get('page', None)
+        prov_list = table_item.get('prov') or [{}]
+        page_num = prov_list[0].get('page', None)
 
         if current_section_header is None:
             # If no section yet, create a default one
