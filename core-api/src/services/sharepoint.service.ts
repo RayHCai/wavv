@@ -367,10 +367,11 @@ export class SharePointService {
 
             // Prepare batch messages for all sites
             const messages = sharepointSites.map(
-                (site: { siteId: string }) => ({
+                (site: { siteId: string; id: string }) => ({
                     messageType: 'ingest-begin',
                     data: {
-                        siteId: site.siteId,
+                        siteId: site.siteId, // Microsoft SharePoint site ID (for Graph API)
+                        selectedSharePointSiteId: site.id, // Database UUID (for S3 path)
                         organizationId: organizationId,
                     },
                 }),

@@ -10,7 +10,6 @@ import { prisma } from '@/lib/prisma';
 
 import { ResponseUtil } from '@/utils/response';
 import { logger } from '@/utils/logger';
-import getFilenameWithoutExtension from '@/utils/getFilenameWithoutExtension';
 import { ForbiddenError } from '@/utils/errors';
 
 import { config } from '@/config/env';
@@ -109,11 +108,17 @@ export class DocumentController {
         req: ServiceAuthRequest,
         res: Response,
     ): Promise<void> {
-        // Get filenames
+        // Get filenames and organizationId
         const files = req.body.files as string[];
+        const organizationId = req.body.organizationId as string;
 
         if (!files || !Array.isArray(files) || files.length === 0) {
             ResponseUtil.error(res, 'No files provided for upload', 400);
+            return;
+        }
+
+        if (!organizationId) {
+            ResponseUtil.error(res, 'organizationId is required', 400);
             return;
         }
 
@@ -154,13 +159,10 @@ export class DocumentController {
                     // Generate unique key with UUID to prevent duplication
                     const uuid = crypto.randomUUID();
 
-                    const filenameWithoutExtension =
-                        getFilenameWithoutExtension(filename);
+                    // Use UUID prefix to ensure unique filenames
+                    const uniqueFilename = `${uuid}-${filename}`;
 
-                    // Create a folder for each document, because we will store OCR and other processed files alongside the original
-                    const documentFolder = `${uuid}-${filenameWithoutExtension}`;
-
-                    const key = `uploads/${userId}/${documentFolder}/${filename}`;
+                    const key = `users/${userId}/${uniqueFilename}`;
 
                     const url = await s3Service.getSignedUploadUrl({
                         key,
@@ -184,6 +186,7 @@ export class DocumentController {
                         s3Bucket: config.aws.s3.bucketName,
                         s3Region: config.aws.region,
                         uploadedBy: userId,
+                        organizationId,
                         status: DocumentStatus.PROCESSING,
                     });
 
@@ -325,8 +328,18 @@ export class DocumentController {
         }
 
         try {
+            // Validate organizationId exists
+            if (!document.organizationId) {
+                ResponseUtil.error(
+                    res,
+                    'Document must have an organizationId for processing',
+                    400,
+                );
+                return;
+            }
+
             // Get new key for processed document
-            const ocrDocumentKey = `${key.replace(/\/[^/]*$/, '/')}PROCESSED/${getFilenameWithoutExtension(document.filename)}_processed.json`;
+            const ocrDocumentKey = `processed/${document.organizationId}/${document.id}.json`;
 
             const s3Url = await s3Service.getSignedUploadUrl({
                 key: ocrDocumentKey,
