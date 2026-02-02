@@ -25,7 +25,12 @@ class SharePointSyncMessage(BaseModel):
 
     user: UserData = Field(..., description='User information')
     site_id: str = Field(
-        ..., alias='siteId', description='Specific SharePoint site ID to sync'
+        ..., alias='siteId', description='Microsoft SharePoint site ID for Graph API'
+    )
+    selected_sharepoint_site_id: str = Field(
+        ...,
+        alias='selectedSharePointSiteId',
+        description='Database UUID of SelectedSharePointSite record (for S3 path)',
     )
 
     class Config:

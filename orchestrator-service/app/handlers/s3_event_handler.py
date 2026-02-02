@@ -25,6 +25,11 @@ class S3EventHandler:
     UPLOAD_FOLDER_INDEX = 2
     UPLOAD_FILENAME_START = 3
 
+    # Constants for file source pattern matching
+    MIN_SHAREPOINT_SOURCE_PARTS = 2  # sharepoint/{id}/{path...}
+    USER_UPLOAD_PARTS = 2  # users/{userId}/{filename}
+    PROCESSED_FILE_PARTS = 3  # processed/{orgId}/{docId}.json
+
     def __init__(self):
         self.core_api_client = CoreAPIClient()
         self.worker_service_client = WorkerServiceClient()
@@ -160,9 +165,9 @@ class S3EventHandler:
             size=size,
         )
 
-        # Check if the file is in a PROCESSED folder
-        parent_folder = self._get_parent_folder_name(key)
-        if parent_folder == 'PROCESSED':
+        # Check if the file is a processed document
+        parts = key.split('/')
+        if parts[0] == 'processed':
             return await self._handle_processed_file(bucket, key, size)
 
         # Differentiate between SharePoint and user uploaded files
@@ -380,8 +385,10 @@ class S3EventHandler:
         """
         Determine the source of the file based on S3 key pattern.
 
-        SharePoint files: users/{user_id}/sharepoint/{file_meta.path}
-        User uploaded files: uploads/{userId}/{documentFolder}/{filename}
+        New patterns:
+        - SharePoint files: sharepoint/{selectedSharePointSiteId}/{path}
+        - User uploads: users/{userId}/{uuid}-{filename}
+        - Processed files: processed/{orgId}/{docId}.json
 
         Args:
             key: S3 object key
@@ -391,38 +398,34 @@ class S3EventHandler:
         """
         parts = key.split('/')
 
-        if (
-            len(parts) >= self.MIN_SHAREPOINT_PARTS
-            and parts[0] == 'users'
-            and parts[2] == 'sharepoint'
-        ):
-            # SharePoint file pattern: users/{user_id}/sharepoint/...
-            user_id = parts[1]
-            file_path = (
-                '/'.join(parts[self.SHAREPOINT_PATH_START :])
-                if len(parts) > self.SHAREPOINT_PATH_START
-                else ''
-            )
+        # SharePoint files: sharepoint/{selectedSharePointSiteId}/{path}
+        if parts[0] == 'sharepoint' and len(parts) >= self.MIN_SHAREPOINT_SOURCE_PARTS:
+            selected_sharepoint_site_id = parts[1]  # Database UUID
+            file_path = '/'.join(parts[2:])
             return {
                 'type': 'sharepoint',
-                'user_id': user_id,
+                'selected_sharepoint_site_id': selected_sharepoint_site_id,
                 'file_path': file_path,
             }
 
-        if len(parts) >= self.MIN_UPLOAD_PARTS and parts[0] == 'uploads':
-            # User uploaded file pattern: uploads/{userId}/{documentFolder}/{filename}
+        # User uploads: users/{userId}/{uuid}-{filename}
+        if parts[0] == 'users' and len(parts) == self.USER_UPLOAD_PARTS:
             user_id = parts[1]
-            document_folder = (
-                parts[self.UPLOAD_FOLDER_INDEX]
-                if len(parts) > self.UPLOAD_FOLDER_INDEX
-                else ''
-            )
-            filename = parts[-1] if len(parts) > self.UPLOAD_FILENAME_START else ''
+            filename = parts[-1]
             return {
                 'type': 'user_upload',
                 'user_id': user_id,
-                'document_folder': document_folder,
                 'filename': filename,
+            }
+
+        # Processed files: processed/{orgId}/{docId}.json
+        if parts[0] == 'processed' and len(parts) == self.PROCESSED_FILE_PARTS:
+            org_id = parts[1]
+            doc_id = parts[2].replace('.json', '')
+            return {
+                'type': 'processed',
+                'org_id': org_id,
+                'document_id': doc_id,
             }
 
         # Unknown pattern

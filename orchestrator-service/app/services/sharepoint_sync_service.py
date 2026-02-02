@@ -77,13 +77,15 @@ class SharePointSyncService:
         self,
         user_id: str,
         site_id: str,
+        selected_sharepoint_site_id: str,
     ) -> SyncResult:
         """
         Sync SharePoint files for a user from a specific site.
 
         Args:
             user_id: User ID
-            site_id: Specific SharePoint site ID to sync
+            site_id: Microsoft SharePoint site ID for Graph API
+            selected_sharepoint_site_id: Database UUID for S3 path
 
         Returns:
             SyncResult with sync statistics
@@ -131,7 +133,7 @@ class SharePointSyncService:
             # 3. Upload files to S3 with retry logic for token expiry
             try:
                 uploaded = await self._upload_files_to_s3(
-                    files, user_id, access_token, site_id
+                    files, user_id, access_token, site_id, selected_sharepoint_site_id
                 )
             except TokenExpiredError:
                 # Token expired during upload, fetch new token and retry
@@ -141,7 +143,7 @@ class SharePointSyncService:
                 )
                 access_token = await self._fetch_access_token_from_core_api(user_id)
                 uploaded = await self._upload_files_to_s3(
-                    files, user_id, access_token, site_id
+                    files, user_id, access_token, site_id, selected_sharepoint_site_id
                 )
 
             result.files_uploaded = uploaded
@@ -628,18 +630,20 @@ class SharePointSyncService:
     async def _upload_files_to_s3(
         self,
         files: List[FileMetadata],
-        user_id: str,
+        _user_id: str,
         access_token: str,
-        site_id: str,
+        _site_id: str,
+        selected_sharepoint_site_id: str,
     ) -> int:
         """
         Upload files to S3 with streaming to avoid memory issues.
 
         Args:
             files: List of file metadata
-            user_id: User ID for S3 path
+            _user_id: User ID (deprecated, kept for backward compatibility)
             access_token: Access token for downloading files
-            site_id: SharePoint site ID
+            _site_id: Microsoft SharePoint site ID for Graph API
+            selected_sharepoint_site_id: Database UUID for S3 path
 
         Returns:
             Number of successfully uploaded files
@@ -687,8 +691,11 @@ class SharePointSyncService:
                     # Calculate file hash
                     file_hash = calculate_file_hash(file_content)
 
-                    # Upload to S3
-                    s3_key = f'users/{user_id}/sharepoint/{file_meta.path}'
+                    # Upload to S3 with new folder structure
+                    # Use database UUID and preserve original SharePoint folder structure
+                    s3_key = (
+                        f'sharepoint/{selected_sharepoint_site_id}/{file_meta.path}'
+                    )
                     success = await self._upload_to_s3(file_content, s3_key)
 
                     if success:
@@ -710,7 +717,7 @@ class SharePointSyncService:
                                 mime_type=file_meta.mime_type
                                 or 'application/octet-stream',
                                 file_hash=file_hash,
-                                sharepoint_site_id=site_id,
+                                sharepoint_site_id=selected_sharepoint_site_id,  # Database UUID, not Microsoft site ID
                                 s3_key=s3_key,
                                 s3_bucket=settings.S3_UPLOAD_BUCKET,
                             )

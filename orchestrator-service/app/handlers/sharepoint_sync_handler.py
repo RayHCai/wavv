@@ -53,12 +53,17 @@ class SharePointSyncHandler:
 
         user_id = sync_message.user.user_id
         clerk_id = sync_message.user.clerk_id
+        site_id = sync_message.site_id  # Microsoft SharePoint site ID (for Graph API)
+        selected_sharepoint_site_id = (
+            sync_message.selected_sharepoint_site_id
+        )  # Database UUID (for S3)
 
         logger.info(
             'processing_sharepoint_sync',
             user_id=user_id,
             clerk_id=clerk_id,
-            site_id=sync_message.site_id,
+            site_id=site_id,
+            selected_sharepoint_site_id=selected_sharepoint_site_id,
         )
 
         # Create service instance
@@ -68,7 +73,8 @@ class SharePointSyncHandler:
             # Perform sync - the service will fetch the token from Core API
             result = await sync_service.sync_user_files(
                 user_id=user_id,
-                site_id=sync_message.site_id,
+                site_id=site_id,  # For Microsoft Graph API calls
+                selected_sharepoint_site_id=selected_sharepoint_site_id,  # For S3 paths
             )
 
             # Check if sync succeeded
