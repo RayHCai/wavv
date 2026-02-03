@@ -198,8 +198,8 @@ def embed_document_task(
     embedding_options: dict[str, Any] | None = None,
     parent_job_id: str | None = None,
     child_job_id: str | None = None,
-    _organization_id: str | None = None,
-    _filename: str | None = None,
+    organization_id: str | None = None,
+    filename: str | None = None,
 ) -> dict[str, Any]:
     """
     Embed a document asynchronously.
@@ -232,6 +232,8 @@ def embed_document_task(
         task_id=self.request.id,
         child_job_id=child_job_id,
         parent_job_id=parent_job_id,
+        organization_id=organization_id,
+        filename=filename,
     )
 
     # Update child job to IN_PROGRESS
