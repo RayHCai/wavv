@@ -252,6 +252,7 @@ export class DocumentController {
             ResponseUtil.success(res, {
                 signedS3Url,
                 documentId: document.id,
+                organizationId: document.organizationId,
                 status: computedStatus,
                 alreadyProcessed: false,
             });
@@ -453,6 +454,7 @@ export class DocumentController {
                 expiresIn: expiresIn || 3600,
                 documentId: document.id,
                 sharepointSiteId: document.sharepointSiteId,
+                organizationId: document.organizationId,
             });
         }
         catch (error) {
