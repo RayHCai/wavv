@@ -40,18 +40,30 @@ async def submit_document_task(
     Returns:
         Task submission response with task ID
     """
-    logger.info('submitting_document_task', document_key=request.document_key)
+    logger.info(
+        'submitting_document_task',
+        document_key=request.document_key,
+        child_job_id=request.child_job_id,
+    )
 
     result = process_document_task.apply_async(
         kwargs={
             'document_key': request.document_key,
             'document_url': request.document_url,
             'processing_options': request.processing_options,
+            'parent_job_id': request.parent_job_id,
+            'child_job_id': request.child_job_id,
+            'document_id': request.document_id,
+            'organization_id': request.organization_id,
+            'filename': request.filename,
         }
     )
 
     logger.info(
-        'document_task_submitted', task_id=result.id, document_key=request.document_key
+        'document_task_submitted',
+        task_id=result.id,
+        document_key=request.document_key,
+        child_job_id=request.child_job_id,
     )
 
     return TaskSubmissionResponse(
@@ -159,7 +171,11 @@ async def submit_document_embed_task(
     Returns:
         Task submission response with task ID
     """
-    logger.info('submitting_document_embed_task', document_key=request.document_key)
+    logger.info(
+        'submitting_document_embed_task',
+        document_key=request.document_key,
+        child_job_id=request.child_job_id,
+    )
 
     result = embed_document_task.apply_async(
         kwargs={
@@ -168,6 +184,10 @@ async def submit_document_embed_task(
             'document_url': request.document_url,
             'sharepoint_site_id': request.sharepoint_site_id,
             'embedding_options': request.embedding_options,
+            'parent_job_id': request.parent_job_id,
+            'child_job_id': request.child_job_id,
+            'organization_id': request.organization_id,
+            'filename': request.filename,
         }
     )
 
@@ -175,6 +195,7 @@ async def submit_document_embed_task(
         'document_embed_task_submitted',
         task_id=result.id,
         document_key=request.document_key,
+        child_job_id=request.child_job_id,
     )
 
     return TaskSubmissionResponse(

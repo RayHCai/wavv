@@ -157,3 +157,22 @@ class CoreAPIClient:
             Response data
         """
         return await self.make_request(endpoint, 'DELETE', params=params)
+
+    async def patch(
+        self,
+        endpoint: str,
+        data: dict[str, Any],
+        params: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        """
+        Make a PATCH request to API One.
+
+        Args:
+            endpoint: API endpoint path
+            data: Request body data
+            params: Query parameters
+
+        Returns:
+            Response data
+        """
+        return await self.make_request(endpoint, 'PATCH', data, params)

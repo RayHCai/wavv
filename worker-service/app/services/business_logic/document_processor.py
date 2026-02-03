@@ -73,10 +73,84 @@ async def upload_json_to_s3(s3_url: str, content: dict[str, Any]) -> None:
     )
 
 
+async def _create_upload_child_job(
+    parent_job_id: str,
+    _document_key: str,
+    filename: str,
+    organization_id: str,
+    document_id: str,
+) -> str | None:
+    """Create a child job for upload operation.
+
+    Args:
+        parent_job_id: Parent ServiceJob ID
+        document_key: Document S3 key
+        filename: Document filename for description
+        organization_id: Organization ID
+        document_id: Document ID
+
+    Returns:
+        Upload child job ID or None if creation fails
+    """
+    try:
+        core_api_client = CoreAPIClient()
+        response = await core_api_client.post(
+            endpoint='/api/v1/jobs',
+            data={
+                'taskName': f'Upload Processed Document: {filename}',
+                'description': f'Uploading processed document {filename} to S3',
+                'triggeredBy': 'worker-service',
+                'organizationId': organization_id,
+                'documentId': document_id,
+                'parentTaskId': parent_job_id,
+            },
+        )
+
+        if not response.get('success'):
+            logger.error('failed_to_create_upload_job', parent_job_id=parent_job_id)
+            return None
+
+        upload_job_id = response.get('data', {}).get('id')
+        logger.info(
+            'upload_child_job_created',
+            upload_job_id=upload_job_id,
+            parent_job_id=parent_job_id,
+        )
+    except Exception as e:
+        logger.exception('error_creating_upload_child_job', error=str(e))
+        return None
+    else:
+        return upload_job_id
+
+
+async def _update_job_status(job_id: str, status: str) -> None:
+    """Update job status in Core API.
+
+    Args:
+        job_id: ServiceJob ID
+        status: New status (PENDING, IN_PROGRESS, COMPLETED, FAILED)
+    """
+    try:
+        core_api_client = CoreAPIClient()
+        await core_api_client.patch(
+            endpoint=f'/api/v1/jobs/{job_id}/status',
+            data={'status': status},
+        )
+        logger.info('job_status_updated', job_id=job_id, status=status)
+    except Exception as e:
+        logger.exception(
+            'failed_to_update_job_status', job_id=job_id, status=status, error=str(e)
+        )
+
+
 async def process_document(
     document_key: str,
     document_url: str,
     processing_options: dict[str, Any] | None = None,
+    parent_job_id: str | None = None,
+    document_id: str | None = None,
+    organization_id: str | None = None,
+    filename: str | None = None,
 ) -> dict[str, Any]:
     """Process document: download, transform with Docling, upload to S3, and notify completion.
 
@@ -84,6 +158,10 @@ async def process_document(
         document_key: Unique document identifier (S3 key)
         document_url: URL to the document
         processing_options: Optional processing configuration
+        parent_job_id: Optional parent ServiceJob ID for tracking
+        document_id: Optional document ID for job creation
+        organization_id: Optional organization ID for job creation
+        filename: Optional filename for job description
 
     Returns:
         Processing result dictionary with success status and S3 URL
@@ -142,8 +220,34 @@ async def process_document(
             msg = 'No s3Url provided in core API response'
             raise ValueError(msg)
 
+        # Create upload child job if parent job ID provided
+        upload_job_id = None
+        if parent_job_id and document_id and organization_id:
+            upload_job_id = await _create_upload_child_job(
+                parent_job_id=parent_job_id,
+                _document_key=document_key,
+                filename=filename or document_key,
+                organization_id=organization_id,
+                document_id=document_id,
+            )
+
+            # Update upload job to IN_PROGRESS
+            if upload_job_id:
+                await _update_job_status(upload_job_id, 'IN_PROGRESS')
+
         # Upload Docling result to S3 using signed URL
-        await upload_json_to_s3(s3_url, docling_result)
+        try:
+            await upload_json_to_s3(s3_url, docling_result)
+
+            # Update upload job to COMPLETED
+            if upload_job_id:
+                await _update_job_status(upload_job_id, 'COMPLETED')
+
+        except Exception:
+            # Update upload job to FAILED
+            if upload_job_id:
+                await _update_job_status(upload_job_id, 'FAILED')
+            raise
 
         return {'success': True, 's3_url': s3_url}
     finally:

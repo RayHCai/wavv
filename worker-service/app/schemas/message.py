@@ -58,6 +58,17 @@ class DocumentProcessingRequest(BaseModel):
     processing_options: dict[str, Any] = Field(
         default_factory=dict, description='Document processing options'
     )
+    parent_job_id: str | None = Field(
+        None, description='Parent ServiceJob ID for tracking'
+    )
+    child_job_id: str | None = Field(
+        None, description='Child ServiceJob ID for status updates'
+    )
+    document_id: str | None = Field(None, description='Document ID for job creation')
+    organization_id: str | None = Field(
+        None, description='Organization ID for job creation'
+    )
+    filename: str | None = Field(None, description='Filename for job description')
 
 
 class DocumentEmbedRequest(BaseModel):
@@ -72,6 +83,16 @@ class DocumentEmbedRequest(BaseModel):
     embedding_options: dict[str, Any] = Field(
         default_factory=dict, description='Document embedding options'
     )
+    parent_job_id: str | None = Field(
+        None, description='Parent ServiceJob ID for tracking'
+    )
+    child_job_id: str | None = Field(
+        None, description='Child ServiceJob ID for status updates'
+    )
+    organization_id: str | None = Field(
+        None, description='Organization ID for job creation'
+    )
+    filename: str | None = Field(None, description='Filename for job description')
 
 
 class ChatRequest(BaseModel):

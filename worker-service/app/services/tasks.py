@@ -18,6 +18,28 @@ from app.services.core_api_client import CoreAPIClient
 logger = structlog.get_logger()
 
 
+async def _update_job_status(job_id: str, status: str) -> None:
+    """
+    Update job status in Core API.
+
+    Args:
+        job_id: ServiceJob ID
+        status: New status (PENDING, IN_PROGRESS, COMPLETED, FAILED)
+    """
+    try:
+        core_api_client = CoreAPIClient()
+        await core_api_client.patch(
+            endpoint=f'/api/v1/jobs/{job_id}/status',
+            data={'status': status},
+        )
+        logger.info('job_status_updated', job_id=job_id, status=status)
+    except Exception as e:
+        logger.exception(
+            'job_status_update_failed', job_id=job_id, status=status, error=str(e)
+        )
+        # Don't fail the task if status update fails
+
+
 @celery_app.task(
     bind=True,
     name='tasks.process_document',
@@ -29,6 +51,11 @@ def process_document_task(
     document_key: str,
     document_url: str,
     processing_options: dict[str, Any] | None = None,
+    parent_job_id: str | None = None,
+    child_job_id: str | None = None,
+    document_id: str | None = None,
+    organization_id: str | None = None,
+    filename: str | None = None,
 ) -> dict[str, Any]:
     """
     Process a document asynchronously with Docling.
@@ -38,6 +65,11 @@ def process_document_task(
         document_key: Unique document identifier (S3 key)
         document_url: URL to the document
         processing_options: Optional processing configuration
+        parent_job_id: Optional parent ServiceJob ID for tracking
+        child_job_id: Optional child ServiceJob ID for status updates
+        document_id: Optional document ID for job creation
+        organization_id: Optional organization ID for job creation
+        filename: Optional filename for job description
 
     Returns:
         Processing result dictionary
@@ -49,17 +81,35 @@ def process_document_task(
         document_key=document_key,
         document_url=document_url,
         task_id=self.request.id,
+        child_job_id=child_job_id,
+        parent_job_id=parent_job_id,
     )
+
+    # Update child job to IN_PROGRESS
+    if child_job_id:
+        asyncio.run(_update_job_status(child_job_id, 'IN_PROGRESS'))
 
     try:
         result = asyncio.run(
-            process_document(document_key, document_url, processing_options)
+            process_document(
+                document_key,
+                document_url,
+                processing_options,
+                parent_job_id=parent_job_id,
+                document_id=document_id,
+                organization_id=organization_id,
+                filename=filename,
+            )
         )
 
         # Validate response after async execution
         validate_result(result)
 
     except httpx.HTTPStatusError as e:
+        # Update child job to FAILED
+        if child_job_id:
+            asyncio.run(_update_job_status(child_job_id, 'FAILED'))
+
         # Handle HTTP errors - don't retry on 404 (document not found/URL expired)
         if e.response.status_code == HTTPStatus.NOT_FOUND:
             logger.exception(
@@ -87,6 +137,10 @@ def process_document_task(
         raise self.retry(exc=e) from e
 
     except CoreAPIError as e:
+        # Update child job to FAILED
+        if child_job_id:
+            asyncio.run(_update_job_status(child_job_id, 'FAILED'))
+
         logger.exception(
             'document_processing_failed',
             document_key=document_key,
@@ -97,6 +151,10 @@ def process_document_task(
         raise self.retry(exc=e) from e
 
     except Exception as e:
+        # Update child job to FAILED
+        if child_job_id:
+            asyncio.run(_update_job_status(child_job_id, 'FAILED'))
+
         logger.exception(
             'document_processing_error',
             document_key=document_key,
@@ -106,6 +164,10 @@ def process_document_task(
         raise
 
     else:
+        # Update child job to COMPLETED
+        if child_job_id:
+            asyncio.run(_update_job_status(child_job_id, 'COMPLETED'))
+
         logger.info(
             'document_processed_successfully',
             document_key=document_key,
@@ -134,6 +196,10 @@ def embed_document_task(
     document_url: str,
     sharepoint_site_id: str,
     embedding_options: dict[str, Any] | None = None,
+    parent_job_id: str | None = None,
+    child_job_id: str | None = None,
+    _organization_id: str | None = None,
+    _filename: str | None = None,
 ) -> dict[str, Any]:
     """
     Embed a document asynchronously.
@@ -145,7 +211,12 @@ def embed_document_task(
         document_id: Unique document identifier
         document_key: Unique document identifier (S3 key)
         document_url: URL to the document
+        sharepoint_site_id: SharePoint site ID
         embedding_options: Optional embedding configuration
+        parent_job_id: Optional parent ServiceJob ID for tracking
+        child_job_id: Optional child ServiceJob ID for status updates
+        organization_id: Optional organization ID for job creation
+        filename: Optional filename for job description
 
     Returns:
         Embedding result dictionary
@@ -159,7 +230,13 @@ def embed_document_task(
         document_url=document_url,
         sharepoint_site_id=sharepoint_site_id,
         task_id=self.request.id,
+        child_job_id=child_job_id,
+        parent_job_id=parent_job_id,
     )
+
+    # Update child job to IN_PROGRESS
+    if child_job_id:
+        asyncio.run(_update_job_status(child_job_id, 'IN_PROGRESS'))
 
     try:
         result = asyncio.run(
@@ -182,6 +259,10 @@ def embed_document_task(
         archive_response = asyncio.run(archive_document())
 
     except Exception as e:
+        # Update child job to FAILED
+        if child_job_id:
+            asyncio.run(_update_job_status(child_job_id, 'FAILED'))
+
         logger.exception(
             'document_embedding_error',
             document_key=document_key,
@@ -192,6 +273,10 @@ def embed_document_task(
     else:
         # Handle embedding failure
         if not result.get('success', False):
+            # Update child job to FAILED
+            if child_job_id:
+                asyncio.run(_update_job_status(child_job_id, 'FAILED'))
+
             error_msg = result.get('error', 'Unknown error')
             logger.error(
                 'document_embedding_failed',
@@ -204,6 +289,10 @@ def embed_document_task(
 
         # Handle archive failure
         if not archive_response.get('success', False):
+            # Update child job to FAILED
+            if child_job_id:
+                asyncio.run(_update_job_status(child_job_id, 'FAILED'))
+
             error_msg = archive_response.get('error', 'Unknown archiving error')
             logger.error(
                 'document_archiving_failed',
@@ -213,6 +302,10 @@ def embed_document_task(
             )
             exc = Exception(error_msg)
             raise self.retry(exc=exc) from exc
+
+        # Update child job to COMPLETED
+        if child_job_id:
+            asyncio.run(_update_job_status(child_job_id, 'COMPLETED'))
 
         return {
             'success': True,
