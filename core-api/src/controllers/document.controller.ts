@@ -473,39 +473,6 @@ export class DocumentController {
         }
     }
 
-    static async archiveDocument(
-        req: ServiceAuthRequest,
-        res: Response,
-    ): Promise<void> {
-        // Get the OCR S3 key from the request body
-        const { ocrS3Key } = req.body;
-
-        if (!ocrS3Key) {
-            ResponseUtil.error(res, 'OCR S3 key is required', 400);
-            return;
-        }
-
-        try {
-            // Find and archive the document
-            const document =
-                await DocumentService.archiveDocumentByOcrS3Key(ocrS3Key);
-
-            ResponseUtil.success(res, {
-                document: {
-                    id: document.id,
-                    archived: true,
-                },
-            });
-        }
-        catch (error) {
-            logger.error('Error archiving document', {
-                error,
-                ocrS3Key,
-            });
-            ResponseUtil.error(res, 'Error archiving document', 500);
-        }
-    }
-
     static async getDocumentById(
         req: ServiceAuthRequest,
         res: Response,

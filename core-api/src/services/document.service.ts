@@ -306,61 +306,6 @@ export class DocumentService {
             throw error;
         }
     }
-
-    static async archiveDocumentByOcrS3Key(ocrS3Key: string) {
-        try {
-            // First find the document by ocrS3Key
-            const existingDocument = await prisma.document.findFirst({
-                where: {
-                    ocrS3Key,
-                    deletedAt: null,
-                },
-            });
-
-            if (!existingDocument) {
-                throw new Error(
-                    `Document not found with OCR S3 key: ${ocrS3Key}`,
-                );
-            }
-
-            // Soft delete the document
-            const document = await prisma.document.update({
-                where: {
-                    id: existingDocument.id,
-                },
-                data: {
-                    deletedAt: new Date(),
-                    updatedAt: new Date(),
-                },
-                include: {
-                    uploadedByUser: {
-                        select: {
-                            id: true,
-                            email: true,
-                        },
-                    },
-                    sharepointSite: true,
-                },
-            });
-
-            logger.info(
-                `Document archived successfully by OCR S3 key: ${ocrS3Key}`,
-                {
-                    documentId: document.id,
-                    sharepointSiteId: document.sharepointSiteId,
-                },
-            );
-
-            return document;
-        }
-        catch (error) {
-            logger.error('Error archiving document by OCR S3 key', {
-                error,
-                ocrS3Key,
-            });
-            throw error;
-        }
-    }
 }
 
 export const documentService = new DocumentService();

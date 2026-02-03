@@ -39,7 +39,36 @@ export function createApp(): Application {
                 '/v1/documents/ocr-download-url',
                 '/v1/documents/archive',
             ];
-            return serviceRoutes.includes(req.path);
+
+            // Service job routes (exact matches and pattern matches)
+            const serviceJobPrefixes = [
+                '/v1/jobs/parent/', // GET parent job by SharePoint site or document
+                '/v1/jobs/bulk-status', // PATCH bulk update job statuses
+            ];
+
+            // Check exact matches
+            if (serviceRoutes.includes(req.path)) {
+                return true;
+            }
+
+            // Check if path matches service job patterns
+            if (req.path === '/v1/jobs/' || req.path === '/v1/jobs') {
+                return true; // POST create service job
+            }
+
+            // Check if path starts with any service job prefix
+            if (
+                serviceJobPrefixes.some((prefix) => req.path.startsWith(prefix))
+            ) {
+                return true;
+            }
+
+            // Check for PATCH /:id/status pattern (e.g., /v1/jobs/123/status)
+            if (req.path.match(/^\/v1\/jobs\/[^/]+\/status$/)) {
+                return true;
+            }
+
+            return false;
         },
     });
     app.use('/api/', limiter);

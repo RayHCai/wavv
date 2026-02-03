@@ -50,12 +50,6 @@ router.post(
     asyncHandler(DocumentController.getOcrDocumentDownloadUrl),
 );
 
-router.post(
-    '/archive',
-    requireServiceAuth,
-    asyncHandler(DocumentController.archiveDocument),
-);
-
 // Re-embed a document (requires user auth and ORG_EDIT permission)
 router.post(
     '/:id/reembed',

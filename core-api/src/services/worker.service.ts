@@ -31,7 +31,7 @@ export class WorkerService {
         chunkIds: string[],
         sharepointSiteIds: string[],
     ): Promise<ChunksResponse> {
-        const url = `${this.baseUrl}/api/v1/chunks`;
+        const url = `${this.baseUrl}api/v1/chunks`;
 
         logger.info('Fetching chunks from Worker Service', {
             numChunkIds: chunkIds.length,
