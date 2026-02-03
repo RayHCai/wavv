@@ -48,6 +48,14 @@ router.get(
     asyncHandler(ServiceJobController.getParentJobByDocument),
 );
 
+// Check if there's an active job for a document
+// Requires service authentication
+router.get(
+    '/by-document/:documentId/has-active',
+    requireServiceAuth,
+    asyncHandler(ServiceJobController.checkActiveJobForDocument),
+);
+
 // Update job status
 // Requires service authentication
 router.patch(

@@ -509,4 +509,46 @@ export class ServiceJobService {
             throw error;
         }
     }
+
+    /**
+     * Check if there's an active (PENDING or IN_PROGRESS) job for a document
+     * Used by orchestrator service to prevent duplicate job creation
+     */
+    static async hasActiveJobForDocument(documentId: string): Promise<boolean> {
+        try {
+            const activeJob = await prisma.serviceJob.findFirst({
+                where: {
+                    documentId,
+                    status: {
+                        in: [
+                            ServiceJobStatus.PENDING,
+                            ServiceJobStatus.IN_PROGRESS,
+                        ],
+                    },
+                },
+                select: {
+                    id: true,
+                    status: true,
+                },
+            });
+
+            const hasActiveJob = activeJob !== null;
+
+            logger.debug('Checked for active job for document', {
+                documentId,
+                hasActiveJob,
+                jobId: activeJob?.id,
+                status: activeJob?.status,
+            });
+
+            return hasActiveJob;
+        }
+        catch (error) {
+            logger.error('Error checking for active job for document', {
+                error,
+                documentId,
+            });
+            throw error;
+        }
+    }
 }

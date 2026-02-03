@@ -432,4 +432,42 @@ export class ServiceJobController {
             );
         }
     }
+
+    /**
+     * Check if there's an active job for a document
+     * GET /api/v1/jobs/by-document/:documentId/has-active
+     * Requires: Service authentication
+     */
+    static async checkActiveJobForDocument(
+        req: ServiceAuthRequest,
+        res: Response,
+    ) {
+        try {
+            const { documentId } = req.params;
+
+            if (!documentId) {
+                return ResponseUtil.error(
+                    res,
+                    'Document ID is required',
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
+
+            const hasActiveJob =
+                await ServiceJobService.hasActiveJobForDocument(documentId);
+
+            return ResponseUtil.success(res, { hasActiveJob });
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            return ResponseUtil.error(
+                res,
+                `Failed to check for active job: ${errorMessage}`,
+                500,
+                'INTERNAL_ERROR',
+            );
+        }
+    }
 }
