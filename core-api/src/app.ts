@@ -29,6 +29,18 @@ export function createApp(): Application {
         message: 'Too many requests from this IP, please try again later.',
         standardHeaders: true,
         legacyHeaders: false,
+        skip: (req) => {
+            // Exempt service-to-service routes from rate limiting
+            const serviceRoutes = [
+                '/api/v1/document/create-document',
+                '/api/v1/document/process',
+                '/api/v1/document/complete',
+                '/api/v1/document/download-url',
+                '/api/v1/document/ocr-download-url',
+                '/api/v1/document/archive',
+            ];
+            return serviceRoutes.includes(req.path);
+        },
     });
     app.use('/api/', limiter);
 

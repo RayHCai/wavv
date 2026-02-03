@@ -58,6 +58,7 @@ model Document {
     @@index([organizationId])
     @@index([createdAt])
     @@index([sharepointSiteId])
+    @@index([ocrS3Key])
     @@map("documents")
 }
 
