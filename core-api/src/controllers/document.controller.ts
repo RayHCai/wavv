@@ -238,6 +238,7 @@ export class DocumentController {
             ResponseUtil.success(res, {
                 signedS3Url: null,
                 documentId: document.id,
+                organizationId: document.organizationId,
                 status: computedStatus,
                 alreadyProcessed: true,
             });
@@ -384,6 +385,7 @@ export class DocumentController {
                 ResponseUtil.success(res, {
                     signedS3Url: null,
                     documentId: document.id,
+                    organizationId: document.organizationId,
                     status: computedStatus,
                     alreadyProcessed: true,
                 });
@@ -402,6 +404,7 @@ export class DocumentController {
                 documentId: document.id,
                 status: computedStatus,
                 alreadyProcessed: false,
+                organizationId: document.organizationId,
             });
         }
         catch (error) {
