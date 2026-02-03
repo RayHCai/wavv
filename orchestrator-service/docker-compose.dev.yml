@@ -44,10 +44,10 @@ services:
       - REPROCESS_QUEUE_URL=http://localstack:4566/000000000000/reprocess-queue
       - REPROCESS_QUEUE_ENABLED=true
       # External API Configuration
-      - CORE_API_BASE_URL=http://host.docker.internal:3001
+      - CORE_API_BASE_URL=http://host.docker.internal:3001/
       - CORE_API_SERVICE_SECRET=dev-secret
       - CORE_API_TIMEOUT=30
-      - WORKER_SERVICE_BASE_URL=http://host.docker.internal:3002
+      - WORKER_SERVICE_BASE_URL=http://host.docker.internal:3002/
       - WORKER_SERVICE_SECRET=dev-secret
       - WORKER_SERVICE_TIMEOUT=30
       # S3 Upload Configuration
