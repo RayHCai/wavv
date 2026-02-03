@@ -32,12 +32,12 @@ export function createApp(): Application {
         skip: (req) => {
             // Exempt service-to-service routes from rate limiting
             const serviceRoutes = [
-                '/api/v1/document/create-document',
-                '/api/v1/document/process',
-                '/api/v1/document/complete',
-                '/api/v1/document/download-url',
-                '/api/v1/document/ocr-download-url',
-                '/api/v1/document/archive',
+                '/v1/documents/create-document',
+                '/v1/documents/process',
+                '/v1/documents/complete',
+                '/v1/documents/download-url',
+                '/v1/documents/ocr-download-url',
+                '/v1/documents/archive',
             ];
             return serviceRoutes.includes(req.path);
         },
