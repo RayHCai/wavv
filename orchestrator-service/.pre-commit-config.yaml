@@ -41,5 +41,6 @@ repos:
           - id: mypy
             additional_dependencies:
                 - types-requests
+                - types-cachetools
                 - pydantic
             args: [--ignore-missing-imports, --no-strict-optional]

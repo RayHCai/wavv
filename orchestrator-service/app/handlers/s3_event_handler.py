@@ -1,6 +1,8 @@
+import asyncio
 from typing import Any, Dict, Optional
 
 import structlog
+from cachetools import TTLCache
 
 from app.core.exceptions import CoreAPIError, WorkerServiceError
 from app.handlers.protocol import ProcessingResult
@@ -33,6 +35,14 @@ class S3EventHandler:
     def __init__(self):
         self.core_api_client = CoreAPIClient()
         self.worker_service_client = WorkerServiceClient()
+
+        # Cache for parent job lookups (TTL: 5 minutes, max 100 entries)
+        # Same SharePoint site = same parent job, so we can cache these
+        self._parent_job_cache: TTLCache = TTLCache(maxsize=100, ttl=300)
+
+        # Semaphore to limit concurrent Core API requests (max 10 concurrent)
+        # Prevents overwhelming Core API with burst requests
+        self._core_api_semaphore = asyncio.Semaphore(10)
 
     async def handle_message(self, message_body: Dict[str, Any]) -> ProcessingResult:
         """
@@ -214,6 +224,7 @@ class S3EventHandler:
     ) -> Dict[str, Any]:
         """
         Get appropriate Core API response based on file source type.
+        Uses request throttling to prevent overwhelming Core API.
 
         Args:
             key: S3 object key
@@ -225,34 +236,36 @@ class S3EventHandler:
         Raises:
             CoreAPIError: If API call fails
         """
-        if file_source['type'] == 'user_upload':
-            core_api_response = await self.core_api_client.post(
-                endpoint='/api/v1/documents/process',
-                data={
-                    'key': key,
-                    'source': file_source['type'],
-                    'user_id': file_source.get('user_id'),
-                },
-            )
-        elif file_source['type'] == 'sharepoint':
-            core_api_response = await self.core_api_client.post(
-                endpoint='/api/v1/documents/download-url',
-                data={
-                    's3Key': key,
-                    'expiresIn': 3600,
-                },
-            )
-        else:
-            # Return empty response for unknown types
-            return {}
+        # Use semaphore to limit concurrent requests to Core API
+        async with self._core_api_semaphore:
+            if file_source['type'] == 'user_upload':
+                core_api_response = await self.core_api_client.post(
+                    endpoint='/api/v1/documents/process',
+                    data={
+                        'key': key,
+                        'source': file_source['type'],
+                        'user_id': file_source.get('user_id'),
+                    },
+                )
+            elif file_source['type'] == 'sharepoint':
+                core_api_response = await self.core_api_client.post(
+                    endpoint='/api/v1/documents/download-url',
+                    data={
+                        's3Key': key,
+                        'expiresIn': 3600,
+                    },
+                )
+            else:
+                # Return empty response for unknown types
+                return {}
 
-        if not core_api_response.get('success', False):
-            raise CoreAPIError(
-                message='Core API processing failed',
-                response=core_api_response,
-            )
+            if not core_api_response.get('success', False):
+                raise CoreAPIError(
+                    message='Core API processing failed',
+                    response=core_api_response,
+                )
 
-        return core_api_response
+            return core_api_response
 
     def _check_already_processed(
         self,
@@ -451,11 +464,12 @@ class S3EventHandler:
             size=size,
         )
 
-        # Request OCR download URL from Core API
-        core_api_response = await self.core_api_client.post(
-            endpoint='/api/v1/documents/ocr-download-url',
-            data={'s3Key': key},
-        )
+        # Request OCR download URL from Core API (with request throttling)
+        async with self._core_api_semaphore:
+            core_api_response = await self.core_api_client.post(
+                endpoint='/api/v1/documents/ocr-download-url',
+                data={'s3Key': key},
+            )
 
         if not core_api_response.get('success', False):
             raise CoreAPIError(
@@ -638,6 +652,7 @@ class S3EventHandler:
     async def _get_parent_job_by_document_id(self, document_id: str) -> Optional[str]:
         """
         Retrieve parent job ID from Core API using document ID.
+        Uses caching and request throttling to prevent overwhelming Core API.
 
         Args:
             document_id: Document ID
@@ -645,31 +660,55 @@ class S3EventHandler:
         Returns:
             Parent job ID if found, None otherwise
         """
-        try:
-            response = await self.core_api_client.get(
-                endpoint=f'/api/v1/jobs/parent/document/{document_id}'
-            )
-            if response.get('success') and response.get('data'):
-                job_id = response['data'].get('id')
-                logger.info(
-                    'parent_job_retrieved_by_document',
-                    document_id=document_id,
-                    parent_job_id=job_id,
-                )
-                return job_id
-        except Exception as e:
-            logger.exception(
-                'failed_to_get_parent_job_by_document',
+        # Check cache first
+        cache_key = f'document:{document_id}'
+        if cache_key in self._parent_job_cache:
+            cached_job_id = self._parent_job_cache[cache_key]
+            logger.info(
+                'parent_job_retrieved_from_cache',
                 document_id=document_id,
-                error=str(e),
+                parent_job_id=cached_job_id,
             )
-        return None
+            return cached_job_id
+
+        # Use semaphore to limit concurrent requests to Core API
+        async with self._core_api_semaphore:
+            try:
+                response = await self.core_api_client.get(
+                    endpoint=f'/api/v1/jobs/parent/document/{document_id}'
+                )
+                if response.get('success') and response.get('data'):
+                    job_id = response['data'].get('id')
+                    logger.info(
+                        'parent_job_retrieved_by_document',
+                        document_id=document_id,
+                        parent_job_id=job_id,
+                    )
+
+                    # Cache the result for future requests
+                    if job_id:
+                        self._parent_job_cache[cache_key] = job_id
+                        logger.debug(
+                            'parent_job_cached',
+                            cache_key=cache_key,
+                            cache_size=len(self._parent_job_cache),
+                        )
+
+                    return job_id
+            except Exception as e:
+                logger.exception(
+                    'failed_to_get_parent_job_by_document',
+                    document_id=document_id,
+                    error=str(e),
+                )
+            return None
 
     async def _get_parent_job_by_sharepoint_site_id(
         self, sharepoint_site_id: str
     ) -> Optional[str]:
         """
         Retrieve parent job ID from Core API using SharePoint site ID.
+        Uses caching and request throttling to prevent overwhelming Core API.
 
         Args:
             sharepoint_site_id: SharePoint site ID
@@ -677,25 +716,48 @@ class S3EventHandler:
         Returns:
             Parent job ID if found, None otherwise
         """
-        try:
-            response = await self.core_api_client.get(
-                endpoint=f'/api/v1/jobs/parent/sharepoint/{sharepoint_site_id}'
-            )
-            if response.get('success') and response.get('data'):
-                job_id = response['data'].get('id')
-                logger.info(
-                    'parent_job_retrieved_by_sharepoint_site',
-                    sharepoint_site_id=sharepoint_site_id,
-                    parent_job_id=job_id,
-                )
-                return job_id
-        except Exception as e:
-            logger.exception(
-                'failed_to_get_parent_job_by_sharepoint_site',
+        # Check cache first
+        cache_key = f'sharepoint:{sharepoint_site_id}'
+        if cache_key in self._parent_job_cache:
+            cached_job_id = self._parent_job_cache[cache_key]
+            logger.info(
+                'parent_job_retrieved_from_cache',
                 sharepoint_site_id=sharepoint_site_id,
-                error=str(e),
+                parent_job_id=cached_job_id,
             )
-        return None
+            return cached_job_id
+
+        # Use semaphore to limit concurrent requests to Core API
+        async with self._core_api_semaphore:
+            try:
+                response = await self.core_api_client.get(
+                    endpoint=f'/api/v1/jobs/parent/sharepoint/{sharepoint_site_id}'
+                )
+                if response.get('success') and response.get('data'):
+                    job_id = response['data'].get('id')
+                    logger.info(
+                        'parent_job_retrieved_by_sharepoint_site',
+                        sharepoint_site_id=sharepoint_site_id,
+                        parent_job_id=job_id,
+                    )
+
+                    # Cache the result for future requests
+                    if job_id:
+                        self._parent_job_cache[cache_key] = job_id
+                        logger.debug(
+                            'parent_job_cached',
+                            cache_key=cache_key,
+                            cache_size=len(self._parent_job_cache),
+                        )
+
+                    return job_id
+            except Exception as e:
+                logger.exception(
+                    'failed_to_get_parent_job_by_sharepoint_site',
+                    sharepoint_site_id=sharepoint_site_id,
+                    error=str(e),
+                )
+            return None
 
     async def _create_child_job_for_processing(
         self,
@@ -706,6 +768,7 @@ class S3EventHandler:
     ) -> dict:
         """
         Create a child job in Core API for document processing.
+        Uses request throttling to prevent overwhelming Core API.
 
         Args:
             parent_job_id: Parent ServiceJob ID
@@ -732,10 +795,12 @@ class S3EventHandler:
             document_id=document_id,
         )
 
-        return await self.core_api_client.post(
-            endpoint='/api/v1/jobs',
-            data=payload,
-        )
+        # Use semaphore to limit concurrent requests to Core API
+        async with self._core_api_semaphore:
+            return await self.core_api_client.post(
+                endpoint='/api/v1/jobs',
+                data=payload,
+            )
 
     async def _create_child_job_for_embedding(
         self,
@@ -746,6 +811,7 @@ class S3EventHandler:
     ) -> dict:
         """
         Create a child job in Core API for document embedding.
+        Uses request throttling to prevent overwhelming Core API.
 
         Args:
             parent_job_id: Parent ServiceJob ID
@@ -772,7 +838,9 @@ class S3EventHandler:
             document_id=document_id,
         )
 
-        return await self.core_api_client.post(
-            endpoint='/api/v1/jobs',
-            data=payload,
-        )
+        # Use semaphore to limit concurrent requests to Core API
+        async with self._core_api_semaphore:
+            return await self.core_api_client.post(
+                endpoint='/api/v1/jobs',
+                data=payload,
+            )
