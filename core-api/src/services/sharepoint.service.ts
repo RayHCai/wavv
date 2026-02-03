@@ -262,7 +262,10 @@ export class SharePointService {
     /**
      * Ingest SharePoint data for an organization
      */
-    static async ingestOrganizationSharePoint(organizationId: string) {
+    static async ingestOrganizationSharePoint(
+        organizationId: string,
+        user: { clerkId: string; userId: string },
+    ) {
         try {
             const organization = await prisma.organization.findUniqueOrThrow({
                 where: { id: organizationId },
@@ -320,6 +323,10 @@ export class SharePointService {
                                     parentJobId: serviceJob.id as
                                         | string
                                         | undefined, // Parent job ID for tracking
+                                    user: {
+                                        clerkId: user.clerkId,
+                                        userId: user.userId,
+                                    },
                                 },
                             };
                         }
@@ -342,6 +349,10 @@ export class SharePointService {
                                     parentJobId: undefined as
                                         | string
                                         | undefined,
+                                    user: {
+                                        clerkId: user.clerkId,
+                                        userId: user.userId,
+                                    },
                                 },
                             };
                         }
@@ -352,12 +363,13 @@ export class SharePointService {
             // Send batch messages to SQS
             const result =
                 await SQSService.publishBatchMessages(messagesWithJobs);
-            const successfulSiteIds = result.successful.map(
-                (s) => s.message.data.siteId,
-            );
 
             // Log successful messages
             if (result.successful.length > 0) {
+                const successfulSiteIds = result.successful.map(
+                    (s) => s.message.data.siteId,
+                );
+
                 logger.info('Successfully sent messages to SQS', {
                     organizationId,
                     successfulCount: result.successful.length,

@@ -2,6 +2,7 @@ import { Response } from 'express';
 import { createClerkClient } from '@clerk/backend';
 
 import { UserService } from '@/services/user.service';
+import { SharePointService } from '@/services/sharepoint.service';
 
 import { ResponseUtil } from '@/utils/response';
 
@@ -252,7 +253,35 @@ export class UserController {
                 );
             }
 
-            await UserService.ingestUserSharePoint(clerkId);
+            // Fetch user with organization data
+            const user = await UserService.findUserByClerkId(clerkId);
+
+            if (!user) {
+                return ResponseUtil.error(
+                    res,
+                    'User not found',
+                    404,
+                    'USER_NOT_FOUND',
+                );
+            }
+
+            if (!user.organization) {
+                return ResponseUtil.error(
+                    res,
+                    'User has no organization',
+                    400,
+                    'NO_ORGANIZATION',
+                );
+            }
+
+            // Trigger SharePoint ingestion with organization and user info
+            await SharePointService.ingestOrganizationSharePoint(
+                user.organization.id,
+                {
+                    clerkId: user.clerkId,
+                    userId: user.id,
+                },
+            );
 
             return ResponseUtil.success(res, {
                 message: 'SharePoint ingestion triggered successfully',

@@ -1,7 +1,7 @@
 import { prisma } from '@/lib/prisma';
 
 import { logger } from '@/utils/logger';
-import { SQSService } from './sqs.service';
+import { SharePointService } from './sharepoint.service';
 
 export interface CreateUserParams {
     clerkId: string;
@@ -134,134 +134,6 @@ export class UserService {
         }
     }
 
-    static async ingestUserSharePoint(clerkId: string) {
-        try {
-            const user = await prisma.user.findUniqueOrThrow({
-                where: { clerkId },
-                include: {
-                    organization: {
-                        include: {
-                            sharepointSites: true,
-                        },
-                    },
-                },
-            });
-
-            if (!user.organization) {
-                logger.warn('User has no organization', {
-                    userId: user.id,
-                    clerkId,
-                });
-                return;
-            }
-
-            if (
-                !user.organization.sharepointSites ||
-                user.organization.sharepointSites.length === 0
-            ) {
-                logger.warn('No SharePoint sites to ingest', {
-                    userId: user.id,
-                    organizationId: user.organization.id,
-                    clerkId,
-                });
-                return;
-            }
-
-            // Prepare batch messages for all sites
-            const messages = user.organization.sharepointSites.map(
-                (site: { siteId: string }) => ({
-                    messageType: 'ingest-begin',
-                    data: {
-                        siteId: site.siteId,
-                        user: {
-                            clerkId: user.clerkId,
-                            userId: user.id,
-                        },
-                    },
-                }),
-            );
-
-            // Send batch messages to SQS
-            const result = await SQSService.publishBatchMessages(messages);
-
-            // Update status to PROCESSING only for successfully sent messages
-            if (result.successful.length > 0) {
-                const successfulSiteIds = result.successful.map(
-                    (s) => s.message.data.siteId,
-                );
-
-                await prisma.selectedSharePointSite.updateMany({
-                    where: {
-                        organizationId: user.organization.id,
-                        siteId: {
-                            in: successfulSiteIds,
-                        },
-                    },
-                    data: {
-                        status: 'PROCESSING',
-                    },
-                });
-
-                logger.info(
-                    'Successfully sent messages and updated site status',
-                    {
-                        userId: user.id,
-                        organizationId: user.organization.id,
-                        successfulCount: result.successful.length,
-                        siteIds: successfulSiteIds,
-                    },
-                );
-            }
-
-            // Log failed messages
-            if (result.failed.length > 0) {
-                const failedSiteIds = result.failed.map(
-                    (f) => f.message.data.siteId,
-                );
-
-                logger.error('Failed to send some SQS messages', {
-                    userId: user.id,
-                    organizationId: user.organization.id,
-                    failedCount: result.failed.length,
-                    siteIds: failedSiteIds,
-                    errors: result.failed.map((f) => ({
-                        siteId: f.message.data.siteId,
-                        error: f.error,
-                        code: f.code,
-                    })),
-                });
-
-                // Optionally update failed sites to FAILED status
-                await prisma.selectedSharePointSite.updateMany({
-                    where: {
-                        organizationId: user.organization.id,
-                        siteId: {
-                            in: failedSiteIds,
-                        },
-                    },
-                    data: {
-                        status: 'FAILED',
-                    },
-                });
-            }
-
-            logger.info('Data ingestion batch completed', {
-                userId: user.id,
-                organizationId: user.organization.id,
-                totalSites: user.organization.sharepointSites.length,
-                successful: result.successful.length,
-                failed: result.failed.length,
-            });
-        }
-        catch (error) {
-            logger.error('Error triggering SharePoint ingestion', {
-                error,
-                clerkId,
-            });
-            throw error;
-        }
-    }
-
     /**
      * Complete user onboarding - orchestrates onboarding completion and SharePoint ingestion
      * This method is idempotent and includes proper validation
@@ -360,7 +232,16 @@ export class UserService {
                 clerkId,
             });
 
-            await this.ingestUserSharePoint(clerkId);
+            // Trigger SharePoint ingestion (organization is guaranteed to exist from validation above)
+            if (updatedUser.organization) {
+                await SharePointService.ingestOrganizationSharePoint(
+                    updatedUser.organization.id,
+                    {
+                        clerkId: updatedUser.clerkId,
+                        userId: updatedUser.id,
+                    },
+                );
+            }
 
             return updatedUser;
         }

@@ -61,20 +61,12 @@ model Document {
     @@map("documents")
 }
 
-enum SharePointSiteStatus {
-    PENDING
-    PROCESSING
-    COMPLETED
-    FAILED
-}
-
 model SelectedSharePointSite {
-    id             String                @id @default(cuid())
+    id             String @id @default(cuid())
     organizationId String
-    siteId         String                @unique
+    siteId         String @unique
     siteName       String
     webUrl         String
-    status         SharePointSiteStatus @default(PENDING)
 
     organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
     documents    Document[]
@@ -85,6 +77,5 @@ model SelectedSharePointSite {
 
     @@unique([organizationId, siteId])
     @@index([organizationId])
-    @@index([status])
     @@map("selected_sharepoint_sites")
 }
