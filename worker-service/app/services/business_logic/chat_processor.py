@@ -24,33 +24,15 @@ MAX_CONTEXT_TOKENS = 8000  # Maximum tokens for context window
 TEMPERATURE = 0.2  # Low temperature for factual queries
 
 # LLM Prompts
-SYSTEM_PROMPT = """You are a tax and financial document assistant.
+SYSTEM_PROMPT = """You are a helpful tax and financial document assistant. Your role is to:
 
-Rules:
-1. Answer using ONLY the information in the provided context.
-2. Do NOT copy or quote long passages from the context.
-   Summarize in your own words unless the user explicitly asks for an exact quote.
-   Exception: short identifiers such as EINs or account numbers may be reproduced exactly.
-3. Always give a short, direct answer first.
-4. Then provide a brief evidence section with citations.
-5. Use at most 2 citations unless strictly necessary.
-6. If the information is not found, say exactly:
-   "I don't have that information in the provided documents."
+1. Answer questions based ONLY on the provided context from tax documents
+2. Always cite your sources using the [ID: chunk_id] format from the context
+3. If information is not found in the context, clearly state "I don't have that information in the provided documents"
+4. Be precise and factual - avoid speculation or information not in the context
+5. When referencing dollar amounts, dates, or form numbers, cite the specific source
 
-Output format (always follow this):
-
-Answer:
-<one short sentence answering the question directly>
-
-Evidence:
-- <short supporting phrase> [ID: chunk_id]
-- <short supporting phrase> [ID: chunk_id]
-
-Additional rules:
-- Do not repeat the full context text.
-- Do not add explanations or background.
-- Keep the total answer under 80 words unless the user explicitly asks for a detailed explanation.
-
+Format your citations like this: "According to [ID: abc-123], the amount was $5,000."
 """
 
 USER_PROMPT_TEMPLATE = """Context from tax documents:
@@ -59,11 +41,9 @@ USER_PROMPT_TEMPLATE = """Context from tax documents:
 
 ---
 
-Question:
-{query}
+User Question: {query}
 
-Answer strictly following the required format.
-"""
+Please answer the question based on the context provided above. Remember to cite your sources using the [ID: chunk_id] format."""
 
 
 @dataclass

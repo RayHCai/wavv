@@ -251,15 +251,6 @@ def embed_document_task(
             )
         )
 
-        async def archive_document():
-            core_api_client = CoreAPIClient()
-
-            return await core_api_client.post(
-                endpoint='/api/v1/documents/archive', data={'ocrS3Key': document_key}
-            )
-
-        archive_response = asyncio.run(archive_document())
-
     except Exception as e:
         # Update child job to FAILED
         if child_job_id:
@@ -282,22 +273,6 @@ def embed_document_task(
             error_msg = result.get('error', 'Unknown error')
             logger.error(
                 'document_embedding_failed',
-                document_key=document_key,
-                error=error_msg,
-                task_id=self.request.id,
-            )
-            exc = Exception(error_msg)
-            raise self.retry(exc=exc) from exc
-
-        # Handle archive failure
-        if not archive_response.get('success', False):
-            # Update child job to FAILED
-            if child_job_id:
-                asyncio.run(_update_job_status(child_job_id, 'FAILED'))
-
-            error_msg = archive_response.get('error', 'Unknown archiving error')
-            logger.error(
-                'document_archiving_failed',
                 document_key=document_key,
                 error=error_msg,
                 task_id=self.request.id,
