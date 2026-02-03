@@ -62,6 +62,8 @@ class ReprocessHandler:
             'processing_reprocess_request',
             document_id=reprocess_message.document_id,
             document_key=reprocess_message.document_key,
+            parent_job_id=reprocess_message.parent_job_id,
+            child_job_id=reprocess_message.child_job_id,
         )
 
         try:
@@ -70,6 +72,11 @@ class ReprocessHandler:
                 'document_key': reprocess_message.document_key,
                 'document_url': reprocess_message.document_url,
                 'processing_options': {},
+                'parent_job_id': reprocess_message.parent_job_id,
+                'child_job_id': reprocess_message.child_job_id,
+                'document_id': reprocess_message.document_id,
+                'organization_id': reprocess_message.organization_id,
+                'filename': reprocess_message.filename,
             }
 
             # Send POST request to worker service /document endpoint for Docling processing

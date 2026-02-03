@@ -32,6 +32,11 @@ class SharePointSyncMessage(BaseModel):
         alias='selectedSharePointSiteId',
         description='Database UUID of SelectedSharePointSite record (for S3 path)',
     )
+    parent_job_id: Optional[str] = Field(
+        None,
+        alias='parentJobId',
+        description='Parent ServiceJob ID for tracking ingestion progress',
+    )
 
     class Config:
         populate_by_name = True

@@ -63,6 +63,8 @@ class ReembedHandler:
             document_id=reembed_message.document_id,
             document_key=reembed_message.document_key,
             sharepoint_site_id=reembed_message.sharepoint_site_id,
+            parent_job_id=reembed_message.parent_job_id,
+            child_job_id=reembed_message.child_job_id,
         )
 
         try:
@@ -72,6 +74,10 @@ class ReembedHandler:
                 'document_key': reembed_message.document_key,
                 'document_url': reembed_message.document_url,
                 'sharepoint_site_id': reembed_message.sharepoint_site_id,
+                'parent_job_id': reembed_message.parent_job_id,
+                'child_job_id': reembed_message.child_job_id,
+                'organization_id': reembed_message.organization_id,
+                'filename': reembed_message.filename,
             }
 
             # Send POST request to worker service /document-embed endpoint

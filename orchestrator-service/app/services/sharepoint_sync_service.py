@@ -9,7 +9,7 @@ Handles the full sync flow:
 """
 import json
 import time
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 import aioboto3
 import aiohttp
@@ -78,6 +78,7 @@ class SharePointSyncService:
         user_id: str,
         site_id: str,
         selected_sharepoint_site_id: str,
+        parent_job_id: Optional[str] = None,
     ) -> SyncResult:
         """
         Sync SharePoint files for a user from a specific site.
@@ -86,6 +87,7 @@ class SharePointSyncService:
             user_id: User ID
             site_id: Microsoft SharePoint site ID for Graph API
             selected_sharepoint_site_id: Database UUID for S3 path
+            parent_job_id: Optional parent ServiceJob ID for tracking
 
         Returns:
             SyncResult with sync statistics
@@ -133,7 +135,12 @@ class SharePointSyncService:
             # 3. Upload files to S3 with retry logic for token expiry
             try:
                 uploaded = await self._upload_files_to_s3(
-                    files, user_id, access_token, site_id, selected_sharepoint_site_id
+                    files,
+                    user_id,
+                    access_token,
+                    site_id,
+                    selected_sharepoint_site_id,
+                    parent_job_id,
                 )
             except TokenExpiredError:
                 # Token expired during upload, fetch new token and retry
@@ -143,7 +150,12 @@ class SharePointSyncService:
                 )
                 access_token = await self._fetch_access_token_from_core_api(user_id)
                 uploaded = await self._upload_files_to_s3(
-                    files, user_id, access_token, site_id, selected_sharepoint_site_id
+                    files,
+                    user_id,
+                    access_token,
+                    site_id,
+                    selected_sharepoint_site_id,
+                    parent_job_id,
                 )
 
             result.files_uploaded = uploaded
@@ -634,6 +646,7 @@ class SharePointSyncService:
         access_token: str,
         _site_id: str,
         selected_sharepoint_site_id: str,
+        parent_job_id: Optional[str] = None,
     ) -> int:
         """
         Upload files to S3 with streaming to avoid memory issues.
@@ -644,6 +657,7 @@ class SharePointSyncService:
             access_token: Access token for downloading files
             _site_id: Microsoft SharePoint site ID for Graph API
             selected_sharepoint_site_id: Database UUID for S3 path
+            parent_job_id: Optional parent ServiceJob ID for tracking
 
         Returns:
             Number of successfully uploaded files
@@ -652,12 +666,7 @@ class SharePointSyncService:
         headers = {'Authorization': f'Bearer {access_token}'}
 
         # Create S3 session if needed
-        if not self.s3_session:
-            self.s3_session = aioboto3.Session(
-                aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
-                aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
-                region_name=settings.AWS_REGION,
-            )
+        self._ensure_s3_session()
 
         session = self.http_session or aiohttp.ClientSession()
         should_close_http = self.http_session is None
@@ -665,34 +674,12 @@ class SharePointSyncService:
         try:
             for file_meta in files:
                 try:
-                    # Download file from SharePoint
-                    async with session.get(
-                        file_meta.download_url, headers=headers
-                    ) as response:
-                        if response.status == HTTP_UNAUTHORIZED:
-                            # Token expired during download
-                            logger.warning(
-                                'file_download_token_expired',
-                                file_name=file_meta.name,
-                            )
-                            _raise_token_expired_error()
+                    # Download and upload file
+                    file_content, file_hash = await self._download_file_from_sharepoint(
+                        session, file_meta, headers
+                    )
 
-                        if response.status != HTTP_OK:
-                            logger.error(
-                                'file_download_failed',
-                                file_name=file_meta.name,
-                                status=response.status,
-                            )
-                            continue
-
-                        # Stream file content
-                        file_content = await response.read()
-
-                    # Calculate file hash
-                    file_hash = calculate_file_hash(file_content)
-
-                    # Upload to S3 with new folder structure
-                    # Use database UUID and preserve original SharePoint folder structure
+                    # Upload to S3
                     s3_key = (
                         f'sharepoint/{selected_sharepoint_site_id}/{file_meta.path}'
                     )
@@ -708,34 +695,14 @@ class SharePointSyncService:
                             file_hash=file_hash,
                         )
 
-                        # Notify Core API about document creation
-                        try:
-                            await self._create_document_in_core_api(
-                                filename=s3_key.split('/')[-1],
-                                original_name=file_meta.name,
-                                filesize=file_meta.size,
-                                mime_type=file_meta.mime_type
-                                or 'application/octet-stream',
-                                file_hash=file_hash,
-                                sharepoint_site_id=selected_sharepoint_site_id,  # Database UUID, not Microsoft site ID
-                                s3_key=s3_key,
-                                s3_bucket=settings.S3_UPLOAD_BUCKET,
-                            )
-
-                            logger.info(
-                                'document_created_in_core_api',
-                                file_name=file_meta.name,
-                                s3_key=s3_key,
-                            )
-                        except Exception as e:
-                            logger.exception(
-                                'document_creation_in_core_api_failed',
-                                file_name=file_meta.name,
-                                s3_key=s3_key,
-                                error=str(e),
-                            )
-                            # Don't fail the upload if Core API call fails
-                            # File is already in S3
+                        # Handle post-upload tasks (document creation and job tracking)
+                        await self._handle_post_upload_tasks(
+                            file_meta,
+                            s3_key,
+                            file_hash,
+                            selected_sharepoint_site_id,
+                            parent_job_id,
+                        )
 
                 except Exception as e:
                     logger.exception(
@@ -750,6 +717,153 @@ class SharePointSyncService:
         finally:
             if should_close_http:
                 await session.close()
+
+    def _ensure_s3_session(self) -> None:
+        """Create S3 session if it doesn't exist."""
+        if not self.s3_session:
+            self.s3_session = aioboto3.Session(
+                aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
+                aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
+                region_name=settings.AWS_REGION,
+            )
+
+    async def _download_file_from_sharepoint(
+        self,
+        session: aiohttp.ClientSession,
+        file_meta: FileMetadata,
+        headers: dict,
+    ) -> Tuple[bytes, str]:
+        """
+        Download a file from SharePoint.
+
+        Args:
+            session: HTTP session
+            file_meta: File metadata
+            headers: Authorization headers
+
+        Returns:
+            Tuple of (file_content, file_hash)
+
+        Raises:
+            TokenExpiredError: If token is expired
+        """
+        async with session.get(file_meta.download_url, headers=headers) as response:
+            if response.status == HTTP_UNAUTHORIZED:
+                logger.warning(
+                    'file_download_token_expired',
+                    file_name=file_meta.name,
+                )
+                _raise_token_expired_error()
+
+            if response.status != HTTP_OK:
+                logger.error(
+                    'file_download_failed',
+                    file_name=file_meta.name,
+                    status=response.status,
+                )
+                msg = f'Failed to download file: {response.status}'
+                raise MicrosoftAPIError(msg)
+
+            file_content = await response.read()
+
+        file_hash = calculate_file_hash(file_content)
+        return file_content, file_hash
+
+    async def _handle_post_upload_tasks(
+        self,
+        file_meta: FileMetadata,
+        s3_key: str,
+        file_hash: str,
+        selected_sharepoint_site_id: str,
+        parent_job_id: Optional[str],
+    ) -> None:
+        """
+        Handle post-upload tasks: document creation and job tracking.
+
+        Args:
+            file_meta: File metadata
+            s3_key: S3 object key
+            file_hash: SHA256 hash of file
+            selected_sharepoint_site_id: Database UUID for SharePoint site
+            parent_job_id: Optional parent job ID
+        """
+        try:
+            # Create document in Core API
+            document_response = await self._create_document_in_core_api(
+                filename=s3_key.split('/')[-1],
+                original_name=file_meta.name,
+                filesize=file_meta.size,
+                mime_type=file_meta.mime_type or 'application/octet-stream',
+                file_hash=file_hash,
+                sharepoint_site_id=selected_sharepoint_site_id,
+                s3_key=s3_key,
+                s3_bucket=settings.S3_UPLOAD_BUCKET,
+            )
+
+            logger.info(
+                'document_created_in_core_api',
+                file_name=file_meta.name,
+                s3_key=s3_key,
+            )
+
+            # Create child job if parent job exists
+            await self._create_upload_child_job_if_needed(
+                parent_job_id, document_response, file_meta.name
+            )
+
+        except Exception as e:
+            logger.exception(
+                'document_creation_in_core_api_failed',
+                file_name=file_meta.name,
+                s3_key=s3_key,
+                error=str(e),
+            )
+            # Don't fail the upload if Core API call fails - file is already in S3
+
+    async def _create_upload_child_job_if_needed(
+        self,
+        parent_job_id: Optional[str],
+        document_response: dict,
+        filename: str,
+    ) -> None:
+        """
+        Create child job for upload if parent job ID is provided.
+
+        Args:
+            parent_job_id: Optional parent job ID
+            document_response: Response from document creation
+            filename: Original filename
+        """
+        if not (parent_job_id and document_response.get('success')):
+            return
+
+        try:
+            document_data = document_response.get('data', {}).get('document', {})
+            document_id = document_data.get('id')
+            organization_id = document_data.get('organizationId')
+
+            if not (document_id and organization_id):
+                return
+
+            await self._create_child_job_for_upload(
+                parent_job_id=parent_job_id,
+                filename=filename,
+                document_id=document_id,
+                organization_id=organization_id,
+            )
+            logger.info(
+                'child_job_created_for_upload',
+                document_id=document_id,
+                parent_job_id=parent_job_id,
+            )
+        except Exception as e:
+            logger.exception(
+                'child_job_creation_failed',
+                file_name=filename,
+                parent_job_id=parent_job_id,
+                error=str(e),
+            )
+            # Don't fail upload if child job creation fails
 
     async def _upload_to_s3(self, file_content: bytes, s3_key: str) -> bool:
         """
@@ -841,5 +955,49 @@ class SharePointSyncService:
 
         return await self.core_api_client.post(
             endpoint='/api/v1/documents/create-document',
+            data=payload,
+        )
+
+    async def _create_child_job_for_upload(
+        self,
+        parent_job_id: str,
+        filename: str,
+        document_id: str,
+        organization_id: str,
+    ) -> dict:
+        """
+        Create a child job in Core API for file upload.
+
+        Args:
+            parent_job_id: Parent ServiceJob ID
+            filename: Original filename
+            document_id: Document ID from Core API
+            organization_id: Organization ID
+
+        Returns:
+            Response from Core API
+
+        Raises:
+            Exception: If request fails
+        """
+        payload = {
+            'taskName': f'Upload: {filename}',
+            'description': 'Uploaded document to temporary S3 storage',
+            'triggeredBy': 'system',
+            'organizationId': organization_id,
+            'parentId': parent_job_id,
+            'documentId': document_id,
+            'status': 'COMPLETED',  # Upload already completed
+        }
+
+        logger.info(
+            'creating_child_job_for_upload',
+            filename=filename,
+            parent_job_id=parent_job_id,
+            document_id=document_id,
+        )
+
+        return await self.core_api_client.post(
+            endpoint='/api/v1/jobs',
             data=payload,
         )

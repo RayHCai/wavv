@@ -57,6 +57,7 @@ class SharePointSyncHandler:
         selected_sharepoint_site_id = (
             sync_message.selected_sharepoint_site_id
         )  # Database UUID (for S3)
+        parent_job_id = sync_message.parent_job_id  # Parent ServiceJob ID for tracking
 
         logger.info(
             'processing_sharepoint_sync',
@@ -64,6 +65,7 @@ class SharePointSyncHandler:
             clerk_id=clerk_id,
             site_id=site_id,
             selected_sharepoint_site_id=selected_sharepoint_site_id,
+            parent_job_id=parent_job_id,
         )
 
         # Create service instance
@@ -75,6 +77,7 @@ class SharePointSyncHandler:
                 user_id=user_id,
                 site_id=site_id,  # For Microsoft Graph API calls
                 selected_sharepoint_site_id=selected_sharepoint_site_id,  # For S3 paths
+                parent_job_id=parent_job_id,  # Parent job ID for child job creation
             )
 
             # Check if sync succeeded

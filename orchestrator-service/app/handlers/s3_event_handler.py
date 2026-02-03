@@ -1,4 +1,4 @@
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 import structlog
 
@@ -144,7 +144,7 @@ class S3EventHandler:
             )
 
     async def _handle_object_created(
-        self, bucket: str, key: str, size: int, _event: EventBridgeS3Detail
+        self, bucket: str, key: str, size: Optional[int], _event: EventBridgeS3Detail
     ) -> Dict[str, Any]:
         """
         Handle S3 ObjectCreated event.
@@ -152,12 +152,15 @@ class S3EventHandler:
         Args:
             bucket: S3 bucket name
             key: S3 object key
-            size: Object size in bytes
+            size: Object size in bytes (may be None for some events)
             _event: Full EventBridge S3 event detail
 
         Returns:
             Processing result dictionary
         """
+        # Default to 0 if size is None
+        size = size or 0
+
         logger.info(
             'processing_object_created',
             bucket=bucket,
@@ -180,8 +183,49 @@ class S3EventHandler:
             user_id=file_source.get('user_id'),
         )
 
+        # Get core API response based on file source type
+        core_api_response = await self._get_core_api_response(key, file_source)
+
+        # Handle unknown source or already processed documents
+        already_processed_result = self._check_already_processed(
+            core_api_response, bucket, key, size, file_source
+        )
+        if already_processed_result:
+            return already_processed_result
+
+        # Extract data from core API response
+        response_data = core_api_response.get('data', {})
+        s3_url = response_data.get('signedS3Url')
+        document_id = response_data.get('documentId')
+        organization_id = response_data.get('organizationId')
+
+        # Create child job if possible
+        child_job_id = await self._create_processing_child_job(
+            document_id, organization_id, key
+        )
+
+        # Send document to worker API to process
+        return await self._submit_to_worker(
+            s3_url, key, file_source, document_id, child_job_id, bucket, size
+        )
+
+    async def _get_core_api_response(
+        self, key: str, file_source: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        """
+        Get appropriate Core API response based on file source type.
+
+        Args:
+            key: S3 object key
+            file_source: File source information
+
+        Returns:
+            Core API response dictionary
+
+        Raises:
+            CoreAPIError: If API call fails
+        """
         if file_source['type'] == 'user_upload':
-            # Inform core API that file is successfully uploaded
             core_api_response = await self.core_api_client.post(
                 endpoint='/api/v1/documents/process',
                 data={
@@ -190,33 +234,7 @@ class S3EventHandler:
                     'user_id': file_source.get('user_id'),
                 },
             )
-
-            if not core_api_response.get('success', False):
-                raise CoreAPIError(
-                    message='Core API processing failed',
-                    response=core_api_response,
-                )
-
-            # Check if document is already processed - skip worker submission
-            response_data = core_api_response.get('data', {})
-            if response_data.get('alreadyProcessed', False):
-                logger.info(
-                    'document_already_processed_skipping',
-                    key=key,
-                    document_id=response_data.get('documentId'),
-                    status=response_data.get('status'),
-                )
-                return {
-                    'processed': False,
-                    'bucket': bucket,
-                    'key': key,
-                    'size': size,
-                    'source': file_source['type'],
-                    'message': 'Document already processed, skipping',
-                    'already_processed': True,
-                }
         elif file_source['type'] == 'sharepoint':
-            # Request pre-signed S3 URL from Core API for SharePoint files
             core_api_response = await self.core_api_client.post(
                 endpoint='/api/v1/documents/download-url',
                 data={
@@ -224,32 +242,41 @@ class S3EventHandler:
                     'expiresIn': 3600,
                 },
             )
-
-            if not core_api_response.get('success', False):
-                raise CoreAPIError(
-                    message='Core API processing failed',
-                    response=core_api_response,
-                )
-
-            # Check if document is already processed - skip worker submission
-            response_data = core_api_response.get('data', {})
-            if response_data.get('alreadyProcessed', False):
-                logger.info(
-                    'document_already_processed_skipping',
-                    key=key,
-                    document_id=response_data.get('documentId'),
-                    status=response_data.get('status'),
-                )
-                return {
-                    'processed': False,
-                    'bucket': bucket,
-                    'key': key,
-                    'size': size,
-                    'source': file_source['type'],
-                    'message': 'Document already processed, skipping',
-                    'already_processed': True,
-                }
         else:
+            # Return empty response for unknown types
+            return {}
+
+        if not core_api_response.get('success', False):
+            raise CoreAPIError(
+                message='Core API processing failed',
+                response=core_api_response,
+            )
+
+        return core_api_response
+
+    def _check_already_processed(
+        self,
+        core_api_response: Dict[str, Any],
+        bucket: str,
+        key: str,
+        size: int,
+        file_source: Dict[str, Any],
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Check if document is already processed or has unknown source.
+
+        Args:
+            core_api_response: Response from Core API
+            bucket: S3 bucket name
+            key: S3 object key
+            size: Object size
+            file_source: File source information
+
+        Returns:
+            Result dictionary if document is already processed or unknown, None otherwise
+        """
+        # Handle unknown source type
+        if file_source['type'] not in {'user_upload', 'sharepoint'}:
             return {
                 'processed': False,
                 'bucket': bucket,
@@ -259,15 +286,115 @@ class S3EventHandler:
                 'message': 'Object has unknown source type',
             }
 
-        s3_url = core_api_response.get('data').get('signedS3Url')
+        # Check if document is already processed
+        response_data = core_api_response.get('data', {})
+        if response_data.get('alreadyProcessed', False):
+            logger.info(
+                'document_already_processed_skipping',
+                key=key,
+                document_id=response_data.get('documentId'),
+                status=response_data.get('status'),
+            )
+            return {
+                'processed': False,
+                'bucket': bucket,
+                'key': key,
+                'size': size,
+                'source': file_source['type'],
+                'message': 'Document already processed, skipping',
+                'already_processed': True,
+            }
 
-        # Send document to worker API to process
+        return None
+
+    async def _create_processing_child_job(
+        self, document_id: Optional[str], organization_id: Optional[str], key: str
+    ) -> Optional[str]:
+        """
+        Create child job for document processing if possible.
+
+        Args:
+            document_id: Document ID
+            organization_id: Organization ID
+            key: S3 object key
+
+        Returns:
+            Child job ID if successful, None otherwise
+        """
+        if not document_id:
+            return None
+
+        parent_job_id = await self._get_parent_job_by_document_id(document_id)
+        if not (parent_job_id and organization_id):
+            return None
+
+        try:
+            filename = key.split('/')[-1]
+            child_job = await self._create_child_job_for_processing(
+                parent_job_id=parent_job_id,
+                document_id=document_id,
+                filename=filename,
+                organization_id=organization_id,
+            )
+            if child_job.get('success'):
+                child_job_id = child_job.get('data', {}).get('id')
+                logger.info(
+                    'child_job_created_for_processing',
+                    child_job_id=child_job_id,
+                    document_id=document_id,
+                )
+                return child_job_id
+        except Exception as e:
+            logger.exception(
+                'child_job_creation_failed',
+                document_id=document_id,
+                parent_job_id=parent_job_id,
+                error=str(e),
+            )
+            # Continue processing even if job creation fails
+
+        return None
+
+    async def _submit_to_worker(
+        self,
+        s3_url: str,
+        key: str,
+        file_source: Dict[str, Any],
+        document_id: Optional[str],
+        child_job_id: Optional[str],
+        bucket: str,
+        size: int,
+    ) -> Dict[str, Any]:
+        """
+        Submit document to worker service for processing.
+
+        Args:
+            s3_url: Pre-signed S3 URL
+            key: S3 object key
+            file_source: File source information
+            document_id: Document ID
+            child_job_id: Child job ID
+            bucket: S3 bucket name
+            size: Object size
+
+        Returns:
+            Processing result dictionary
+
+        Raises:
+            WorkerServiceError: If worker service call fails
+        """
+        parent_job_id = None
+        if document_id:
+            parent_job_id = await self._get_parent_job_by_document_id(document_id)
+
         worker_response = await self.worker_service_client.post(
             endpoint='/api/v1/tasks/document',
             data={
                 'document_url': s3_url,
                 'document_key': key,
                 'source': file_source['type'],
+                'parent_job_id': parent_job_id,
+                'child_job_id': child_job_id,
             },
         )
 
@@ -340,12 +467,46 @@ class S3EventHandler:
         signed_url = response_data.get('signedS3Url')
         document_id = response_data.get('documentId')
         sharepoint_site_id = response_data.get('sharepointSiteId')
+        organization_id = response_data.get('organizationId')
 
         logger.info(
             'ocr_download_url_obtained',
             document_id=document_id,
             key=key,
         )
+
+        # Retrieve parent job and create child job for embedding
+        parent_job_id = None
+        child_job_id = None
+        if sharepoint_site_id:
+            parent_job_id = await self._get_parent_job_by_sharepoint_site_id(
+                sharepoint_site_id
+            )
+
+            if parent_job_id and document_id and organization_id:
+                try:
+                    filename = key.split('/')[-1]
+                    child_job = await self._create_child_job_for_embedding(
+                        parent_job_id=parent_job_id,
+                        document_id=document_id,
+                        filename=filename,
+                        organization_id=organization_id,
+                    )
+                    if child_job.get('success'):
+                        child_job_id = child_job.get('data', {}).get('id')
+                        logger.info(
+                            'child_job_created_for_embedding',
+                            child_job_id=child_job_id,
+                            document_id=document_id,
+                        )
+                except Exception as e:
+                    logger.exception(
+                        'child_job_creation_failed_for_embedding',
+                        document_id=document_id,
+                        parent_job_id=parent_job_id,
+                        error=str(e),
+                    )
+                    # Continue processing even if job creation fails
 
         # Send document to worker service for embedding
         worker_response = await self.worker_service_client.post(
@@ -355,6 +516,8 @@ class S3EventHandler:
                 'document_url': signed_url,
                 'document_key': key,
                 'sharepoint_site_id': sharepoint_site_id,
+                'parent_job_id': parent_job_id,
+                'child_job_id': child_job_id,
             },
         )
 
@@ -467,3 +630,145 @@ class S3EventHandler:
             'key': key,
             'message': 'Object removed event processed successfully',
         }
+
+    async def _get_parent_job_by_document_id(self, document_id: str) -> Optional[str]:
+        """
+        Retrieve parent job ID from Core API using document ID.
+
+        Args:
+            document_id: Document ID
+
+        Returns:
+            Parent job ID if found, None otherwise
+        """
+        try:
+            response = await self.core_api_client.get(
+                endpoint=f'/api/v1/jobs/parent/document/{document_id}'
+            )
+            if response.get('success') and response.get('data'):
+                job_id = response['data'].get('id')
+                logger.info(
+                    'parent_job_retrieved_by_document',
+                    document_id=document_id,
+                    parent_job_id=job_id,
+                )
+                return job_id
+        except Exception as e:
+            logger.exception(
+                'failed_to_get_parent_job_by_document',
+                document_id=document_id,
+                error=str(e),
+            )
+        return None
+
+    async def _get_parent_job_by_sharepoint_site_id(
+        self, sharepoint_site_id: str
+    ) -> Optional[str]:
+        """
+        Retrieve parent job ID from Core API using SharePoint site ID.
+
+        Args:
+            sharepoint_site_id: SharePoint site ID
+
+        Returns:
+            Parent job ID if found, None otherwise
+        """
+        try:
+            response = await self.core_api_client.get(
+                endpoint=f'/api/v1/jobs/parent/sharepoint/{sharepoint_site_id}'
+            )
+            if response.get('success') and response.get('data'):
+                job_id = response['data'].get('id')
+                logger.info(
+                    'parent_job_retrieved_by_sharepoint_site',
+                    sharepoint_site_id=sharepoint_site_id,
+                    parent_job_id=job_id,
+                )
+                return job_id
+        except Exception as e:
+            logger.exception(
+                'failed_to_get_parent_job_by_sharepoint_site',
+                sharepoint_site_id=sharepoint_site_id,
+                error=str(e),
+            )
+        return None
+
+    async def _create_child_job_for_processing(
+        self,
+        parent_job_id: str,
+        document_id: str,
+        filename: str,
+        organization_id: str,
+    ) -> dict:
+        """
+        Create a child job in Core API for document processing.
+
+        Args:
+            parent_job_id: Parent ServiceJob ID
+            document_id: Document ID
+            filename: Document filename
+            organization_id: Organization ID
+
+        Returns:
+            Response from Core API
+        """
+        payload = {
+            'taskName': f'Process: {filename}',
+            'description': 'Processing document with OCR extraction',
+            'triggeredBy': 'system',
+            'organizationId': organization_id,
+            'parentId': parent_job_id,
+            'documentId': document_id,
+        }
+
+        logger.info(
+            'creating_child_job_for_processing',
+            filename=filename,
+            parent_job_id=parent_job_id,
+            document_id=document_id,
+        )
+
+        return await self.core_api_client.post(
+            endpoint='/api/v1/jobs',
+            data=payload,
+        )
+
+    async def _create_child_job_for_embedding(
+        self,
+        parent_job_id: str,
+        document_id: str,
+        filename: str,
+        organization_id: str,
+    ) -> dict:
+        """
+        Create a child job in Core API for document embedding.
+
+        Args:
+            parent_job_id: Parent ServiceJob ID
+            document_id: Document ID
+            filename: Document filename
+            organization_id: Organization ID
+
+        Returns:
+            Response from Core API
+        """
+        payload = {
+            'taskName': f'Embed: {filename}',
+            'description': 'Creating embeddings and storing in vector database',
+            'triggeredBy': 'system',
+            'organizationId': organization_id,
+            'parentId': parent_job_id,
+            'documentId': document_id,
+        }
+
+        logger.info(
+            'creating_child_job_for_embedding',
+            filename=filename,
+            parent_job_id=parent_job_id,
+            document_id=document_id,
+        )
+
+        return await self.core_api_client.post(
+            endpoint='/api/v1/jobs',
+            data=payload,
+        )
