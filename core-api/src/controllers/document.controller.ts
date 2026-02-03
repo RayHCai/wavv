@@ -53,7 +53,7 @@ export class DocumentController {
         try {
             const sharepointSite =
                 await prisma.selectedSharePointSite.findUnique({
-                    where: { siteId: sharepointSiteId },
+                    where: { id: sharepointSiteId },
                     select: { organizationId: true, id: true },
                 });
 
