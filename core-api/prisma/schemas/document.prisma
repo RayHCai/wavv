@@ -15,9 +15,6 @@ model Document {
     s3Bucket String?
     s3Region String?
 
-    // Upload status and tracking
-    status DocumentStatus @default(PENDING)
-
     // Document can belong to an organization OR a user
     organizationId String?
     organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -29,9 +26,6 @@ model Document {
     sharepointSiteId String?
     sharepointSite   SelectedSharePointSite? @relation(fields: [sharepointSiteId], references: [id])
 
-    // Document information
-    // TODO: Consider ENUM
-    documentType DocumentType?
     // TODO: Consider how to link to OCR + vector DB
     // TODO: Consider versioning of documents
     // TODO: Consider where to higher-level metadata (tax year, etc)
@@ -51,6 +45,9 @@ model Document {
     // Chat relations
     linkedToChats Chat[] @relation("ChatLinkedDocuments")
 
+    // ServiceJob relations
+    serviceJobs ServiceJob[]
+
     // Timestamps
     createdAt DateTime  @default(now())
     updatedAt DateTime  @updatedAt
@@ -59,50 +56,26 @@ model Document {
     @@index([deletedAt])
     @@index([uploadedBy])
     @@index([organizationId])
-    @@index([status])
     @@index([createdAt])
     @@index([sharepointSiteId])
     @@map("documents")
 }
 
-enum DocumentStatus {
-    PENDING
-    PROCESSING
-    COMPLETED
-    FAILED
-    ARCHIVED
-}
-
-enum DocumentType {
-    TAX_RETURN
-    WORKPAPER
-    SUPPORTING_DOC
-    OTHER
-}
-
 model SelectedSharePointSite {
-    id             String               @id @default(cuid())
+    id             String @id @default(cuid())
     organizationId String
-    siteId         String               @unique
+    siteId         String @unique
     siteName       String
     webUrl         String
-    status         SharePointSiteStatus @default(PENDING)
 
     organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
     documents    Document[]
+    serviceJobs  ServiceJob[]
 
     createdAt DateTime @default(now())
     updatedAt DateTime @updatedAt
 
     @@unique([organizationId, siteId])
     @@index([organizationId])
-    @@index([status])
     @@map("selected_sharepoint_sites")
-}
-
-enum SharePointSiteStatus {
-    PENDING
-    PROCESSING
-    COMPLETED
-    FAILED
 }

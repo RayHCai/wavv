@@ -150,6 +150,8 @@ export function requireServiceAuth(
             return;
         }
 
+        // TODO: Does this actually verify
+
         if (!req.isServiceAuth) {
             next(
                 new UnauthorizedError(

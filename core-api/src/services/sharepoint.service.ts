@@ -4,6 +4,7 @@ import { createClerkClient } from '@clerk/backend';
 
 import { logger } from '@/utils/logger';
 import { SQSService } from './sqs.service';
+import { ServiceJobService } from './service-job.service';
 
 export interface SharePointTokenResponse {
     accessToken: string;
@@ -259,92 +260,6 @@ export class SharePointService {
     }
 
     /**
-     * Update the status of a specific SharePoint site
-     */
-    static async updateSharePointSiteStatus(
-        siteId: string,
-        organizationId: string,
-        status: 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED',
-    ) {
-        try {
-            const updatedSite = await prisma.selectedSharePointSite.updateMany({
-                where: {
-                    siteId,
-                    organizationId,
-                },
-                data: {
-                    status,
-                },
-            });
-
-            if (updatedSite.count === 0) {
-                throw new Error(
-                    'SharePoint site not found for this organization',
-                );
-            }
-
-            logger.info('Updated SharePoint site status', {
-                siteId,
-                organizationId,
-                status,
-            });
-
-            return updatedSite;
-        }
-        catch (error) {
-            logger.error('Error updating SharePoint site status', {
-                error,
-                siteId,
-                organizationId,
-                status,
-            });
-            throw error;
-        }
-    }
-
-    /**
-     * Update the status of multiple SharePoint sites
-     */
-    static async updateMultipleSharePointSiteStatus(
-        siteIds: string[],
-        organizationId: string,
-        status: 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED',
-    ) {
-        try {
-            const updatedSites = await prisma.selectedSharePointSite.updateMany(
-                {
-                    where: {
-                        siteId: {
-                            in: siteIds,
-                        },
-                        organizationId,
-                    },
-                    data: {
-                        status,
-                    },
-                },
-            );
-
-            logger.info('Updated multiple SharePoint sites status', {
-                organizationId,
-                status,
-                sitesCount: updatedSites.count,
-            });
-
-            return updatedSites;
-        }
-        catch (error) {
-            logger.error('Error updating multiple SharePoint sites status', {
-                error,
-                organizationId,
-                status,
-                siteIdsCount: siteIds.length,
-            });
-            throw error;
-        }
-    }
-
-    /**
      * Ingest SharePoint data for an organization
      */
     static async ingestOrganizationSharePoint(organizationId: string) {
@@ -365,47 +280,89 @@ export class SharePointService {
                 return;
             }
 
-            // Prepare batch messages for all sites
-            const messages = sharepointSites.map(
-                (site: { siteId: string; id: string }) => ({
-                    messageType: 'ingest-begin',
-                    data: {
-                        siteId: site.siteId, // Microsoft SharePoint site ID (for Graph API)
-                        selectedSharePointSiteId: site.id, // Database UUID (for S3 path)
-                        organizationId: organizationId,
+            // Create service jobs FIRST, then prepare messages with parent job IDs
+            const messagesWithJobs = await Promise.all(
+                sharepointSites.map(
+                    async (site: {
+                        siteId: string;
+                        id: string;
+                        siteName: string;
+                        webUrl: string;
+                    }) => {
+                        try {
+                            // Create parent service job for this SharePoint site
+                            const serviceJob =
+                                await ServiceJobService.createServiceJob({
+                                    taskName: `SharePoint Site Ingestion: ${site.siteName}`,
+                                    description: `Ingesting documents from SharePoint site: ${site.siteName} (${site.webUrl})`,
+                                    triggeredBy: 'system',
+                                    organizationId,
+                                    sharepointSiteId: site.id, // Database UUID for the selectedSharePointSite
+                                });
+
+                            logger.info(
+                                'Created parent service job for SharePoint site',
+                                {
+                                    serviceJobId: serviceJob.id,
+                                    siteId: site.siteId,
+                                    siteName: site.siteName,
+                                    organizationId,
+                                },
+                            );
+
+                            // Return message with parent job ID
+                            return {
+                                messageType: 'ingest-begin' as const,
+                                data: {
+                                    siteId: site.siteId, // Microsoft SharePoint site ID (for Graph API)
+                                    selectedSharePointSiteId: site.id, // Database UUID (for S3 path)
+                                    organizationId: organizationId,
+                                    parentJobId: serviceJob.id as
+                                        | string
+                                        | undefined, // Parent job ID for tracking
+                                },
+                            };
+                        }
+                        catch (error) {
+                            logger.error(
+                                'Failed to create service job for site',
+                                {
+                                    siteId: site.siteId,
+                                    siteName: site.siteName,
+                                    error,
+                                },
+                            );
+                            // Return message without parent job ID (backwards compatible)
+                            return {
+                                messageType: 'ingest-begin' as const,
+                                data: {
+                                    siteId: site.siteId,
+                                    selectedSharePointSiteId: site.id,
+                                    organizationId: organizationId,
+                                    parentJobId: undefined as
+                                        | string
+                                        | undefined,
+                                },
+                            };
+                        }
                     },
-                }),
+                ),
             );
 
             // Send batch messages to SQS
-            const result = await SQSService.publishBatchMessages(messages);
+            const result =
+                await SQSService.publishBatchMessages(messagesWithJobs);
+            const successfulSiteIds = result.successful.map(
+                (s) => s.message.data.siteId,
+            );
 
-            // Update status to PROCESSING only for successfully sent messages
+            // Log successful messages
             if (result.successful.length > 0) {
-                const successfulSiteIds = result.successful.map(
-                    (s) => s.message.data.siteId,
-                );
-
-                await prisma.selectedSharePointSite.updateMany({
-                    where: {
-                        organizationId,
-                        siteId: {
-                            in: successfulSiteIds,
-                        },
-                    },
-                    data: {
-                        status: 'PROCESSING',
-                    },
+                logger.info('Successfully sent messages to SQS', {
+                    organizationId,
+                    successfulCount: result.successful.length,
+                    siteIds: successfulSiteIds,
                 });
-
-                logger.info(
-                    'Successfully sent messages and updated site status',
-                    {
-                        organizationId,
-                        successfulCount: result.successful.length,
-                        siteIds: successfulSiteIds,
-                    },
-                );
             }
 
             // Log failed messages
@@ -423,19 +380,6 @@ export class SharePointService {
                         error: f.error,
                         code: f.code,
                     })),
-                });
-
-                // Optionally update failed sites to FAILED status
-                await prisma.selectedSharePointSite.updateMany({
-                    where: {
-                        organizationId,
-                        siteId: {
-                            in: failedSiteIds,
-                        },
-                    },
-                    data: {
-                        status: 'FAILED',
-                    },
                 });
             }
 

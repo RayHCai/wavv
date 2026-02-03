@@ -1,0 +1,512 @@
+import { ServiceJobStatus } from '@prisma/client';
+import { prisma } from '../lib/prisma';
+import { logger } from '../utils/logger';
+
+export interface CreateServiceJobParams {
+    taskName: string;
+    description: string;
+    triggeredBy: string; // User ID or system identifier
+    organizationId: string;
+    parentTaskId?: string;
+    documentId?: string;
+    sharepointSiteId?: string; // Optional - for parent tasks
+}
+
+export interface UpdateServiceJobParams {
+    resolved?: boolean;
+    status?: ServiceJobStatus;
+}
+
+export class ServiceJobService {
+    /**
+     * Create a new service job (parent or child)
+     */
+    static async createServiceJob(params: CreateServiceJobParams) {
+        try {
+            const serviceJob = await prisma.serviceJob.create({
+                data: {
+                    taskName: params.taskName,
+                    description: params.description,
+                    triggeredBy: params.triggeredBy,
+                    organizationId: params.organizationId,
+                    ...(params.parentTaskId && {
+                        parentTaskId: params.parentTaskId,
+                    }),
+                    ...(params.documentId && {
+                        documentId: params.documentId,
+                    }),
+                    ...(params.sharepointSiteId && {
+                        sharepointSiteId: params.sharepointSiteId,
+                    }),
+                },
+                include: {
+                    organization: {
+                        select: {
+                            id: true,
+                            name: true,
+                        },
+                    },
+                    document: {
+                        select: {
+                            id: true,
+                            filename: true,
+                        },
+                    },
+                    parentTask: {
+                        select: {
+                            id: true,
+                            taskName: true,
+                        },
+                    },
+                },
+            });
+
+            logger.info('Created service job', {
+                serviceJobId: serviceJob.id,
+                taskName: serviceJob.taskName,
+                organizationId: params.organizationId,
+                parentTaskId: params.parentTaskId,
+            });
+
+            return serviceJob;
+        }
+        catch (error) {
+            logger.error('Error creating service job', {
+                error,
+                params,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Get a service job by ID
+     */
+    static async getServiceJobById(serviceJobId: string) {
+        try {
+            const serviceJob = await prisma.serviceJob.findUnique({
+                where: { id: serviceJobId },
+                include: {
+                    organization: {
+                        select: {
+                            id: true,
+                            name: true,
+                        },
+                    },
+                    document: {
+                        select: {
+                            id: true,
+                            filename: true,
+                        },
+                    },
+                    parentTask: {
+                        select: {
+                            id: true,
+                            taskName: true,
+                        },
+                    },
+                    sharepointSite: {
+                        select: {
+                            id: true,
+                            siteName: true,
+                            webUrl: true,
+                        },
+                    },
+                    childTasks: {
+                        select: {
+                            id: true,
+                            taskName: true,
+                            status: true,
+                            resolved: true,
+                        },
+                    },
+                },
+            });
+
+            return serviceJob;
+        }
+        catch (error) {
+            logger.error('Error fetching service job', { error, serviceJobId });
+            throw error;
+        }
+    }
+
+    /**
+     * Get all jobs for an organization (nested with parents first and then a sub-list of children)
+     */
+    static async getJobsByOrganization(organizationId: string) {
+        try {
+            // Get all parent jobs (jobs without a parent)
+            const parentJobs = await prisma.serviceJob.findMany({
+                where: {
+                    organizationId,
+                    parentTaskId: null,
+                },
+                include: {
+                    organization: {
+                        select: {
+                            id: true,
+                            name: true,
+                        },
+                    },
+                    childTasks: {
+                        include: {
+                            document: {
+                                select: {
+                                    id: true,
+                                    filename: true,
+                                },
+                            },
+                        },
+                        orderBy: {
+                            createdAt: 'desc',
+                        },
+                    },
+                },
+                orderBy: {
+                    createdAt: 'desc',
+                },
+            });
+
+            // Compute derived status for parent jobs based on children
+            const jobsWithComputedStatus = parentJobs.map((job) => {
+                const computedStatus = this.computeParentStatus(job.childTasks);
+                return {
+                    ...job,
+                    computedStatus,
+                };
+            });
+
+            logger.info('Fetched jobs by organization', {
+                organizationId,
+                parentJobsCount: parentJobs.length,
+            });
+
+            return jobsWithComputedStatus;
+        }
+        catch (error) {
+            logger.error('Error fetching jobs by organization', {
+                error,
+                organizationId,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Update a service job
+     */
+    static async updateServiceJob(
+        serviceJobId: string,
+        params: UpdateServiceJobParams,
+    ) {
+        try {
+            const serviceJob = await prisma.serviceJob.update({
+                where: { id: serviceJobId },
+                data: {
+                    ...(params.resolved !== undefined && {
+                        resolved: params.resolved,
+                    }),
+                    ...(params.status && {
+                        status: params.status,
+                    }),
+                },
+                include: {
+                    organization: {
+                        select: {
+                            id: true,
+                            name: true,
+                        },
+                    },
+                    document: {
+                        select: {
+                            id: true,
+                            filename: true,
+                        },
+                    },
+                    parentTask: {
+                        select: {
+                            id: true,
+                            taskName: true,
+                        },
+                    },
+                    sharepointSite: {
+                        select: {
+                            id: true,
+                            siteName: true,
+                            webUrl: true,
+                        },
+                    },
+                },
+            });
+
+            logger.info('Updated service job', {
+                serviceJobId,
+                params,
+            });
+
+            return serviceJob;
+        }
+        catch (error) {
+            logger.error('Error updating service job', {
+                error,
+                serviceJobId,
+                params,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Compute parent status from children statuses
+     * - completed: All children completed
+     * - failed: Any child failed
+     * - in_progress: Any child in progress
+     * - pending: All children pending
+     */
+    private static computeParentStatus(
+        children: Array<{ status: ServiceJobStatus }>,
+    ): ServiceJobStatus {
+        if (children.length === 0) {
+            return ServiceJobStatus.PENDING;
+        }
+
+        const hasFailedChild = children.some(
+            (child) => child.status === ServiceJobStatus.FAILED,
+        );
+        if (hasFailedChild) {
+            return ServiceJobStatus.FAILED;
+        }
+
+        const hasInProgressChild = children.some(
+            (child) => child.status === ServiceJobStatus.IN_PROGRESS,
+        );
+        if (hasInProgressChild) {
+            return ServiceJobStatus.IN_PROGRESS;
+        }
+
+        const allCompleted = children.every(
+            (child) => child.status === ServiceJobStatus.COMPLETED,
+        );
+        if (allCompleted) {
+            return ServiceJobStatus.COMPLETED;
+        }
+
+        return ServiceJobStatus.PENDING;
+    }
+
+    /**
+     * Get the most recent service job for a document
+     */
+    static async getMostRecentJobForDocument(documentId: string) {
+        try {
+            const serviceJob = await prisma.serviceJob.findFirst({
+                where: { documentId },
+                orderBy: {
+                    createdAt: 'desc',
+                },
+                select: {
+                    id: true,
+                    status: true,
+                    createdAt: true,
+                },
+            });
+
+            return serviceJob;
+        }
+        catch (error) {
+            logger.error('Error fetching most recent job for document', {
+                error,
+                documentId,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Get parent job by SharePoint site ID
+     * Returns the most recent parent job for a given SharePoint site
+     */
+    static async getParentJobBySharePointSiteId(sharepointSiteId: string) {
+        try {
+            const parentJob = await prisma.serviceJob.findFirst({
+                where: {
+                    sharepointSiteId,
+                    parentTaskId: null,
+                },
+                include: {
+                    organization: {
+                        select: {
+                            id: true,
+                            name: true,
+                        },
+                    },
+                    sharepointSite: {
+                        select: {
+                            id: true,
+                            siteName: true,
+                            webUrl: true,
+                        },
+                    },
+                    childTasks: {
+                        select: {
+                            id: true,
+                            taskName: true,
+                            status: true,
+                            resolved: true,
+                        },
+                        orderBy: {
+                            createdAt: 'desc',
+                        },
+                    },
+                },
+                orderBy: {
+                    createdAt: 'desc',
+                },
+            });
+
+            if (parentJob) {
+                logger.info('Found parent job by SharePoint site ID', {
+                    sharepointSiteId,
+                    serviceJobId: parentJob.id,
+                });
+            }
+
+            return parentJob;
+        }
+        catch (error) {
+            logger.error('Error fetching parent job by SharePoint site ID', {
+                error,
+                sharepointSiteId,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Get parent job by document ID
+     * Finds the parent job associated with a document through the SharePoint site relationship
+     */
+    static async getParentJobByDocumentId(documentId: string) {
+        try {
+            // First, get the document with its SharePoint site
+            const document = await prisma.document.findUnique({
+                where: { id: documentId },
+                select: {
+                    id: true,
+                    sharepointSiteId: true,
+                },
+            });
+
+            if (!document || !document.sharepointSiteId) {
+                logger.info(
+                    'No document found or document has no SharePoint site',
+                    { documentId },
+                );
+                return null;
+            }
+
+            // Then find the parent job for that SharePoint site
+            const parentJob = await this.getParentJobBySharePointSiteId(
+                document.sharepointSiteId,
+            );
+
+            if (parentJob) {
+                logger.info('Found parent job by document ID', {
+                    documentId,
+                    serviceJobId: parentJob.id,
+                });
+            }
+
+            return parentJob;
+        }
+        catch (error) {
+            logger.error('Error fetching parent job by document ID', {
+                error,
+                documentId,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Update job status by ID
+     * Simpler method specifically for status updates
+     */
+    static async updateJobStatus(
+        serviceJobId: string,
+        status: ServiceJobStatus,
+    ) {
+        try {
+            const serviceJob = await prisma.serviceJob.update({
+                where: { id: serviceJobId },
+                data: { status },
+                include: {
+                    organization: {
+                        select: {
+                            id: true,
+                            name: true,
+                        },
+                    },
+                    document: {
+                        select: {
+                            id: true,
+                            filename: true,
+                        },
+                    },
+                },
+            });
+
+            logger.info('Updated service job status', {
+                serviceJobId,
+                status,
+            });
+
+            return serviceJob;
+        }
+        catch (error) {
+            logger.error('Error updating service job status', {
+                error,
+                serviceJobId,
+                status,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Bulk update job statuses
+     * Efficiently updates multiple jobs to the same status
+     */
+    static async bulkUpdateJobStatuses(
+        jobIds: string[],
+        status: ServiceJobStatus,
+    ) {
+        try {
+            const result = await prisma.serviceJob.updateMany({
+                where: {
+                    id: {
+                        in: jobIds,
+                    },
+                },
+                data: { status },
+            });
+
+            logger.info('Bulk updated service job statuses', {
+                jobIds,
+                status,
+                updatedCount: result.count,
+            });
+
+            return result;
+        }
+        catch (error) {
+            logger.error('Error bulk updating service job statuses', {
+                error,
+                jobIds,
+                status,
+            });
+            throw error;
+        }
+    }
+}

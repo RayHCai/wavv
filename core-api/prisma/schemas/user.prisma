@@ -12,6 +12,7 @@ model Organization {
     sharepointSites SelectedSharePointSite[]
     documents       Document[]
     roleAssignments RoleAssignment[]
+    serviceJobs     ServiceJob[]
 
     @@map("organizations")
 }

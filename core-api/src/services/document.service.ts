@@ -1,6 +1,6 @@
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/utils/logger';
-import { DocumentStatus, DocumentType } from '@prisma/client';
+import { ServiceJobService } from './service-job.service';
 
 export interface CreateDocumentParams {
     filename: string;
@@ -14,8 +14,6 @@ export interface CreateDocumentParams {
     uploadedBy?: string;
     organizationId?: string;
     sharepointSiteId?: string;
-    status?: DocumentStatus;
-    documentType?: DocumentType;
     metadata?: Record<string, any>;
 }
 
@@ -162,8 +160,6 @@ export class DocumentService {
                     uploadedBy: params.uploadedBy,
                     organizationId: params.organizationId,
                     sharepointSiteId: params.sharepointSiteId,
-                    status: params.status,
-                    documentType: params.documentType,
                     metadata: params.metadata,
                 },
                 include: {
@@ -198,38 +194,6 @@ export class DocumentService {
                     // Don't log potentially sensitive metadata
                     metadata: params.metadata ? '[REDACTED]' : undefined,
                 },
-            });
-            throw error;
-        }
-    }
-
-    static async updateDocumentStatus(key: string, status: DocumentStatus) {
-        try {
-            const document = await prisma.document.update({
-                where: {
-                    s3Key: key,
-                },
-                data: {
-                    status,
-                    updatedAt: new Date(),
-                },
-            });
-
-            logger.info(
-                `Document status updated successfully: ${key} to ${status}`,
-                {
-                    documentId: document.id,
-                    status,
-                },
-            );
-
-            return document;
-        }
-        catch (error) {
-            logger.error('Error updating document status', {
-                error,
-                key,
-                status,
             });
             throw error;
         }
@@ -303,6 +267,46 @@ export class DocumentService {
         }
     }
 
+    /**
+     * Get documents with computed status from ServiceJobs
+     */
+    static async findDocumentsByOrganizationIdWithStatus(
+        organizationId: string,
+    ) {
+        try {
+            const documents =
+                await this.findDocumentsByOrganizationId(organizationId);
+
+            // Get computed status for each document from ServiceJobs
+            const documentsWithStatus = await Promise.all(
+                documents.map(async (doc) => {
+                    const mostRecentJob =
+                        await ServiceJobService.getMostRecentJobForDocument(
+                            doc.id,
+                        );
+
+                    return {
+                        ...doc,
+                        status: mostRecentJob?.status || 'PENDING',
+                    };
+                }),
+            );
+
+            return documentsWithStatus;
+        }
+        catch (error) {
+            logger.error(
+                'Error finding documents by organization ID with status',
+                {
+                    error,
+                    organizationId,
+                },
+            );
+
+            throw error;
+        }
+    }
+
     static async archiveDocumentByOcrS3Key(ocrS3Key: string) {
         try {
             // First find the document by ocrS3Key
@@ -319,13 +323,13 @@ export class DocumentService {
                 );
             }
 
-            // Update the document status to ARCHIVED
+            // Soft delete the document
             const document = await prisma.document.update({
                 where: {
                     id: existingDocument.id,
                 },
                 data: {
-                    status: DocumentStatus.ARCHIVED,
+                    deletedAt: new Date(),
                     updatedAt: new Date(),
                 },
                 include: {

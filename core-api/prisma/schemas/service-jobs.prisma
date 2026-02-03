@@ -1,0 +1,46 @@
+model ServiceJob {
+    id String @id @default(cuid())
+
+    // Job metadata
+    taskName    String
+    description String
+    resolved    Boolean           @default(false)
+    status      ServiceJobStatus  @default(PENDING)
+    triggeredBy String // User ID or system identifier
+
+    // Hierarchy
+    parentTaskId String?
+    parentTask   ServiceJob?  @relation("JobHierarchy", fields: [parentTaskId], references: [id], onDelete: Cascade)
+    childTasks   ServiceJob[] @relation("JobHierarchy")
+
+    // Organization relation (required)
+    organizationId String
+    organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+    // Document relation (nullable - for child jobs)
+    documentId String?
+    document   Document? @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+    // SharePoint Site relation (optional - for parent jobs)
+    sharepointSiteId String?
+    sharepointSite   SelectedSharePointSite? @relation(fields: [sharepointSiteId], references: [id], onDelete: SetNull)
+
+    // Timestamps
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
+
+    @@index([organizationId])
+    @@index([parentTaskId])
+    @@index([documentId])
+    @@index([sharepointSiteId])
+    @@index([status])
+    @@index([createdAt])
+    @@map("service_jobs")
+}
+
+enum ServiceJobStatus {
+    PENDING
+    IN_PROGRESS
+    COMPLETED
+    FAILED
+}

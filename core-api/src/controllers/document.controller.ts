@@ -1,11 +1,10 @@
 import { Response } from 'express';
 import crypto from 'crypto';
 
-import { DocumentStatus } from '@prisma/client';
-
 import { s3Service } from '@/services/s3.service';
 import { DocumentService } from '@/services/document.service';
 import { SQSService } from '@/services/sqs.service';
+import { ServiceJobService } from '@/services/service-job.service';
 import { prisma } from '@/lib/prisma';
 
 import { ResponseUtil } from '@/utils/response';
@@ -31,7 +30,6 @@ export class DocumentController {
             s3Bucket,
             s3Region,
             sharepointSiteId,
-            success,
             metadata,
         } = req.body;
 
@@ -83,9 +81,6 @@ export class DocumentController {
                 organizationId,
                 uploadedBy: undefined, // SharePoint documents have no specific uploader
                 sharepointSiteId: sharepointSite.id,
-                status: success
-                    ? DocumentStatus.PROCESSING
-                    : DocumentStatus.FAILED,
                 metadata,
             });
 
@@ -187,7 +182,6 @@ export class DocumentController {
                         s3Region: config.aws.region,
                         uploadedBy: userId,
                         organizationId,
-                        status: DocumentStatus.PROCESSING,
                     });
 
                     return {
@@ -229,20 +223,22 @@ export class DocumentController {
             return;
         }
 
-        // Check if document is already completed or archived - skip processing
-        if (
-            document.status === DocumentStatus.COMPLETED ||
-            document.status === DocumentStatus.ARCHIVED
-        ) {
+        // Get the most recent service job for this document
+        const mostRecentJob =
+            await ServiceJobService.getMostRecentJobForDocument(document.id);
+        const computedStatus = mostRecentJob?.status || 'PENDING';
+
+        // Check if document is already completed - skip processing
+        if (computedStatus === 'COMPLETED') {
             logger.info('Document already processed, skipping', {
                 key,
                 documentId: document.id,
-                status: document.status,
+                status: computedStatus,
             });
             ResponseUtil.success(res, {
                 signedS3Url: null,
                 documentId: document.id,
-                status: document.status,
+                status: computedStatus,
                 alreadyProcessed: true,
             });
             return;
@@ -253,14 +249,10 @@ export class DocumentController {
                 key,
             });
 
-            // Stop idempotency
-            if (document.status !== DocumentStatus.PROCESSING)
-                await DocumentService.updateDocumentStatus(key, 'PROCESSING');
-
             ResponseUtil.success(res, {
                 signedS3Url,
                 documentId: document.id,
-                status: document.status,
+                status: computedStatus,
                 alreadyProcessed: false,
             });
         }
@@ -295,27 +287,18 @@ export class DocumentController {
             return;
         }
 
-        if (document.status === DocumentStatus.PENDING) {
-            ResponseUtil.error(
-                res,
-                `Cannot set document to COMPLETED from status: ${document.status}`,
-                400,
-            );
+        const mostRecentJob =
+            await ServiceJobService.getMostRecentJobForDocument(document.id);
+        const computedStatus = mostRecentJob?.status || 'PENDING';
 
-            return;
-        }
-
-        // Check if document is already completed or archived - return existing OCR key
-        if (
-            document.status === DocumentStatus.COMPLETED ||
-            document.status === DocumentStatus.ARCHIVED
-        ) {
+        // Check if document is already completed - return existing OCR key
+        if (computedStatus === 'COMPLETED') {
             logger.info(
                 'Document already completed, returning existing OCR key',
                 {
                     key,
                     documentId: document.id,
-                    status: document.status,
+                    status: computedStatus,
                     ocrS3Key: document.ocrS3Key,
                 },
             );
@@ -345,8 +328,7 @@ export class DocumentController {
                 key: ocrDocumentKey,
             });
 
-            // Update status to COMPLETED
-            await DocumentService.updateDocumentStatus(key, 'COMPLETED');
+            // Update OCR S3 key
             await DocumentService.updateDocumentOcrS3Key(key, ocrDocumentKey);
 
             ResponseUtil.success(res, {
@@ -385,20 +367,23 @@ export class DocumentController {
                 return;
             }
 
-            // Check if document is already completed or archived - skip processing
-            if (
-                document.status === DocumentStatus.COMPLETED ||
-                document.status === DocumentStatus.ARCHIVED
-            ) {
+            const mostRecentJob =
+                await ServiceJobService.getMostRecentJobForDocument(
+                    document.id,
+                );
+            const computedStatus = mostRecentJob?.status || 'PENDING';
+
+            // Check if document is already completed - skip processing
+            if (computedStatus === 'COMPLETED') {
                 logger.info('Document already processed, skipping', {
                     s3Key,
                     documentId: document.id,
-                    status: document.status,
+                    status: computedStatus,
                 });
                 ResponseUtil.success(res, {
                     signedS3Url: null,
                     documentId: document.id,
-                    status: document.status,
+                    status: computedStatus,
                     alreadyProcessed: true,
                 });
                 return;
@@ -414,7 +399,7 @@ export class DocumentController {
                 signedS3Url: downloadUrl,
                 expiresIn: expiresIn || 3600,
                 documentId: document.id,
-                status: document.status,
+                status: computedStatus,
                 alreadyProcessed: false,
             });
         }
@@ -503,7 +488,7 @@ export class DocumentController {
             ResponseUtil.success(res, {
                 document: {
                     id: document.id,
-                    status: document.status,
+                    archived: true,
                 },
             });
         }
@@ -674,28 +659,116 @@ export class DocumentController {
                 return;
             }
 
-            // Publish SQS message for re-embedding
-            const messageId = await SQSService.publishMessage({
-                messageType: 'reembed-document',
-                data: {
+            // Create parent job for re-embed operation
+            let parentJob;
+            let childJob;
+            try {
+                parentJob = await ServiceJobService.createServiceJob({
+                    taskName: `Re-embed Document: ${document.filename}`,
+                    description: `Re-embedding document ${document.filename}`,
+                    triggeredBy: req.user?.id || 'system',
+                    organizationId: document.organizationId,
                     documentId: document.id,
-                    documentKey: document.ocrS3Key,
-                    documentUrl: signedUrl,
                     sharepointSiteId,
-                },
-                queueUrl: config.aws.sqs.reembedQueueUrl,
-            });
+                });
 
-            logger.info('Re-embed document request published to SQS', {
-                documentId: document.id,
-                messageId,
-                sharepointSiteId,
-            });
+                // Create child job for embedding task
+                childJob = await ServiceJobService.createServiceJob({
+                    taskName: `Embed Document: ${document.filename}`,
+                    description: `Embedding document ${document.filename}`,
+                    triggeredBy: req.user?.id || 'system',
+                    organizationId: document.organizationId,
+                    documentId: document.id,
+                    parentTaskId: parentJob.id,
+                });
+
+                logger.info('Created parent and child jobs for re-embed', {
+                    documentId: document.id,
+                    parentJobId: parentJob.id,
+                    childJobId: childJob.id,
+                });
+            }
+            catch (jobError) {
+                logger.error('Failed to create service jobs for re-embed', {
+                    error: jobError,
+                    documentId: document.id,
+                });
+                ResponseUtil.error(
+                    res,
+                    'Failed to create job tracking for re-embed operation',
+                    500,
+                );
+                return;
+            }
+
+            // Publish SQS message for re-embedding with job IDs
+            let messageId;
+            try {
+                messageId = await SQSService.publishMessage({
+                    messageType: 'reembed-document',
+                    data: {
+                        documentId: document.id,
+                        documentKey: document.ocrS3Key,
+                        documentUrl: signedUrl,
+                        sharepointSiteId,
+                        parentJobId: parentJob.id,
+                        childJobId: childJob.id,
+                        organizationId: document.organizationId,
+                        filename: document.filename,
+                    },
+                    queueUrl: config.aws.sqs.reembedQueueUrl,
+                });
+
+                logger.info('Re-embed document request published to SQS', {
+                    documentId: document.id,
+                    messageId,
+                    sharepointSiteId,
+                    parentJobId: parentJob.id,
+                    childJobId: childJob.id,
+                });
+            }
+            catch (sqsError) {
+                // Mark jobs as FAILED if SQS publish fails
+                logger.error('Failed to publish re-embed message to SQS', {
+                    error: sqsError,
+                    documentId: document.id,
+                });
+
+                try {
+                    await ServiceJobService.updateJobStatus(
+                        childJob.id,
+                        'FAILED',
+                    );
+                    await ServiceJobService.updateJobStatus(
+                        parentJob.id,
+                        'FAILED',
+                    );
+                }
+                catch (updateError) {
+                    logger.error(
+                        'Failed to update job status after SQS error',
+                        {
+                            error: updateError,
+                            childJobId: childJob.id,
+                            parentJobId: parentJob.id,
+                        },
+                    );
+                }
+
+                ResponseUtil.error(
+                    res,
+                    'Failed to submit re-embed request to queue',
+                    500,
+                );
+                return;
+            }
 
             ResponseUtil.success(res, {
                 message: 'Re-embed request submitted successfully',
                 documentId: document.id,
                 messageId,
+                parentJobId: parentJob.id,
+                childJobId: childJob.id,
             });
         }
         catch (error) {
@@ -769,32 +842,113 @@ export class DocumentController {
                 expiresIn: 3600,
             });
 
-            // Update document status to PROCESSING
-            await DocumentService.updateDocumentStatus(
-                document.s3Key,
-                'PROCESSING',
-            );
-
-            // Publish SQS message for re-processing
-            const messageId = await SQSService.publishMessage({
-                messageType: 'reprocess-document',
-                data: {
+            // Create parent job for re-process operation
+            let parentJob;
+            let childJob;
+            try {
+                parentJob = await ServiceJobService.createServiceJob({
+                    taskName: `Re-process Document: ${document.filename}`,
+                    description: `Re-processing document ${document.filename}`,
+                    triggeredBy: req.user?.id || 'system',
+                    organizationId: document.organizationId,
                     documentId: document.id,
-                    documentKey: document.s3Key,
-                    documentUrl: signedUrl,
-                },
-                queueUrl: config.aws.sqs.reprocessQueueUrl,
-            });
+                });
 
-            logger.info('Re-process document request published to SQS', {
-                documentId: document.id,
-                messageId,
-            });
+                // Create child job for processing task
+                childJob = await ServiceJobService.createServiceJob({
+                    taskName: `Process Document: ${document.filename}`,
+                    description: `Processing document ${document.filename} with Docling`,
+                    triggeredBy: req.user?.id || 'system',
+                    organizationId: document.organizationId,
+                    documentId: document.id,
+                    parentTaskId: parentJob.id,
+                });
+
+                logger.info('Created parent and child jobs for re-process', {
+                    documentId: document.id,
+                    parentJobId: parentJob.id,
+                    childJobId: childJob.id,
+                });
+            }
+            catch (jobError) {
+                logger.error('Failed to create service jobs for re-process', {
+                    error: jobError,
+                    documentId: document.id,
+                });
+                ResponseUtil.error(
+                    res,
+                    'Failed to create job tracking for re-process operation',
+                    500,
+                );
+                return;
+            }
+
+            // Publish SQS message for re-processing with job IDs
+            let messageId;
+            try {
+                messageId = await SQSService.publishMessage({
+                    messageType: 'reprocess-document',
+                    data: {
+                        documentId: document.id,
+                        documentKey: document.s3Key,
+                        documentUrl: signedUrl,
+                        parentJobId: parentJob.id,
+                        childJobId: childJob.id,
+                        organizationId: document.organizationId,
+                        filename: document.filename,
+                    },
+                    queueUrl: config.aws.sqs.reprocessQueueUrl,
+                });
+
+                logger.info('Re-process document request published to SQS', {
+                    documentId: document.id,
+                    messageId,
+                    parentJobId: parentJob.id,
+                    childJobId: childJob.id,
+                });
+            }
+            catch (sqsError) {
+                // Mark jobs as FAILED if SQS publish fails
+                logger.error('Failed to publish re-process message to SQS', {
+                    error: sqsError,
+                    documentId: document.id,
+                });
+
+                try {
+                    await ServiceJobService.updateJobStatus(
+                        childJob.id,
+                        'FAILED',
+                    );
+                    await ServiceJobService.updateJobStatus(
+                        parentJob.id,
+                        'FAILED',
+                    );
+                }
+                catch (updateError) {
+                    logger.error(
+                        'Failed to update job status after SQS error',
+                        {
+                            error: updateError,
+                            childJobId: childJob.id,
+                            parentJobId: parentJob.id,
+                        },
+                    );
+                }
+
+                ResponseUtil.error(
+                    res,
+                    'Failed to submit re-process request to queue',
+                    500,
+                );
+                return;
+            }
 
             ResponseUtil.success(res, {
                 message: 'Re-process request submitted successfully',
                 documentId: document.id,
                 messageId,
+                parentJobId: parentJob.id,
+                childJobId: childJob.id,
             });
         }
         catch (error) {
