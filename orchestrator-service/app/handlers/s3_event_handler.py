@@ -475,6 +475,9 @@ class S3EventHandler:
             key=key,
         )
 
+        # Extract filename from S3 key
+        filename = key.split('/')[-1]
+
         # Retrieve parent job and create child job for embedding
         parent_job_id = None
         child_job_id = None
@@ -485,7 +488,6 @@ class S3EventHandler:
 
             if parent_job_id and document_id and organization_id:
                 try:
-                    filename = key.split('/')[-1]
                     child_job = await self._create_child_job_for_embedding(
                         parent_job_id=parent_job_id,
                         document_id=document_id,
@@ -518,6 +520,8 @@ class S3EventHandler:
                 'sharepoint_site_id': sharepoint_site_id,
                 'parent_job_id': parent_job_id,
                 'child_job_id': child_job_id,
+                'organization_id': organization_id,
+                'filename': filename,
             },
         )
 

@@ -673,16 +673,28 @@ class SharePointSyncService:
 
         try:
             for file_meta in files:
+                job_id = None
                 try:
-                    # Download and upload file
+                    # Download file from SharePoint
                     file_content, file_hash = await self._download_file_from_sharepoint(
                         session, file_meta, headers
                     )
 
-                    # Upload to S3
+                    # Define S3 key
                     s3_key = (
                         f'sharepoint/{selected_sharepoint_site_id}/{file_meta.path}'
                     )
+
+                    # Create document and job BEFORE uploading to S3
+                    job_id = await self._create_pending_upload_job(
+                        file_meta,
+                        s3_key,
+                        file_hash,
+                        selected_sharepoint_site_id,
+                        parent_job_id,
+                    )
+
+                    # Upload to S3
                     success = await self._upload_to_s3(file_content, s3_key)
 
                     if success:
@@ -694,14 +706,10 @@ class SharePointSyncService:
                             size=file_meta.size,
                             file_hash=file_hash,
                         )
-
-                        # Handle post-upload tasks (document creation and job tracking)
-                        await self._handle_post_upload_tasks(
-                            file_meta,
-                            s3_key,
-                            file_hash,
-                            selected_sharepoint_site_id,
-                            parent_job_id,
+                        await self._safe_update_job_status(job_id, 'COMPLETED')
+                    else:
+                        await self._safe_update_job_status(
+                            job_id, 'FAILED', 'S3 upload failed'
                         )
 
                 except Exception as e:
@@ -710,6 +718,7 @@ class SharePointSyncService:
                         file_name=file_meta.name,
                         error=str(e),
                     )
+                    await self._safe_update_job_status(job_id, 'FAILED', str(e))
                     # Continue with next file
 
             return uploaded_count
@@ -769,16 +778,16 @@ class SharePointSyncService:
         file_hash = calculate_file_hash(file_content)
         return file_content, file_hash
 
-    async def _handle_post_upload_tasks(
+    async def _create_pending_upload_job(
         self,
         file_meta: FileMetadata,
         s3_key: str,
         file_hash: str,
         selected_sharepoint_site_id: str,
         parent_job_id: Optional[str],
-    ) -> None:
+    ) -> Optional[str]:
         """
-        Handle post-upload tasks: document creation and job tracking.
+        Create document and pending upload job BEFORE uploading to S3.
 
         Args:
             file_meta: File metadata
@@ -786,7 +795,13 @@ class SharePointSyncService:
             file_hash: SHA256 hash of file
             selected_sharepoint_site_id: Database UUID for SharePoint site
             parent_job_id: Optional parent job ID
+
+        Returns:
+            Job ID if created, None otherwise
         """
+        if not parent_job_id:
+            return None
+
         try:
             # Create document in Core API
             document_response = await self._create_document_in_core_api(
@@ -806,64 +821,109 @@ class SharePointSyncService:
                 s3_key=s3_key,
             )
 
-            # Create child job if parent job exists
-            await self._create_upload_child_job_if_needed(
-                parent_job_id, document_response, file_meta.name
-            )
+            # Create child job with PENDING status
+            if document_response.get('success'):
+                document_data = document_response.get('data', {}).get('document', {})
+                document_id = document_data.get('id')
+                organization_id = document_data.get('organizationId')
+
+                if document_id and organization_id:
+                    job_response = await self._create_child_job_for_upload(
+                        parent_job_id=parent_job_id,
+                        filename=file_meta.name,
+                        document_id=document_id,
+                        organization_id=organization_id,
+                        status='PENDING',
+                    )
+
+                    if job_response.get('success'):
+                        job_id = job_response.get('data', {}).get('job', {}).get('id')
+                        logger.info(
+                            'pending_upload_job_created',
+                            job_id=job_id,
+                            document_id=document_id,
+                            file_name=file_meta.name,
+                        )
+                        return job_id
 
         except Exception as e:
             logger.exception(
-                'document_creation_in_core_api_failed',
+                'pending_job_creation_failed',
                 file_name=file_meta.name,
                 s3_key=s3_key,
                 error=str(e),
             )
-            # Don't fail the upload if Core API call fails - file is already in S3
+            # Don't fail the upload if job creation fails
+            return None
+        else:
+            return None
 
-    async def _create_upload_child_job_if_needed(
+    async def _safe_update_job_status(
         self,
-        parent_job_id: Optional[str],
-        document_response: dict,
-        filename: str,
+        job_id: Optional[str],
+        status: str,
+        error_message: Optional[str] = None,
     ) -> None:
         """
-        Create child job for upload if parent job ID is provided.
+        Safely update job status, handling errors gracefully.
 
         Args:
-            parent_job_id: Optional parent job ID
-            document_response: Response from document creation
-            filename: Original filename
+            job_id: Job ID to update (None is safely handled)
+            status: New status (COMPLETED, FAILED, etc.)
+            error_message: Optional error message for failed jobs
         """
-        if not (parent_job_id and document_response.get('success')):
+        if not job_id:
             return
 
         try:
-            document_data = document_response.get('data', {}).get('document', {})
-            document_id = document_data.get('id')
-            organization_id = document_data.get('organizationId')
-
-            if not (document_id and organization_id):
-                return
-
-            await self._create_child_job_for_upload(
-                parent_job_id=parent_job_id,
-                filename=filename,
-                document_id=document_id,
-                organization_id=organization_id,
+            await self._update_job_status(job_id, status, error_message)
+        except Exception as update_error:
+            logger.exception(
+                'job_status_update_failed',
+                job_id=job_id,
+                error=str(update_error),
             )
+
+    async def _update_job_status(
+        self,
+        job_id: str,
+        status: str,
+        error_message: Optional[str] = None,
+    ) -> None:
+        """
+        Update job status in Core API.
+
+        Args:
+            job_id: Job ID to update
+            status: New status (COMPLETED, FAILED, etc.)
+            error_message: Optional error message for failed jobs
+        """
+        try:
+            payload = {'status': status}
+            if error_message:
+                payload['errorMessage'] = error_message
+
+            response = await self.core_api_client.patch(
+                endpoint=f'/api/v1/jobs/{job_id}/status',
+                data=payload,
+            )
+
             logger.info(
-                'child_job_created_for_upload',
-                document_id=document_id,
-                parent_job_id=parent_job_id,
+                'job_status_updated',
+                job_id=job_id,
+                status=status,
+                success=response.get('success'),
             )
+
         except Exception as e:
             logger.exception(
-                'child_job_creation_failed',
-                file_name=filename,
-                parent_job_id=parent_job_id,
+                'job_status_update_failed',
+                job_id=job_id,
+                status=status,
                 error=str(e),
             )
-            # Don't fail upload if child job creation fails
+            # Don't fail the upload if status update fails
+            raise
 
     async def _upload_to_s3(self, file_content: bytes, s3_key: str) -> bool:
         """
@@ -964,6 +1024,7 @@ class SharePointSyncService:
         filename: str,
         document_id: str,
         organization_id: str,
+        status: str = 'PENDING',
     ) -> dict:
         """
         Create a child job in Core API for file upload.
@@ -973,6 +1034,7 @@ class SharePointSyncService:
             filename: Original filename
             document_id: Document ID from Core API
             organization_id: Organization ID
+            status: Job status (default: PENDING)
 
         Returns:
             Response from Core API
@@ -982,12 +1044,12 @@ class SharePointSyncService:
         """
         payload = {
             'taskName': f'Upload: {filename}',
-            'description': 'Uploaded document to temporary S3 storage',
+            'description': 'Uploading document to temporary S3 storage',
             'triggeredBy': 'system',
             'organizationId': organization_id,
             'parentId': parent_job_id,
             'documentId': document_id,
-            'status': 'COMPLETED',  # Upload already completed
+            'status': status,
         }
 
         logger.info(
@@ -995,6 +1057,7 @@ class SharePointSyncService:
             filename=filename,
             parent_job_id=parent_job_id,
             document_id=document_id,
+            status=status,
         )
 
         return await self.core_api_client.post(
