@@ -837,7 +837,7 @@ class SharePointSyncService:
                     )
 
                     if job_response.get('success'):
-                        job_id = job_response.get('data', {}).get('job', {}).get('id')
+                        job_id = job_response.get('data', {}).get('id')
                         logger.info(
                             'pending_upload_job_created',
                             job_id=job_id,

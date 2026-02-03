@@ -40,6 +40,10 @@ class S3EventHandler:
         # Same SharePoint site = same parent job, so we can cache these
         self._parent_job_cache: TTLCache = TTLCache(maxsize=100, ttl=300)
 
+        # Cache for active job checks (TTL: 30 seconds, max 500 entries)
+        # Prevents duplicate processing within a short window
+        self._active_job_cache: TTLCache = TTLCache(maxsize=500, ttl=30)
+
         # Semaphore to limit concurrent Core API requests (max 10 concurrent)
         # Prevents overwhelming Core API with burst requests
         self._core_api_semaphore = asyncio.Semaphore(10)
@@ -208,6 +212,24 @@ class S3EventHandler:
         s3_url = response_data.get('signedS3Url')
         document_id = response_data.get('documentId')
         organization_id = response_data.get('organizationId')
+
+        # Check for existing active jobs to prevent duplicate processing
+        if document_id and await self._check_for_active_job(document_id):
+            logger.info(
+                'skipping_duplicate_processing',
+                document_id=document_id,
+                key=key,
+                source=file_source['type'],
+            )
+            return {
+                'processed': False,
+                'bucket': bucket,
+                'key': key,
+                'size': size,
+                'source': file_source['type'],
+                'message': 'Active job already exists for this document, skipping',
+                'skipped_duplicate': True,
+            }
 
         # Create child job if possible
         child_job_id = await self._create_processing_child_job(
@@ -426,6 +448,71 @@ class S3EventHandler:
             'message': 'Object created event processed successfully',
         }
 
+    async def _check_for_active_job(self, document_id: str) -> bool:
+        """
+        Check if there's an active (PENDING or IN_PROGRESS) job for this document.
+        Uses caching and request throttling to prevent overwhelming Core API.
+
+        Args:
+            document_id: Document ID to check
+
+        Returns:
+            True if an active job exists, False otherwise
+        """
+        # Check cache first
+        cache_key = f'active_job:{document_id}'
+        if cache_key in self._active_job_cache:
+            cached_result = self._active_job_cache[cache_key]
+            logger.debug(
+                'active_job_check_from_cache',
+                document_id=document_id,
+                has_active_job=cached_result,
+            )
+            return cached_result
+
+        # Use semaphore to limit concurrent requests to Core API
+        async with self._core_api_semaphore:
+            try:
+                response = await self.core_api_client.get(
+                    endpoint=f'/api/v1/jobs/by-document/{document_id}/has-active'
+                )
+            except Exception as e:
+                logger.exception(
+                    'failed_to_check_active_jobs',
+                    document_id=document_id,
+                    error=str(e),
+                )
+                # On error, return True to skip processing (safer - prevents duplicates)
+                # Cache the error result with a shorter TTL by not caching it
+                return True
+
+            if response.get('success') and response.get('data'):
+                has_active_job = response['data'].get('hasActiveJob', False)
+
+                # Cache the result for future requests
+                self._active_job_cache[cache_key] = has_active_job
+
+                if has_active_job:
+                    logger.info(
+                        'active_job_exists_skipping',
+                        document_id=document_id,
+                    )
+                else:
+                    logger.debug(
+                        'no_active_job_found',
+                        document_id=document_id,
+                    )
+
+                return has_active_job
+
+            # If response is not successful, default to False
+            logger.warning(
+                'active_job_check_unsuccessful',
+                document_id=document_id,
+                response=response,
+            )
+            return False
+
     def _get_parent_folder_name(self, key: str) -> str:
         """
         Extract the direct parent folder name from the S3 key.
@@ -488,6 +575,24 @@ class S3EventHandler:
             document_id=document_id,
             key=key,
         )
+
+        # Check for existing active jobs to prevent duplicate embedding
+        if document_id and await self._check_for_active_job(document_id):
+            logger.info(
+                'skipping_duplicate_embedding',
+                document_id=document_id,
+                key=key,
+            )
+            return {
+                'processed': False,
+                'bucket': bucket,
+                'key': key,
+                'size': size,
+                'document_id': document_id,
+                'source': 'processed_folder',
+                'message': 'Active job already exists for this document, skipping embedding',
+                'skipped_duplicate': True,
+            }
 
         # Extract filename from S3 key
         filename = key.split('/')[-1]
