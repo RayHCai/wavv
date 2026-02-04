@@ -30,20 +30,22 @@ export function createApp(): Application {
         standardHeaders: true,
         legacyHeaders: false,
         skip: (req) => {
-            // Exempt service-to-service routes from rate limiting
+            // Exempt service-to-service routes from rate limiting (all routes with requireServiceAuth)
             const serviceRoutes = [
+                // Document service routes
                 '/v1/documents/create-document',
                 '/v1/documents/process',
                 '/v1/documents/complete',
                 '/v1/documents/download-url',
                 '/v1/documents/ocr-download-url',
-                '/v1/documents/archive',
+                // Internal auth service routes
+                '/v1/internal/auth/sharepoint-token',
             ];
 
-            // Service job routes (exact matches and pattern matches)
-            const serviceJobPrefixes = [
+            // Service routes with prefix patterns
+            const servicePrefixes = [
                 '/v1/jobs/parent/', // GET parent job by SharePoint site or document
-                '/v1/jobs/bulk-status', // PATCH bulk update job statuses
+                '/v1/jobs/by-document/', // GET check active job for document
             ];
 
             // Check exact matches
@@ -51,20 +53,33 @@ export function createApp(): Application {
                 return true;
             }
 
-            // Check if path matches service job patterns
+            // Check if path matches service job creation
             if (req.path === '/v1/jobs/' || req.path === '/v1/jobs') {
                 return true; // POST create service job
             }
 
-            // Check if path starts with any service job prefix
-            if (
-                serviceJobPrefixes.some((prefix) => req.path.startsWith(prefix))
-            ) {
+            // Check for bulk status update
+            if (req.path === '/v1/jobs/bulk-status') {
+                return true; // PATCH bulk update job statuses
+            }
+
+            // Check if path starts with any service prefix
+            if (servicePrefixes.some((prefix) => req.path.startsWith(prefix))) {
                 return true;
             }
 
-            // Check for PATCH /:id/status pattern (e.g., /v1/jobs/123/status)
+            // Check for job status update pattern (e.g., /v1/jobs/123/status)
             if (req.path.match(/^\/v1\/jobs\/[^/]+\/status$/)) {
+                return true;
+            }
+
+            // Check for chat status update pattern (e.g., /v1/chats/123/status)
+            if (req.path.match(/^\/v1\/chats\/[^/]+\/status$/)) {
+                return true;
+            }
+
+            // Check for chat response update pattern (e.g., /v1/chats/123/response)
+            if (req.path.match(/^\/v1\/chats\/[^/]+\/response$/)) {
                 return true;
             }
 
