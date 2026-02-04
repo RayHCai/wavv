@@ -232,9 +232,30 @@ class S3EventHandler:
             }
 
         # Create child job if possible
-        child_job_id = await self._create_processing_child_job(
+        job_result = await self._create_processing_child_job(
             document_id, organization_id, key
         )
+
+        # Check if job already existed - if so, skip worker submission
+        if job_result and job_result.get('was_existing'):
+            logger.info(
+                'skipping_worker_submission_job_exists',
+                document_id=document_id,
+                job_id=job_result.get('job_id'),
+                key=key,
+                source=file_source['type'],
+            )
+            return {
+                'processed': False,
+                'bucket': bucket,
+                'key': key,
+                'size': size,
+                'source': file_source['type'],
+                'message': 'Job already exists, skipping worker submission',
+                'skipped_existing_job': True,
+            }
+
+        child_job_id = job_result.get('job_id') if job_result else None
 
         # Send document to worker API to process
         return await self._submit_to_worker(
@@ -344,7 +365,7 @@ class S3EventHandler:
 
     async def _create_processing_child_job(
         self, document_id: Optional[str], organization_id: Optional[str], key: str
-    ) -> Optional[str]:
+    ) -> Optional[dict]:
         """
         Create child job for document processing if possible.
 
@@ -354,7 +375,7 @@ class S3EventHandler:
             key: S3 object key
 
         Returns:
-            Child job ID if successful, None otherwise
+            Dictionary with 'job_id' and 'was_existing' keys if successful, None otherwise
         """
         if not document_id:
             return None
@@ -372,13 +393,27 @@ class S3EventHandler:
                 organization_id=organization_id,
             )
             if child_job.get('success'):
-                child_job_id = child_job.get('data', {}).get('id')
-                logger.info(
-                    'child_job_created_for_processing',
-                    child_job_id=child_job_id,
-                    document_id=document_id,
-                )
-                return child_job_id
+                job_data = child_job.get('data', {})
+                child_job_id = job_data.get('id')
+                was_existing = job_data.get('wasExisting', False)
+
+                if was_existing:
+                    logger.info(
+                        'child_job_already_exists_for_processing',
+                        child_job_id=child_job_id,
+                        document_id=document_id,
+                    )
+                else:
+                    logger.info(
+                        'child_job_created_for_processing',
+                        child_job_id=child_job_id,
+                        document_id=document_id,
+                    )
+
+                return {
+                    'job_id': child_job_id,
+                    'was_existing': was_existing,
+                }
         except Exception as e:
             logger.exception(
                 'child_job_creation_failed',
@@ -600,6 +635,7 @@ class S3EventHandler:
         # Retrieve parent job and create child job for embedding
         parent_job_id = None
         child_job_id = None
+        job_was_existing = False
         if sharepoint_site_id:
             parent_job_id = await self._get_parent_job_by_sharepoint_site_id(
                 sharepoint_site_id
@@ -614,12 +650,22 @@ class S3EventHandler:
                         organization_id=organization_id,
                     )
                     if child_job.get('success'):
-                        child_job_id = child_job.get('data', {}).get('id')
-                        logger.info(
-                            'child_job_created_for_embedding',
-                            child_job_id=child_job_id,
-                            document_id=document_id,
-                        )
+                        job_data = child_job.get('data', {})
+                        child_job_id = job_data.get('id')
+                        job_was_existing = job_data.get('wasExisting', False)
+
+                        if job_was_existing:
+                            logger.info(
+                                'child_job_already_exists_for_embedding',
+                                child_job_id=child_job_id,
+                                document_id=document_id,
+                            )
+                        else:
+                            logger.info(
+                                'child_job_created_for_embedding',
+                                child_job_id=child_job_id,
+                                document_id=document_id,
+                            )
                 except Exception as e:
                     logger.exception(
                         'child_job_creation_failed_for_embedding',
@@ -628,6 +674,26 @@ class S3EventHandler:
                         error=str(e),
                     )
                     # Continue processing even if job creation fails
+
+        # If job already existed, skip worker submission
+        if job_was_existing:
+            logger.info(
+                'skipping_worker_submission_embedding_job_exists',
+                document_id=document_id,
+                child_job_id=child_job_id,
+                key=key,
+            )
+            return {
+                'processed': False,
+                'bucket': bucket,
+                'key': key,
+                'size': size,
+                'document_id': document_id,
+                'sharepoint_site_id': sharepoint_site_id,
+                'source': 'processed_folder',
+                'message': 'Embedding job already exists, skipping worker submission',
+                'skipped_existing_job': True,
+            }
 
         # Send document to worker service for embedding
         worker_response = await self.worker_service_client.post(
