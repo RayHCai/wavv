@@ -12,6 +12,11 @@ export interface CreateServiceJobParams {
     sharepointSiteId?: string; // Optional - for parent tasks
 }
 
+export interface CreateServiceJobResult {
+    job: any; // The service job with includes
+    wasExisting: boolean; // True if returned existing job, false if created new
+}
+
 export interface UpdateServiceJobParams {
     resolved?: boolean;
     status?: ServiceJobStatus;
@@ -19,56 +24,122 @@ export interface UpdateServiceJobParams {
 
 export class ServiceJobService {
     /**
-     * Create a new service job (parent or child)
+     * Create a new service job (parent or child) with idempotent behavior.
+     * If a PENDING or IN_PROGRESS job already exists for the same document and task type,
+     * returns the existing job instead of creating a duplicate.
+     * This prevents duplicate processing by worker services.
      */
-    static async createServiceJob(params: CreateServiceJobParams) {
+    static async createServiceJob(
+        params: CreateServiceJobParams,
+    ): Promise<CreateServiceJobResult> {
         try {
-            const serviceJob = await prisma.serviceJob.create({
-                data: {
-                    taskName: params.taskName,
-                    description: params.description,
-                    triggeredBy: params.triggeredBy,
+            let wasExisting = false;
+
+            // Use transaction to ensure atomicity
+            const serviceJob = await prisma.$transaction(async (tx) => {
+                // If this is a document-related job, check for existing active jobs
+                if (params.documentId) {
+                    const existingJob = await tx.serviceJob.findFirst({
+                        where: {
+                            documentId: params.documentId,
+                            taskName: params.taskName,
+                            status: {
+                                in: [
+                                    ServiceJobStatus.PENDING,
+                                    ServiceJobStatus.IN_PROGRESS,
+                                ],
+                            },
+                        },
+                        include: {
+                            organization: {
+                                select: {
+                                    id: true,
+                                    name: true,
+                                },
+                            },
+                            document: {
+                                select: {
+                                    id: true,
+                                    filename: true,
+                                },
+                            },
+                            parentTask: {
+                                select: {
+                                    id: true,
+                                    taskName: true,
+                                },
+                            },
+                        },
+                    });
+
+                    if (existingJob) {
+                        logger.info(
+                            'Idempotent job creation - returning existing job',
+                            {
+                                existingJobId: existingJob.id,
+                                documentId: params.documentId,
+                                taskName: params.taskName,
+                                status: existingJob.status,
+                            },
+                        );
+                        wasExisting = true;
+                        return existingJob;
+                    }
+                }
+
+                // No existing job found - create new one
+                const newJob = await tx.serviceJob.create({
+                    data: {
+                        taskName: params.taskName,
+                        description: params.description,
+                        triggeredBy: params.triggeredBy,
+                        organizationId: params.organizationId,
+                        ...(params.parentTaskId && {
+                            parentTaskId: params.parentTaskId,
+                        }),
+                        ...(params.documentId && {
+                            documentId: params.documentId,
+                        }),
+                        ...(params.sharepointSiteId && {
+                            sharepointSiteId: params.sharepointSiteId,
+                        }),
+                    },
+                    include: {
+                        organization: {
+                            select: {
+                                id: true,
+                                name: true,
+                            },
+                        },
+                        document: {
+                            select: {
+                                id: true,
+                                filename: true,
+                            },
+                        },
+                        parentTask: {
+                            select: {
+                                id: true,
+                                taskName: true,
+                            },
+                        },
+                    },
+                });
+
+                logger.info('Created service job', {
+                    serviceJobId: newJob.id,
+                    taskName: newJob.taskName,
                     organizationId: params.organizationId,
-                    ...(params.parentTaskId && {
-                        parentTaskId: params.parentTaskId,
-                    }),
-                    ...(params.documentId && {
-                        documentId: params.documentId,
-                    }),
-                    ...(params.sharepointSiteId && {
-                        sharepointSiteId: params.sharepointSiteId,
-                    }),
-                },
-                include: {
-                    organization: {
-                        select: {
-                            id: true,
-                            name: true,
-                        },
-                    },
-                    document: {
-                        select: {
-                            id: true,
-                            filename: true,
-                        },
-                    },
-                    parentTask: {
-                        select: {
-                            id: true,
-                            taskName: true,
-                        },
-                    },
-                },
+                    parentTaskId: params.parentTaskId,
+                });
+
+                return newJob;
             });
 
-            logger.info('Created service job', {
-                serviceJobId: serviceJob.id,
-                taskName: serviceJob.taskName,
-                organizationId: params.organizationId,
-                parentTaskId: params.parentTaskId,
-            });
-
-            return serviceJob;
+            return {
+                job: serviceJob,
+                wasExisting,
+            };
         }
         catch (error) {
             logger.error('Error creating service job', {

@@ -294,7 +294,7 @@ export class SharePointService {
                     }) => {
                         try {
                             // Create parent service job for this SharePoint site
-                            const serviceJob =
+                            const result =
                                 await ServiceJobService.createServiceJob({
                                     taskName: `SharePoint Site Ingestion: ${site.siteName}`,
                                     description: `Ingesting documents from SharePoint site: ${site.siteName} (${site.webUrl})`,
@@ -302,6 +302,7 @@ export class SharePointService {
                                     organizationId,
                                     sharepointSiteId: site.id, // Database UUID for the selectedSharePointSite
                                 });
+                            const serviceJob = result.job;
 
                             logger.info(
                                 'Created parent service job for SharePoint site',

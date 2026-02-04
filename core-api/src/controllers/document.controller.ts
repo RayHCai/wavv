@@ -610,7 +610,7 @@ export class DocumentController {
             let parentJob;
             let childJob;
             try {
-                parentJob = await ServiceJobService.createServiceJob({
+                const parentResult = await ServiceJobService.createServiceJob({
                     taskName: `Re-embed Document: ${document.filename}`,
                     description: `Re-embedding document ${document.filename}`,
                     triggeredBy: req.user?.id || 'system',
@@ -618,9 +618,10 @@ export class DocumentController {
                     documentId: document.id,
                     sharepointSiteId,
                 });
+                parentJob = parentResult.job;
 
                 // Create child job for embedding task
-                childJob = await ServiceJobService.createServiceJob({
+                const childResult = await ServiceJobService.createServiceJob({
                     taskName: `Embed Document: ${document.filename}`,
                     description: `Embedding document ${document.filename}`,
                     triggeredBy: req.user?.id || 'system',
@@ -628,6 +629,7 @@ export class DocumentController {
                     documentId: document.id,
                     parentTaskId: parentJob.id,
                 });
+                childJob = childResult.job;
 
                 logger.info('Created parent and child jobs for re-embed', {
                     documentId: document.id,
@@ -793,16 +795,17 @@ export class DocumentController {
             let parentJob;
             let childJob;
             try {
-                parentJob = await ServiceJobService.createServiceJob({
+                const parentResult = await ServiceJobService.createServiceJob({
                     taskName: `Re-process Document: ${document.filename}`,
                     description: `Re-processing document ${document.filename}`,
                     triggeredBy: req.user?.id || 'system',
                     organizationId: document.organizationId,
                     documentId: document.id,
                 });
+                parentJob = parentResult.job;
 
                 // Create child job for processing task
-                childJob = await ServiceJobService.createServiceJob({
+                const childResult = await ServiceJobService.createServiceJob({
                     taskName: `Process Document: ${document.filename}`,
                     description: `Processing document ${document.filename} with Docling`,
                     triggeredBy: req.user?.id || 'system',
@@ -810,6 +813,7 @@ export class DocumentController {
                     documentId: document.id,
                     parentTaskId: parentJob.id,
                 });
+                childJob = childResult.job;
 
                 logger.info('Created parent and child jobs for re-process', {
                     documentId: document.id,

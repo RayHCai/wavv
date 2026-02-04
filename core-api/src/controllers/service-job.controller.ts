@@ -58,7 +58,7 @@ export class ServiceJobController {
                 }
             }
 
-            const serviceJob = await ServiceJobService.createServiceJob({
+            const result = await ServiceJobService.createServiceJob({
                 taskName,
                 description,
                 triggeredBy,
@@ -68,7 +68,17 @@ export class ServiceJobController {
                 sharepointSiteId,
             });
 
-            return ResponseUtil.success(res, serviceJob, 201);
+            // Return 200 if existing job, 201 if newly created
+            const statusCode = result.wasExisting ? 200 : 201;
+
+            return ResponseUtil.success(
+                res,
+                {
+                    ...result.job,
+                    wasExisting: result.wasExisting,
+                },
+                statusCode,
+            );
         }
         catch (error) {
             const errorMessage =
