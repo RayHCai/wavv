@@ -369,29 +369,6 @@ export class DocumentController {
                 return;
             }
 
-            const mostRecentJob =
-                await ServiceJobService.getMostRecentJobForDocument(
-                    document.id,
-                );
-            const computedStatus = mostRecentJob?.status || 'PENDING';
-
-            // Check if document is already completed - skip processing
-            if (computedStatus === 'COMPLETED') {
-                logger.info('Document already processed, skipping', {
-                    s3Key,
-                    documentId: document.id,
-                    status: computedStatus,
-                });
-                ResponseUtil.success(res, {
-                    signedS3Url: null,
-                    documentId: document.id,
-                    organizationId: document.organizationId,
-                    status: computedStatus,
-                    alreadyProcessed: true,
-                });
-                return;
-            }
-
             // Generate pre-signed download URL
             const downloadUrl = await s3Service.getSignedDownloadUrl({
                 key: s3Key,
@@ -402,8 +379,6 @@ export class DocumentController {
                 signedS3Url: downloadUrl,
                 expiresIn: expiresIn || 3600,
                 documentId: document.id,
-                status: computedStatus,
-                alreadyProcessed: false,
                 organizationId: document.organizationId,
             });
         }

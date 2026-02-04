@@ -201,11 +201,17 @@ export class ServiceJobService {
         params: UpdateServiceJobParams,
     ) {
         try {
+            // Automatically set resolved=true when status is COMPLETED
+            const resolved =
+                params.status === ServiceJobStatus.COMPLETED
+                    ? true
+                    : params.resolved;
+
             const serviceJob = await prisma.serviceJob.update({
                 where: { id: serviceJobId },
                 data: {
-                    ...(params.resolved !== undefined && {
-                        resolved: params.resolved,
+                    ...(resolved !== undefined && {
+                        resolved: resolved,
                     }),
                     ...(params.status && {
                         status: params.status,
@@ -438,9 +444,16 @@ export class ServiceJobService {
         status: ServiceJobStatus,
     ) {
         try {
+            // Automatically set resolved=true when status is COMPLETED
+            const updateData: { status: ServiceJobStatus; resolved?: boolean } =
+                { status };
+            if (status === ServiceJobStatus.COMPLETED) {
+                updateData.resolved = true;
+            }
+
             const serviceJob = await prisma.serviceJob.update({
                 where: { id: serviceJobId },
-                data: { status },
+                data: updateData,
                 include: {
                     organization: {
                         select: {
@@ -483,13 +496,20 @@ export class ServiceJobService {
         status: ServiceJobStatus,
     ) {
         try {
+            // Automatically set resolved=true when status is COMPLETED
+            const updateData: { status: ServiceJobStatus; resolved?: boolean } =
+                { status };
+            if (status === ServiceJobStatus.COMPLETED) {
+                updateData.resolved = true;
+            }
+
             const result = await prisma.serviceJob.updateMany({
                 where: {
                     id: {
                         in: jobIds,
                     },
                 },
-                data: { status },
+                data: updateData,
             });
 
             logger.info('Bulk updated service job statuses', {
