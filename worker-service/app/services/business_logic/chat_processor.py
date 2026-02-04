@@ -43,7 +43,7 @@ Core rules:
 10. Prefer concrete facts (amounts, dates, entities, form names, limits) over general statements.
 
 Completeness rule (important):
-- When the question lists multiple items, structure the answer so that each item has its own clearly labeled section.
+- When the question lists multiple items (for example: multiple companies or positions), structure the answer so that each item has its own clearly labeled section.
 - Never omit an item just because it is missing from the documents.
 
 Formatting rules:
@@ -57,10 +57,10 @@ Clear, neutral, and concise."""
 
 USER_PROMPT_TEMPLATE = """Context from the user's tax documents:
 
-Perrigo maintains a $2.0M valuation allowance against the §382 limited portions of the Velcera NOL carryforward deferred tax asset because this attribute is not more-likely-than-not realizable [ID: d4a7f3f8-9082-402c-ac94-d42f1ddbd95a]. The Company believes the valuation allowance conclusion reached as of December 31, 2023, is still valid in 2024 [ID: d4a7f3f8-9082-402c-ac94-d42f1ddbd95a].
+{context}
 
 Question:
-What is our valuation allowance position for Velcera and Cobrek?
+{query}
 
 Return a short, direct answer following the system rules above."""
 
