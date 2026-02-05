@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import pandas as pd
 import structlog
 from docling.document_converter import DocumentConverter
 
@@ -23,6 +24,32 @@ def validate_result(result: dict[str, Any]) -> None:
         )
 
 
+def convert_xls_to_xlsx(xls_path: str) -> str:
+    """Convert legacy .xls file to modern .xlsx format.
+
+    Args:
+        xls_path: Path to the .xls file
+
+    Returns:
+        Path to the converted .xlsx file
+    """
+    logger.info('converting_xls_to_xlsx', xls_path=xls_path)
+
+    # Read all sheets from the .xls file
+    excel_data = pd.read_excel(xls_path, sheet_name=None, engine='xlrd')
+
+    # Create .xlsx path
+    xlsx_path = str(Path(xls_path).with_suffix('.xlsx'))
+
+    # Write to .xlsx format
+    with pd.ExcelWriter(xlsx_path, engine='openpyxl') as writer:
+        for sheet_name, data in excel_data.items():
+            data.to_excel(writer, sheet_name=sheet_name, index=False)
+
+    logger.info('xls_conversion_complete', xlsx_path=xlsx_path)
+    return xlsx_path
+
+
 def process_with_docling(file_path: str) -> dict[str, Any]:
     """Process document with Docling to extract text, tables, and layout.
 
@@ -34,17 +61,35 @@ def process_with_docling(file_path: str) -> dict[str, Any]:
     """
     logger.info('processing_with_docling', file_path=file_path)
 
-    converter = DocumentConverter()
-    result = converter.convert(file_path)
+    # Check if file is legacy .xls format and convert to .xlsx
+    file_path_obj = Path(file_path)
+    converted_file_path = None
 
-    # Convert Docling result to JSON-serializable format
-    docling_output = result.document.export_to_dict()
+    if file_path_obj.suffix.lower() == '.xls':
+        logger.info('detected_xls_file_converting', file_path=file_path)
+        converted_file_path = convert_xls_to_xlsx(file_path)
+        processing_path = converted_file_path
+    else:
+        processing_path = file_path
 
-    logger.info(
-        'docling_processing_complete', num_pages=len(docling_output.get('pages', []))
-    )
+    try:
+        converter = DocumentConverter()
+        result = converter.convert(processing_path)
 
-    return docling_output
+        # Convert Docling result to JSON-serializable format
+        docling_output = result.document.export_to_dict()
+
+        logger.info(
+            'docling_processing_complete',
+            num_pages=len(docling_output.get('pages', [])),
+        )
+
+        return docling_output
+    finally:
+        # Clean up converted file if one was created
+        if converted_file_path and Path(converted_file_path).exists():
+            Path(converted_file_path).unlink()
+            logger.info('converted_file_cleaned_up', file_path=converted_file_path)
 
 
 async def upload_json_to_s3(s3_url: str, content: dict[str, Any]) -> None:
