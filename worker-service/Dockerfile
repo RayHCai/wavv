@@ -7,7 +7,7 @@ ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
-# Install system dependencies (including OpenCV requirements)
+# Install system dependencies (including OpenCV requirements and LibreOffice)
 RUN apt-get update && apt-get install -y \
     curl \
     libpq-dev \
@@ -18,6 +18,9 @@ RUN apt-get update && apt-get install -y \
     libxext6 \
     libxrender1 \
     libxcb1 \
+    libreoffice-calc \
+    libreoffice-writer \
+    libreoffice-core \
     && rm -rf /var/lib/apt/lists/*
 
 # Set working directory

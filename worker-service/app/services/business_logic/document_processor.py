@@ -1,9 +1,9 @@
 import json
+import subprocess
 from pathlib import Path
 from typing import Any
 
 import httpx
-import pandas as pd
 import structlog
 from docling.document_converter import DocumentConverter
 
@@ -25,28 +25,80 @@ def validate_result(result: dict[str, Any]) -> None:
 
 
 def convert_xls_to_xlsx(xls_path: str) -> str:
-    """Convert legacy .xls file to modern .xlsx format.
+    """Convert legacy .xls file to modern .xlsx format using LibreOffice.
+
+    Uses LibreOffice in headless mode to convert .xls to .xlsx format.
+    This is more robust than xlrd for large and complex Excel files.
 
     Args:
         xls_path: Path to the .xls file
 
     Returns:
         Path to the converted .xlsx file
+
+    Raises:
+        RuntimeError: If LibreOffice conversion fails
     """
     logger.info('converting_xls_to_xlsx', xls_path=xls_path)
 
-    # Read all sheets from the .xls file
-    excel_data = pd.read_excel(xls_path, sheet_name=None, engine='xlrd')
+    xls_path_obj = Path(xls_path)
+    output_dir = xls_path_obj.parent
+    xlsx_path = str(xls_path_obj.with_suffix('.xlsx'))
 
-    # Create .xlsx path
-    xlsx_path = str(Path(xls_path).with_suffix('.xlsx'))
+    try:
+        # Use LibreOffice in headless mode to convert the file
+        # --headless: Run without GUI
+        # --convert-to xlsx: Convert to .xlsx format
+        # --outdir: Specify output directory
+        result = subprocess.run(
+            [
+                'soffice',
+                '--headless',
+                '--convert-to',
+                'xlsx',
+                '--outdir',
+                str(output_dir),
+                xls_path,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=300,  # 5 minute timeout for large files
+            check=True,
+        )
 
-    # Write to .xlsx format
-    with pd.ExcelWriter(xlsx_path, engine='openpyxl') as writer:
-        for sheet_name, data in excel_data.items():
-            data.to_excel(writer, sheet_name=sheet_name, index=False)
+        logger.info(
+            'libreoffice_conversion_complete',
+            xlsx_path=xlsx_path,
+            stdout=result.stdout,
+        )
 
-    logger.info('xls_conversion_complete', xlsx_path=xlsx_path)
+    except subprocess.TimeoutExpired as e:
+        logger.exception(
+            'libreoffice_conversion_timeout', xls_path=xls_path, timeout=300
+        )
+        msg = f'LibreOffice conversion timed out after 300 seconds for {xls_path}'
+        raise RuntimeError(msg) from e
+
+    except subprocess.CalledProcessError as e:
+        logger.exception(
+            'libreoffice_conversion_failed',
+            xls_path=xls_path,
+            returncode=e.returncode,
+            stdout=e.stdout,
+            stderr=e.stderr,
+        )
+        msg = f'LibreOffice conversion failed: {e.stderr}'
+        raise RuntimeError(msg) from e
+
+    except Exception:
+        logger.exception('unexpected_error_during_conversion', xls_path=xls_path)
+        raise
+
+    # Verify the output file was created
+    if not Path(xlsx_path).exists():
+        msg = f'Conversion succeeded but output file not found: {xlsx_path}'
+        raise RuntimeError(msg)
+
     return xlsx_path
 
 
