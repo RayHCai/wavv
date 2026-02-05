@@ -1,6 +1,5 @@
 import { prisma } from '../lib/prisma';
 import { logger } from '../utils/logger';
-import { ChatStatus } from '@prisma/client';
 
 export interface CreateChatParams {
     message: string;
@@ -9,17 +8,13 @@ export interface CreateChatParams {
     linkedDocumentIds?: string[];
 }
 
-export interface UpdateChatStatusParams {
-    status: ChatStatus;
-}
-
 export interface UpdateChatResponseParams {
     response: string;
 }
 
 export class ChatService {
     /**
-     * Create a new chat (default status is SENT)
+     * Create a new chat
      */
     static async createChat(params: CreateChatParams) {
         try {
@@ -27,7 +22,6 @@ export class ChatService {
                 data: {
                     message: params.message,
                     response: params.response,
-                    status: ChatStatus.SENT, // Default to SENT as per requirement
                     sentByUser: {
                         connect: { id: params.sentBy },
                     },
@@ -65,7 +59,6 @@ export class ChatService {
             logger.info('Created new chat', {
                 chatId: chat.id,
                 sentBy: params.sentBy,
-                status: chat.status,
             });
 
             return chat;
@@ -154,58 +147,6 @@ export class ChatService {
         }
         catch (error) {
             logger.error('Error fetching user chats', { error, userId });
-            throw error;
-        }
-    }
-
-    /**
-     * Update a chat's status
-     */
-    static async updateChatStatus(
-        chatId: string,
-        params: UpdateChatStatusParams,
-    ) {
-        try {
-            const chat = await prisma.chat.update({
-                where: { id: chatId },
-                data: {
-                    status: params.status,
-                },
-                include: {
-                    sentByUser: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    linkedDocuments: {
-                        select: {
-                            id: true,
-                            filename: true,
-                            originalName: true,
-                            filesize: true,
-                            mimeType: true,
-                            sharepointSiteId: true,
-                        },
-                    },
-                },
-            });
-
-            logger.info('Updated chat status', {
-                chatId,
-                status: params.status,
-            });
-
-            return chat;
-        }
-        catch (error) {
-            logger.error('Error updating chat status', {
-                error,
-                chatId,
-                params,
-            });
             throw error;
         }
     }

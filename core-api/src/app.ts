@@ -73,11 +73,6 @@ export function createApp(): Application {
                 return true;
             }
 
-            // Check for chat status update pattern (e.g., /v1/chats/123/status)
-            if (req.path.match(/^\/v1\/chats\/[^/]+\/status$/)) {
-                return true;
-            }
-
             // Check for chat response update pattern (e.g., /v1/chats/123/response)
             if (req.path.match(/^\/v1\/chats\/[^/]+\/response$/)) {
                 return true;

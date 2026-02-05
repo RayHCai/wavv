@@ -5,13 +5,12 @@ import { UserService } from '../services/user.service';
 import { WorkerService } from '../services/worker.service';
 import { ResponseUtil } from '../utils/response';
 import { logger } from '../utils/logger';
-import { ChatStatus } from '@prisma/client';
 import { SQSService } from '../services/sqs.service';
 import { config } from '../config/env';
 
 export class ChatController {
     /**
-     * Create a new chat (status defaults to SENT)
+     * Create a new chat
      * POST /api/v1/chats
      */
     static async createChat(req: ServiceAuthRequest, res: Response) {
@@ -255,75 +254,6 @@ export class ChatController {
             return ResponseUtil.error(
                 res,
                 `Failed to fetch user chats: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
-        }
-    }
-
-    /**
-     * Update a chat's status (service authentication required)
-     * PATCH /api/v1/chats/:id/status
-     */
-    static async updateChatStatus(req: ServiceAuthRequest, res: Response) {
-        if (!req.isServiceAuth) {
-            return ResponseUtil.error(
-                res,
-                'Service authentication required',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
-        const { id } = req.params;
-        const { status } = req.body;
-
-        if (!status) {
-            return ResponseUtil.error(
-                res,
-                'Status is required',
-                400,
-                'VALIDATION_ERROR',
-            );
-        }
-
-        // Validate status is a valid ChatStatus enum value
-        if (!Object.values(ChatStatus).includes(status as ChatStatus)) {
-            return ResponseUtil.error(
-                res,
-                'Invalid status value. Must be one of: DRAFT, SENT, FAILED, SUCCESS',
-                400,
-                'VALIDATION_ERROR',
-            );
-        }
-
-        try {
-            const chat = await ChatService.getChatById(id);
-            if (!chat) {
-                return ResponseUtil.error(
-                    res,
-                    'Chat not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
-
-            const updatedChat = await ChatService.updateChatStatus(id, {
-                status: status as ChatStatus,
-            });
-
-            return ResponseUtil.success(res, updatedChat);
-        }
-        catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to update chat status', {
-                error: errorMessage,
-                chatId: id,
-            });
-            return ResponseUtil.error(
-                res,
-                `Failed to update chat status: ${errorMessage}`,
                 500,
                 'INTERNAL_SERVER_ERROR',
             );
