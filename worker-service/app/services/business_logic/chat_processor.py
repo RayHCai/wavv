@@ -1112,6 +1112,51 @@ async def get_chunks_by_ids(
     }
 
 
+async def _send_response_with_error_handling(
+    chat_id: str,
+    response: str,
+) -> None:
+    """Send response to core API with error handling."""
+    try:
+        await _send_response_to_core_api(
+            chat_id=chat_id,
+            response=response,
+        )
+    except Exception as e:
+        logger.exception(
+            'failed_to_send_response_to_core_api',
+            chat_id=chat_id,
+            error=str(e),
+        )
+
+
+async def _create_early_return_response(
+    chat_id: str,
+    user_id: str,
+    answer: str,
+    success: bool = True,
+    error: str | None = None,
+    metadata: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Create and send an early return response."""
+    await _send_response_with_error_handling(chat_id=chat_id, response=answer)
+
+    result = {
+        'success': success,
+        'chat_id': chat_id,
+        'user_id': user_id,
+        'answer': answer,
+        'sources': [],
+    }
+
+    if error:
+        result['error'] = error
+    if metadata:
+        result['metadata'] = metadata
+
+    return result
+
+
 async def process_chat(
     chat_id: str,
     user_id: str,
@@ -1157,14 +1202,13 @@ async def process_chat(
         # Step 1: Validate inputs
         if not sharepoint_site_ids:
             logger.warning('no_sharepoint_sites_provided', chat_id=chat_id)
-            return {
-                'success': False,
-                'chat_id': chat_id,
-                'user_id': user_id,
-                'error': 'No SharePoint sites provided for search',
-                'answer': 'I need at least one SharePoint site to search documents.',
-                'sources': [],
-            }
+            return await _create_early_return_response(
+                chat_id=chat_id,
+                user_id=user_id,
+                answer='I need at least one SharePoint site to search documents.',
+                success=False,
+                error='No SharePoint sites provided for search',
+            )
 
         # Step 2: Analyze query to determine search parameters
         search_params = _analyze_query(message)
@@ -1184,18 +1228,16 @@ async def process_chat(
         # Check if we found any candidates
         if not candidates:
             logger.warning('no_candidates_found', chat_id=chat_id)
-            return {
-                'success': True,
-                'chat_id': chat_id,
-                'user_id': user_id,
-                'answer': "I couldn't find any relevant information in your documents to answer this question.",
-                'sources': [],
-                'metadata': {
+            return await _create_early_return_response(
+                chat_id=chat_id,
+                user_id=user_id,
+                answer="I couldn't find any relevant information in your documents to answer this question.",
+                metadata={
                     'num_candidates': 0,
                     'num_reranked': 0,
                     'num_sources': 0,
                 },
-            }
+            )
 
         # Step 5: Re-rank candidates with cross-encoder
         reranked_candidates = await _rerank_candidates(
@@ -1213,18 +1255,16 @@ async def process_chat(
         # Check if we have any parent contexts
         if not parent_contexts:
             logger.warning('no_parent_contexts_found', chat_id=chat_id)
-            return {
-                'success': True,
-                'chat_id': chat_id,
-                'user_id': user_id,
-                'answer': "I found some relevant chunks but couldn't retrieve their full context. Please try rephrasing your question.",
-                'sources': [],
-                'metadata': {
+            return await _create_early_return_response(
+                chat_id=chat_id,
+                user_id=user_id,
+                answer="I found some relevant chunks but couldn't retrieve their full context. Please try rephrasing your question.",
+                metadata={
                     'num_candidates': len(candidates),
                     'num_reranked': len(reranked_candidates),
                     'num_sources': 0,
                 },
-            }
+            )
 
         # Step 7: Assemble context window with token tracking
         context = await _assemble_context_window(
@@ -1245,18 +1285,10 @@ async def process_chat(
         )
 
         # Step 11: Send response to core API
-        try:
-            await _send_response_to_core_api(
-                chat_id=chat_id,
-                response=formatted_response['answer'],
-            )
-        except Exception as e:
-            # Log error but don't fail the entire process
-            logger.exception(
-                'failed_to_send_response_to_core_api',
-                chat_id=chat_id,
-                error=str(e),
-            )
+        await _send_response_with_error_handling(
+            chat_id=chat_id,
+            response=formatted_response['answer'],
+        )
 
         logger.info(
             'chat_processed_successfully',
@@ -1298,11 +1330,19 @@ async def process_chat(
             error=str(e),
         )
 
+        answer = 'An error occurred while processing your question. Please try again.'
+
+        # Send error response to core API
+        await _send_response_with_error_handling(
+            chat_id=chat_id,
+            response=answer,
+        )
+
         return {
             'success': False,
             'chat_id': chat_id,
             'user_id': user_id,
             'error': str(e),
-            'answer': 'An error occurred while processing your question. Please try again.',
+            'answer': answer,
             'sources': [],
         }
