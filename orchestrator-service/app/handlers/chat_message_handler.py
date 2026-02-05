@@ -90,27 +90,6 @@ class ChatMessageHandler:
                 response=response,
             )
 
-            # Update chat status to PROCESSING in core API
-            status_endpoint = f'/{chat_message.chat_id}/status'
-            status_payload = {'status': 'PROCESSING'}
-
-            logger.info(
-                'updating_chat_status',
-                chat_id=chat_message.chat_id,
-                status='PROCESSING',
-            )
-
-            status_response = await self.core_api_client.post(
-                status_endpoint, data=status_payload
-            )
-
-            logger.info(
-                'chat_status_updated',
-                chat_id=chat_message.chat_id,
-                status='PROCESSING',
-                response=status_response,
-            )
-
             # Return success
             return ProcessingResult(
                 success=True,
@@ -120,7 +99,6 @@ class ChatMessageHandler:
                     'user_id': chat_message.user_id,
                     'site_count': len(chat_message.sharepoint_site_ids),
                     'worker_response': response,
-                    'status_response': status_response,
                 },
             )
 
