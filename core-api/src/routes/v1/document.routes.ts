@@ -50,6 +50,12 @@ router.post(
     asyncHandler(DocumentController.getOcrDocumentDownloadUrl),
 );
 
+router.post(
+    '/:id/mark-deleted',
+    requireServiceAuth,
+    asyncHandler(DocumentController.markDocumentDeleted),
+);
+
 // Re-embed a document (requires user auth and ORG_EDIT permission)
 router.post(
     '/:id/reembed',
@@ -64,6 +70,14 @@ router.post(
     requireUserAuth,
     loadAuthContext,
     asyncHandler(DocumentController.reProcessDocument),
+);
+
+// Delete a document (requires user auth and ORG_EDIT permission)
+router.post(
+    '/:id/delete',
+    requireUserAuth,
+    loadAuthContext,
+    asyncHandler(DocumentController.deleteDocument),
 );
 
 // Get all documents for an organization (requires user auth and ORG_VIEW permission)

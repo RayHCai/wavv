@@ -1,3 +1,12 @@
+enum DocumentStatus {
+    UPLOADED
+    PROCESSING
+    READY
+    FAILED
+    DELETING
+    DELETED
+}
+
 model Document {
     id String @id @default(cuid())
 
@@ -30,6 +39,9 @@ model Document {
     // TODO: Consider versioning of documents
     // TODO: Consider where to higher-level metadata (tax year, etc)
 
+    // Document lifecycle status
+    status DocumentStatus @default(UPLOADED)
+
     // S3 key for the processed OCR document (JSON file)
     ocrS3Key String?
 
@@ -53,6 +65,8 @@ model Document {
     updatedAt DateTime  @updatedAt
     deletedAt DateTime?
 
+    @@index([status])
+    @@index([status, organizationId])
     @@index([deletedAt])
     @@index([uploadedBy])
     @@index([organizationId])

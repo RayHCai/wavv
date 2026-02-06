@@ -1,4 +1,4 @@
-import { ServiceJobStatus } from '@prisma/client';
+import { ServiceJobStatus, DocumentStatus } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { logger } from '../utils/logger';
 
@@ -88,6 +88,14 @@ export class ServiceJobService {
                 }
 
                 // No existing job found - create new one
+                // Mark document as PROCESSING when creating first job
+                if (params.documentId) {
+                    await tx.document.update({
+                        where: { id: params.documentId },
+                        data: { status: DocumentStatus.PROCESSING },
+                    });
+                }
+
                 const newJob = await tx.serviceJob.create({
                     data: {
                         taskName: params.taskName,
@@ -131,6 +139,9 @@ export class ServiceJobService {
                     taskName: newJob.taskName,
                     organizationId: params.organizationId,
                     parentTaskId: params.parentTaskId,
+                    documentStatus: params.documentId
+                        ? DocumentStatus.PROCESSING
+                        : null,
                 });
 
                 return newJob;
@@ -509,44 +520,88 @@ export class ServiceJobService {
     /**
      * Update job status by ID
      * Simpler method specifically for status updates
+     * Also updates related document status
      */
     static async updateJobStatus(
         serviceJobId: string,
         status: ServiceJobStatus,
     ) {
         try {
-            // Automatically set resolved=true when status is COMPLETED
-            const updateData: { status: ServiceJobStatus; resolved?: boolean } =
-                { status };
-            if (status === ServiceJobStatus.COMPLETED) {
-                updateData.resolved = true;
+            // Get job with document relation
+            const job = await prisma.serviceJob.findUnique({
+                where: { id: serviceJobId },
+                include: { document: true },
+            });
+
+            if (!job) {
+                throw new Error(`ServiceJob ${serviceJobId} not found`);
             }
 
-            const serviceJob = await prisma.serviceJob.update({
-                where: { id: serviceJobId },
-                data: updateData,
-                include: {
-                    organization: {
-                        select: {
-                            id: true,
-                            name: true,
+            // Map ServiceJob status to DocumentStatus
+            const documentStatusMap: Record<
+                ServiceJobStatus,
+                DocumentStatus | null
+            > = {
+                PENDING: null, // Don't update (could be UPLOADED already)
+                IN_PROGRESS: DocumentStatus.PROCESSING,
+                COMPLETED: DocumentStatus.READY,
+                FAILED: DocumentStatus.FAILED,
+            };
+
+            const documentStatus = documentStatusMap[status];
+
+            // Use transaction to update both job and document atomically
+            return prisma.$transaction(async (tx) => {
+                // Automatically set resolved=true when status is COMPLETED
+                const updateData: {
+                    status: ServiceJobStatus;
+                    resolved?: boolean;
+                } = { status };
+                if (status === ServiceJobStatus.COMPLETED) {
+                    updateData.resolved = true;
+                }
+
+                // Update the job status
+                const updatedJob = await tx.serviceJob.update({
+                    where: { id: serviceJobId },
+                    data: updateData,
+                    include: {
+                        organization: {
+                            select: {
+                                id: true,
+                                name: true,
+                            },
+                        },
+                        document: {
+                            select: {
+                                id: true,
+                                filename: true,
+                            },
                         },
                     },
-                    document: {
-                        select: {
-                            id: true,
-                            filename: true,
-                        },
-                    },
-                },
-            });
+                });
 
-            logger.info('Updated service job status', {
-                serviceJobId,
-                status,
-            });
+                // Update document status if job is related to a document
+                if (job.documentId && documentStatus) {
+                    await tx.document.update({
+                        where: { id: job.documentId },
+                        data: { status: documentStatus },
+                    });
 
-            return serviceJob;
+                    logger.info('Updated document status via job', {
+                        documentId: job.documentId,
+                        documentStatus,
+                    });
+                }
+
+                logger.info('Updated service job status', {
+                    serviceJobId,
+                    status,
+                    documentStatus: documentStatus || 'none',
+                });
+
+                return updatedJob;
+            });
         }
         catch (error) {
             logger.error('Error updating service job status', {
@@ -561,35 +616,77 @@ export class ServiceJobService {
     /**
      * Bulk update job statuses
      * Efficiently updates multiple jobs to the same status
+     * Also updates related document statuses
      */
     static async bulkUpdateJobStatuses(
         jobIds: string[],
         status: ServiceJobStatus,
     ) {
         try {
-            // Automatically set resolved=true when status is COMPLETED
-            const updateData: { status: ServiceJobStatus; resolved?: boolean } =
-                { status };
-            if (status === ServiceJobStatus.COMPLETED) {
-                updateData.resolved = true;
-            }
+            // Get all jobs with document relations
+            const jobs = await prisma.serviceJob.findMany({
+                where: { id: { in: jobIds } },
+                select: { id: true, documentId: true },
+            });
 
-            const result = await prisma.serviceJob.updateMany({
-                where: {
-                    id: {
-                        in: jobIds,
-                    },
-                },
-                data: updateData,
+            // Map ServiceJob status to DocumentStatus
+            const documentStatusMap: Record<
+                ServiceJobStatus,
+                DocumentStatus | null
+            > = {
+                PENDING: null,
+                IN_PROGRESS: DocumentStatus.PROCESSING,
+                COMPLETED: DocumentStatus.READY,
+                FAILED: DocumentStatus.FAILED,
+            };
+
+            const documentStatus = documentStatusMap[status];
+
+            // Use transaction for atomicity
+            await prisma.$transaction(async (tx) => {
+                // Automatically set resolved=true when status is COMPLETED
+                const updateData: {
+                    status: ServiceJobStatus;
+                    resolved?: boolean;
+                } = { status };
+                if (status === ServiceJobStatus.COMPLETED) {
+                    updateData.resolved = true;
+                }
+
+                // Update all jobs
+                await tx.serviceJob.updateMany({
+                    where: { id: { in: jobIds } },
+                    data: updateData,
+                });
+
+                // Update related documents
+                if (documentStatus) {
+                    const documentIds = jobs
+                        .map((j) => j.documentId)
+                        .filter((id): id is string => id !== null);
+
+                    if (documentIds.length > 0) {
+                        await tx.document.updateMany({
+                            where: { id: { in: documentIds } },
+                            data: { status: documentStatus },
+                        });
+
+                        logger.info('Bulk updated document statuses via jobs', {
+                            documentCount: documentIds.length,
+                            documentStatus,
+                        });
+                    }
+                }
             });
 
             logger.info('Bulk updated service job statuses', {
                 jobIds,
                 status,
-                updatedCount: result.count,
+                updatedCount: jobs.length,
+                documentStatus: documentStatus || 'none',
             });
 
-            return result;
+            return { count: jobs.length };
         }
         catch (error) {
             logger.error('Error bulk updating service job statuses', {

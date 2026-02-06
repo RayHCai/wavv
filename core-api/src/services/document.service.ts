@@ -1,6 +1,6 @@
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/utils/logger';
-import { ServiceJobService } from './service-job.service';
+import { DocumentStatus } from '@prisma/client';
 
 export interface CreateDocumentParams {
     filename: string;
@@ -161,6 +161,7 @@ export class DocumentService {
                     organizationId: params.organizationId,
                     sharepointSiteId: params.sharepointSiteId,
                     metadata: params.metadata,
+                    status: 'UPLOADED', // Set initial status
                 },
                 include: {
                     uploadedByUser: params.uploadedBy
@@ -207,6 +208,7 @@ export class DocumentService {
                 },
                 data: {
                     ocrS3Key,
+                    status: 'READY', // Mark as ready when OCR complete
                     updatedAt: new Date(),
                 },
             });
@@ -214,6 +216,7 @@ export class DocumentService {
             logger.info(`Document OCR S3 key updated successfully: ${key}`, {
                 documentId: document.id,
                 ocrS3Key,
+                status: 'READY',
             });
 
             return document;
@@ -268,31 +271,190 @@ export class DocumentService {
     }
 
     /**
-     * Get documents with computed status from ServiceJobs
+     * Update document status
+     */
+    static async updateDocumentStatus(
+        documentId: string,
+        status: DocumentStatus,
+    ) {
+        try {
+            const document = await prisma.document.update({
+                where: { id: documentId },
+                data: { status },
+            });
+
+            logger.info(`Document status updated: ${documentId}`, {
+                documentId,
+                status,
+            });
+
+            return document;
+        }
+        catch (error) {
+            logger.error('Error updating document status', {
+                error,
+                documentId,
+                status,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Bulk update document statuses
+     */
+    static async bulkUpdateDocumentStatus(
+        documentIds: string[],
+        status: DocumentStatus,
+    ) {
+        try {
+            const result = await prisma.document.updateMany({
+                where: {
+                    id: { in: documentIds },
+                },
+                data: { status },
+            });
+
+            logger.info('Bulk document status update', {
+                count: result.count,
+                status,
+            });
+
+            return result;
+        }
+        catch (error) {
+            logger.error('Error bulk updating document status', {
+                error,
+                documentIds,
+                status,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Mark document for deletion (sets status to DELETING)
+     * Idempotent - returns null if already deleted
+     */
+    static async deleteDocument(documentId: string) {
+        try {
+            return await prisma.$transaction(async (tx) => {
+                // Check if document exists and not already deleted
+                const document = await tx.document.findFirst({
+                    where: {
+                        id: documentId,
+                        deletedAt: null,
+                    },
+                });
+
+                if (!document) {
+                    logger.info(
+                        'Document not found or already deleted (idempotent)',
+                        {
+                            documentId,
+                        },
+                    );
+                    return null;
+                }
+
+                // Check if already in deletion state (idempotent guard)
+                if (document.status === 'DELETED') {
+                    logger.info('Document already deleted (idempotent)', {
+                        documentId,
+                    });
+                    return document;
+                }
+
+                // Update to DELETING status
+                const deletingDoc = await tx.document.update({
+                    where: { id: documentId },
+                    data: {
+                        status: 'DELETING',
+                        updatedAt: new Date(),
+                    },
+                });
+
+                logger.info('Document marked for deletion', {
+                    documentId,
+                    previousStatus: document.status,
+                });
+
+                return deletingDoc;
+            });
+        }
+        catch (error) {
+            logger.error('Error marking document for deletion', {
+                error,
+                documentId,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Mark document as fully deleted (sets status to DELETED and deletedAt)
+     * Called by orchestrator after cleanup is complete
+     */
+    static async markDocumentDeleted(documentId: string) {
+        try {
+            const document = await prisma.document.update({
+                where: { id: documentId },
+                data: {
+                    status: 'DELETED',
+                    deletedAt: new Date(),
+                    updatedAt: new Date(),
+                },
+            });
+
+            logger.info('Document marked as deleted', {
+                documentId,
+            });
+
+            return document;
+        }
+        catch (error) {
+            logger.error('Error marking document as deleted', {
+                error,
+                documentId,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Get documents with status (now directly from Document model)
      */
     static async findDocumentsByOrganizationIdWithStatus(
         organizationId: string,
     ) {
         try {
-            const documents =
-                await this.findDocumentsByOrganizationId(organizationId);
+            // Status is now directly on document, no join needed
+            const documents = await prisma.document.findMany({
+                where: {
+                    organizationId,
+                    deletedAt: null,
+                },
+                include: {
+                    uploadedByUser: {
+                        select: {
+                            id: true,
+                            email: true,
+                        },
+                    },
+                    sharepointSite: {
+                        select: {
+                            id: true,
+                            siteId: true,
+                            siteName: true,
+                        },
+                    },
+                },
+                orderBy: {
+                    createdAt: 'desc',
+                },
+            });
 
-            // Get computed status for each document from ServiceJobs
-            const documentsWithStatus = await Promise.all(
-                documents.map(async (doc) => {
-                    const mostRecentJob =
-                        await ServiceJobService.getMostRecentJobForDocument(
-                            doc.id,
-                        );
-
-                    return {
-                        ...doc,
-                        status: mostRecentJob?.status || 'PENDING',
-                    };
-                }),
-            );
-
-            return documentsWithStatus;
+            return documents;
         }
         catch (error) {
             logger.error(

@@ -223,23 +223,18 @@ export class DocumentController {
             return;
         }
 
-        // Get the most recent service job for this document
-        const mostRecentJob =
-            await ServiceJobService.getMostRecentJobForDocument(document.id);
-        const computedStatus = mostRecentJob?.status || 'PENDING';
-
-        // Check if document is already completed - skip processing
-        if (computedStatus === 'COMPLETED') {
+        // Check if document is already ready - skip processing
+        if (document.status === 'READY') {
             logger.info('Document already processed, skipping', {
                 key,
                 documentId: document.id,
-                status: computedStatus,
+                status: document.status,
             });
             ResponseUtil.success(res, {
                 signedS3Url: null,
                 documentId: document.id,
                 organizationId: document.organizationId,
-                status: computedStatus,
+                status: document.status,
                 alreadyProcessed: true,
             });
             return;
@@ -254,7 +249,7 @@ export class DocumentController {
                 signedS3Url,
                 documentId: document.id,
                 organizationId: document.organizationId,
-                status: computedStatus,
+                status: document.status,
                 alreadyProcessed: false,
             });
         }
@@ -289,18 +284,14 @@ export class DocumentController {
             return;
         }
 
-        const mostRecentJob =
-            await ServiceJobService.getMostRecentJobForDocument(document.id);
-        const computedStatus = mostRecentJob?.status || 'PENDING';
-
-        // Check if document is already completed - return existing OCR key
-        if (computedStatus === 'COMPLETED') {
+        // Check if document is already ready - return existing OCR key
+        if (document.status === 'READY') {
             logger.info(
                 'Document already completed, returning existing OCR key',
                 {
                     key,
                     documentId: document.id,
-                    status: computedStatus,
+                    status: document.status,
                     ocrS3Key: document.ocrS3Key,
                 },
             );
@@ -912,6 +903,197 @@ export class DocumentController {
                 documentId: id,
             });
             ResponseUtil.error(res, 'Error submitting re-process request', 500);
+        }
+    }
+
+    static async deleteDocument(
+        req: ServiceAuthRequest,
+        res: Response,
+    ): Promise<void> {
+        const { id } = req.params;
+
+        if (!id) {
+            ResponseUtil.error(res, 'Document ID is required', 400);
+            return;
+        }
+
+        try {
+            // 1. Find and verify document exists
+            const document = await DocumentService.findDocumentById(id);
+
+            if (!document) {
+                // Idempotent: Already deleted
+                ResponseUtil.success(res, {
+                    message: 'Document already deleted',
+                    alreadyDeleted: true,
+                });
+                return;
+            }
+
+            // 2. Check if already deleted (idempotent)
+            if (document.status === 'DELETED' || document.deletedAt) {
+                ResponseUtil.success(res, {
+                    message: 'Document already deleted',
+                    alreadyDeleted: true,
+                });
+                return;
+            }
+
+            // 3. Permission check
+            if (!document.organizationId) {
+                ResponseUtil.error(
+                    res,
+                    'Document is not associated with an organization',
+                    400,
+                );
+                return;
+            }
+
+            const userHasPermission = hasPermission(
+                req.authContext,
+                'ORG_EDIT',
+                { organizationId: document.organizationId },
+            );
+
+            if (!userHasPermission) {
+                throw new ForbiddenError(
+                    'You do not have permission to delete this document',
+                );
+            }
+
+            // 4. Set status to DELETING (in transaction)
+            const deletingDoc = await DocumentService.deleteDocument(id);
+
+            if (!deletingDoc) {
+                ResponseUtil.success(res, {
+                    message: 'Document already deleted',
+                    alreadyDeleted: true,
+                });
+                return;
+            }
+
+            // 5. Delete S3 files (idempotent operations)
+            const s3Deletions = [];
+
+            if (document.s3Key) {
+                s3Deletions.push(
+                    s3Service.deleteFile(document.s3Key).catch((error) => {
+                        logger.error('Failed to delete original S3 file', {
+                            error,
+                            s3Key: document.s3Key,
+                            documentId: id,
+                        });
+                        // Don't throw - S3 deletion failure shouldn't block
+                    }),
+                );
+            }
+
+            if (document.ocrS3Key) {
+                s3Deletions.push(
+                    s3Service.deleteFile(document.ocrS3Key).catch((error) => {
+                        logger.error('Failed to delete OCR S3 file', {
+                            error,
+                            ocrS3Key: document.ocrS3Key,
+                            documentId: id,
+                        });
+                        // Don't throw - S3 deletion failure shouldn't block
+                    }),
+                );
+            }
+
+            // Wait for S3 deletions
+            await Promise.all(s3Deletions);
+
+            // 6. Publish deletion message to SQS for Weaviate cleanup
+            try {
+                const messageId = await SQSService.publishMessage({
+                    messageType: 'delete-document',
+                    data: {
+                        documentId: document.id,
+                        organizationId: document.organizationId,
+                        s3Key: document.s3Key,
+                        ocrS3Key: document.ocrS3Key,
+                    },
+                    queueUrl: config.aws.sqs.deletionQueueUrl,
+                });
+
+                logger.info('Document deletion request published to SQS', {
+                    documentId: id,
+                    messageId,
+                    organizationId: document.organizationId,
+                });
+            }
+            catch (sqsError) {
+                logger.error('Failed to publish deletion message to SQS', {
+                    error: sqsError,
+                    documentId: id,
+                });
+                // Continue - document is marked as DELETING, can be retried
+                ResponseUtil.error(
+                    res,
+                    'Failed to submit deletion request to queue',
+                    500,
+                );
+                return;
+            }
+
+            logger.info('Document deletion initiated successfully', {
+                documentId: id,
+                organizationId: document.organizationId,
+                hadS3File: !!document.s3Key,
+                hadOcrFile: !!document.ocrS3Key,
+            });
+
+            ResponseUtil.success(res, {
+                message: 'Document deletion initiated successfully',
+                documentId: id,
+                alreadyDeleted: false,
+            });
+        }
+        catch (error) {
+            if (error instanceof ForbiddenError) {
+                throw error;
+            }
+
+            logger.error('Error deleting document', {
+                error,
+                documentId: id,
+            });
+            ResponseUtil.error(res, 'Error deleting document', 500);
+        }
+    }
+
+    static async markDocumentDeleted(
+        req: ServiceAuthRequest,
+        res: Response,
+    ): Promise<void> {
+        const { id } = req.params;
+
+        if (!id) {
+            ResponseUtil.error(res, 'Document ID is required', 400);
+            return;
+        }
+
+        try {
+            // Mark document as fully deleted
+            const document = await DocumentService.markDocumentDeleted(id);
+
+            logger.info('Document marked as deleted by orchestrator', {
+                documentId: id,
+            });
+
+            ResponseUtil.success(res, {
+                message: 'Document marked as deleted',
+                documentId: id,
+                deletedAt: document.deletedAt,
+            });
+        }
+        catch (error) {
+            logger.error('Error marking document as deleted', {
+                error,
+                documentId: id,
+            });
+            ResponseUtil.error(res, 'Error marking document as deleted', 500);
         }
     }
 }
