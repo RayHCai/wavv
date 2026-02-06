@@ -1,14 +1,8 @@
 -- CreateEnum
-CREATE TYPE "ChatStatus" AS ENUM ('DRAFT', 'SENT', 'PROCESSING', 'FAILED', 'SUCCESS');
+CREATE TYPE "DocumentStatus" AS ENUM ('UPLOADED', 'PROCESSING', 'READY', 'FAILED', 'DELETING', 'DELETED');
 
 -- CreateEnum
-CREATE TYPE "DocumentStatus" AS ENUM ('PENDING', 'PROCESSING', 'COMPLETED', 'FAILED', 'ARCHIVED');
-
--- CreateEnum
-CREATE TYPE "DocumentType" AS ENUM ('TAX_RETURN', 'WORKPAPER', 'SUPPORTING_DOC', 'OTHER');
-
--- CreateEnum
-CREATE TYPE "SharePointSiteStatus" AS ENUM ('PENDING', 'PROCESSING', 'COMPLETED', 'FAILED');
+CREATE TYPE "ServiceJobStatus" AS ENUM ('PENDING', 'IN_PROGRESS', 'COMPLETED', 'FAILED');
 
 -- CreateEnum
 CREATE TYPE "DataType" AS ENUM ('STRING', 'NUMBER', 'TASK', 'USER', 'DATE', 'DOCUMENT', 'CUSTOM');
@@ -22,7 +16,6 @@ CREATE TABLE "chats" (
     "message" TEXT NOT NULL,
     "sentBy" TEXT NOT NULL,
     "response" TEXT,
-    "status" "ChatStatus" NOT NULL DEFAULT 'DRAFT',
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
@@ -40,11 +33,10 @@ CREATE TABLE "documents" (
     "s3Key" TEXT,
     "s3Bucket" TEXT,
     "s3Region" TEXT,
-    "status" "DocumentStatus" NOT NULL DEFAULT 'PENDING',
     "organizationId" TEXT,
     "uploadedBy" TEXT,
     "sharepointSiteId" TEXT,
-    "documentType" "DocumentType",
+    "status" "DocumentStatus" NOT NULL DEFAULT 'UPLOADED',
     "ocrS3Key" TEXT,
     "metadata" JSONB,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -61,11 +53,28 @@ CREATE TABLE "selected_sharepoint_sites" (
     "siteId" TEXT NOT NULL,
     "siteName" TEXT NOT NULL,
     "webUrl" TEXT NOT NULL,
-    "status" "SharePointSiteStatus" NOT NULL DEFAULT 'PENDING',
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
     CONSTRAINT "selected_sharepoint_sites_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "service_jobs" (
+    "id" TEXT NOT NULL,
+    "taskName" TEXT NOT NULL,
+    "description" TEXT NOT NULL,
+    "resolved" BOOLEAN NOT NULL DEFAULT false,
+    "status" "ServiceJobStatus" NOT NULL DEFAULT 'PENDING',
+    "triggeredBy" TEXT NOT NULL,
+    "parentTaskId" TEXT,
+    "organizationId" TEXT NOT NULL,
+    "documentId" TEXT,
+    "sharepointSiteId" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "service_jobs_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -308,9 +317,6 @@ CREATE TABLE "_ProjectMembers" (
 CREATE INDEX "chats_sentBy_idx" ON "chats"("sentBy");
 
 -- CreateIndex
-CREATE INDEX "chats_status_idx" ON "chats"("status");
-
--- CreateIndex
 CREATE INDEX "chats_createdAt_idx" ON "chats"("createdAt");
 
 -- CreateIndex
@@ -318,6 +324,12 @@ CREATE UNIQUE INDEX "documents_fileHash_key" ON "documents"("fileHash");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "documents_s3Key_key" ON "documents"("s3Key");
+
+-- CreateIndex
+CREATE INDEX "documents_status_idx" ON "documents"("status");
+
+-- CreateIndex
+CREATE INDEX "documents_status_organizationId_idx" ON "documents"("status", "organizationId");
 
 -- CreateIndex
 CREATE INDEX "documents_deletedAt_idx" ON "documents"("deletedAt");
@@ -329,13 +341,13 @@ CREATE INDEX "documents_uploadedBy_idx" ON "documents"("uploadedBy");
 CREATE INDEX "documents_organizationId_idx" ON "documents"("organizationId");
 
 -- CreateIndex
-CREATE INDEX "documents_status_idx" ON "documents"("status");
-
--- CreateIndex
 CREATE INDEX "documents_createdAt_idx" ON "documents"("createdAt");
 
 -- CreateIndex
 CREATE INDEX "documents_sharepointSiteId_idx" ON "documents"("sharepointSiteId");
+
+-- CreateIndex
+CREATE INDEX "documents_ocrS3Key_idx" ON "documents"("ocrS3Key");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "selected_sharepoint_sites_siteId_key" ON "selected_sharepoint_sites"("siteId");
@@ -344,10 +356,25 @@ CREATE UNIQUE INDEX "selected_sharepoint_sites_siteId_key" ON "selected_sharepoi
 CREATE INDEX "selected_sharepoint_sites_organizationId_idx" ON "selected_sharepoint_sites"("organizationId");
 
 -- CreateIndex
-CREATE INDEX "selected_sharepoint_sites_status_idx" ON "selected_sharepoint_sites"("status");
+CREATE UNIQUE INDEX "selected_sharepoint_sites_organizationId_siteId_key" ON "selected_sharepoint_sites"("organizationId", "siteId");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "selected_sharepoint_sites_organizationId_siteId_key" ON "selected_sharepoint_sites"("organizationId", "siteId");
+CREATE INDEX "service_jobs_organizationId_idx" ON "service_jobs"("organizationId");
+
+-- CreateIndex
+CREATE INDEX "service_jobs_parentTaskId_idx" ON "service_jobs"("parentTaskId");
+
+-- CreateIndex
+CREATE INDEX "service_jobs_documentId_idx" ON "service_jobs"("documentId");
+
+-- CreateIndex
+CREATE INDEX "service_jobs_sharepointSiteId_idx" ON "service_jobs"("sharepointSiteId");
+
+-- CreateIndex
+CREATE INDEX "service_jobs_status_idx" ON "service_jobs"("status");
+
+-- CreateIndex
+CREATE INDEX "service_jobs_createdAt_idx" ON "service_jobs"("createdAt");
 
 -- CreateIndex
 CREATE INDEX "tasks_projectId_idx" ON "tasks"("projectId");
@@ -479,6 +506,18 @@ ALTER TABLE "documents" ADD CONSTRAINT "documents_sharepointSiteId_fkey" FOREIGN
 ALTER TABLE "selected_sharepoint_sites" ADD CONSTRAINT "selected_sharepoint_sites_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "service_jobs" ADD CONSTRAINT "service_jobs_parentTaskId_fkey" FOREIGN KEY ("parentTaskId") REFERENCES "service_jobs"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "service_jobs" ADD CONSTRAINT "service_jobs_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "service_jobs" ADD CONSTRAINT "service_jobs_documentId_fkey" FOREIGN KEY ("documentId") REFERENCES "documents"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "service_jobs" ADD CONSTRAINT "service_jobs_sharepointSiteId_fkey" FOREIGN KEY ("sharepointSiteId") REFERENCES "selected_sharepoint_sites"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "tasks" ADD CONSTRAINT "tasks_projectId_fkey" FOREIGN KEY ("projectId") REFERENCES "projects"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
@@ -591,4 +630,3 @@ ALTER TABLE "_ProjectMembers" ADD CONSTRAINT "_ProjectMembers_A_fkey" FOREIGN KE
 
 -- AddForeignKey
 ALTER TABLE "_ProjectMembers" ADD CONSTRAINT "_ProjectMembers_B_fkey" FOREIGN KEY ("B") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
