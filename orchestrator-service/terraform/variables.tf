@@ -149,6 +149,11 @@ variable "reprocess_queue_url" {
   type        = string
 }
 
+variable "deletion_queue_url" {
+  description = "SQS queue URL for document deletion events"
+  type        = string
+}
+
 # =============================================================================
 # Feature Flags
 # =============================================================================
@@ -179,6 +184,12 @@ variable "reembed_queue_enabled" {
 
 variable "reprocess_queue_enabled" {
   description = "Enable reprocess queue polling"
+  type        = bool
+  default     = false
+}
+
+variable "deletion_queue_enabled" {
+  description = "Enable deletion queue polling"
   type        = bool
   default     = false
 }

@@ -372,6 +372,8 @@ resource "aws_ecs_task_definition" "orchestrator" {
         { name = "REEMBED_QUEUE_ENABLED", value = tostring(var.reembed_queue_enabled) },
         { name = "REPROCESS_QUEUE_URL", value = var.reprocess_queue_url },
         { name = "REPROCESS_QUEUE_ENABLED", value = tostring(var.reprocess_queue_enabled) },
+        { name = "DELETION_QUEUE_URL", value = var.deletion_queue_url },
+        { name = "DELETION_QUEUE_ENABLED", value = tostring(var.deletion_queue_enabled) },
       ]
 
       secrets = [

@@ -13,6 +13,7 @@ from prometheus_fastapi_instrumentator import Instrumentator
 
 from app.core.config import settings
 from app.handlers.chat_message_handler import ChatMessageHandler
+from app.handlers.deletion_handler import DeletionHandler
 from app.handlers.reembed_handler import ReembedHandler
 from app.handlers.reprocess_handler import ReprocessHandler
 from app.handlers.s3_event_handler import S3EventHandler
@@ -46,11 +47,13 @@ sharepoint_consumer = None
 chat_message_consumer = None
 reembed_consumer = None
 reprocess_consumer = None
+deletion_consumer = None
 s3_polling_task = None
 sharepoint_polling_task = None
 chat_message_polling_task = None
 reembed_polling_task = None
 reprocess_polling_task = None
+deletion_polling_task = None
 
 
 def _initialize_consumer(
@@ -108,7 +111,7 @@ async def lifespan(_app: FastAPI):
     Args:
         _app: FastAPI application instance (unused but required by FastAPI)
     """
-    global s3_consumer, sharepoint_consumer, chat_message_consumer, reembed_consumer, reprocess_consumer, s3_polling_task, sharepoint_polling_task, chat_message_polling_task, reembed_polling_task, reprocess_polling_task  # noqa: PLW0603
+    global s3_consumer, sharepoint_consumer, chat_message_consumer, reembed_consumer, reprocess_consumer, deletion_consumer, s3_polling_task, sharepoint_polling_task, chat_message_polling_task, reembed_polling_task, reprocess_polling_task, deletion_polling_task  # noqa: PLW0603
 
     # Startup
     logger.info('application_starting', environment=settings.ENVIRONMENT)
@@ -160,6 +163,15 @@ async def lifespan(_app: FastAPI):
         )
         reprocess_polling_task = asyncio.create_task(reprocess_consumer.start_polling())
 
+    # Initialize Deletion consumer
+    if settings.DELETION_QUEUE_ENABLED and settings.DELETION_QUEUE_URL:
+        deletion_consumer = _initialize_consumer(
+            DeletionHandler(),
+            settings.DELETION_QUEUE_URL,
+            'deletion_consumer',
+        )
+        deletion_polling_task = asyncio.create_task(deletion_consumer.start_polling())
+
     logger.info('application_started')
 
     yield
@@ -173,6 +185,7 @@ async def lifespan(_app: FastAPI):
     await _shutdown_consumer(chat_message_consumer, chat_message_polling_task)
     await _shutdown_consumer(reembed_consumer, reembed_polling_task)
     await _shutdown_consumer(reprocess_consumer, reprocess_polling_task)
+    await _shutdown_consumer(deletion_consumer, deletion_polling_task)
 
     logger.info('application_stopped')
 
