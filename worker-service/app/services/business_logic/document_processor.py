@@ -45,6 +45,59 @@ def validate_result(result: dict[str, Any]) -> None:
         )
 
 
+def validate_pdf(file_path: str) -> tuple[bool, str]:
+    """Validate PDF structure using qpdf --check.
+
+    This checks if the PDF is structurally sound and can be parsed.
+    Helps identify corrupted PDFs before processing.
+
+    Args:
+        file_path: Path to the PDF file to validate
+
+    Returns:
+        Tuple of (is_valid, error_message)
+        - is_valid: True if PDF passes validation, False otherwise
+        - error_message: Empty string if valid, error details if invalid
+    """
+    logger.info('validating_pdf_structure', file_path=file_path)
+
+    try:
+        result = subprocess.run(
+            ['qpdf', '--check', file_path],
+            capture_output=True,
+            text=True,
+            timeout=60,  # 1 minute timeout
+            check=True,
+        )
+    except subprocess.TimeoutExpired:
+        error_msg = f'PDF validation timed out after 60 seconds for {file_path}'
+        logger.warning('pdf_validation_timeout', file_path=file_path)
+        return False, error_msg
+
+    except subprocess.CalledProcessError as e:
+        error_msg = f'PDF validation failed: {e.stderr}'
+        logger.warning(
+            'pdf_validation_failed',
+            file_path=file_path,
+            returncode=e.returncode,
+            stdout=e.stdout,
+            stderr=e.stderr,
+        )
+        return False, error_msg
+
+    except Exception as e:
+        error_msg = f'Unexpected error during PDF validation: {e}'
+        logger.warning('unexpected_error_during_pdf_validation', file_path=file_path)
+        return False, error_msg
+    else:
+        logger.info(
+            'pdf_validation_passed',
+            file_path=file_path,
+            stdout=result.stdout,
+        )
+        return True, ''
+
+
 def repair_pdf(file_path: str) -> str:
     """Repair PDF to fix null metadata and structure issues using qpdf.
 
@@ -201,6 +254,49 @@ def convert_xls_to_xlsx(xls_path: str) -> str:
     return xlsx_path
 
 
+def _validate_and_repair_pdf(processing_path: str) -> str:
+    """Validate and repair PDF if needed.
+
+    Args:
+        processing_path: Path to the PDF file to validate
+
+    Returns:
+        Path to the validated/repaired PDF (may be same as input or repaired version)
+
+    Raises:
+        RuntimeError: If PDF cannot be validated or repaired
+    """
+    is_valid, validation_error = validate_pdf(processing_path)
+
+    if not is_valid:
+        logger.warning(
+            'pdf_validation_failed_attempting_repair',
+            file_path=processing_path,
+            validation_error=validation_error,
+        )
+
+        # Attempt to repair the PDF
+        repaired_pdf_path = repair_pdf(processing_path)
+
+        # Validate repaired PDF
+        is_valid_after_repair, repair_validation_error = validate_pdf(repaired_pdf_path)
+
+        if not is_valid_after_repair:
+            logger.error(
+                'pdf_still_invalid_after_repair',
+                file_path=repaired_pdf_path,
+                validation_error=repair_validation_error,
+            )
+            msg = f'PDF validation failed after repair: {repair_validation_error}'
+            raise RuntimeError(msg)
+
+        # Use repaired PDF for processing
+        logger.info('pdf_repaired_and_validated', file_path=repaired_pdf_path)
+        return repaired_pdf_path
+
+    return processing_path
+
+
 def process_with_docling(file_path: str) -> dict[str, Any]:
     """Process document with Docling to extract text, tables, and layout.
 
@@ -225,6 +321,13 @@ def process_with_docling(file_path: str) -> dict[str, Any]:
         processing_path = file_path
 
     try:
+        # Validate PDF structure before processing
+        if file_path_obj.suffix.lower() == '.pdf':
+            validated_path = _validate_and_repair_pdf(processing_path)
+            if validated_path != processing_path:
+                repaired_pdf_path = validated_path
+                processing_path = validated_path
+
         converter = DocumentConverter()
 
         # Attempt initial conversion
@@ -235,6 +338,7 @@ def process_with_docling(file_path: str) -> dict[str, Any]:
             if (
                 'json.exception.type_error' in str(e)
                 and file_path_obj.suffix.lower() == '.pdf'
+                and not repaired_pdf_path  # Only repair if we haven't already
             ):
                 logger.warning(
                     'docling_json_error_attempting_pdf_repair',
