@@ -180,7 +180,7 @@ export class DocumentController {
                         .update(`${key}-${Date.now()}`)
                         .digest('hex');
 
-                    const document = await DocumentService.createDocument({
+                    const result = await DocumentService.createDocument({
                         filename,
                         originalName: filename,
                         filesize: 0, // Will be updated after upload
@@ -196,7 +196,7 @@ export class DocumentController {
                     return {
                         key,
                         url,
-                        documentId: document.id,
+                        documentId: result.document.id,
                         existing: false,
                     };
                 }),
