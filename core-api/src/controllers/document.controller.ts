@@ -69,7 +69,7 @@ export class DocumentController {
             });
 
             // Create document (SharePoint documents don't have uploadedBy user)
-            const document = await DocumentService.createDocument({
+            const result = await DocumentService.createDocument({
                 filename,
                 originalName,
                 filesize,
@@ -82,16 +82,25 @@ export class DocumentController {
                 uploadedBy: undefined, // SharePoint documents have no specific uploader
                 sharepointSiteId: sharepointSite.id,
                 metadata,
+                upsertOnHash: req.body.upsertOnHash, // Support upsert behavior
             });
 
             logger.info('Document created via create-document endpoint', {
-                documentId: document.id,
+                documentId: result.document.id,
                 organizationId,
                 hasS3: !!s3Key,
                 hasSharePoint: !!sharepointSiteId,
+                wasExisting: result.wasExisting,
             });
 
-            ResponseUtil.success(res, { document }, 201);
+            ResponseUtil.success(
+                res,
+                {
+                    document: result.document,
+                    wasExisting: result.wasExisting,
+                },
+                result.wasExisting ? 200 : 201,
+            );
         }
         catch (error) {
             logger.error('Error creating document', { error });

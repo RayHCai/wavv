@@ -1,6 +1,78 @@
-import { ServiceJobStatus, DocumentStatus } from '@prisma/client';
+import {
+    ServiceJobStatus,
+    DocumentStatus,
+    DocumentStatusPhase,
+} from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { logger } from '../utils/logger';
+
+// Custom error for optimistic locking conflicts
+class OptimisticLockError extends Error {
+    constructor(message: string) {
+        super(message);
+        this.name = 'OptimisticLockError';
+    }
+}
+
+// Valid document status transitions
+const VALID_TRANSITIONS: Record<DocumentStatus, DocumentStatus[]> = {
+    UPLOADING: [DocumentStatus.PROCESSING, DocumentStatus.FAILED],
+    PROCESSING: [DocumentStatus.EMBEDDING, DocumentStatus.FAILED],
+    EMBEDDING: [DocumentStatus.READY, DocumentStatus.FAILED],
+    READY: [], // Terminal
+    FAILED: [], // Terminal
+    DELETING: [DocumentStatus.DELETED],
+    DELETED: [], // Terminal
+};
+
+function validateTransition(
+    current: DocumentStatus,
+    target: DocumentStatus,
+): boolean {
+    // Idempotent: same state is always valid
+    if (current === target) return true;
+    return VALID_TRANSITIONS[current]?.includes(target) ?? false;
+}
+
+/**
+ * Configuration map for document status transitions based on job phase and status.
+ * Maps (DocumentStatusPhase, ServiceJobStatus) → Target DocumentStatus
+ *
+ * To add new phases or statuses:
+ * 1. Add a new DocumentStatusPhase key
+ * 2. Define the ServiceJobStatus → DocumentStatus mapping
+ * 3. Update VALID_TRANSITIONS if needed
+ */
+type DocumentStatusTransitionMap = {
+    [phase in DocumentStatusPhase]?: {
+        [jobStatus in ServiceJobStatus]?: DocumentStatus;
+    };
+};
+
+const DOCUMENT_STATUS_TRANSITIONS: DocumentStatusTransitionMap = {
+    PROCESSING: {
+        [ServiceJobStatus.IN_PROGRESS]: DocumentStatus.PROCESSING,
+        [ServiceJobStatus.COMPLETED]: DocumentStatus.EMBEDDING,
+        [ServiceJobStatus.FAILED]: DocumentStatus.FAILED,
+    },
+    EMBEDDING: {
+        [ServiceJobStatus.IN_PROGRESS]: DocumentStatus.EMBEDDING,
+        [ServiceJobStatus.COMPLETED]: DocumentStatus.READY,
+        [ServiceJobStatus.FAILED]: DocumentStatus.FAILED,
+    },
+};
+
+/**
+ * Get the target document status based on job phase and status.
+ * Returns null if no transition is defined for the given combination.
+ */
+function getTargetDocumentStatus(
+    phase: DocumentStatusPhase | null,
+    jobStatus: ServiceJobStatus,
+): DocumentStatus | null {
+    if (!phase) return null;
+    return DOCUMENT_STATUS_TRANSITIONS[phase]?.[jobStatus] ?? null;
+}
 
 export interface CreateServiceJobParams {
     taskName: string;
@@ -10,6 +82,7 @@ export interface CreateServiceJobParams {
     parentTaskId?: string;
     documentId?: string;
     sharepointSiteId?: string; // Optional - for parent tasks
+    documentStatusPhase?: DocumentStatusPhase; // Document status phase this job manages
 }
 
 export interface CreateServiceJobResult {
@@ -35,117 +108,131 @@ export class ServiceJobService {
         try {
             let wasExisting = false;
 
-            // Use transaction to ensure atomicity
-            const serviceJob = await prisma.$transaction(async (tx) => {
-                // If this is a document-related job, check for existing active jobs
-                if (params.documentId) {
-                    const existingJob = await tx.serviceJob.findFirst({
-                        where: {
-                            documentId: params.documentId,
-                            taskName: params.taskName,
-                            status: {
-                                in: [
-                                    ServiceJobStatus.PENDING,
-                                    ServiceJobStatus.IN_PROGRESS,
-                                ],
-                            },
-                        },
-                        include: {
-                            organization: {
-                                select: {
-                                    id: true,
-                                    name: true,
-                                },
-                            },
-                            document: {
-                                select: {
-                                    id: true,
-                                    filename: true,
-                                },
-                            },
-                            parentTask: {
-                                select: {
-                                    id: true,
-                                    taskName: true,
-                                },
-                            },
-                        },
-                    });
-
-                    if (existingJob) {
-                        logger.info(
-                            'Idempotent job creation - returning existing job',
-                            {
-                                existingJobId: existingJob.id,
-                                documentId: params.documentId,
+            // Use transaction with optimistic creation approach
+            // For document-related jobs, let the unique constraint prevent duplicates
+            const serviceJob = await prisma.$transaction(
+                async (tx) => {
+                    // Try to create the job directly (optimistic approach)
+                    try {
+                        const newJob = await tx.serviceJob.create({
+                            data: {
                                 taskName: params.taskName,
-                                status: existingJob.status,
+                                description: params.description,
+                                triggeredBy: params.triggeredBy,
+                                organizationId: params.organizationId,
+                                ...(params.parentTaskId && {
+                                    parentTaskId: params.parentTaskId,
+                                }),
+                                ...(params.documentId && {
+                                    documentId: params.documentId,
+                                }),
+                                ...(params.sharepointSiteId && {
+                                    sharepointSiteId: params.sharepointSiteId,
+                                }),
+                                ...(params.documentStatusPhase && {
+                                    documentStatusPhase:
+                                        params.documentStatusPhase,
+                                }),
                             },
-                        );
-                        wasExisting = true;
-                        return existingJob;
-                    }
-                }
+                            include: {
+                                organization: {
+                                    select: {
+                                        id: true,
+                                        name: true,
+                                    },
+                                },
+                                document: {
+                                    select: {
+                                        id: true,
+                                        filename: true,
+                                    },
+                                },
+                                parentTask: {
+                                    select: {
+                                        id: true,
+                                        taskName: true,
+                                    },
+                                },
+                            },
+                        });
 
-                // No existing job found - create new one
-                // Mark document as PROCESSING when creating first job
-                if (params.documentId) {
-                    await tx.document.update({
-                        where: { id: params.documentId },
-                        data: { status: DocumentStatus.PROCESSING },
-                    });
-                }
-
-                const newJob = await tx.serviceJob.create({
-                    data: {
-                        taskName: params.taskName,
-                        description: params.description,
-                        triggeredBy: params.triggeredBy,
-                        organizationId: params.organizationId,
-                        ...(params.parentTaskId && {
+                        logger.info('Created service job', {
+                            serviceJobId: newJob.id,
+                            taskName: newJob.taskName,
+                            organizationId: params.organizationId,
                             parentTaskId: params.parentTaskId,
-                        }),
-                        ...(params.documentId && {
-                            documentId: params.documentId,
-                        }),
-                        ...(params.sharepointSiteId && {
-                            sharepointSiteId: params.sharepointSiteId,
-                        }),
-                    },
-                    include: {
-                        organization: {
-                            select: {
-                                id: true,
-                                name: true,
-                            },
-                        },
-                        document: {
-                            select: {
-                                id: true,
-                                filename: true,
-                            },
-                        },
-                        parentTask: {
-                            select: {
-                                id: true,
-                                taskName: true,
-                            },
-                        },
-                    },
-                });
+                            documentStatus: params.documentId
+                                ? DocumentStatus.PROCESSING
+                                : null,
+                        });
 
-                logger.info('Created service job', {
-                    serviceJobId: newJob.id,
-                    taskName: newJob.taskName,
-                    organizationId: params.organizationId,
-                    parentTaskId: params.parentTaskId,
-                    documentStatus: params.documentId
-                        ? DocumentStatus.PROCESSING
-                        : null,
-                });
+                        return newJob;
+                    }
+                    catch (error: any) {
+                        // Check if it's a unique constraint violation
+                        if (
+                            error.code === 'P2002' &&
+                            params.documentId &&
+                            error.meta?.target?.includes('document_id')
+                        ) {
+                            // Job already exists due to race condition - fetch it
+                            const existingJob = await tx.serviceJob.findFirst({
+                                where: {
+                                    documentId: params.documentId,
+                                    taskName: params.taskName,
+                                    status: {
+                                        in: [
+                                            ServiceJobStatus.PENDING,
+                                            ServiceJobStatus.IN_PROGRESS,
+                                        ],
+                                    },
+                                },
+                                include: {
+                                    organization: {
+                                        select: {
+                                            id: true,
+                                            name: true,
+                                        },
+                                    },
+                                    document: {
+                                        select: {
+                                            id: true,
+                                            filename: true,
+                                        },
+                                    },
+                                    parentTask: {
+                                        select: {
+                                            id: true,
+                                            taskName: true,
+                                        },
+                                    },
+                                },
+                            });
 
-                return newJob;
-            });
+                            if (existingJob) {
+                                logger.info(
+                                    'Job creation race condition - returning existing job',
+                                    {
+                                        existingJobId: existingJob.id,
+                                        documentId: params.documentId,
+                                        taskName: params.taskName,
+                                        status: existingJob.status,
+                                    },
+                                );
+                                wasExisting = true;
+                                return existingJob;
+                            }
+                        }
+
+                        // Different error or couldn't find existing job - re-throw
+                        throw error;
+                    }
+                },
+                {
+                    isolationLevel: 'Serializable',
+                    timeout: 5000,
+                },
+            );
 
             return {
                 job: serviceJob,
@@ -518,90 +605,187 @@ export class ServiceJobService {
     }
 
     /**
-     * Update job status by ID
+     * Update job status by ID with optimistic locking
      * Simpler method specifically for status updates
-     * Also updates related document status
+     * Also updates related document status atomically
      */
     static async updateJobStatus(
         serviceJobId: string,
         status: ServiceJobStatus,
     ) {
         try {
-            // Get job with document relation
-            const job = await prisma.serviceJob.findUnique({
-                where: { id: serviceJobId },
-                include: { document: true },
-            });
+            const maxRetries = 3;
+            let attempt = 0;
 
-            if (!job) {
-                throw new Error(`ServiceJob ${serviceJobId} not found`);
+            while (attempt < maxRetries) {
+                try {
+                    // Get job with current version
+                    const job = await prisma.serviceJob.findUnique({
+                        where: { id: serviceJobId },
+                        include: { document: true },
+                    });
+
+                    if (!job) {
+                        throw new Error(`ServiceJob ${serviceJobId} not found`);
+                    }
+
+                    const currentVersion = job.version;
+                    const currentDocumentVersion = job.document?.version;
+
+                    // Determine target document status using configuration map
+                    const documentStatus = getTargetDocumentStatus(
+                        job.documentStatusPhase,
+                        status,
+                    );
+
+                    // Validate state transition if updating document
+                    if (job.documentId && job.document && documentStatus) {
+                        const isValid = validateTransition(
+                            job.document.status,
+                            documentStatus,
+                        );
+
+                        if (!isValid) {
+                            logger.warn(
+                                'Invalid document state transition - idempotent no-op',
+                                {
+                                    jobId: serviceJobId,
+                                    documentStatusPhase:
+                                        job.documentStatusPhase,
+                                    currentDocStatus: job.document.status,
+                                    targetDocStatus: documentStatus,
+                                    jobStatus: status,
+                                },
+                            );
+                            // Return current state without error (idempotent)
+                            return job;
+                        }
+                    }
+
+                    // Use transaction to update both job and document atomically
+                    return await prisma.$transaction(async (tx) => {
+                        // Update job with version check
+                        const updateData: {
+                            status: ServiceJobStatus;
+                            resolved?: boolean;
+                            version: { increment: number };
+                        } = {
+                            status,
+                            version: { increment: 1 },
+                        };
+
+                        if (status === ServiceJobStatus.COMPLETED) {
+                            updateData.resolved = true;
+                        }
+
+                        const updatedJobResult = await tx.serviceJob.updateMany(
+                            {
+                                where: {
+                                    id: serviceJobId,
+                                    version: currentVersion,
+                                },
+                                data: updateData,
+                            },
+                        );
+
+                        // Check if update succeeded
+                        if (updatedJobResult.count === 0) {
+                            throw new OptimisticLockError(
+                                `Version conflict for job ${serviceJobId}`,
+                            );
+                        }
+
+                        // Update document status if applicable
+                        if (
+                            job.documentId &&
+                            documentStatus &&
+                            currentDocumentVersion !== undefined
+                        ) {
+                            const updatedDocResult =
+                                await tx.document.updateMany({
+                                    where: {
+                                        id: job.documentId,
+                                        version: currentDocumentVersion,
+                                    },
+                                    data: {
+                                        status: documentStatus,
+                                        version: { increment: 1 },
+                                        updatedAt: new Date(),
+                                    },
+                                });
+
+                            if (updatedDocResult.count === 0) {
+                                throw new OptimisticLockError(
+                                    `Version conflict for document ${job.documentId}`,
+                                );
+                            }
+
+                            logger.info(
+                                'Document status transitioned with versioning',
+                                {
+                                    documentId: job.documentId,
+                                    jobId: serviceJobId,
+                                    documentStatusPhase:
+                                        job.documentStatusPhase,
+                                    fromStatus: job.document?.status,
+                                    toStatus: documentStatus,
+                                    documentVersion: currentDocumentVersion + 1,
+                                },
+                            );
+                        }
+
+                        // Fetch updated job to return
+                        const finalJob = await tx.serviceJob.findUnique({
+                            where: { id: serviceJobId },
+                            include: {
+                                organization: {
+                                    select: {
+                                        id: true,
+                                        name: true,
+                                    },
+                                },
+                                document: {
+                                    select: {
+                                        id: true,
+                                        filename: true,
+                                        status: true,
+                                    },
+                                },
+                            },
+                        });
+
+                        logger.info('Service job status updated', {
+                            serviceJobId,
+                            jobStatus: status,
+                            documentStatus: documentStatus || 'none',
+                            jobVersion: currentVersion + 1,
+                        });
+
+                        return finalJob;
+                    });
+                }
+                catch (error) {
+                    if (error instanceof OptimisticLockError) {
+                        attempt++;
+                        logger.warn('Optimistic lock conflict - retrying', {
+                            serviceJobId,
+                            attempt,
+                            maxRetries,
+                        });
+
+                        // Exponential backoff
+                        await new Promise((resolve) =>
+                            setTimeout(resolve, Math.pow(2, attempt) * 100),
+                        );
+
+                        continue;
+                    }
+
+                    throw error;
+                }
             }
 
-            // Map ServiceJob status to DocumentStatus
-            const documentStatusMap: Record<
-                ServiceJobStatus,
-                DocumentStatus | null
-            > = {
-                PENDING: null, // Don't update (could be UPLOADED already)
-                IN_PROGRESS: DocumentStatus.PROCESSING,
-                COMPLETED: DocumentStatus.READY,
-                FAILED: DocumentStatus.FAILED,
-            };
-
-            const documentStatus = documentStatusMap[status];
-
-            // Use transaction to update both job and document atomically
-            return prisma.$transaction(async (tx) => {
-                // Automatically set resolved=true when status is COMPLETED
-                const updateData: {
-                    status: ServiceJobStatus;
-                    resolved?: boolean;
-                } = { status };
-                if (status === ServiceJobStatus.COMPLETED) {
-                    updateData.resolved = true;
-                }
-
-                // Update the job status
-                const updatedJob = await tx.serviceJob.update({
-                    where: { id: serviceJobId },
-                    data: updateData,
-                    include: {
-                        organization: {
-                            select: {
-                                id: true,
-                                name: true,
-                            },
-                        },
-                        document: {
-                            select: {
-                                id: true,
-                                filename: true,
-                            },
-                        },
-                    },
-                });
-
-                // Update document status if job is related to a document
-                if (job.documentId && documentStatus) {
-                    await tx.document.update({
-                        where: { id: job.documentId },
-                        data: { status: documentStatus },
-                    });
-
-                    logger.info('Updated document status via job', {
-                        documentId: job.documentId,
-                        documentStatus,
-                    });
-                }
-
-                logger.info('Updated service job status', {
-                    serviceJobId,
-                    status,
-                    documentStatus: documentStatus || 'none',
-                });
-
-                return updatedJob;
-            });
+            throw new Error(`Failed to update job after ${maxRetries} retries`);
         }
         catch (error) {
             logger.error('Error updating service job status', {
@@ -614,79 +798,192 @@ export class ServiceJobService {
     }
 
     /**
-     * Bulk update job statuses
+     * Bulk update job statuses with optimistic locking
      * Efficiently updates multiple jobs to the same status
-     * Also updates related document statuses
+     * Also updates related document statuses atomically
      */
     static async bulkUpdateJobStatuses(
         jobIds: string[],
         status: ServiceJobStatus,
     ) {
         try {
-            // Get all jobs with document relations
-            const jobs = await prisma.serviceJob.findMany({
-                where: { id: { in: jobIds } },
-                select: { id: true, documentId: true },
-            });
+            const maxRetries = 3;
+            let successfulUpdates = 0;
+            let attempt = 0;
 
-            // Map ServiceJob status to DocumentStatus
-            const documentStatusMap: Record<
-                ServiceJobStatus,
-                DocumentStatus | null
-            > = {
-                PENDING: null,
-                IN_PROGRESS: DocumentStatus.PROCESSING,
-                COMPLETED: DocumentStatus.READY,
-                FAILED: DocumentStatus.FAILED,
-            };
-
-            const documentStatus = documentStatusMap[status];
-
-            // Use transaction for atomicity
-            await prisma.$transaction(async (tx) => {
-                // Automatically set resolved=true when status is COMPLETED
-                const updateData: {
-                    status: ServiceJobStatus;
-                    resolved?: boolean;
-                } = { status };
-                if (status === ServiceJobStatus.COMPLETED) {
-                    updateData.resolved = true;
-                }
-
-                // Update all jobs
-                await tx.serviceJob.updateMany({
+            while (attempt < maxRetries && successfulUpdates < jobIds.length) {
+                // Get all jobs with version numbers and document relations
+                const jobs = await prisma.serviceJob.findMany({
                     where: { id: { in: jobIds } },
-                    data: updateData,
+                    select: {
+                        id: true,
+                        version: true,
+                        documentId: true,
+                        documentStatusPhase: true,
+                    },
                 });
 
-                // Update related documents
-                if (documentStatus) {
-                    const documentIds = jobs
-                        .map((j) => j.documentId)
-                        .filter((id): id is string => id !== null);
+                // Build update operations with version checks
+                const updateOperations = jobs.map((job) => ({
+                    jobId: job.id,
+                    currentVersion: job.version,
+                    documentId: job.documentId,
+                    targetDocumentStatus: job.documentStatusPhase
+                        ? getTargetDocumentStatus(
+                            job.documentStatusPhase,
+                            status,
+                        )
+                        : null,
+                }));
 
-                    if (documentIds.length > 0) {
-                        await tx.document.updateMany({
-                            where: { id: { in: documentIds } },
-                            data: { status: documentStatus },
-                        });
+                // Get document versions
+                const documentIds = updateOperations
+                    .filter((op) => op.documentId)
+                    .map((op) => op.documentId!);
 
-                        logger.info('Bulk updated document statuses via jobs', {
-                            documentCount: documentIds.length,
-                            documentStatus,
+                const documents = await prisma.document.findMany({
+                    where: { id: { in: documentIds } },
+                    select: { id: true, version: true },
+                });
+
+                const documentVersionMap = new Map(
+                    documents.map((doc) => [doc.id, doc.version]),
+                );
+
+                try {
+                    await prisma.$transaction(async (tx) => {
+                        const updateData: {
+                            status: ServiceJobStatus;
+                            resolved?: boolean;
+                            version: { increment: number };
+                        } = {
+                            status,
+                            version: { increment: 1 },
+                        };
+
+                        if (status === ServiceJobStatus.COMPLETED) {
+                            updateData.resolved = true;
+                        }
+
+                        // Update each job with version check
+                        for (const op of updateOperations) {
+                            const result = await tx.serviceJob.updateMany({
+                                where: {
+                                    id: op.jobId,
+                                    version: op.currentVersion,
+                                },
+                                data: updateData,
+                            });
+
+                            if (result.count === 0) {
+                                throw new OptimisticLockError(
+                                    `Version conflict for job ${op.jobId}`,
+                                );
+                            }
+
+                            successfulUpdates++;
+                        }
+
+                        // Group documents by target status
+                        const docStatusGroups = new Map<
+                            DocumentStatus,
+                            Array<{ id: string; version: number }>
+                        >();
+
+                        for (const op of updateOperations) {
+                            if (op.documentId && op.targetDocumentStatus) {
+                                const docVersion = documentVersionMap.get(
+                                    op.documentId,
+                                );
+                                if (docVersion !== undefined) {
+                                    const existing =
+                                        docStatusGroups.get(
+                                            op.targetDocumentStatus,
+                                        ) || [];
+                                    existing.push({
+                                        id: op.documentId,
+                                        version: docVersion,
+                                    });
+                                    docStatusGroups.set(
+                                        op.targetDocumentStatus,
+                                        existing,
+                                    );
+                                }
+                            }
+                        }
+
+                        // Update documents with version checks
+                        for (const [
+                            targetStatus,
+                            docs,
+                        ] of docStatusGroups.entries()) {
+                            for (const doc of docs) {
+                                const result = await tx.document.updateMany({
+                                    where: {
+                                        id: doc.id,
+                                        version: doc.version,
+                                    },
+                                    data: {
+                                        status: targetStatus,
+                                        version: { increment: 1 },
+                                        updatedAt: new Date(),
+                                    },
+                                });
+
+                                if (result.count === 0) {
+                                    throw new OptimisticLockError(
+                                        `Version conflict for document ${doc.id}`,
+                                    );
+                                }
+                            }
+                        }
+
+                        logger.info('Bulk update with versioning succeeded', {
+                            jobIds,
+                            status,
+                            jobCount: jobs.length,
+                            documentGroups: Array.from(
+                                docStatusGroups.entries(),
+                            ).map(([status, docs]) => ({
+                                status,
+                                count: docs.length,
+                            })),
                         });
-                    }
+                    });
+
+                    // Success - exit retry loop
+                    break;
                 }
-            });
+                catch (error) {
+                    if (error instanceof OptimisticLockError) {
+                        attempt++;
+                        logger.warn('Bulk update version conflict - retrying', {
+                            attempt,
+                            maxRetries,
+                        });
 
-            logger.info('Bulk updated service job statuses', {
-                jobIds,
-                status,
-                updatedCount: jobs.length,
-                documentStatus: documentStatus || 'none',
-            });
+                        // Exponential backoff
+                        await new Promise((resolve) =>
+                            setTimeout(resolve, Math.pow(2, attempt) * 100),
+                        );
 
-            return { count: jobs.length };
+                        // Reset counter for next attempt
+                        successfulUpdates = 0;
+                        continue;
+                    }
+
+                    throw error;
+                }
+            }
+
+            if (successfulUpdates < jobIds.length) {
+                throw new Error(
+                    `Failed to update all jobs after ${maxRetries} retries. ` +
+                        `Updated ${successfulUpdates}/${jobIds.length}`,
+                );
+            }
+
+            return { count: successfulUpdates };
         }
         catch (error) {
             logger.error('Error bulk updating service job statuses', {

@@ -15,6 +15,7 @@ export interface CreateDocumentParams {
     organizationId?: string;
     sharepointSiteId?: string;
     metadata?: Record<string, any>;
+    upsertOnHash?: boolean; // If true, return existing document with same fileHash instead of creating duplicate
 }
 
 export class DocumentService {
@@ -147,35 +148,154 @@ export class DocumentService {
 
     static async createDocument(params: CreateDocumentParams) {
         try {
-            const document = await prisma.document.create({
-                data: {
-                    filename: params.filename,
-                    originalName: params.originalName,
-                    filesize: params.filesize,
-                    mimeType: params.mimeType,
-                    fileHash: params.fileHash,
-                    s3Key: params.s3Key,
-                    s3Bucket: params.s3Bucket,
-                    s3Region: params.s3Region,
-                    uploadedBy: params.uploadedBy,
-                    organizationId: params.organizationId,
-                    sharepointSiteId: params.sharepointSiteId,
-                    metadata: params.metadata,
-                    status: 'UPLOADED', // Set initial status
-                },
-                include: {
-                    uploadedByUser: params.uploadedBy
-                        ? {
-                            select: {
-                                id: true,
-                                email: true,
+            let document;
+            let wasExisting = false;
+
+            if (params.upsertOnHash) {
+                // Try to find existing document with same hash in this organization
+                const existingDoc = await prisma.document.findFirst({
+                    where: {
+                        fileHash: params.fileHash,
+                        organizationId: params.organizationId,
+                        deletedAt: null,
+                    },
+                    include: {
+                        uploadedByUser: params.uploadedBy
+                            ? {
+                                select: {
+                                    id: true,
+                                    email: true,
+                                },
+                            }
+                            : false,
+                        organization: params.organizationId ? true : false,
+                        sharepointSite: true,
+                    },
+                });
+
+                if (existingDoc) {
+                    logger.info(
+                        'Document with same hash exists - returning existing',
+                        {
+                            existingDocId: existingDoc.id,
+                            fileHash: params.fileHash.substring(0, 16),
+                        },
+                    );
+
+                    document = existingDoc;
+                    wasExisting = true;
+                }
+                else {
+                    // No existing document - create new one
+                    try {
+                        document = await prisma.document.create({
+                            data: {
+                                filename: params.filename,
+                                originalName: params.originalName,
+                                filesize: params.filesize,
+                                mimeType: params.mimeType,
+                                fileHash: params.fileHash,
+                                s3Key: params.s3Key,
+                                s3Bucket: params.s3Bucket,
+                                s3Region: params.s3Region,
+                                uploadedBy: params.uploadedBy,
+                                organizationId: params.organizationId,
+                                sharepointSiteId: params.sharepointSiteId,
+                                metadata: params.metadata,
+                                status: 'UPLOADING',
                             },
+                            include: {
+                                uploadedByUser: params.uploadedBy
+                                    ? {
+                                        select: {
+                                            id: true,
+                                            email: true,
+                                        },
+                                    }
+                                    : false,
+                                organization: params.organizationId
+                                    ? true
+                                    : false,
+                                sharepointSite: true,
+                            },
+                        });
+                    }
+                    catch (error: any) {
+                        // Handle race condition - another process created it
+                        if (
+                            error.code === 'P2002' &&
+                            error.meta?.target?.includes('fileHash')
+                        ) {
+                            const raceDoc = await prisma.document.findUnique({
+                                where: { fileHash: params.fileHash },
+                                include: {
+                                    uploadedByUser: params.uploadedBy
+                                        ? {
+                                            select: {
+                                                id: true,
+                                                email: true,
+                                            },
+                                        }
+                                        : false,
+                                    organization: params.organizationId
+                                        ? true
+                                        : false,
+                                    sharepointSite: true,
+                                },
+                            });
+
+                            if (raceDoc) {
+                                logger.info(
+                                    'Document created by concurrent request',
+                                    {
+                                        documentId: raceDoc.id,
+                                    },
+                                );
+                                document = raceDoc;
+                                wasExisting = true;
+                            }
+                            else {
+                                throw error;
+                            }
                         }
-                        : false,
-                    organization: params.organizationId ? true : false,
-                    sharepointSite: true,
-                },
-            });
+                        else {
+                            throw error;
+                        }
+                    }
+                }
+            }
+            else {
+                // Original behavior - just create
+                document = await prisma.document.create({
+                    data: {
+                        filename: params.filename,
+                        originalName: params.originalName,
+                        filesize: params.filesize,
+                        mimeType: params.mimeType,
+                        fileHash: params.fileHash,
+                        s3Key: params.s3Key,
+                        s3Bucket: params.s3Bucket,
+                        s3Region: params.s3Region,
+                        uploadedBy: params.uploadedBy,
+                        organizationId: params.organizationId,
+                        sharepointSiteId: params.sharepointSiteId,
+                        metadata: params.metadata,
+                        status: 'UPLOADING',
+                    },
+                    include: {
+                        uploadedByUser: params.uploadedBy
+                            ? {
+                                select: {
+                                    id: true,
+                                    email: true,
+                                },
+                            }
+                            : false,
+                        organization: params.organizationId ? true : false,
+                        sharepointSite: true,
+                    },
+                });
+            }
 
             logger.info(`Document created successfully: ${document.id}`, {
                 documentId: document.id,
@@ -183,9 +303,10 @@ export class DocumentService {
                 uploadedBy: document.uploadedBy,
                 organizationId: document.organizationId,
                 sharepointSiteId: params.sharepointSiteId,
+                wasExisting,
             });
 
-            return document;
+            return { document, wasExisting };
         }
         catch (error) {
             logger.error('Error creating document', {

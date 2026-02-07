@@ -8,6 +8,9 @@ model ServiceJob {
     status      ServiceJobStatus  @default(PENDING)
     triggeredBy String // User ID or system identifier
 
+    // Document status phase this job manages
+    documentStatusPhase DocumentStatusPhase?
+
     // Hierarchy
     parentTaskId String?
     parentTask   ServiceJob?  @relation("JobHierarchy", fields: [parentTaskId], references: [id], onDelete: Cascade)
@@ -25,6 +28,9 @@ model ServiceJob {
     sharepointSiteId String?
     sharepointSite   SelectedSharePointSite? @relation(fields: [sharepointSiteId], references: [id], onDelete: SetNull)
 
+    // Optimistic locking version field
+    version Int @default(1)
+
     // Timestamps
     createdAt DateTime @default(now())
     updatedAt DateTime @updatedAt
@@ -35,6 +41,7 @@ model ServiceJob {
     @@index([sharepointSiteId])
     @@index([status])
     @@index([createdAt])
+    @@index([documentStatusPhase])
     @@map("service_jobs")
 }
 
@@ -43,4 +50,9 @@ enum ServiceJobStatus {
     IN_PROGRESS
     COMPLETED
     FAILED
+}
+
+enum DocumentStatusPhase {
+    PROCESSING
+    EMBEDDING
 }

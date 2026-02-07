@@ -1,6 +1,7 @@
 enum DocumentStatus {
-    UPLOADED
+    UPLOADING
     PROCESSING
+    EMBEDDING
     READY
     FAILED
     DELETING
@@ -40,7 +41,10 @@ model Document {
     // TODO: Consider where to higher-level metadata (tax year, etc)
 
     // Document lifecycle status
-    status DocumentStatus @default(UPLOADED)
+    status DocumentStatus @default(UPLOADING)
+
+    // Optimistic locking version field
+    version Int @default(1)
 
     // S3 key for the processed OCR document (JSON file)
     ocrS3Key String?

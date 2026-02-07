@@ -1,8 +1,11 @@
 -- CreateEnum
-CREATE TYPE "DocumentStatus" AS ENUM ('UPLOADED', 'PROCESSING', 'READY', 'FAILED', 'DELETING', 'DELETED');
+CREATE TYPE "DocumentStatus" AS ENUM ('UPLOADING', 'PROCESSING', 'EMBEDDING', 'READY', 'FAILED', 'DELETING', 'DELETED');
 
 -- CreateEnum
 CREATE TYPE "ServiceJobStatus" AS ENUM ('PENDING', 'IN_PROGRESS', 'COMPLETED', 'FAILED');
+
+-- CreateEnum
+CREATE TYPE "DocumentStatusPhase" AS ENUM ('PROCESSING', 'EMBEDDING');
 
 -- CreateEnum
 CREATE TYPE "DataType" AS ENUM ('STRING', 'NUMBER', 'TASK', 'USER', 'DATE', 'DOCUMENT', 'CUSTOM');
@@ -36,7 +39,7 @@ CREATE TABLE "documents" (
     "organizationId" TEXT,
     "uploadedBy" TEXT,
     "sharepointSiteId" TEXT,
-    "status" "DocumentStatus" NOT NULL DEFAULT 'UPLOADED',
+    "status" "DocumentStatus" NOT NULL DEFAULT 'UPLOADING',
     "ocrS3Key" TEXT,
     "metadata" JSONB,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -67,6 +70,7 @@ CREATE TABLE "service_jobs" (
     "resolved" BOOLEAN NOT NULL DEFAULT false,
     "status" "ServiceJobStatus" NOT NULL DEFAULT 'PENDING',
     "triggeredBy" TEXT NOT NULL,
+    "documentStatusPhase" "DocumentStatusPhase",
     "parentTaskId" TEXT,
     "organizationId" TEXT NOT NULL,
     "documentId" TEXT,
@@ -375,6 +379,9 @@ CREATE INDEX "service_jobs_status_idx" ON "service_jobs"("status");
 
 -- CreateIndex
 CREATE INDEX "service_jobs_createdAt_idx" ON "service_jobs"("createdAt");
+
+-- CreateIndex
+CREATE INDEX "service_jobs_documentStatusPhase_idx" ON "service_jobs"("documentStatusPhase");
 
 -- CreateIndex
 CREATE INDEX "tasks_projectId_idx" ON "tasks"("projectId");

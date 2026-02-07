@@ -5,6 +5,7 @@ import documentRoutes from './document.routes';
 import userRoutes from './user.routes';
 import organizationRoutes from './organization.routes';
 import internalAuthRoutes from './internal-auth.routes';
+import internalRoutes from './internal.routes';
 import sharepointRoutes from './sharepoint.routes';
 import workspaceRoutes from './workspace.routes';
 import projectRoutes from './project.routes';
@@ -38,5 +39,6 @@ router.use('/jobs', serviceJobRoutes);
 
 // Internal service routes (require SERVICE_SECRET authentication)
 router.use('/internal/auth', internalAuthRoutes);
+router.use('/internal', internalRoutes);
 
 export default router;
