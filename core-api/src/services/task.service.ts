@@ -124,6 +124,18 @@ export class TaskService {
                             mimeType: true,
                         },
                     },
+                    customFieldValues: {
+                        include: {
+                            customField: {
+                                select: {
+                                    id: true,
+                                    name: true,
+                                    dataType: true,
+                                    required: true,
+                                },
+                            },
+                        },
+                    },
                 },
             });
 
@@ -156,6 +168,18 @@ export class TaskService {
                             originalName: true,
                             filesize: true,
                             mimeType: true,
+                        },
+                    },
+                    customFieldValues: {
+                        include: {
+                            customField: {
+                                select: {
+                                    id: true,
+                                    name: true,
+                                    dataType: true,
+                                    required: true,
+                                },
+                            },
                         },
                     },
                 },
@@ -206,6 +230,18 @@ export class TaskService {
                             originalName: true,
                             filesize: true,
                             mimeType: true,
+                        },
+                    },
+                    customFieldValues: {
+                        include: {
+                            customField: {
+                                select: {
+                                    id: true,
+                                    name: true,
+                                    dataType: true,
+                                    required: true,
+                                },
+                            },
                         },
                     },
                 },
@@ -270,6 +306,18 @@ export class TaskService {
                             mimeType: true,
                         },
                     },
+                    customFieldValues: {
+                        include: {
+                            customField: {
+                                select: {
+                                    id: true,
+                                    name: true,
+                                    dataType: true,
+                                    required: true,
+                                },
+                            },
+                        },
+                    },
                 },
             });
 
@@ -315,6 +363,18 @@ export class TaskService {
                             mimeType: true,
                         },
                     },
+                    customFieldValues: {
+                        include: {
+                            customField: {
+                                select: {
+                                    id: true,
+                                    name: true,
+                                    dataType: true,
+                                    required: true,
+                                },
+                            },
+                        },
+                    },
                 },
             });
 
@@ -356,6 +416,18 @@ export class TaskService {
                             originalName: true,
                             filesize: true,
                             mimeType: true,
+                        },
+                    },
+                    customFieldValues: {
+                        include: {
+                            customField: {
+                                select: {
+                                    id: true,
+                                    name: true,
+                                    dataType: true,
+                                    required: true,
+                                },
+                            },
                         },
                     },
                 },

@@ -2,6 +2,38 @@ import { prisma } from '@/lib/prisma';
 import { logger } from '@/utils/logger';
 import { DocumentStatus } from '@prisma/client';
 
+/**
+ * Failure status constants for document processing
+ */
+export const FAILURE_STATUSES = {
+    FAILED_CORRUPTED: 'FAILED_CORRUPTED' as const,
+    FAILED_UNSUPPORTED: 'FAILED_UNSUPPORTED' as const,
+    FAILED_TOO_LARGE: 'FAILED_TOO_LARGE' as const,
+    FAILED_PROCESSING: 'FAILED_PROCESSING' as const,
+    FAILED_EMBEDDING: 'FAILED_EMBEDDING' as const,
+} as const;
+
+/**
+ * Permanent failure statuses that should not be retried
+ */
+export const PERMANENT_FAILURE_STATUSES: DocumentStatus[] = [
+    'FAILED_CORRUPTED',
+    'FAILED_UNSUPPORTED',
+    'FAILED_TOO_LARGE',
+];
+
+/**
+ * Maximum number of retry attempts for transient failures
+ */
+export const MAX_RETRY_ATTEMPTS = 3;
+
+export interface MarkDocumentFailedParams {
+    failureStatus: DocumentStatus;
+    failureReason: string;
+    failureMessage: string;
+    failureDetails?: Record<string, any>;
+}
+
 export interface CreateDocumentParams {
     filename: string;
     originalName: string;
@@ -584,6 +616,163 @@ export class DocumentService {
                 },
             );
 
+            throw error;
+        }
+    }
+
+    /**
+     * Mark a document as failed with detailed error information
+     */
+    static async markDocumentFailed(
+        documentId: string,
+        params: MarkDocumentFailedParams,
+    ) {
+        try {
+            const {
+                failureStatus,
+                failureReason,
+                failureMessage,
+                failureDetails,
+            } = params;
+
+            // Validate the failure status is actually a failure status
+            const validFailureStatuses = [
+                'FAILED',
+                'FAILED_CORRUPTED',
+                'FAILED_UNSUPPORTED',
+                'FAILED_TOO_LARGE',
+                'FAILED_PROCESSING',
+                'FAILED_EMBEDDING',
+            ];
+
+            if (!validFailureStatuses.includes(failureStatus)) {
+                throw new Error(
+                    `Invalid failure status: ${failureStatus}. Must be one of: ${validFailureStatuses.join(', ')}`,
+                );
+            }
+
+            const document = await prisma.document.update({
+                where: { id: documentId },
+                data: {
+                    status: failureStatus,
+                    failureReason,
+                    failureMessage,
+                    failureDetails: failureDetails || null,
+                    failedAt: new Date(),
+                    updatedAt: new Date(),
+                },
+            });
+
+            logger.error('Document marked as failed', {
+                documentId,
+                failureStatus,
+                failureReason,
+                failureMessage,
+                retryCount: document.retryCount,
+            });
+
+            return document;
+        }
+        catch (error) {
+            logger.error('Error marking document as failed', {
+                error,
+                documentId,
+                params,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Check if a document can be retried based on its status and retry count
+     * Returns false for permanent failures (corrupted, unsupported, too large)
+     * Returns true for transient failures if retry count is below threshold
+     */
+    static async canRetryDocument(documentId: string): Promise<boolean> {
+        try {
+            const document = await prisma.document.findUnique({
+                where: { id: documentId },
+                select: {
+                    id: true,
+                    status: true,
+                    retryCount: true,
+                },
+            });
+
+            if (!document) {
+                logger.warn('Document not found for retry check', {
+                    documentId,
+                });
+                return false;
+            }
+
+            // Check if it's a permanent failure
+            if (PERMANENT_FAILURE_STATUSES.includes(document.status)) {
+                logger.info(
+                    'Document has permanent failure status, cannot retry',
+                    {
+                        documentId,
+                        status: document.status,
+                    },
+                );
+                return false;
+            }
+
+            // Check if retry count exceeded
+            if (document.retryCount >= MAX_RETRY_ATTEMPTS) {
+                logger.info('Document retry count exceeded, cannot retry', {
+                    documentId,
+                    retryCount: document.retryCount,
+                    maxRetries: MAX_RETRY_ATTEMPTS,
+                });
+                return false;
+            }
+
+            logger.info('Document can be retried', {
+                documentId,
+                status: document.status,
+                retryCount: document.retryCount,
+            });
+
+            return true;
+        }
+        catch (error) {
+            logger.error('Error checking if document can be retried', {
+                error,
+                documentId,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Increment the retry count for a document
+     * Used when attempting to reprocess a failed document
+     */
+    static async incrementRetryCount(documentId: string) {
+        try {
+            const document = await prisma.document.update({
+                where: { id: documentId },
+                data: {
+                    retryCount: {
+                        increment: 1,
+                    },
+                    updatedAt: new Date(),
+                },
+            });
+
+            logger.info('Document retry count incremented', {
+                documentId,
+                newRetryCount: document.retryCount,
+            });
+
+            return document;
+        }
+        catch (error) {
+            logger.error('Error incrementing document retry count', {
+                error,
+                documentId,
+            });
             throw error;
         }
     }

@@ -4,6 +4,11 @@ enum DocumentStatus {
     EMBEDDING
     READY
     FAILED
+    FAILED_CORRUPTED
+    FAILED_UNSUPPORTED
+    FAILED_TOO_LARGE
+    FAILED_PROCESSING
+    FAILED_EMBEDDING
     DELETING
     DELETED
 }
@@ -43,6 +48,13 @@ model Document {
     // Document lifecycle status
     status DocumentStatus @default(UPLOADING)
 
+    // Error handling fields
+    failureReason  String?   // Short error code (e.g., "FILE_CORRUPTED", "UNSUPPORTED_FORMAT")
+    failureMessage String?   // Human-readable description
+    failureDetails Json?     // Full error details (stack traces, metadata)
+    failedAt       DateTime? // Timestamp when failure occurred
+    retryCount     Int       @default(0) // Number of retry attempts
+
     // Optimistic locking version field
     version Int @default(1)
 
@@ -77,6 +89,8 @@ model Document {
     @@index([createdAt])
     @@index([sharepointSiteId])
     @@index([ocrS3Key])
+    @@index([failedAt])
+    @@index([retryCount])
     @@map("documents")
 }
 

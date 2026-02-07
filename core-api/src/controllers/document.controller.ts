@@ -1132,6 +1132,11 @@ export class DocumentController {
             'EMBEDDING',
             'READY',
             'FAILED',
+            'FAILED_CORRUPTED',
+            'FAILED_UNSUPPORTED',
+            'FAILED_TOO_LARGE',
+            'FAILED_PROCESSING',
+            'FAILED_EMBEDDING',
             'DELETING',
             'DELETED',
         ];
@@ -1170,6 +1175,130 @@ export class DocumentController {
                 status,
             });
             ResponseUtil.error(res, 'Error updating document status', 500);
+        }
+    }
+
+    static async markDocumentFailed(
+        req: ServiceAuthRequest,
+        res: Response,
+    ): Promise<void> {
+        const { id } = req.params;
+        const { failureStatus, failureReason, failureMessage, failureDetails } =
+            req.body;
+
+        if (!id) {
+            ResponseUtil.error(res, 'Document ID is required', 400);
+            return;
+        }
+
+        if (!failureStatus || !failureReason || !failureMessage) {
+            ResponseUtil.error(
+                res,
+                'failureStatus, failureReason, and failureMessage are required',
+                400,
+            );
+            return;
+        }
+
+        try {
+            const document = await DocumentService.markDocumentFailed(id, {
+                failureStatus,
+                failureReason,
+                failureMessage,
+                failureDetails,
+            });
+
+            logger.info('Document marked as failed', {
+                documentId: id,
+                failureStatus,
+                failureReason,
+            });
+
+            ResponseUtil.success(res, {
+                message: 'Document marked as failed',
+                documentId: id,
+                status: document.status,
+                failureReason: document.failureReason,
+                failedAt: document.failedAt,
+            });
+        }
+        catch (error) {
+            logger.error('Error marking document as failed', {
+                error,
+                documentId: id,
+            });
+            ResponseUtil.error(res, 'Error marking document as failed', 500);
+        }
+    }
+
+    static async canRetryDocument(
+        req: ServiceAuthRequest,
+        res: Response,
+    ): Promise<void> {
+        const { id } = req.params;
+
+        if (!id) {
+            ResponseUtil.error(res, 'Document ID is required', 400);
+            return;
+        }
+
+        try {
+            const canRetry = await DocumentService.canRetryDocument(id);
+
+            logger.info('Document retry check', {
+                documentId: id,
+                canRetry,
+            });
+
+            ResponseUtil.success(res, {
+                documentId: id,
+                canRetry,
+            });
+        }
+        catch (error) {
+            logger.error('Error checking if document can be retried', {
+                error,
+                documentId: id,
+            });
+            ResponseUtil.error(
+                res,
+                'Error checking if document can be retried',
+                500,
+            );
+        }
+    }
+
+    static async incrementRetryCount(
+        req: ServiceAuthRequest,
+        res: Response,
+    ): Promise<void> {
+        const { id } = req.params;
+
+        if (!id) {
+            ResponseUtil.error(res, 'Document ID is required', 400);
+            return;
+        }
+
+        try {
+            const document = await DocumentService.incrementRetryCount(id);
+
+            logger.info('Document retry count incremented', {
+                documentId: id,
+                newRetryCount: document.retryCount,
+            });
+
+            ResponseUtil.success(res, {
+                message: 'Retry count incremented',
+                documentId: id,
+                retryCount: document.retryCount,
+            });
+        }
+        catch (error) {
+            logger.error('Error incrementing document retry count', {
+                error,
+                documentId: id,
+            });
+            ResponseUtil.error(res, 'Error incrementing retry count', 500);
         }
     }
 }

@@ -56,6 +56,27 @@ router.post(
     asyncHandler(DocumentController.markDocumentDeleted),
 );
 
+// Mark document as failed with error details (service auth)
+router.post(
+    '/:id/mark-failed',
+    requireServiceAuth,
+    asyncHandler(DocumentController.markDocumentFailed),
+);
+
+// Check if document can be retried (service auth)
+router.get(
+    '/:id/can-retry',
+    requireServiceAuth,
+    asyncHandler(DocumentController.canRetryDocument),
+);
+
+// Increment document retry count (service auth)
+router.post(
+    '/:id/increment-retry',
+    requireServiceAuth,
+    asyncHandler(DocumentController.incrementRetryCount),
+);
+
 // Update document status (service auth - for reconciliation scripts)
 router.patch(
     '/:id/status',
