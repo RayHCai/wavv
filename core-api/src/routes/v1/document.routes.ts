@@ -56,6 +56,13 @@ router.post(
     asyncHandler(DocumentController.markDocumentDeleted),
 );
 
+// Update document status (service auth - for reconciliation scripts)
+router.patch(
+    '/:id/status',
+    requireServiceAuth,
+    asyncHandler(DocumentController.updateDocumentStatus),
+);
+
 // Re-embed a document (requires user auth and ORG_EDIT permission)
 router.post(
     '/:id/reembed',

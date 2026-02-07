@@ -5,6 +5,14 @@ import {
 } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { logger } from '../utils/logger';
+import {
+    trackOptimisticLockConflict,
+    trackJobStatusUpdate,
+    trackDocumentStateTransition,
+    trackInvalidStateTransition,
+    trackJobCreation,
+    trackRetryExhaustion,
+} from '../utils/metrics';
 
 // Custom error for optimistic locking conflicts
 class OptimisticLockError extends Error {
@@ -12,6 +20,20 @@ class OptimisticLockError extends Error {
         super(message);
         this.name = 'OptimisticLockError';
     }
+}
+
+/**
+ * Hash a string to a BigInt for use as PostgreSQL advisory lock ID.
+ * Uses a simple hash algorithm to create a deterministic 64-bit integer.
+ */
+function hashStringToInt64(str: string): bigint {
+    let hash = 0;
+    for (let i = 0; i < str.length; i++) {
+        hash = (hash << 5) - hash + str.charCodeAt(i);
+        hash = hash & hash; // Convert to 32bit integer
+    }
+    // Convert to BigInt and ensure it's positive (advisory locks use signed int64)
+    return BigInt(Math.abs(hash));
 }
 
 // Valid document status transitions
@@ -103,41 +125,50 @@ export interface UpdateServiceJobParams {
 export class ServiceJobService {
     /**
      * Create a new service job (parent or child) with idempotent behavior.
-     * If a PENDING or IN_PROGRESS job already exists for the same document and task type,
-     * returns the existing job instead of creating a duplicate.
+     * Uses PostgreSQL advisory locks to prevent duplicate active jobs for the same document and phase.
+     * If a PENDING or IN_PROGRESS job already exists, returns the existing job instead of creating a duplicate.
      * This prevents duplicate processing by worker services.
      */
     static async createServiceJob(
         params: CreateServiceJobParams,
     ): Promise<CreateServiceJobResult> {
         try {
-            let wasExisting = false;
-
-            // Use transaction with optimistic creation approach
-            // For document-related jobs, let the unique constraint prevent duplicates
-            const serviceJob = await prisma.$transaction(
+            // Use transaction with advisory lock for atomic check-then-create
+            const result = await prisma.$transaction(
                 async (tx) => {
-                    // Try to create the job directly (optimistic approach)
-                    try {
-                        const newJob = await tx.serviceJob.create({
-                            data: {
+                    // For document-related jobs, use advisory lock to prevent race conditions
+                    if (params.documentId) {
+                        // Create a deterministic lock key from documentId + phase/taskName
+                        const lockKey = params.documentStatusPhase
+                            ? `${params.documentId}:${params.documentStatusPhase}`
+                            : `${params.documentId}:${params.taskName}`;
+                        const lockId = hashStringToInt64(lockKey);
+
+                        logger.debug(
+                            'Acquiring advisory lock for job creation',
+                            {
+                                lockKey,
+                                lockId: lockId.toString(),
+                                documentId: params.documentId,
+                                documentStatusPhase: params.documentStatusPhase,
+                            },
+                        );
+
+                        // Acquire transaction-scoped advisory lock
+                        // This lock is automatically released when the transaction completes
+                        await tx.$executeRaw`SELECT pg_advisory_xact_lock(${lockId})`;
+
+                        // Now safely check for existing active jobs
+                        const existingJob = await tx.serviceJob.findFirst({
+                            where: {
+                                documentId: params.documentId,
                                 taskName: params.taskName,
-                                description: params.description,
-                                triggeredBy: params.triggeredBy,
-                                organizationId: params.organizationId,
-                                ...(params.parentTaskId && {
-                                    parentTaskId: params.parentTaskId,
-                                }),
-                                ...(params.documentId && {
-                                    documentId: params.documentId,
-                                }),
-                                ...(params.sharepointSiteId && {
-                                    sharepointSiteId: params.sharepointSiteId,
-                                }),
-                                ...(params.documentStatusPhase && {
-                                    documentStatusPhase:
-                                        params.documentStatusPhase,
-                                }),
+                                status: {
+                                    in: [
+                                        ServiceJobStatus.PENDING,
+                                        ServiceJobStatus.IN_PROGRESS,
+                                    ],
+                                },
                             },
                             include: {
                                 organization: {
@@ -161,77 +192,99 @@ export class ServiceJobService {
                             },
                         });
 
-                        logger.info('Created service job', {
-                            serviceJobId: newJob.id,
-                            taskName: newJob.taskName,
-                            organizationId: params.organizationId,
-                            parentTaskId: params.parentTaskId,
-                            documentStatus: params.documentId
-                                ? DocumentStatus.PROCESSING
-                                : null,
-                        });
-
-                        return newJob;
-                    }
-                    catch (error: any) {
-                        // Check if it's a unique constraint violation
-                        if (
-                            error.code === 'P2002' &&
-                            params.documentId &&
-                            error.meta?.target?.includes('document_id')
-                        ) {
-                            // Job already exists due to race condition - fetch it
-                            const existingJob = await tx.serviceJob.findFirst({
-                                where: {
+                        if (existingJob) {
+                            logger.info(
+                                'Active job already exists - returning existing job',
+                                {
+                                    existingJobId: existingJob.id,
                                     documentId: params.documentId,
                                     taskName: params.taskName,
-                                    status: {
-                                        in: [
-                                            ServiceJobStatus.PENDING,
-                                            ServiceJobStatus.IN_PROGRESS,
-                                        ],
-                                    },
+                                    status: existingJob.status,
+                                    documentStatusPhase:
+                                        params.documentStatusPhase,
                                 },
-                                include: {
-                                    organization: {
-                                        select: {
-                                            id: true,
-                                            name: true,
-                                        },
-                                    },
-                                    document: {
-                                        select: {
-                                            id: true,
-                                            filename: true,
-                                        },
-                                    },
-                                    parentTask: {
-                                        select: {
-                                            id: true,
-                                            taskName: true,
-                                        },
-                                    },
-                                },
+                            );
+
+                            // Track duplicate job attempt (idempotency working)
+                            trackJobCreation({
+                                jobId: existingJob.id,
+                                taskName: params.taskName,
+                                documentId: params.documentId,
+                                wasExisting: true,
+                                phase: params.documentStatusPhase || undefined,
                             });
 
-                            if (existingJob) {
-                                logger.info(
-                                    'Job creation race condition - returning existing job',
-                                    {
-                                        existingJobId: existingJob.id,
-                                        documentId: params.documentId,
-                                        taskName: params.taskName,
-                                        status: existingJob.status,
-                                    },
-                                );
-                                wasExisting = true;
-                                return existingJob;
-                            }
+                            return {
+                                job: existingJob,
+                                wasExisting: true,
+                            };
                         }
-
-                        // Different error or couldn't find existing job - re-throw
-                        throw error;
                     }
+
+                    // No existing active job found - create new one
+                    const newJob = await tx.serviceJob.create({
+                        data: {
+                            taskName: params.taskName,
+                            description: params.description,
+                            triggeredBy: params.triggeredBy,
+                            organizationId: params.organizationId,
+                            ...(params.parentTaskId && {
+                                parentTaskId: params.parentTaskId,
+                            }),
+                            ...(params.documentId && {
+                                documentId: params.documentId,
+                            }),
+                            ...(params.sharepointSiteId && {
+                                sharepointSiteId: params.sharepointSiteId,
+                            }),
+                            ...(params.documentStatusPhase && {
+                                documentStatusPhase: params.documentStatusPhase,
+                            }),
+                        },
+                        include: {
+                            organization: {
+                                select: {
+                                    id: true,
+                                    name: true,
+                                },
+                            },
+                            document: {
+                                select: {
+                                    id: true,
+                                    filename: true,
+                                },
+                            },
+                            parentTask: {
+                                select: {
+                                    id: true,
+                                    taskName: true,
+                                },
+                            },
+                        },
+                    });
+
+                    logger.info('Created new service job', {
+                        serviceJobId: newJob.id,
+                        taskName: newJob.taskName,
+                        organizationId: params.organizationId,
+                        parentTaskId: params.parentTaskId,
+                        documentId: params.documentId,
+                        documentStatusPhase: params.documentStatusPhase,
+                    });
+
+                    // Track job creation
+                    trackJobCreation({
+                        jobId: newJob.id,
+                        taskName: newJob.taskName,
+                        documentId: params.documentId,
+                        wasExisting: false,
+                        phase: params.documentStatusPhase || undefined,
+                    });
+
+                    return {
+                        job: newJob,
+                        wasExisting: false,
+                    };
                 },
                 {
                     isolationLevel: 'ReadCommitted',
@@ -239,10 +292,7 @@ export class ServiceJobService {
                 },
             );
 
-            return {
-                job: serviceJob,
-                wasExisting,
-            };
+            return result;
         }
         catch (error) {
             logger.error('Error creating service job', {
@@ -619,7 +669,7 @@ export class ServiceJobService {
         status: ServiceJobStatus,
     ) {
         try {
-            const maxRetries = 3;
+            const maxRetries = 5;
             let attempt = 0;
 
             while (attempt < maxRetries) {
@@ -662,6 +712,16 @@ export class ServiceJobService {
                                     jobStatus: status,
                                 },
                             );
+
+                            // Track invalid transition for monitoring
+                            trackInvalidStateTransition({
+                                documentId: job.documentId,
+                                currentStatus: job.document.status,
+                                targetStatus: documentStatus,
+                                jobId: serviceJobId,
+                                phase: job.documentStatusPhase || undefined,
+                            });
+
                             // Return current state without error (idempotent)
                             return job;
                         }
@@ -737,6 +797,15 @@ export class ServiceJobService {
                                     documentVersion: currentDocumentVersion + 1,
                                 },
                             );
+
+                            // Track document state transition
+                            trackDocumentStateTransition({
+                                documentId: job.documentId,
+                                fromStatus: job.document?.status || 'UNKNOWN',
+                                toStatus: documentStatus,
+                                jobId: serviceJobId,
+                                phase: job.documentStatusPhase || undefined,
+                            });
                         }
 
                         // Fetch updated job to return
@@ -766,17 +835,62 @@ export class ServiceJobService {
                             jobVersion: currentVersion + 1,
                         });
 
+                        // Track successful job status update
+                        trackJobStatusUpdate({
+                            jobId: serviceJobId,
+                            status,
+                            attempt: attempt + 1,
+                            documentId: job.documentId || undefined,
+                            documentStatus: documentStatus || undefined,
+                        });
+
                         return finalJob;
                     });
                 }
                 catch (error) {
                     if (error instanceof OptimisticLockError) {
                         attempt++;
-                        logger.warn('Optimistic lock conflict - retrying', {
-                            serviceJobId,
+
+                        // Track optimistic lock conflict for monitoring
+                        trackOptimisticLockConflict({
+                            resource: 'job',
+                            resourceId: serviceJobId,
                             attempt,
                             maxRetries,
+                            operation: 'updateJobStatus',
                         });
+
+                        // Log with increasing severity based on attempt count
+                        if (attempt >= maxRetries - 1) {
+                            logger.error(
+                                'Optimistic lock conflict - final retry',
+                                {
+                                    serviceJobId,
+                                    attempt,
+                                    maxRetries,
+                                    status,
+                                },
+                            );
+                        }
+                        else if (attempt >= 2) {
+                            logger.warn(
+                                'Optimistic lock conflict - multiple retries',
+                                {
+                                    serviceJobId,
+                                    attempt,
+                                    maxRetries,
+                                    status,
+                                },
+                            );
+                        }
+                        else {
+                            logger.info('Optimistic lock conflict - retrying', {
+                                serviceJobId,
+                                attempt,
+                                maxRetries,
+                                status,
+                            });
+                        }
 
                         // Exponential backoff
                         await new Promise((resolve) =>
@@ -789,6 +903,20 @@ export class ServiceJobService {
                     throw error;
                 }
             }
+
+            logger.error('Failed to update job after all retries', {
+                serviceJobId,
+                status,
+                maxRetries,
+            });
+
+            // Track retry exhaustion
+            trackRetryExhaustion({
+                operation: 'updateJobStatus',
+                resourceId: serviceJobId,
+                maxRetries,
+                error: 'Optimistic lock conflicts',
+            });
 
             throw new Error(`Failed to update job after ${maxRetries} retries`);
         }
@@ -812,7 +940,7 @@ export class ServiceJobService {
         status: ServiceJobStatus,
     ) {
         try {
-            const maxRetries = 3;
+            const maxRetries = 5;
             let successfulUpdates = 0;
             let attempt = 0;
 
@@ -962,10 +1090,41 @@ export class ServiceJobService {
                 catch (error) {
                     if (error instanceof OptimisticLockError) {
                         attempt++;
-                        logger.warn('Bulk update version conflict - retrying', {
-                            attempt,
-                            maxRetries,
-                        });
+
+                        // Log with increasing severity
+                        if (attempt >= maxRetries - 1) {
+                            logger.error(
+                                'Bulk update version conflict - final retry',
+                                {
+                                    attempt,
+                                    maxRetries,
+                                    jobCount: jobIds.length,
+                                    status,
+                                },
+                            );
+                        }
+                        else if (attempt >= 2) {
+                            logger.warn(
+                                'Bulk update version conflict - multiple retries',
+                                {
+                                    attempt,
+                                    maxRetries,
+                                    jobCount: jobIds.length,
+                                    status,
+                                },
+                            );
+                        }
+                        else {
+                            logger.info(
+                                'Bulk update version conflict - retrying',
+                                {
+                                    attempt,
+                                    maxRetries,
+                                    jobCount: jobIds.length,
+                                    status,
+                                },
+                            );
+                        }
 
                         // Exponential backoff
                         await new Promise((resolve) =>
@@ -982,6 +1141,12 @@ export class ServiceJobService {
             }
 
             if (successfulUpdates < jobIds.length) {
+                logger.error('Failed to update all jobs after all retries', {
+                    maxRetries,
+                    successfulUpdates,
+                    totalJobs: jobIds.length,
+                    status,
+                });
                 throw new Error(
                     `Failed to update all jobs after ${maxRetries} retries. ` +
                         `Updated ${successfulUpdates}/${jobIds.length}`,

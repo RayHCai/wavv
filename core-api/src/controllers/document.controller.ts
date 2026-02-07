@@ -1107,4 +1107,69 @@ export class DocumentController {
             ResponseUtil.error(res, 'Error marking document as deleted', 500);
         }
     }
+
+    static async updateDocumentStatus(
+        req: ServiceAuthRequest,
+        res: Response,
+    ): Promise<void> {
+        const { id } = req.params;
+        const { status } = req.body;
+
+        if (!id) {
+            ResponseUtil.error(res, 'Document ID is required', 400);
+            return;
+        }
+
+        if (!status) {
+            ResponseUtil.error(res, 'Status is required', 400);
+            return;
+        }
+
+        // Validate status is a valid DocumentStatus enum value
+        const validStatuses = [
+            'UPLOADING',
+            'PROCESSING',
+            'EMBEDDING',
+            'READY',
+            'FAILED',
+            'DELETING',
+            'DELETED',
+        ];
+
+        if (!validStatuses.includes(status)) {
+            ResponseUtil.error(
+                res,
+                `Invalid status. Must be one of: ${validStatuses.join(', ')}`,
+                400,
+            );
+            return;
+        }
+
+        try {
+            const document = await DocumentService.updateDocumentStatus(
+                id,
+                status,
+            );
+
+            logger.info('Document status updated', {
+                documentId: id,
+                status,
+                updatedBy: 'service-api',
+            });
+
+            ResponseUtil.success(res, {
+                message: 'Document status updated',
+                documentId: id,
+                status: document.status,
+            });
+        }
+        catch (error) {
+            logger.error('Error updating document status', {
+                error,
+                documentId: id,
+                status,
+            });
+            ResponseUtil.error(res, 'Error updating document status', 500);
+        }
+    }
 }
