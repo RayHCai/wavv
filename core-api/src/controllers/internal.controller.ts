@@ -136,9 +136,53 @@ export class InternalController {
     /**
      * Create document and job atomically
      * POST /api/v1/internal/documents/create-with-job
+     *
+     * This endpoint is idempotent - if a document with the same fileHash already exists,
+     * it will return the existing document and its most recent job instead of creating duplicates.
      */
     static async createDocumentWithJob(req: Request, res: Response) {
         try {
+            // Check if document with the same fileHash already exists
+            if (req.body.fileHash) {
+                const existingDocument = await prisma.document.findFirst({
+                    where: {
+                        fileHash: req.body.fileHash,
+                        organizationId: req.body.organizationId,
+                    },
+                    include: {
+                        serviceJobs: {
+                            orderBy: {
+                                createdAt: 'desc',
+                            },
+                            take: 1,
+                        },
+                    },
+                });
+
+                if (existingDocument) {
+                    const existingJob = existingDocument.serviceJobs[0];
+
+                    logger.info(
+                        'Document with fileHash already exists, returning existing resources',
+                        {
+                            documentId: existingDocument.id,
+                            jobId: existingJob?.id,
+                            fileHash: req.body.fileHash,
+                        },
+                    );
+
+                    return res.json({
+                        success: true,
+                        data: {
+                            documentId: existingDocument.id,
+                            jobId: existingJob?.id || null,
+                        },
+                        message: 'Document already exists with this fileHash',
+                        isExisting: true,
+                    });
+                }
+            }
+
             const result = await prisma.$transaction(async (tx) => {
                 // 1. Create document
                 const document = await tx.document.create({
@@ -186,6 +230,7 @@ export class InternalController {
             return res.json({
                 success: true,
                 data: result,
+                isExisting: false,
             });
         }
         catch (error) {
