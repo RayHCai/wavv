@@ -73,13 +73,11 @@ def repair_pdf(file_path: str) -> str:
     try:
         # Use qpdf to normalize the PDF structure
         # --linearize: Optimize for web viewing and fix structure
-        # --replace-input: Allow qpdf to fix issues in place
         # This normalizes the entire PDF, fixing null values throughout
         result = subprocess.run(
             [
                 'qpdf',
                 '--linearize',
-                '--replace-input',
                 file_path,
                 repaired_path,
             ],
