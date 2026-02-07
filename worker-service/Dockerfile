@@ -7,7 +7,7 @@ ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
-# Install system dependencies (including OpenCV requirements and LibreOffice)
+# Install system dependencies (including OpenCV requirements, LibreOffice, and qpdf)
 RUN apt-get update && apt-get install -y \
     curl \
     libpq-dev \
@@ -21,6 +21,7 @@ RUN apt-get update && apt-get install -y \
     libreoffice-calc \
     libreoffice-writer \
     libreoffice-core \
+    qpdf \
     && rm -rf /var/lib/apt/lists/*
 
 # Set working directory

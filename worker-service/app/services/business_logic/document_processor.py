@@ -4,7 +4,6 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-import pikepdf
 import structlog
 from docling.document_converter import DocumentConverter
 
@@ -47,11 +46,15 @@ def validate_result(result: dict[str, Any]) -> None:
 
 
 def repair_pdf(file_path: str) -> str:
-    """Repair PDF to fix null metadata and structure issues.
+    """Repair PDF to fix null metadata and structure issues using qpdf.
 
-    This fixes common issues where PDFs have null values in metadata fields
-    or internal structures, which can cause the Docling parser to fail with
-    "type must be string, but is null" errors.
+    Uses qpdf to normalize the PDF structure, which fixes issues like:
+    - Null values in PDF objects (forms, annotations, fonts, etc.)
+    - Corrupted or malformed PDF structures
+    - Missing or invalid object references
+
+    This is more comprehensive than just fixing metadata and addresses
+    the root cause of "type must be string, but is null" errors.
 
     Args:
         file_path: Path to the PDF file to repair
@@ -62,39 +65,64 @@ def repair_pdf(file_path: str) -> str:
     Raises:
         RuntimeError: If PDF repair fails
     """
-    logger.info('repairing_pdf', file_path=file_path)
+    logger.info('repairing_pdf_with_qpdf', file_path=file_path)
 
     file_path_obj = Path(file_path)
     repaired_path = str(file_path_obj.with_stem(f'{file_path_obj.stem}_repaired'))
 
     try:
-        with pikepdf.open(file_path, allow_overwriting_input=True) as pdf:
-            # Fix metadata - replace None/null with empty strings
-            with pdf.open_metadata() as meta:
-                # Common metadata fields that might be null
-                metadata_fields = [
-                    'dc:title',
-                    'dc:creator',
-                    'dc:description',
-                    'dc:subject',
-                    'pdf:Producer',
-                    'pdf:Keywords',
-                ]
-                for key in metadata_fields:
-                    if key in meta and meta[key] is None:
-                        meta[key] = ''
-                        logger.debug('fixed_null_metadata_field', field=key)
+        # Use qpdf to normalize the PDF structure
+        # --linearize: Optimize for web viewing and fix structure
+        # --replace-input: Allow qpdf to fix issues in place
+        # This normalizes the entire PDF, fixing null values throughout
+        result = subprocess.run(
+            [
+                'qpdf',
+                '--linearize',
+                '--replace-input',
+                file_path,
+                repaired_path,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=120,  # 2 minute timeout
+            check=True,
+        )
 
-            # Save repaired PDF
-            pdf.save(repaired_path)
+        logger.info(
+            'qpdf_repair_complete',
+            repaired_path=repaired_path,
+            stdout=result.stdout,
+        )
+
+    except subprocess.TimeoutExpired as e:
+        logger.exception('qpdf_repair_timeout', file_path=file_path, timeout=120)
+        msg = f'qpdf repair timed out after 120 seconds for {file_path}'
+        raise RuntimeError(msg) from e
+
+    except subprocess.CalledProcessError as e:
+        logger.exception(
+            'qpdf_repair_failed',
+            file_path=file_path,
+            returncode=e.returncode,
+            stdout=e.stdout,
+            stderr=e.stderr,
+        )
+        msg = f'qpdf repair failed: {e.stderr}'
+        raise RuntimeError(msg) from e
 
     except Exception as e:
-        logger.exception('pdf_repair_failed', file_path=file_path, error=str(e))
+        logger.exception('unexpected_error_during_pdf_repair', file_path=file_path)
         msg = f'PDF repair failed: {e}'
         raise RuntimeError(msg) from e
-    else:
-        logger.info('pdf_repaired_successfully', repaired_path=repaired_path)
-        return repaired_path
+
+    # Verify the output file was created
+    if not Path(repaired_path).exists():
+        msg = f'Repair succeeded but output file not found: {repaired_path}'
+        raise RuntimeError(msg)
+
+    logger.info('pdf_repaired_successfully', repaired_path=repaired_path)
+    return repaired_path
 
 
 def convert_xls_to_xlsx(xls_path: str) -> str:
