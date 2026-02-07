@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import pikepdf
 import structlog
 from docling.document_converter import DocumentConverter
 
@@ -43,6 +44,57 @@ def validate_result(result: dict[str, Any]) -> None:
             response=result,
             status_code=result.get('status_code'),
         )
+
+
+def repair_pdf(file_path: str) -> str:
+    """Repair PDF to fix null metadata and structure issues.
+
+    This fixes common issues where PDFs have null values in metadata fields
+    or internal structures, which can cause the Docling parser to fail with
+    "type must be string, but is null" errors.
+
+    Args:
+        file_path: Path to the PDF file to repair
+
+    Returns:
+        Path to the repaired PDF file
+
+    Raises:
+        RuntimeError: If PDF repair fails
+    """
+    logger.info('repairing_pdf', file_path=file_path)
+
+    file_path_obj = Path(file_path)
+    repaired_path = str(file_path_obj.with_stem(f'{file_path_obj.stem}_repaired'))
+
+    try:
+        with pikepdf.open(file_path, allow_overwriting_input=True) as pdf:
+            # Fix metadata - replace None/null with empty strings
+            with pdf.open_metadata() as meta:
+                # Common metadata fields that might be null
+                metadata_fields = [
+                    'dc:title',
+                    'dc:creator',
+                    'dc:description',
+                    'dc:subject',
+                    'pdf:Producer',
+                    'pdf:Keywords',
+                ]
+                for key in metadata_fields:
+                    if key in meta and meta[key] is None:
+                        meta[key] = ''
+                        logger.debug('fixed_null_metadata_field', field=key)
+
+            # Save repaired PDF
+            pdf.save(repaired_path)
+
+    except Exception as e:
+        logger.exception('pdf_repair_failed', file_path=file_path, error=str(e))
+        msg = f'PDF repair failed: {e}'
+        raise RuntimeError(msg) from e
+    else:
+        logger.info('pdf_repaired_successfully', repaired_path=repaired_path)
+        return repaired_path
 
 
 def convert_xls_to_xlsx(xls_path: str) -> str:
@@ -137,6 +189,7 @@ def process_with_docling(file_path: str) -> dict[str, Any]:
     # Check if file is legacy .xls format and convert to .xlsx
     file_path_obj = Path(file_path)
     converted_file_path = None
+    repaired_pdf_path = None
 
     if file_path_obj.suffix.lower() == '.xls':
         logger.info('detected_xls_file_converting', file_path=file_path)
@@ -147,7 +200,29 @@ def process_with_docling(file_path: str) -> dict[str, Any]:
 
     try:
         converter = DocumentConverter()
-        result = converter.convert(processing_path)
+
+        # Attempt initial conversion
+        try:
+            result = converter.convert(processing_path)
+        except RuntimeError as e:
+            # Handle Docling JSON parsing errors (null values in PDF structure)
+            if (
+                'json.exception.type_error' in str(e)
+                and file_path_obj.suffix.lower() == '.pdf'
+            ):
+                logger.warning(
+                    'docling_json_error_attempting_pdf_repair',
+                    file_path=processing_path,
+                    error=str(e),
+                )
+
+                # Repair PDF and retry
+                repaired_pdf_path = repair_pdf(processing_path)
+                result = converter.convert(repaired_pdf_path)
+                logger.info('pdf_processed_successfully_after_repair')
+            else:
+                # Re-raise if not a JSON type error or not a PDF
+                raise
 
         # Convert Docling result to JSON-serializable format
         docling_output = result.document.export_to_dict()
@@ -166,6 +241,11 @@ def process_with_docling(file_path: str) -> dict[str, Any]:
         if converted_file_path and Path(converted_file_path).exists():
             Path(converted_file_path).unlink()
             logger.info('converted_file_cleaned_up', file_path=converted_file_path)
+
+        # Clean up repaired PDF if one was created
+        if repaired_pdf_path and Path(repaired_pdf_path).exists():
+            Path(repaired_pdf_path).unlink()
+            logger.info('repaired_pdf_cleaned_up', file_path=repaired_pdf_path)
 
 
 async def upload_json_to_s3(s3_url: str, content: dict[str, Any]) -> None:
