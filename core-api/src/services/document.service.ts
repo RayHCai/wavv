@@ -657,7 +657,7 @@ export class DocumentService {
                     status: failureStatus,
                     failureReason,
                     failureMessage,
-                    failureDetails: failureDetails || null,
+                    failureDetails: failureDetails ?? undefined,
                     failedAt: new Date(),
                     updatedAt: new Date(),
                 },

@@ -39,10 +39,23 @@ function hashStringToInt64(str: string): bigint {
 // Valid document status transitions
 const VALID_TRANSITIONS: Record<DocumentStatus, DocumentStatus[]> = {
     UPLOADING: [DocumentStatus.PROCESSING, DocumentStatus.FAILED],
-    PROCESSING: [DocumentStatus.EMBEDDING, DocumentStatus.FAILED],
-    EMBEDDING: [DocumentStatus.READY, DocumentStatus.FAILED],
+    PROCESSING: [
+        DocumentStatus.EMBEDDING,
+        DocumentStatus.FAILED,
+        DocumentStatus.FAILED_PROCESSING,
+    ],
+    EMBEDDING: [
+        DocumentStatus.READY,
+        DocumentStatus.FAILED,
+        DocumentStatus.FAILED_EMBEDDING,
+    ],
     READY: [DocumentStatus.PROCESSING], // Allow re-processing
     FAILED: [DocumentStatus.PROCESSING], // Allow re-processing from failed state
+    FAILED_CORRUPTED: [DocumentStatus.PROCESSING], // Allow re-processing
+    FAILED_UNSUPPORTED: [DocumentStatus.PROCESSING], // Allow re-processing
+    FAILED_TOO_LARGE: [DocumentStatus.PROCESSING], // Allow re-processing
+    FAILED_PROCESSING: [DocumentStatus.PROCESSING], // Allow retry
+    FAILED_EMBEDDING: [DocumentStatus.PROCESSING], // Allow retry
     DELETING: [DocumentStatus.DELETED],
     DELETED: [], // Terminal
 };
