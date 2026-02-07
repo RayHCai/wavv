@@ -19,6 +19,97 @@ from app.services.core_api_client import CoreAPIClient
 logger = structlog.get_logger()
 
 
+async def _mark_document_failed(
+    document_id: str,
+    failure_status: str,
+    failure_reason: str,
+    failure_message: str,
+    failure_details: dict[str, Any] | None = None,
+) -> None:
+    """
+    Mark a document as failed in the Core API with detailed error information.
+
+    Args:
+        document_id: Document ID to mark as failed
+        failure_status: Specific failure status (FAILED_CORRUPTED, FAILED_UNSUPPORTED, etc.)
+        failure_reason: Short error code
+        failure_message: Human-readable error description
+        failure_details: Optional detailed error information
+    """
+    try:
+        core_api_client = CoreAPIClient()
+        await core_api_client.post(
+            endpoint=f'/api/v1/documents/{document_id}/mark-failed',
+            data={
+                'failureStatus': failure_status,
+                'failureReason': failure_reason,
+                'failureMessage': failure_message,
+                'failureDetails': failure_details or {},
+            },
+        )
+        logger.info(
+            'document_marked_as_failed',
+            document_id=document_id,
+            failure_status=failure_status,
+            failure_reason=failure_reason,
+        )
+    except Exception as e:
+        logger.exception(
+            'failed_to_mark_document_as_failed',
+            document_id=document_id,
+            failure_status=failure_status,
+            error=str(e),
+        )
+
+
+async def _can_retry_document(document_id: str) -> bool:
+    """
+    Check if a document can be retried based on its status and retry count.
+
+    Args:
+        document_id: Document ID to check
+
+    Returns:
+        True if document can be retried, False otherwise
+    """
+    try:
+        core_api_client = CoreAPIClient()
+        response = await core_api_client.get(
+            endpoint=f'/api/v1/documents/{document_id}/can-retry'
+        )
+        return response.get('data', {}).get('canRetry', False)
+    except Exception as e:
+        logger.exception(
+            'failed_to_check_document_retry_status',
+            document_id=document_id,
+            error=str(e),
+        )
+        # Default to allowing retry if check fails
+        return True
+
+
+async def _increment_document_retry_count(document_id: str) -> None:
+    """
+    Increment the retry count for a document.
+
+    Args:
+        document_id: Document ID to increment retry count for
+    """
+    try:
+        core_api_client = CoreAPIClient()
+        await core_api_client.post(
+            endpoint=f'/api/v1/documents/{document_id}/increment-retry',
+            data={},
+        )
+        logger.info('document_retry_count_incremented', document_id=document_id)
+    except Exception as e:
+        logger.exception(
+            'failed_to_increment_document_retry_count',
+            document_id=document_id,
+            error=str(e),
+        )
+
+
 async def _update_job_status(job_id: str, status: str, max_retries: int = 5) -> None:
     """
     Update job status in Core API with retry logic.
@@ -188,6 +279,566 @@ def _safe_update_job_status(
             raise
 
 
+def _handle_http_error(
+    e: httpx.HTTPStatusError,
+    document_key: str,
+    document_id: str | None,
+    task_request_id: str,
+    child_job_id: str | None,
+) -> dict[str, Any] | None:
+    """
+    Handle HTTP errors during document processing.
+
+    Args:
+        e: HTTP status error
+        document_key: Document key
+        document_id: Optional document ID
+        task_request_id: Task request ID
+        child_job_id: Optional child job ID
+
+    Returns:
+        Error response dict if permanent failure (don't retry), None if should retry
+    """
+    _update_child_job_status_sync(child_job_id, 'FAILED')
+
+    # Handle 404 as permanent failure
+    if e.response.status_code == HTTPStatus.NOT_FOUND:
+        logger.exception(
+            'document_not_found_permanent_failure',
+            document_key=document_key,
+            status_code=e.response.status_code,
+            task_id=task_request_id,
+            error=str(e),
+        )
+
+        if document_id:
+            asyncio.run(
+                _mark_document_failed(
+                    document_id=document_id,
+                    failure_status='FAILED_UNSUPPORTED',
+                    failure_reason='DOCUMENT_NOT_FOUND',
+                    failure_message='Document not found or URL expired (404)',
+                    failure_details={
+                        'status_code': e.response.status_code,
+                        'error': str(e),
+                        'document_key': document_key,
+                    },
+                )
+            )
+
+        return {
+            'success': False,
+            'document_key': document_key,
+            'error': 'Document not found or URL expired (404)',
+            'permanent_failure': True,
+        }
+
+    # Mark as processing failure for other HTTP errors
+    if document_id:
+        asyncio.run(
+            _mark_document_failed(
+                document_id=document_id,
+                failure_status='FAILED_PROCESSING',
+                failure_reason='HTTP_ERROR',
+                failure_message=f'HTTP error {e.response.status_code} during document download',
+                failure_details={
+                    'status_code': e.response.status_code,
+                    'error': str(e),
+                    'document_key': document_key,
+                },
+            )
+        )
+
+    # Check retry eligibility
+    can_retry = True
+    if document_id:
+        can_retry = asyncio.run(_can_retry_document(document_id))
+        if can_retry:
+            asyncio.run(_increment_document_retry_count(document_id))
+
+    if not can_retry:
+        logger.exception(
+            'document_processing_max_retries_exceeded',
+            document_key=document_key,
+            error=str(e),
+        )
+        return {
+            'success': False,
+            'document_key': document_key,
+            'error': 'Max retries exceeded',
+            'permanent_failure': True,
+        }
+
+    logger.warning(
+        'document_download_http_error_retrying',
+        document_key=document_key,
+        status_code=e.response.status_code,
+        error=str(e),
+        task_id=task_request_id,
+    )
+    return None  # Signal to retry
+
+
+def _handle_runtime_error(
+    e: RuntimeError,
+    document_key: str,
+    document_id: str | None,
+    task_request_id: str,
+    child_job_id: str | None,
+) -> dict[str, Any] | None:
+    """
+    Handle runtime errors during document processing.
+
+    Args:
+        e: Runtime error
+        document_key: Document key
+        document_id: Optional document ID
+        task_request_id: Task request ID
+        child_job_id: Optional child job ID
+
+    Returns:
+        Error response dict if permanent failure (don't retry), None if should retry
+    """
+    _update_child_job_status_sync(child_job_id, 'FAILED')
+    error_str = str(e).lower()
+
+    # PDF corruption
+    if 'pdf' in error_str and (
+        'corrupt' in error_str
+        or 'invalid' in error_str
+        or 'validation failed' in error_str
+    ):
+        if document_id:
+            asyncio.run(
+                _mark_document_failed(
+                    document_id=document_id,
+                    failure_status='FAILED_CORRUPTED',
+                    failure_reason='PDF_CORRUPTED',
+                    failure_message='PDF file is corrupted and could not be repaired',
+                    failure_details={'error': str(e), 'document_key': document_key},
+                )
+            )
+
+        logger.exception(
+            'pdf_corrupted_permanent_failure',
+            document_key=document_key,
+            error=str(e),
+            task_id=task_request_id,
+        )
+        return {
+            'success': False,
+            'document_key': document_key,
+            'error': 'PDF file is corrupted',
+            'permanent_failure': True,
+        }
+
+    # Unsupported format
+    if 'unsupported' in error_str or 'not supported' in error_str:
+        if document_id:
+            asyncio.run(
+                _mark_document_failed(
+                    document_id=document_id,
+                    failure_status='FAILED_UNSUPPORTED',
+                    failure_reason='UNSUPPORTED_FORMAT',
+                    failure_message='File format is not supported',
+                    failure_details={'error': str(e), 'document_key': document_key},
+                )
+            )
+
+        logger.exception(
+            'unsupported_format_permanent_failure',
+            document_key=document_key,
+            error=str(e),
+            task_id=task_request_id,
+        )
+        return {
+            'success': False,
+            'document_key': document_key,
+            'error': 'Unsupported file format',
+            'permanent_failure': True,
+        }
+
+    # File too large
+    if 'too large' in error_str or 'size' in error_str or 'timeout' in error_str:
+        if document_id:
+            asyncio.run(
+                _mark_document_failed(
+                    document_id=document_id,
+                    failure_status='FAILED_TOO_LARGE',
+                    failure_reason='FILE_TOO_LARGE',
+                    failure_message='File is too large to process',
+                    failure_details={'error': str(e), 'document_key': document_key},
+                )
+            )
+
+        logger.exception(
+            'file_too_large_permanent_failure',
+            document_key=document_key,
+            error=str(e),
+            task_id=task_request_id,
+        )
+        return {
+            'success': False,
+            'document_key': document_key,
+            'error': 'File is too large',
+            'permanent_failure': True,
+        }
+
+    # Generic processing error
+    if document_id:
+        asyncio.run(
+            _mark_document_failed(
+                document_id=document_id,
+                failure_status='FAILED_PROCESSING',
+                failure_reason='PROCESSING_ERROR',
+                failure_message='Document processing failed',
+                failure_details={'error': str(e), 'document_key': document_key},
+            )
+        )
+
+    # Check retry eligibility
+    can_retry = True
+    if document_id:
+        can_retry = asyncio.run(_can_retry_document(document_id))
+        if can_retry:
+            asyncio.run(_increment_document_retry_count(document_id))
+
+    if not can_retry:
+        logger.exception(
+            'processing_max_retries_exceeded',
+            document_key=document_key,
+            error=str(e),
+        )
+        return {
+            'success': False,
+            'document_key': document_key,
+            'error': 'Max retries exceeded',
+            'permanent_failure': True,
+        }
+
+    logger.warning(
+        'processing_error_retrying',
+        document_key=document_key,
+        error=str(e),
+        task_id=task_request_id,
+    )
+    return None  # Signal to retry
+
+
+def _handle_core_api_error(
+    e: CoreAPIError,
+    document_key: str,
+    document_id: str | None,
+    task_request_id: str,
+    child_job_id: str | None,
+) -> dict[str, Any] | None:
+    """
+    Handle Core API errors during document processing.
+
+    Args:
+        e: Core API error
+        document_key: Document key
+        document_id: Optional document ID
+        task_request_id: Task request ID
+        child_job_id: Optional child job ID
+
+    Returns:
+        Error response dict if max retries exceeded, None if should retry
+    """
+    _update_child_job_status_sync(child_job_id, 'FAILED')
+
+    if document_id:
+        asyncio.run(
+            _mark_document_failed(
+                document_id=document_id,
+                failure_status='FAILED_PROCESSING',
+                failure_reason='CORE_API_ERROR',
+                failure_message='Core API error during processing',
+                failure_details={'error': str(e), 'document_key': document_key},
+            )
+        )
+
+    logger.exception(
+        'document_processing_failed',
+        document_key=document_key,
+        error=str(e),
+        task_id=task_request_id,
+    )
+
+    # Check retry eligibility
+    can_retry = True
+    if document_id:
+        can_retry = asyncio.run(_can_retry_document(document_id))
+        if can_retry:
+            asyncio.run(_increment_document_retry_count(document_id))
+
+    if not can_retry:
+        logger.exception(
+            'core_api_error_max_retries_exceeded',
+            document_key=document_key,
+            error=str(e),
+        )
+        return {
+            'success': False,
+            'document_key': document_key,
+            'error': 'Max retries exceeded',
+            'permanent_failure': True,
+        }
+
+    return None  # Signal to retry
+
+
+def _handle_generic_processing_error(
+    e: Exception,
+    document_key: str,
+    document_id: str | None,
+    task_request_id: str,
+    child_job_id: str | None,
+) -> None:
+    """
+    Handle generic errors during document processing.
+
+    Args:
+        e: Exception
+        document_key: Document key
+        document_id: Optional document ID
+        task_request_id: Task request ID
+        child_job_id: Optional child job ID
+    """
+    _update_child_job_status_sync(child_job_id, 'FAILED')
+
+    if document_id:
+        asyncio.run(
+            _mark_document_failed(
+                document_id=document_id,
+                failure_status='FAILED_PROCESSING',
+                failure_reason='UNKNOWN_ERROR',
+                failure_message='Unexpected error during document processing',
+                failure_details={
+                    'error': str(e),
+                    'error_type': type(e).__name__,
+                    'document_key': document_key,
+                },
+            )
+        )
+
+    logger.exception(
+        'document_processing_error',
+        document_key=document_key,
+        error=str(e),
+        task_id=task_request_id,
+    )
+
+
+def _handle_embedding_value_error(
+    e: ValueError,
+    document_key: str,
+    document_id: str | None,
+    task_request_id: str,
+    child_job_id: str | None,
+) -> dict[str, Any] | None:
+    """
+    Handle ValueError during document embedding.
+
+    Args:
+        e: ValueError
+        document_key: Document key
+        document_id: Optional document ID
+        task_request_id: Task request ID
+        child_job_id: Optional child job ID
+
+    Returns:
+        Error response dict if permanent failure, None if should raise/retry
+    """
+    error_str = str(e).lower()
+
+    # Configuration error - don't mark document as failed
+    if 'api key' in error_str:
+        logger.exception(
+            'embedding_configuration_error',
+            document_key=document_key,
+            error=str(e),
+            task_id=task_request_id,
+        )
+        _safe_update_job_status(
+            child_job_id,
+            'FAILED',
+            context='after_configuration_error',
+            log_level='critical',
+            raise_on_error=True,
+            original_error=str(e),
+        )
+        return None  # Signal to raise
+
+    # Empty content error
+    if 'empty content' in error_str:
+        if document_id:
+            asyncio.run(
+                _mark_document_failed(
+                    document_id=document_id,
+                    failure_status='FAILED_PROCESSING',
+                    failure_reason='EMPTY_CONTENT',
+                    failure_message='Document has no extractable content for embedding',
+                    failure_details={'error': str(e), 'document_key': document_key},
+                )
+            )
+
+        logger.exception(
+            'document_empty_content_permanent_failure',
+            document_key=document_key,
+            error=str(e),
+            task_id=task_request_id,
+        )
+        _safe_update_job_status(
+            child_job_id,
+            'FAILED',
+            context='after_empty_content_error',
+            log_level='critical',
+            raise_on_error=True,
+            original_error=str(e),
+        )
+        return {
+            'success': False,
+            'document_key': document_key,
+            'error': 'Document has no content',
+            'permanent_failure': True,
+        }
+
+    # Other ValueError - mark as embedding failure
+    if document_id:
+        asyncio.run(
+            _mark_document_failed(
+                document_id=document_id,
+                failure_status='FAILED_EMBEDDING',
+                failure_reason='VALIDATION_ERROR',
+                failure_message='Embedding validation error',
+                failure_details={'error': str(e), 'document_key': document_key},
+            )
+        )
+
+    logger.exception(
+        'embedding_validation_error',
+        document_key=document_key,
+        error=str(e),
+        task_id=task_request_id,
+    )
+    _safe_update_job_status(
+        child_job_id,
+        'FAILED',
+        context='after_validation_error',
+        log_level='critical',
+        raise_on_error=True,
+        original_error=str(e),
+    )
+    return None  # Signal to raise
+
+
+def _handle_embedding_generic_error(
+    e: Exception,
+    document_key: str,
+    document_id: str | None,
+    task_request_id: str,
+    child_job_id: str | None,
+) -> dict[str, Any] | None:
+    """
+    Handle generic errors during document embedding.
+
+    Args:
+        e: Exception
+        document_key: Document key
+        document_id: Optional document ID
+        task_request_id: Task request ID
+        child_job_id: Optional child job ID
+
+    Returns:
+        Error response dict if max retries exceeded, None if should retry
+    """
+    error_str = str(e).lower()
+
+    # Categorize errors and mark document as failed
+    if 'weaviate' in error_str or 'vector' in error_str or 'db' in error_str:
+        if document_id:
+            asyncio.run(
+                _mark_document_failed(
+                    document_id=document_id,
+                    failure_status='FAILED_EMBEDDING',
+                    failure_reason='VECTOR_DB_ERROR',
+                    failure_message='Failed to store embeddings in vector database',
+                    failure_details={
+                        'error': str(e),
+                        'error_type': type(e).__name__,
+                        'document_key': document_key,
+                    },
+                )
+            )
+    elif 'voyage' in error_str or 'embedding' in error_str:
+        if document_id:
+            asyncio.run(
+                _mark_document_failed(
+                    document_id=document_id,
+                    failure_status='FAILED_EMBEDDING',
+                    failure_reason='EMBEDDING_SERVICE_ERROR',
+                    failure_message='Embedding service failed to generate embeddings',
+                    failure_details={
+                        'error': str(e),
+                        'error_type': type(e).__name__,
+                        'document_key': document_key,
+                    },
+                )
+            )
+    elif document_id:
+        asyncio.run(
+            _mark_document_failed(
+                document_id=document_id,
+                failure_status='FAILED_EMBEDDING',
+                failure_reason='UNKNOWN_ERROR',
+                failure_message='Unexpected error during document embedding',
+                failure_details={
+                    'error': str(e),
+                    'error_type': type(e).__name__,
+                    'document_key': document_key,
+                },
+            )
+        )
+
+    logger.exception(
+        'document_embedding_error',
+        document_key=document_key,
+        error=str(e),
+        task_id=task_request_id,
+    )
+    _safe_update_job_status(
+        child_job_id,
+        'FAILED',
+        context='after_embedding_error',
+        log_level='critical',
+        raise_on_error=True,
+        original_error=str(e),
+    )
+
+    # Check retry eligibility
+    can_retry = True
+    if document_id:
+        can_retry = asyncio.run(_can_retry_document(document_id))
+        if can_retry:
+            asyncio.run(_increment_document_retry_count(document_id))
+
+    if not can_retry:
+        logger.exception(
+            'embedding_max_retries_exceeded',
+            document_key=document_key,
+            error=str(e),
+        )
+        return {
+            'success': False,
+            'document_key': document_key,
+            'error': 'Max retries exceeded',
+            'permanent_failure': True,
+        }
+
+    return None  # Signal to retry
+
+
 @celery_app.task(
     bind=True,
     name='tasks.process_document',
@@ -271,54 +922,32 @@ def process_document_task(
         validate_result(result)
 
     except httpx.HTTPStatusError as e:
-        _update_child_job_status_sync(child_job_id, 'FAILED')
-
-        # Handle HTTP errors - don't retry on 404 (document not found/URL expired)
-        if e.response.status_code == HTTPStatus.NOT_FOUND:
-            logger.exception(
-                'document_not_found_permanent_failure',
-                document_key=document_key,
-                status_code=e.response.status_code,
-                task_id=self.request.id,
-                error=str(e),
-            )
-            # Don't retry - this is a permanent failure
-            return {
-                'success': False,
-                'document_key': document_key,
-                'error': 'Document not found or URL expired (404)',
-                'permanent_failure': True,
-            }
-        # Retry on other HTTP errors (5xx, etc.)
-        logger.exception(
-            'document_download_http_error',
-            document_key=document_key,
-            status_code=e.response.status_code,
-            error=str(e),
-            task_id=self.request.id,
+        error_response = _handle_http_error(
+            e, document_key, document_id, self.request.id, child_job_id
         )
+        if error_response:
+            return error_response
+        raise self.retry(exc=e) from e
+
+    except RuntimeError as e:
+        error_response = _handle_runtime_error(
+            e, document_key, document_id, self.request.id, child_job_id
+        )
+        if error_response:
+            return error_response
         raise self.retry(exc=e) from e
 
     except CoreAPIError as e:
-        _update_child_job_status_sync(child_job_id, 'FAILED')
-
-        logger.exception(
-            'document_processing_failed',
-            document_key=document_key,
-            error=str(e),
-            task_id=self.request.id,
+        error_response = _handle_core_api_error(
+            e, document_key, document_id, self.request.id, child_job_id
         )
-        # Retry on API errors
+        if error_response:
+            return error_response
         raise self.retry(exc=e) from e
 
     except Exception as e:
-        _update_child_job_status_sync(child_job_id, 'FAILED')
-
-        logger.exception(
-            'document_processing_error',
-            document_key=document_key,
-            error=str(e),
-            task_id=self.request.id,
+        _handle_generic_processing_error(
+            e, document_key, document_id, self.request.id, child_job_id
         )
         raise
 
@@ -431,6 +1060,22 @@ def embed_document_task(
                 error=error_msg,
                 task_id=self.request.id,
             )
+
+            # Mark document as failed with embedding error
+            if document_id:
+                asyncio.run(
+                    _mark_document_failed(
+                        document_id=document_id,
+                        failure_status='FAILED_EMBEDDING',
+                        failure_reason='EMBEDDING_ERROR',
+                        failure_message='Document embedding failed',
+                        failure_details={
+                            'error': error_msg,
+                            'document_key': document_key,
+                        },
+                    )
+                )
+
             _safe_update_job_status(
                 child_job_id,
                 'FAILED',
@@ -439,24 +1084,40 @@ def embed_document_task(
                 raise_on_error=True,
                 embedding_error=error_msg,
             )
-            exc = Exception(error_msg)
-            raise self.retry(exc=exc) from exc  # noqa: TRY301
+
+            # Check if we can retry
+            can_retry = asyncio.run(_can_retry_document(document_id))
+            if can_retry:
+                asyncio.run(_increment_document_retry_count(document_id))
+                exc = Exception(error_msg)
+                raise self.retry(exc=exc) from exc  # noqa: TRY301
+
+            logger.exception(
+                'embedding_max_retries_exceeded',
+                document_key=document_key,
+                error=error_msg,
+            )
+            return {
+                'success': False,
+                'document_key': document_key,
+                'error': 'Max retries exceeded',
+                'permanent_failure': True,
+            }
+
+    except ValueError as e:
+        error_response = _handle_embedding_value_error(
+            e, document_key, document_id, self.request.id, child_job_id
+        )
+        if error_response:
+            return error_response
+        raise
 
     except Exception as e:
-        logger.exception(
-            'document_embedding_error',
-            document_key=document_key,
-            error=str(e),
-            task_id=self.request.id,
+        error_response = _handle_embedding_generic_error(
+            e, document_key, document_id, self.request.id, child_job_id
         )
-        _safe_update_job_status(
-            child_job_id,
-            'FAILED',
-            context='after_embedding_error',
-            log_level='critical',
-            raise_on_error=True,
-            original_error=str(e),
-        )
+        if error_response:
+            return error_response
         raise
 
     # Embedding succeeded - CRITICAL: Must update job to COMPLETED
