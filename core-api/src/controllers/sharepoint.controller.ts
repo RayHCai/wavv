@@ -116,6 +116,8 @@ export class SharePointController {
                 sites,
             );
 
+            // TODO: Need to trigger deletion for removed sites
+
             // Trigger ingestion for the newly selected sites
             await SharePointService.ingestOrganizationSharePoint(
                 user.organizationId,
