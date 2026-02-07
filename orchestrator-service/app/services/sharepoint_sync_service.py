@@ -694,6 +694,16 @@ class SharePointSyncService:
                         parent_job_id,
                     )
 
+                    # Skip upload if job creation failed
+                    if not job_id:
+                        logger.error(
+                            'skipping_s3_upload_job_creation_failed',
+                            file_name=file_meta.name,
+                            s3_key=s3_key,
+                            selected_sharepoint_site_id=selected_sharepoint_site_id,
+                        )
+                        continue
+
                     # Upload to S3
                     success = await self._upload_to_s3(file_content, s3_key)
 
