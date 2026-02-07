@@ -46,6 +46,7 @@ export function createApp(): Application {
             const servicePrefixes = [
                 '/v1/jobs/parent/', // GET parent job by SharePoint site or document
                 '/v1/jobs/by-document/', // GET check active job for document
+                '/v1/sharepoint/sites/', // GET SharePoint site by ID
             ];
 
             // Check exact matches

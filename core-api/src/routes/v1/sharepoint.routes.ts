@@ -1,7 +1,7 @@
 import { Router } from 'express';
 
 import { SharePointController } from '@/controllers/sharepoint.controller';
-import { requireUserAuth } from '@/middleware';
+import { requireUserAuth, requireServiceAuth } from '@/middleware';
 import { asyncHandler } from '@/utils/asyncHandler';
 
 const router = Router();
@@ -23,6 +23,13 @@ router.get(
     '/sites/selected',
     requireUserAuth,
     asyncHandler(SharePointController.getSelectedSites),
+);
+
+// Service-to-service route to get site by ID
+router.get(
+    '/sites/:siteId',
+    requireServiceAuth,
+    asyncHandler(SharePointController.getSiteById),
 );
 
 export default router;

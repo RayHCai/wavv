@@ -184,4 +184,50 @@ export class SharePointController {
             );
         }
     }
+
+    /**
+     * Get a single SharePoint site by ID
+     * GET /api/v1/sharepoint/sites/:siteId
+     * Service-to-service auth required
+     */
+    static async getSiteById(req: ServiceAuthRequest, res: Response) {
+        try {
+            const { siteId } = req.params;
+
+            if (!siteId) {
+                return ResponseUtil.error(
+                    res,
+                    'Site ID is required',
+                    400,
+                    'BAD_REQUEST',
+                );
+            }
+
+            // Fetch the site by ID
+            const site = await SharePointService.getSiteById(siteId);
+
+            return ResponseUtil.success(res, site);
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+
+            // Check if site was not found
+            if (errorMessage.includes('not found')) {
+                return ResponseUtil.error(
+                    res,
+                    `SharePoint site not found`,
+                    404,
+                    'NOT_FOUND',
+                );
+            }
+
+            return ResponseUtil.error(
+                res,
+                `Failed to fetch SharePoint site: ${errorMessage}`,
+                500,
+                'INTERNAL_ERROR',
+            );
+        }
+    }
 }

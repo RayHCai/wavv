@@ -260,6 +260,49 @@ export class SharePointService {
     }
 
     /**
+     * Get a single SharePoint site by its ID
+     * Used for service-to-service calls to get organization ID
+     */
+    static async getSiteById(siteId: string): Promise<{
+        id: string;
+        siteId: string;
+        siteName: string;
+        webUrl: string;
+        organizationId: string;
+    }> {
+        try {
+            const site = await prisma.selectedSharePointSite.findUnique({
+                where: { id: siteId },
+                select: {
+                    id: true,
+                    siteId: true,
+                    siteName: true,
+                    webUrl: true,
+                    organizationId: true,
+                },
+            });
+
+            if (!site) {
+                throw new Error('SharePoint site not found');
+            }
+
+            logger.info('Successfully fetched SharePoint site by ID', {
+                siteId,
+                organizationId: site.organizationId,
+            });
+
+            return site;
+        }
+        catch (error) {
+            logger.error('Error fetching SharePoint site by ID', {
+                error,
+                siteId,
+            });
+            throw error;
+        }
+    }
+
+    /**
      * Ingest SharePoint data for an organization
      */
     static async ingestOrganizationSharePoint(
