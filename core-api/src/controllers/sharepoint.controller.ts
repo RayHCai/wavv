@@ -116,6 +116,15 @@ export class SharePointController {
                 sites,
             );
 
+            // Trigger ingestion for the newly selected sites
+            await SharePointService.ingestOrganizationSharePoint(
+                user.organizationId,
+                {
+                    clerkId: req.clerkUserId,
+                    userId: user.id,
+                },
+            );
+
             return ResponseUtil.success(res, { selectedSites: savedSites });
         }
         catch (error) {

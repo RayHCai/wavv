@@ -50,6 +50,11 @@ type DocumentStatusTransitionMap = {
 };
 
 const DOCUMENT_STATUS_TRANSITIONS: DocumentStatusTransitionMap = {
+    UPLOADING: {
+        [ServiceJobStatus.IN_PROGRESS]: DocumentStatus.UPLOADING,
+        [ServiceJobStatus.COMPLETED]: DocumentStatus.PROCESSING,
+        [ServiceJobStatus.FAILED]: DocumentStatus.FAILED,
+    },
     PROCESSING: {
         [ServiceJobStatus.IN_PROGRESS]: DocumentStatus.PROCESSING,
         [ServiceJobStatus.COMPLETED]: DocumentStatus.EMBEDDING,

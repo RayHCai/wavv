@@ -53,6 +53,7 @@ enum ServiceJobStatus {
 }
 
 enum DocumentStatusPhase {
+    UPLOADING
     PROCESSING
     EMBEDDING
 }

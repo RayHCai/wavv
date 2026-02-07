@@ -2,8 +2,6 @@ import { Response } from 'express';
 import { createClerkClient } from '@clerk/backend';
 
 import { UserService } from '@/services/user.service';
-import { SharePointService } from '@/services/sharepoint.service';
-
 import { ResponseUtil } from '@/utils/response';
 
 import { config } from '@/config/env';
@@ -226,80 +224,6 @@ export class UserController {
             return ResponseUtil.error(
                 res,
                 'An error occurred while completing onboarding',
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
-        }
-    }
-
-    /**
-     * Trigger SharePoint ingestion for a user
-     * POST /api/v1/users/ingest-sharepoint
-     */
-    static async ingestSharePoint(req: ServiceAuthRequest, res: Response) {
-        try {
-            const { clerkId } = req.body;
-
-            if (
-                !clerkId ||
-                typeof clerkId !== 'string' ||
-                clerkId.trim() === ''
-            ) {
-                return ResponseUtil.error(
-                    res,
-                    'clerkId is required',
-                    400,
-                    'VALIDATION_ERROR',
-                );
-            }
-
-            // Fetch user with organization data
-            const user = await UserService.findUserByClerkId(clerkId);
-
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'USER_NOT_FOUND',
-                );
-            }
-
-            if (!user.organization) {
-                return ResponseUtil.error(
-                    res,
-                    'User has no organization',
-                    400,
-                    'NO_ORGANIZATION',
-                );
-            }
-
-            // Trigger SharePoint ingestion with organization and user info
-            await SharePointService.ingestOrganizationSharePoint(
-                user.organization.id,
-                {
-                    clerkId: user.clerkId,
-                    userId: user.id,
-                },
-            );
-
-            return ResponseUtil.success(res, {
-                message: 'SharePoint ingestion triggered successfully',
-            });
-        }
-        catch (error: any) {
-            if (error.code === 'P2025') {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'USER_NOT_FOUND',
-                );
-            }
-
-            return ResponseUtil.error(
-                res,
-                'An error occurred while triggering SharePoint ingestion',
                 500,
                 'INTERNAL_SERVER_ERROR',
             );

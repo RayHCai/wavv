@@ -168,7 +168,7 @@ export class InternalController {
                         organizationId: document.organizationId!,
                         parentTaskId: req.body.parentJobId,
                         documentId: document.id,
-                        documentStatusPhase: 'PROCESSING',
+                        documentStatusPhase: 'UPLOADING',
                     },
                 });
 

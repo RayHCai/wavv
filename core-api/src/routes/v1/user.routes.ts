@@ -9,12 +9,6 @@ const router = Router();
 // Create a new user (requires clerkId in body)
 router.post('/', asyncHandler(UserController.createUser));
 
-// Trigger SharePoint ingestion (requires clerkId in body)
-router.post(
-    '/ingest-sharepoint',
-    asyncHandler(UserController.ingestSharePoint),
-);
-
 // All other user routes require authentication
 router.get(
     '/me',
