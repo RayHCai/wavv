@@ -40,6 +40,7 @@ CREATE TABLE "documents" (
     "uploadedBy" TEXT,
     "sharepointSiteId" TEXT,
     "status" "DocumentStatus" NOT NULL DEFAULT 'UPLOADING',
+    "version" INTEGER NOT NULL DEFAULT 1,
     "ocrS3Key" TEXT,
     "metadata" JSONB,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -63,6 +64,19 @@ CREATE TABLE "selected_sharepoint_sites" (
 );
 
 -- CreateTable
+CREATE TABLE "idempotency_tokens" (
+    "id" TEXT NOT NULL,
+    "token" TEXT NOT NULL,
+    "operationType" TEXT NOT NULL,
+    "resourceId" TEXT NOT NULL,
+    "result" JSONB,
+    "expiresAt" TIMESTAMP(3) NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "idempotency_tokens_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
 CREATE TABLE "service_jobs" (
     "id" TEXT NOT NULL,
     "taskName" TEXT NOT NULL,
@@ -75,6 +89,7 @@ CREATE TABLE "service_jobs" (
     "organizationId" TEXT NOT NULL,
     "documentId" TEXT,
     "sharepointSiteId" TEXT,
+    "version" INTEGER NOT NULL DEFAULT 1,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
@@ -361,6 +376,15 @@ CREATE INDEX "selected_sharepoint_sites_organizationId_idx" ON "selected_sharepo
 
 -- CreateIndex
 CREATE UNIQUE INDEX "selected_sharepoint_sites_organizationId_siteId_key" ON "selected_sharepoint_sites"("organizationId", "siteId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "idempotency_tokens_token_key" ON "idempotency_tokens"("token");
+
+-- CreateIndex
+CREATE INDEX "idempotency_tokens_token_operationType_idx" ON "idempotency_tokens"("token", "operationType");
+
+-- CreateIndex
+CREATE INDEX "idempotency_tokens_expiresAt_idx" ON "idempotency_tokens"("expiresAt");
 
 -- CreateIndex
 CREATE INDEX "service_jobs_organizationId_idx" ON "service_jobs"("organizationId");
