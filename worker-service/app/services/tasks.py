@@ -19,26 +19,56 @@ from app.services.core_api_client import CoreAPIClient
 logger = structlog.get_logger()
 
 
-async def _update_job_status(job_id: str, status: str) -> None:
+async def _update_job_status(job_id: str, status: str, max_retries: int = 5) -> None:
     """
-    Update job status in Core API.
+    Update job status in Core API with retry logic.
 
     Args:
         job_id: ServiceJob ID
         status: New status (PENDING, IN_PROGRESS, COMPLETED, FAILED)
+        max_retries: Maximum number of retry attempts
+
+    Raises:
+        Exception: If all retry attempts fail
     """
-    try:
-        core_api_client = CoreAPIClient()
-        await core_api_client.patch(
-            endpoint=f'/api/v1/jobs/{job_id}/status',
-            data={'status': status},
-        )
-        logger.info('job_status_updated', job_id=job_id, status=status)
-    except Exception as e:
-        logger.exception(
-            'job_status_update_failed', job_id=job_id, status=status, error=str(e)
-        )
-        # Don't fail the task if status update fails
+    last_exception = None
+
+    for attempt in range(max_retries):
+        try:
+            core_api_client = CoreAPIClient()
+            await core_api_client.patch(
+                endpoint=f'/api/v1/jobs/{job_id}/status',
+                data={'status': status},
+            )
+        except Exception as e:
+            last_exception = e
+            logger.warning(
+                'job_status_update_failed_retrying',
+                job_id=job_id,
+                status=status,
+                attempt=attempt + 1,
+                max_retries=max_retries,
+                error=str(e),
+            )
+
+            # Exponential backoff before retry (skip on last attempt)
+            if attempt < max_retries - 1:
+                await asyncio.sleep(2**attempt)
+        else:
+            logger.info(
+                'job_status_updated', job_id=job_id, status=status, attempt=attempt + 1
+            )
+            return  # Success - exit function
+
+    # All retries failed - log critical error and raise
+    logger.critical(
+        'job_status_update_failed_all_retries',
+        job_id=job_id,
+        status=status,
+        max_retries=max_retries,
+        error=str(last_exception),
+    )
+    raise last_exception
 
 
 async def _check_idempotency_token(token: str) -> dict[str, Any] | None:
@@ -110,9 +140,52 @@ def _update_child_job_status_sync(child_job_id: str | None, status: str) -> None
     Args:
         child_job_id: Optional child ServiceJob ID
         status: New status (PENDING, IN_PROGRESS, COMPLETED, FAILED)
+
+    Raises:
+        Exception: If status update fails after all retries
     """
     if child_job_id:
         asyncio.run(_update_job_status(child_job_id, status))
+
+
+def _safe_update_job_status(
+    child_job_id: str | None,
+    status: str,
+    context: str,
+    log_level: str = 'exception',
+    raise_on_error: bool = False,
+    **extra_context,
+) -> None:
+    """
+    Safely update job status with error handling and logging.
+
+    Args:
+        child_job_id: Optional child ServiceJob ID
+        status: New status (PENDING, IN_PROGRESS, COMPLETED, FAILED)
+        context: Description of when this update is happening (for logging)
+        log_level: Log level to use ('exception', 'critical', 'error')
+        raise_on_error: Whether to raise exception on status update failure
+        **extra_context: Additional context to include in logs
+
+    Raises:
+        Exception: If raise_on_error=True and status update fails
+    """
+    if not child_job_id:
+        return
+
+    try:
+        asyncio.run(_update_job_status(child_job_id, status))
+    except Exception as e:
+        log_func = getattr(logger, log_level)
+        log_func(
+            f'failed_to_update_job_{context}',
+            child_job_id=child_job_id,
+            status=status,
+            error=str(e),
+            **extra_context,
+        )
+        if raise_on_error:
+            raise
 
 
 @celery_app.task(
@@ -332,9 +405,10 @@ def embed_document_task(
         filename=filename,
     )
 
-    # Update child job to IN_PROGRESS
-    if child_job_id:
-        asyncio.run(_update_job_status(child_job_id, 'IN_PROGRESS'))
+    # Update child job to IN_PROGRESS (non-critical, continue on failure)
+    _safe_update_job_status(
+        child_job_id, 'IN_PROGRESS', context='to_in_progress', log_level='exception'
+    )
 
     try:
         result = asyncio.run(
@@ -346,26 +420,10 @@ def embed_document_task(
                 embedding_options,
             )
         )
+        embedding_succeeded = result.get('success', False)
 
-    except Exception as e:
-        # Update child job to FAILED
-        if child_job_id:
-            asyncio.run(_update_job_status(child_job_id, 'FAILED'))
-
-        logger.exception(
-            'document_embedding_error',
-            document_key=document_key,
-            error=str(e),
-            task_id=self.request.id,
-        )
-        raise
-    else:
         # Handle embedding failure
-        if not result.get('success', False):
-            # Update child job to FAILED
-            if child_job_id:
-                asyncio.run(_update_job_status(child_job_id, 'FAILED'))
-
+        if not embedding_succeeded:
             error_msg = result.get('error', 'Unknown error')
             logger.error(
                 'document_embedding_failed',
@@ -373,20 +431,60 @@ def embed_document_task(
                 error=error_msg,
                 task_id=self.request.id,
             )
+            _safe_update_job_status(
+                child_job_id,
+                'FAILED',
+                context='after_embedding_failure',
+                log_level='critical',
+                raise_on_error=True,
+                embedding_error=error_msg,
+            )
             exc = Exception(error_msg)
-            raise self.retry(exc=exc) from exc
+            raise self.retry(exc=exc) from exc  # noqa: TRY301
 
-        # Update child job to COMPLETED
-        if child_job_id:
-            asyncio.run(_update_job_status(child_job_id, 'COMPLETED'))
+    except Exception as e:
+        logger.exception(
+            'document_embedding_error',
+            document_key=document_key,
+            error=str(e),
+            task_id=self.request.id,
+        )
+        _safe_update_job_status(
+            child_job_id,
+            'FAILED',
+            context='after_embedding_error',
+            log_level='critical',
+            raise_on_error=True,
+            original_error=str(e),
+        )
+        raise
 
-        return {
-            'success': True,
-            'document_key': document_key,
-            'document_url': document_url,
-            'message': 'Document embedded successfully',
-            'core_api_response': result,
-        }
+    # Embedding succeeded - CRITICAL: Must update job to COMPLETED
+    _safe_update_job_status(
+        child_job_id,
+        'COMPLETED',
+        context='after_successful_embedding',
+        log_level='critical',
+        raise_on_error=True,
+        document_id=document_id,
+        document_key=document_key,
+        embedding_result=result,
+    )
+
+    logger.info(
+        'document_embedded_and_job_updated_successfully',
+        document_id=document_id,
+        child_job_id=child_job_id,
+        task_id=self.request.id,
+    )
+
+    return {
+        'success': True,
+        'document_key': document_key,
+        'document_url': document_url,
+        'message': 'Document embedded successfully',
+        'core_api_response': result,
+    }
 
 
 @celery_app.task(

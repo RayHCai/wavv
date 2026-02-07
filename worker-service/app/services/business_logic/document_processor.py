@@ -14,6 +14,27 @@ from app.services.core_api_client import CoreAPIClient
 logger = structlog.get_logger()
 
 
+def sanitize_json_nulls(obj: Any) -> Any:
+    """Recursively replace None/null values with appropriate defaults.
+
+    This prevents JSON serialization errors when Docling outputs contain null
+    values in fields that should be strings.
+
+    Args:
+        obj: Object to sanitize (dict, list, or primitive)
+
+    Returns:
+        Sanitized object with None values replaced with empty strings
+    """
+    if isinstance(obj, dict):
+        return {k: sanitize_json_nulls(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [sanitize_json_nulls(item) for item in obj]
+    if obj is None:
+        return ''  # Replace None with empty string
+    return obj
+
+
 def validate_result(result: dict[str, Any]) -> None:
     """Validate core API response and raise if unsuccessful."""
     if not result.get('success', False):
@@ -130,6 +151,9 @@ def process_with_docling(file_path: str) -> dict[str, Any]:
 
         # Convert Docling result to JSON-serializable format
         docling_output = result.document.export_to_dict()
+
+        # Sanitize null values to prevent JSON serialization errors
+        docling_output = sanitize_json_nulls(docling_output)
 
         logger.info(
             'docling_processing_complete',
