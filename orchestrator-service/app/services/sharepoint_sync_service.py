@@ -133,30 +133,40 @@ class SharePointSyncService:
             )
 
             # 3. Upload files to S3 with retry logic for token expiry
-            try:
-                uploaded = await self._upload_files_to_s3(
-                    files,
-                    user_id,
-                    access_token,
-                    site_id,
-                    selected_sharepoint_site_id,
-                    parent_job_id,
-                )
-            except TokenExpiredError:
-                # Token expired during upload, fetch new token and retry
-                logger.warning(
-                    'sharepoint_token_expired_during_upload_retrying',
-                    user_id=user_id,
-                )
-                access_token = await self._fetch_access_token_from_core_api(user_id)
-                uploaded = await self._upload_files_to_s3(
-                    files,
-                    user_id,
-                    access_token,
-                    site_id,
-                    selected_sharepoint_site_id,
-                    parent_job_id,
-                )
+            uploaded = 0
+            remaining_files = files
+            max_retries = 3
+            retry_count = 0
+
+            while retry_count < max_retries:
+                try:
+                    uploaded_batch = await self._upload_files_to_s3(
+                        remaining_files,
+                        user_id,
+                        access_token,
+                        site_id,
+                        selected_sharepoint_site_id,
+                        parent_job_id,
+                    )
+                    uploaded += uploaded_batch
+                    break  # Success, exit retry loop
+                except TokenExpiredError:
+                    retry_count += 1
+                    if retry_count >= max_retries:
+                        logger.exception(
+                            'sharepoint_token_expired_max_retries',
+                            user_id=user_id,
+                            retry_count=retry_count,
+                        )
+                        raise
+
+                    logger.warning(
+                        'sharepoint_token_expired_during_upload_retrying',
+                        user_id=user_id,
+                        retry_count=retry_count,
+                    )
+                    access_token = await self._fetch_access_token_from_core_api(user_id)
+                    # Continue with retry using updated token
 
             result.files_uploaded = uploaded
 
@@ -668,6 +678,15 @@ class SharePointSyncService:
         # Create S3 session if needed
         self._ensure_s3_session()
 
+        # Fetch organization ID once for all files to avoid repeated API calls
+        organization_id = await self._get_organization_id(selected_sharepoint_site_id)
+        if not organization_id:
+            logger.error(
+                'cannot_upload_files_no_organization_id',
+                selected_sharepoint_site_id=selected_sharepoint_site_id,
+            )
+            return 0
+
         session = self.http_session or aiohttp.ClientSession()
         should_close_http = self.http_session is None
 
@@ -691,6 +710,7 @@ class SharePointSyncService:
                         s3_key,
                         file_hash,
                         selected_sharepoint_site_id,
+                        organization_id,
                         parent_job_id,
                     )
 
@@ -722,6 +742,14 @@ class SharePointSyncService:
                             job_id, 'FAILED', 'S3 upload failed'
                         )
 
+                except TokenExpiredError:
+                    # Token expired - propagate to trigger retry with fresh token
+                    logger.warning(
+                        'token_expired_during_file_processing',
+                        file_name=file_meta.name,
+                        files_processed=uploaded_count,
+                    )
+                    raise
                 except Exception as e:
                     logger.exception(
                         'file_upload_error',
@@ -788,12 +816,55 @@ class SharePointSyncService:
         file_hash = calculate_file_hash(file_content)
         return file_content, file_hash
 
+    async def _get_organization_id(
+        self, selected_sharepoint_site_id: str
+    ) -> Optional[str]:
+        """
+        Get organization ID for a SharePoint site.
+
+        Args:
+            selected_sharepoint_site_id: Database UUID for SharePoint site
+
+        Returns:
+            Organization ID if found, None otherwise
+        """
+        try:
+            site_response = await self.core_api_client.get(
+                endpoint=f'/api/v1/sharepoint/sites/{selected_sharepoint_site_id}'
+            )
+
+            if not site_response.get('success'):
+                logger.error(
+                    'failed_to_get_sharepoint_site',
+                    site_id=selected_sharepoint_site_id,
+                )
+            else:
+                organization_id = site_response.get('data', {}).get('organizationId')
+
+                if not organization_id:
+                    logger.error(
+                        'no_organization_id_for_site',
+                        site_id=selected_sharepoint_site_id,
+                    )
+                else:
+                    return organization_id
+
+        except Exception as e:
+            logger.exception(
+                'error_getting_organization_id',
+                site_id=selected_sharepoint_site_id,
+                error=str(e),
+            )
+
+        return None
+
     async def _create_pending_upload_job(
         self,
         file_meta: FileMetadata,
         s3_key: str,
         file_hash: str,
         selected_sharepoint_site_id: str,
+        organization_id: str,
         parent_job_id: Optional[str],
     ) -> Optional[str]:
         """
@@ -805,6 +876,7 @@ class SharePointSyncService:
             s3_key: S3 object key
             file_hash: SHA256 hash of file
             selected_sharepoint_site_id: Database UUID for SharePoint site
+            organization_id: Organization ID for the SharePoint site
             parent_job_id: Optional parent job ID
 
         Returns:
@@ -814,27 +886,6 @@ class SharePointSyncService:
             return None
 
         try:
-            # Get organization ID from SharePoint site first
-            site_response = await self.core_api_client.get(
-                endpoint=f'/api/v1/sharepoint/sites/{selected_sharepoint_site_id}'
-            )
-
-            if not site_response.get('success'):
-                logger.error(
-                    'failed_to_get_sharepoint_site',
-                    site_id=selected_sharepoint_site_id,
-                )
-                return None
-
-            organization_id = site_response.get('data', {}).get('organizationId')
-
-            if not organization_id:
-                logger.error(
-                    'no_organization_id_for_site',
-                    site_id=selected_sharepoint_site_id,
-                )
-                return None
-
             # Use atomic endpoint to create document and job together
             response = await self.core_api_client.post(
                 endpoint='/api/v1/internal/documents/create-with-job',
