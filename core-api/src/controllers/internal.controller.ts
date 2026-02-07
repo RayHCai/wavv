@@ -142,48 +142,44 @@ export class InternalController {
      */
     static async createDocumentWithJob(req: Request, res: Response) {
         try {
-            // Check if document with the same fileHash already exists
-            if (req.body.fileHash) {
-                const existingDocument = await prisma.document.findFirst({
-                    where: {
-                        fileHash: req.body.fileHash,
-                        organizationId: req.body.organizationId,
-                    },
-                    include: {
-                        serviceJobs: {
-                            orderBy: {
-                                createdAt: 'desc',
-                            },
-                            take: 1,
-                        },
-                    },
-                });
-
-                if (existingDocument) {
-                    const existingJob = existingDocument.serviceJobs[0];
-
-                    logger.info(
-                        'Document with fileHash already exists, returning existing resources',
-                        {
-                            documentId: existingDocument.id,
-                            jobId: existingJob?.id,
+            const result = await prisma.$transaction(async (tx) => {
+                // Check if document with the same fileHash already exists (inside transaction for atomicity)
+                if (req.body.fileHash) {
+                    const existingDocument = await tx.document.findFirst({
+                        where: {
                             fileHash: req.body.fileHash,
+                            organizationId: req.body.organizationId,
                         },
-                    );
+                        include: {
+                            serviceJobs: {
+                                orderBy: {
+                                    createdAt: 'desc',
+                                },
+                                take: 1,
+                            },
+                        },
+                    });
 
-                    return res.json({
-                        success: true,
-                        data: {
+                    if (existingDocument) {
+                        const existingJob = existingDocument.serviceJobs[0];
+
+                        logger.info(
+                            'Document with fileHash already exists, returning existing resources',
+                            {
+                                documentId: existingDocument.id,
+                                jobId: existingJob?.id,
+                                fileHash: req.body.fileHash,
+                            },
+                        );
+
+                        return {
                             documentId: existingDocument.id,
                             jobId: existingJob?.id || null,
-                        },
-                        message: 'Document already exists with this fileHash',
-                        isExisting: true,
-                    });
+                            isExisting: true,
+                        };
+                    }
                 }
-            }
 
-            const result = await prisma.$transaction(async (tx) => {
                 // 1. Create document
                 const document = await tx.document.create({
                     data: {
@@ -224,13 +220,20 @@ export class InternalController {
                 return {
                     documentId: document.id,
                     jobId: job.id,
+                    isExisting: false,
                 };
             });
 
             return res.json({
                 success: true,
-                data: result,
-                isExisting: false,
+                data: {
+                    documentId: result.documentId,
+                    jobId: result.jobId,
+                },
+                ...(result.isExisting && {
+                    message: 'Document already exists with this fileHash',
+                    isExisting: true,
+                }),
             });
         }
         catch (error) {

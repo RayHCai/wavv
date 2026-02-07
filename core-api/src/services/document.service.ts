@@ -329,7 +329,6 @@ export class DocumentService {
                 },
                 data: {
                     ocrS3Key,
-                    status: 'READY', // Mark as ready when OCR complete
                     updatedAt: new Date(),
                 },
             });
@@ -337,7 +336,6 @@ export class DocumentService {
             logger.info(`Document OCR S3 key updated successfully: ${key}`, {
                 documentId: document.id,
                 ocrS3Key,
-                status: 'READY',
             });
 
             return document;
