@@ -40,6 +40,77 @@ async def _update_job_status(job_id: str, status: str) -> None:
         # Don't fail the task if status update fails
 
 
+async def _check_idempotency_token(token: str) -> dict[str, Any] | None:
+    """
+    Check if an idempotency token exists and retrieve its result.
+
+    Args:
+        token: Idempotency token to check
+
+    Returns:
+        Cached result if token exists, None otherwise
+    """
+    try:
+        core_api_client = CoreAPIClient()
+        response = await core_api_client.get(
+            endpoint=f'/api/v1/internal/idempotency/{token}'
+        )
+
+        if response.get('success') and response.get('data'):
+            return response['data'].get('result')
+
+    except Exception as e:
+        logger.warning('idempotency_check_failed', token=token, error=str(e))
+
+    return None
+
+
+async def _store_idempotency_token(
+    token: str,
+    result: dict[str, Any],
+    operation_type: str = 'process_document',
+    resource_id: str = '',
+) -> None:
+    """
+    Store an idempotency token with its result.
+
+    Args:
+        token: Idempotency token
+        result: Operation result to cache
+        operation_type: Type of operation
+        resource_id: Resource identifier (document_id, etc.)
+    """
+    try:
+        core_api_client = CoreAPIClient()
+        await core_api_client.post(
+            endpoint='/api/v1/internal/idempotency',
+            data={
+                'token': token,
+                'operationType': operation_type,
+                'resourceId': resource_id,
+                'result': result,
+                'ttlSeconds': 86400,  # 24 hours
+            },
+        )
+        logger.info('idempotency_token_stored', token=token)
+
+    except Exception as e:
+        logger.exception('idempotency_token_store_failed', token=token, error=str(e))
+        # Don't fail the task if token storage fails
+
+
+def _update_child_job_status_sync(child_job_id: str | None, status: str) -> None:
+    """
+    Update child job status synchronously (wrapper for async function).
+
+    Args:
+        child_job_id: Optional child ServiceJob ID
+        status: New status (PENDING, IN_PROGRESS, COMPLETED, FAILED)
+    """
+    if child_job_id:
+        asyncio.run(_update_job_status(child_job_id, status))
+
+
 @celery_app.task(
     bind=True,
     name='tasks.process_document',
@@ -56,9 +127,11 @@ def process_document_task(
     document_id: str | None = None,
     organization_id: str | None = None,
     filename: str | None = None,
+    idempotency_token: str | None = None,
 ) -> dict[str, Any]:
     """
     Process a document asynchronously with Docling.
+    Uses idempotency token to prevent duplicate processing on retry.
 
     Args:
         self: Task instance (auto-injected when bind=True)
@@ -70,11 +143,16 @@ def process_document_task(
         document_id: Optional document ID for job creation
         organization_id: Optional organization ID for job creation
         filename: Optional filename for job description
+        idempotency_token: Optional token for deduplication (generated if not provided)
 
     Returns:
         Processing result dictionary
     """
     processing_options = processing_options or {}
+
+    # Generate idempotency token if not provided
+    if not idempotency_token:
+        idempotency_token = f'process_doc:{document_key}:{self.request.id}'
 
     logger.info(
         'processing_document',
@@ -83,11 +161,21 @@ def process_document_task(
         task_id=self.request.id,
         child_job_id=child_job_id,
         parent_job_id=parent_job_id,
+        idempotency_token=idempotency_token,
     )
 
-    # Update child job to IN_PROGRESS
-    if child_job_id:
-        asyncio.run(_update_job_status(child_job_id, 'IN_PROGRESS'))
+    # Check if this operation was already completed
+    existing_result = asyncio.run(_check_idempotency_token(idempotency_token))
+    if existing_result:
+        logger.info(
+            'document_processing_already_completed',
+            document_key=document_key,
+            idempotency_token=idempotency_token,
+        )
+        return existing_result
+
+    # Update child job to IN_PROGRESS (idempotent)
+    _update_child_job_status_sync(child_job_id, 'IN_PROGRESS')
 
     try:
         result = asyncio.run(
@@ -106,9 +194,7 @@ def process_document_task(
         validate_result(result)
 
     except httpx.HTTPStatusError as e:
-        # Update child job to FAILED
-        if child_job_id:
-            asyncio.run(_update_job_status(child_job_id, 'FAILED'))
+        _update_child_job_status_sync(child_job_id, 'FAILED')
 
         # Handle HTTP errors - don't retry on 404 (document not found/URL expired)
         if e.response.status_code == HTTPStatus.NOT_FOUND:
@@ -137,9 +223,7 @@ def process_document_task(
         raise self.retry(exc=e) from e
 
     except CoreAPIError as e:
-        # Update child job to FAILED
-        if child_job_id:
-            asyncio.run(_update_job_status(child_job_id, 'FAILED'))
+        _update_child_job_status_sync(child_job_id, 'FAILED')
 
         logger.exception(
             'document_processing_failed',
@@ -151,9 +235,7 @@ def process_document_task(
         raise self.retry(exc=e) from e
 
     except Exception as e:
-        # Update child job to FAILED
-        if child_job_id:
-            asyncio.run(_update_job_status(child_job_id, 'FAILED'))
+        _update_child_job_status_sync(child_job_id, 'FAILED')
 
         logger.exception(
             'document_processing_error',
@@ -164,9 +246,7 @@ def process_document_task(
         raise
 
     else:
-        # Update child job to COMPLETED
-        if child_job_id:
-            asyncio.run(_update_job_status(child_job_id, 'COMPLETED'))
+        _update_child_job_status_sync(child_job_id, 'COMPLETED')
 
         logger.info(
             'document_processed_successfully',
@@ -174,13 +254,25 @@ def process_document_task(
             task_id=self.request.id,
         )
 
-        return {
+        success_response = {
             'success': True,
             'document_key': document_key,
             'document_url': document_url,
             'message': 'Document processed successfully',
             'core_api_response': result,
         }
+
+        # Store result with idempotency token
+        asyncio.run(
+            _store_idempotency_token(
+                idempotency_token,
+                success_response,
+                operation_type='process_document',
+                resource_id=document_id or document_key,
+            )
+        )
+
+        return success_response
 
 
 @celery_app.task(
