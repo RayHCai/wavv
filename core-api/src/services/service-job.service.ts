@@ -41,8 +41,8 @@ const VALID_TRANSITIONS: Record<DocumentStatus, DocumentStatus[]> = {
     UPLOADING: [DocumentStatus.PROCESSING, DocumentStatus.FAILED],
     PROCESSING: [DocumentStatus.EMBEDDING, DocumentStatus.FAILED],
     EMBEDDING: [DocumentStatus.READY, DocumentStatus.FAILED],
-    READY: [], // Terminal
-    FAILED: [], // Terminal
+    READY: [DocumentStatus.PROCESSING], // Allow re-processing
+    FAILED: [DocumentStatus.PROCESSING], // Allow re-processing from failed state
     DELETING: [DocumentStatus.DELETED],
     DELETED: [], // Terminal
 };
