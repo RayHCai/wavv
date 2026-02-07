@@ -1,6 +1,7 @@
 import asyncio
 from http import HTTPStatus
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 import structlog
@@ -52,8 +53,11 @@ async def _check_idempotency_token(token: str) -> dict[str, Any] | None:
     """
     try:
         core_api_client = CoreAPIClient()
+        # URL-encode the token to handle special characters like forward slashes
+        # This prevents the token from being interpreted as multiple path segments
+        encoded_token = quote(token, safe='')
         response = await core_api_client.get(
-            endpoint=f'/api/v1/internal/idempotency/{token}'
+            endpoint=f'/api/v1/internal/idempotency/{encoded_token}'
         )
 
         if response.get('success') and response.get('data'):
