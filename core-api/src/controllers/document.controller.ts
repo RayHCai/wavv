@@ -628,6 +628,7 @@ export class DocumentController {
                     organizationId: document.organizationId,
                     documentId: document.id,
                     parentTaskId: parentJob.id,
+                    documentStatusPhase: 'EMBEDDING',
                 });
                 childJob = childResult.job;
 
@@ -812,6 +813,7 @@ export class DocumentController {
                     organizationId: document.organizationId,
                     documentId: document.id,
                     parentTaskId: parentJob.id,
+                    documentStatusPhase: 'PROCESSING',
                 });
                 childJob = childResult.job;
 

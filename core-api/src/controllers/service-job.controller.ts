@@ -22,6 +22,7 @@ export class ServiceJobController {
                 parentId,
                 documentId,
                 sharepointSiteId,
+                documentStatusPhase,
             } = req.body;
 
             // Validate required fields
@@ -66,6 +67,7 @@ export class ServiceJobController {
                 parentTaskId: parentId,
                 documentId,
                 sharepointSiteId,
+                documentStatusPhase,
             });
 
             // Return 200 if existing job, 201 if newly created

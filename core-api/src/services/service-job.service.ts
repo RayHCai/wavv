@@ -234,7 +234,7 @@ export class ServiceJobService {
                     }
                 },
                 {
-                    isolationLevel: 'Serializable',
+                    isolationLevel: 'ReadCommitted',
                     timeout: 5000,
                 },
             );
