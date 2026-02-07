@@ -127,11 +127,23 @@ class SQSConsumer:
         """
         Process a single SQS message by delegating to the message handler.
 
+        Uses delete-after-success pattern combined with handler-level idempotency
+        (Redis-based event deduplication in S3EventHandler) to prevent duplicate
+        processing while maintaining retry capability via SQS visibility timeout.
+
         Args:
             message: SQS message dictionary
 
         Returns:
             True if processing was successful
+
+        Note:
+            The delete-after-success pattern is used (rather than delete-before-process)
+            because:
+            1. Handler implements Redis-based idempotency (Issue #1 fix)
+            2. Allows SQS visibility timeout for transient failures
+            3. Handler checks for duplicate events before any side effects
+            4. Prevents message loss if handler crashes during processing
         """
         receipt_handle = message.get('ReceiptHandle')
         message_id = message.get('MessageId')

@@ -195,6 +195,27 @@ variable "deletion_queue_enabled" {
 }
 
 # =============================================================================
+# Redis Configuration
+# =============================================================================
+
+variable "redis_host" {
+  description = "Redis host for distributed locking and caching"
+  type        = string
+}
+
+variable "redis_port" {
+  description = "Redis port"
+  type        = number
+  default     = 6379
+}
+
+variable "redis_db" {
+  description = "Redis database number for orchestrator (use different DB than Celery)"
+  type        = number
+  default     = 1
+}
+
+# =============================================================================
 # Secrets
 # =============================================================================
 

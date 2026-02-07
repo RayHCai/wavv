@@ -787,7 +787,8 @@ class SharePointSyncService:
         parent_job_id: Optional[str],
     ) -> Optional[str]:
         """
-        Create document and pending upload job BEFORE uploading to S3.
+        Create document and pending upload job atomically BEFORE uploading to S3.
+        Uses the atomic Core API endpoint to ensure both are created together.
 
         Args:
             file_meta: File metadata
@@ -803,60 +804,79 @@ class SharePointSyncService:
             return None
 
         try:
-            # Create document in Core API
-            document_response = await self._create_document_in_core_api(
-                filename=s3_key.split('/')[-1],
-                original_name=file_meta.name,
-                filesize=file_meta.size,
-                mime_type=file_meta.mime_type or 'application/octet-stream',
-                file_hash=file_hash,
-                sharepoint_site_id=selected_sharepoint_site_id,
-                s3_key=s3_key,
-                s3_bucket=settings.S3_UPLOAD_BUCKET,
+            # Get organization ID from SharePoint site first
+            site_response = await self.core_api_client.get(
+                endpoint=f'/api/v1/sharepoint/sites/{selected_sharepoint_site_id}'
             )
 
-            logger.info(
-                'document_created_in_core_api',
-                file_name=file_meta.name,
-                s3_key=s3_key,
+            if not site_response.get('success'):
+                logger.error(
+                    'failed_to_get_sharepoint_site',
+                    site_id=selected_sharepoint_site_id,
+                )
+                return None
+
+            organization_id = site_response.get('data', {}).get('organizationId')
+
+            if not organization_id:
+                logger.error(
+                    'no_organization_id_for_site',
+                    site_id=selected_sharepoint_site_id,
+                )
+                return None
+
+            # Use atomic endpoint to create document and job together
+            response = await self.core_api_client.post(
+                endpoint='/api/v1/internal/documents/create-with-job',
+                data={
+                    # Document data
+                    'filename': s3_key.split('/')[-1],
+                    'originalName': file_meta.name,
+                    'filesize': file_meta.size,
+                    'mimeType': file_meta.mime_type or 'application/octet-stream',
+                    'fileHash': file_hash,
+                    's3Key': s3_key,
+                    's3Bucket': settings.S3_UPLOAD_BUCKET,
+                    's3Region': settings.AWS_REGION,
+                    'sharepointSiteId': selected_sharepoint_site_id,
+                    'organizationId': organization_id,
+                    'success': True,
+                    'metadata': {
+                        'source': 'sharepoint',
+                        'uploadedAt': time.time(),
+                    },
+                    # Job data
+                    'parentJobId': parent_job_id,
+                    'jobStatus': 'PENDING',
+                    'taskName': f'Upload: {file_meta.name}',
+                    'description': 'Uploading document to temporary S3 storage',
+                },
             )
 
-            # Create child job with PENDING status
-            if document_response.get('success'):
-                document_data = document_response.get('data', {}).get('document', {})
-                document_id = document_data.get('id')
-                organization_id = document_data.get('organizationId')
+            if response.get('success'):
+                job_id = response.get('data', {}).get('jobId')
+                document_id = response.get('data', {}).get('documentId')
 
-                if document_id and organization_id:
-                    job_response = await self._create_child_job_for_upload(
-                        parent_job_id=parent_job_id,
-                        filename=file_meta.name,
-                        document_id=document_id,
-                        organization_id=organization_id,
-                        status='PENDING',
-                    )
+                logger.info(
+                    'document_and_job_created_atomically',
+                    file_name=file_meta.name,
+                    job_id=job_id,
+                    document_id=document_id,
+                )
 
-                    if job_response.get('success'):
-                        job_id = job_response.get('data', {}).get('id')
-                        logger.info(
-                            'pending_upload_job_created',
-                            job_id=job_id,
-                            document_id=document_id,
-                            file_name=file_meta.name,
-                        )
-                        return job_id
+                return job_id
 
         except Exception as e:
             logger.exception(
-                'pending_job_creation_failed',
+                'atomic_job_creation_failed',
                 file_name=file_meta.name,
                 s3_key=s3_key,
                 error=str(e),
             )
             # Don't fail the upload if job creation fails
             return None
-        else:
-            return None
+
+        return None
 
     async def _safe_update_job_status(
         self,
@@ -1002,14 +1022,16 @@ class SharePointSyncService:
                 'source': 'sharepoint',
                 'uploadedAt': time.time(),
             },
+            'upsertOnHash': True,  # Enable idempotent document creation
         }
 
         logger.info(
-            'creating_document_in_core_api',
+            'creating_document_with_idempotency',
             filename=filename,
             original_name=original_name,
             filesize=filesize,
             mime_type=mime_type,
+            file_hash=file_hash[:16],  # Log only first 16 chars
             sharepoint_site_id=sharepoint_site_id,
         )
 

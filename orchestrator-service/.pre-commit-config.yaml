@@ -42,5 +42,6 @@ repos:
             additional_dependencies:
                 - types-requests
                 - types-cachetools
+                - types-redis
                 - pydantic
             args: [--ignore-missing-imports, --no-strict-optional]

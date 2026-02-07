@@ -75,6 +75,11 @@ class Settings(BaseSettings):
     # Monitoring
     ENABLE_METRICS: bool = True
 
+    # Redis Configuration (for distributed locking and caching)
+    REDIS_HOST: Optional[str] = None
+    REDIS_PORT: int = 6379
+    REDIS_DB: int = 1  # Use DB 1 for orchestrator (worker-service uses DB 0 for Celery)
+
     model_config = SettingsConfigDict(
         env_file='.env', env_file_encoding='utf-8', case_sensitive=True, extra='ignore'
     )

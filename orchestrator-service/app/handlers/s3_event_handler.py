@@ -1,9 +1,11 @@
 import asyncio
 from typing import Any, Dict, Optional
 
+import redis.asyncio as redis
 import structlog
 from cachetools import TTLCache
 
+from app.core.config import settings
 from app.core.exceptions import CoreAPIError, WorkerServiceError
 from app.handlers.protocol import ProcessingResult
 from app.schemas.message import EventBridgeEvent, EventBridgeS3Detail
@@ -36,9 +38,9 @@ class S3EventHandler:
         self.core_api_client = CoreAPIClient()
         self.worker_service_client = WorkerServiceClient()
 
-        # Cache for parent job lookups (TTL: 5 minutes, max 100 entries)
-        # Same SharePoint site = same parent job, so we can cache these
-        self._parent_job_cache: TTLCache = TTLCache(maxsize=100, ttl=300)
+        # Cache for parent job lookups (TTL: 30 seconds, max 100 entries)
+        # REDUCED from 5 minutes to prevent staleness
+        self._parent_job_cache: TTLCache = TTLCache(maxsize=100, ttl=30)
 
         # Cache for active job checks (TTL: 30 seconds, max 500 entries)
         # Prevents duplicate processing within a short window
@@ -47,6 +49,157 @@ class S3EventHandler:
         # Semaphore to limit concurrent Core API requests (max 10 concurrent)
         # Prevents overwhelming Core API with burst requests
         self._core_api_semaphore = asyncio.Semaphore(10)
+
+        # Redis client for distributed event deduplication
+        self._redis_client: Optional[redis.Redis] = None
+        self._init_redis_client()
+
+    def _init_redis_client(self) -> None:
+        """Initialize Redis client for distributed locking and caching."""
+        try:
+            # Check if Redis is configured
+            redis_host = getattr(settings, 'REDIS_HOST', None)
+            redis_port = getattr(settings, 'REDIS_PORT', 6379)
+            redis_db = getattr(settings, 'REDIS_DB', 0)
+
+            if redis_host:
+                self._redis_client = redis.Redis(
+                    host=redis_host,
+                    port=redis_port,
+                    db=redis_db,
+                    decode_responses=True,
+                    socket_connect_timeout=5,
+                )
+                logger.info(
+                    'redis_client_initialized',
+                    host=redis_host,
+                    port=redis_port,
+                    db=redis_db,
+                )
+            else:
+                logger.warning('redis_not_configured_event_deduplication_disabled')
+        except Exception as e:
+            logger.exception('redis_initialization_failed', error=str(e))
+            self._redis_client = None
+
+    def _generate_event_idempotency_key(
+        self, bucket: str, key: str, event: EventBridgeS3Detail
+    ) -> str:
+        """
+        Generate stable idempotency key from S3 event details.
+
+        Uses version-id if available (for versioned buckets), else uses ETag.
+        This ensures the same file upload generates the same key.
+
+        Args:
+            bucket: S3 bucket name
+            key: S3 object key
+            event: EventBridge S3 event detail
+
+        Returns:
+            Idempotency key string
+        """
+        # Use version-id if available (for versioned buckets), else use ETag
+        version_id = event.object.version_id or event.object.e_tag
+        return f's3_event:{bucket}:{key}:{version_id}'
+
+    async def _check_event_processed(self, idempotency_key: str) -> bool:
+        """
+        Check if S3 event was already processed.
+
+        Args:
+            idempotency_key: Event idempotency key
+
+        Returns:
+            True if event was already processed, False otherwise
+        """
+        if not self._redis_client:
+            return False
+
+        try:
+            result = await self._redis_client.get(idempotency_key)
+        except Exception as e:
+            logger.warning(
+                'redis_check_failed',
+                idempotency_key=idempotency_key,
+                error=str(e),
+            )
+            return False
+        else:
+            return result is not None
+
+    async def _mark_event_processing(self, idempotency_key: str) -> bool:
+        """
+        Mark event as being processed using Redis SET NX (atomic).
+
+        Args:
+            idempotency_key: Event idempotency key
+
+        Returns:
+            True if successfully marked (no other process is handling it),
+            False if another process is already handling it
+        """
+        if not self._redis_client:
+            return True  # No Redis - allow processing
+
+        try:
+            # SET NX with 5-minute TTL (atomic operation)
+            result = await self._redis_client.set(
+                idempotency_key,
+                'processing',
+                nx=True,  # Only set if not exists
+                ex=300,  # 5 minute expiration
+            )
+            return bool(result)
+        except Exception as e:
+            logger.exception(
+                'redis_mark_failed',
+                idempotency_key=idempotency_key,
+                error=str(e),
+            )
+            return True  # Fail open - allow processing
+
+    async def _mark_event_completed(
+        self, idempotency_key: str, _result: Dict[str, Any]
+    ) -> None:
+        """
+        Mark event as successfully completed.
+
+        Args:
+            idempotency_key: Event idempotency key
+            result: Processing result
+        """
+        if not self._redis_client:
+            return
+
+        try:
+            # Store completion marker with 5-minute TTL
+            await self._redis_client.set(idempotency_key, 'completed', ex=300)
+        except Exception as e:
+            logger.warning(
+                'redis_completion_mark_failed',
+                idempotency_key=idempotency_key,
+                error=str(e),
+            )
+
+    async def _clear_event_processing(self, idempotency_key: str) -> None:
+        """
+        Clear processing marker on failure to allow retry.
+
+        Args:
+            idempotency_key: Event idempotency key
+        """
+        if not self._redis_client:
+            return
+
+        try:
+            await self._redis_client.delete(idempotency_key)
+        except Exception as e:
+            logger.warning(
+                'redis_clear_failed',
+                idempotency_key=idempotency_key,
+                error=str(e),
+            )
 
     async def handle_message(self, message_body: Dict[str, Any]) -> ProcessingResult:
         """
@@ -157,11 +310,54 @@ class S3EventHandler:
                 details={'bucket': bucket_name, 'key': object_key},
             )
 
+    async def _check_idempotency(
+        self, bucket: str, key: str, size: int, idempotency_key: str
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Check if event was already processed or is being processed.
+
+        Returns:
+            Result dict if event should be skipped, None if processing should continue
+        """
+        # Check if we've already processed this event
+        if await self._check_event_processed(idempotency_key):
+            logger.info(
+                's3_event_already_processed',
+                key=key,
+                idempotency_key=idempotency_key,
+            )
+            return {
+                'processed': False,
+                'bucket': bucket,
+                'key': key,
+                'size': size,
+                'message': 'Event already processed (idempotency)',
+                'skipped_duplicate_event': True,
+            }
+
+        # Mark event as being processed (atomic SET NX operation)
+        if not await self._mark_event_processing(idempotency_key):
+            logger.info(
+                's3_event_already_being_processed',
+                key=key,
+                idempotency_key=idempotency_key,
+            )
+            return {
+                'processed': False,
+                'bucket': bucket,
+                'key': key,
+                'size': size,
+                'message': 'Event already being processed by another handler',
+                'skipped_concurrent_processing': True,
+            }
+
+        return None
+
     async def _handle_object_created(
         self, bucket: str, key: str, size: Optional[int], _event: EventBridgeS3Detail
     ) -> Dict[str, Any]:
         """
-        Handle S3 ObjectCreated event.
+        Handle S3 ObjectCreated event with idempotency.
 
         Args:
             bucket: S3 bucket name
@@ -175,92 +371,128 @@ class S3EventHandler:
         # Default to 0 if size is None
         size = size or 0
 
+        # Generate idempotency key from S3 event details
+        idempotency_key = self._generate_event_idempotency_key(bucket, key, _event)
+
+        # Check idempotency
+        idempotency_result = await self._check_idempotency(
+            bucket, key, size, idempotency_key
+        )
+        if idempotency_result:
+            return idempotency_result
+
         logger.info(
             'processing_object_created',
             bucket=bucket,
             key=key,
             size=size,
+            idempotency_key=idempotency_key,
         )
 
-        # Check if the file is a processed document
-        parts = key.split('/')
-        if parts[0] == 'processed':
-            return await self._handle_processed_file(bucket, key, size)
+        try:
+            # Check if the file is a processed document
+            parts = key.split('/')
+            if parts[0] == 'processed':
+                result = await self._handle_processed_file(bucket, key, size)
+                # Mark as completed on success
+                await self._mark_event_completed(idempotency_key, result)
+                return result
 
-        # Differentiate between SharePoint and user uploaded files
-        file_source = self._determine_file_source(key)
+            # Differentiate between SharePoint and user uploaded files
+            file_source = self._determine_file_source(key)
 
-        logger.info(
-            'file_source_determined',
-            key=key,
-            source=file_source['type'],
-            user_id=file_source.get('user_id'),
-        )
-
-        # Get core API response based on file source type
-        core_api_response = await self._get_core_api_response(key, file_source)
-
-        # Handle unknown source or already processed documents
-        already_processed_result = self._check_already_processed(
-            core_api_response, bucket, key, size, file_source
-        )
-        if already_processed_result:
-            return already_processed_result
-
-        # Extract data from core API response
-        response_data = core_api_response.get('data', {})
-        s3_url = response_data.get('signedS3Url')
-        document_id = response_data.get('documentId')
-        organization_id = response_data.get('organizationId')
-
-        # Check for existing active jobs to prevent duplicate processing
-        if document_id and await self._check_for_active_job(document_id):
             logger.info(
-                'skipping_duplicate_processing',
-                document_id=document_id,
+                'file_source_determined',
                 key=key,
                 source=file_source['type'],
+                user_id=file_source.get('user_id'),
             )
-            return {
-                'processed': False,
-                'bucket': bucket,
-                'key': key,
-                'size': size,
-                'source': file_source['type'],
-                'message': 'Active job already exists for this document, skipping',
-                'skipped_duplicate': True,
-            }
 
-        # Create child job if possible
-        job_result = await self._create_processing_child_job(
-            document_id, organization_id, key
-        )
+            # Get core API response based on file source type
+            core_api_response = await self._get_core_api_response(key, file_source)
 
-        # Check if job already existed - if so, skip worker submission
-        if job_result and job_result.get('was_existing'):
-            logger.info(
-                'skipping_worker_submission_job_exists',
-                document_id=document_id,
-                job_id=job_result.get('job_id'),
+            # Handle unknown source or already processed documents
+            already_processed_result = self._check_already_processed(
+                core_api_response, bucket, key, size, file_source
+            )
+            if already_processed_result:
+                await self._mark_event_completed(
+                    idempotency_key, already_processed_result
+                )
+                return already_processed_result
+
+            # Extract data from core API response
+            response_data = core_api_response.get('data', {})
+            s3_url = response_data.get('signedS3Url')
+            document_id = response_data.get('documentId')
+            organization_id = response_data.get('organizationId')
+
+            # Check for existing active jobs to prevent duplicate processing
+            if document_id and await self._check_for_active_job(document_id):
+                logger.info(
+                    'skipping_duplicate_processing',
+                    document_id=document_id,
+                    key=key,
+                    source=file_source['type'],
+                )
+                skip_result = {
+                    'processed': False,
+                    'bucket': bucket,
+                    'key': key,
+                    'size': size,
+                    'source': file_source['type'],
+                    'message': 'Active job already exists for this document, skipping',
+                    'skipped_duplicate': True,
+                }
+                await self._mark_event_completed(idempotency_key, skip_result)
+                return skip_result
+
+            # Create child job if possible
+            job_result = await self._create_processing_child_job(
+                document_id, organization_id, key
+            )
+
+            # Check if job already existed - if so, skip worker submission
+            if job_result and job_result.get('was_existing'):
+                logger.info(
+                    'skipping_worker_submission_job_exists',
+                    document_id=document_id,
+                    job_id=job_result.get('job_id'),
+                    key=key,
+                    source=file_source['type'],
+                )
+                skip_result = {
+                    'processed': False,
+                    'bucket': bucket,
+                    'key': key,
+                    'size': size,
+                    'source': file_source['type'],
+                    'message': 'Job already exists, skipping worker submission',
+                    'skipped_existing_job': True,
+                }
+                await self._mark_event_completed(idempotency_key, skip_result)
+                return skip_result
+
+            child_job_id = job_result.get('job_id') if job_result else None
+
+            # Send document to worker API to process
+            result = await self._submit_to_worker(
+                s3_url, key, file_source, document_id, child_job_id, bucket, size
+            )
+        except Exception as e:
+            # Clear processing marker on failure to allow retry
+            await self._clear_event_processing(idempotency_key)
+            logger.exception(
+                's3_event_processing_failed',
                 key=key,
-                source=file_source['type'],
+                idempotency_key=idempotency_key,
+                error=str(e),
             )
-            return {
-                'processed': False,
-                'bucket': bucket,
-                'key': key,
-                'size': size,
-                'source': file_source['type'],
-                'message': 'Job already exists, skipping worker submission',
-                'skipped_existing_job': True,
-            }
-
-        child_job_id = job_result.get('job_id') if job_result else None
-
-        # Send document to worker API to process
-        return await self._submit_to_worker(
-            s3_url, key, file_source, document_id, child_job_id, bucket, size
-        )
+            raise
+        else:
+            # Mark event as successfully completed
+            await self._mark_event_completed(idempotency_key, result)
+            return result
 
     async def _get_core_api_response(
         self, key: str, file_source: Dict[str, Any]
@@ -483,10 +715,93 @@ class S3EventHandler:
             'message': 'Object created event processed successfully',
         }
 
+    async def _check_redis_cache(
+        self, redis_cache_key: str, document_id: str
+    ) -> Optional[bool]:
+        """Check Redis cache for active job status."""
+        if not self._redis_client:
+            return None
+
+        try:
+            cached_result = await self._redis_client.get(redis_cache_key)
+            if cached_result is not None:
+                has_active = cached_result == '1'
+                logger.debug(
+                    'active_job_check_from_redis',
+                    document_id=document_id,
+                    has_active_job=has_active,
+                )
+                return has_active
+        except Exception as e:
+            logger.warning(
+                'redis_cache_check_failed', document_id=document_id, error=str(e)
+            )
+        return None
+
+    async def _check_with_distributed_lock(
+        self, document_id: str, redis_cache_key: str
+    ) -> Optional[bool]:
+        """Check active job with distributed locking."""
+        if not self._redis_client:
+            return None
+
+        lock_key = f'lock:active_job_check:{document_id}'
+        try:
+            lock = self._redis_client.lock(
+                lock_key,
+                timeout=5,  # Lock expires after 5 seconds
+                blocking_timeout=3,  # Wait up to 3 seconds to acquire
+            )
+
+            acquired = await lock.acquire(blocking=True, blocking_timeout=3)
+            if not acquired:
+                logger.warning(
+                    'failed_to_acquire_lock_for_active_job_check',
+                    document_id=document_id,
+                )
+                return True  # Fail safe: prevent potential duplicate
+
+            try:
+                # Double-check Redis cache within locked section
+                cached_result = await self._redis_client.get(redis_cache_key)
+                if cached_result is not None:
+                    has_active = cached_result == '1'
+                    logger.debug(
+                        'active_job_check_from_redis_locked',
+                        document_id=document_id,
+                        has_active_job=has_active,
+                    )
+                    return has_active
+
+                # Not in cache - query Core API within locked section
+                has_active_job = await self._query_active_job_from_api(document_id)
+
+                # Cache the result in Redis (shared across instances)
+                await self._redis_client.setex(
+                    redis_cache_key, 30, '1' if has_active_job else '0'
+                )
+
+                return has_active_job
+
+            finally:
+                try:
+                    await lock.release()
+                except Exception as e:
+                    logger.warning(
+                        'lock_release_failed', document_id=document_id, error=str(e)
+                    )
+
+        except Exception as e:
+            logger.exception(
+                'distributed_lock_error', document_id=document_id, error=str(e)
+            )
+
+        return None
+
     async def _check_for_active_job(self, document_id: str) -> bool:
         """
         Check if there's an active (PENDING or IN_PROGRESS) job for this document.
-        Uses caching and request throttling to prevent overwhelming Core API.
+        Uses distributed locking to prevent race conditions during check-then-create.
 
         Args:
             document_id: Document ID to check
@@ -494,18 +809,46 @@ class S3EventHandler:
         Returns:
             True if an active job exists, False otherwise
         """
-        # Check cache first
+        redis_cache_key = f'active_job:{document_id}'
+
+        # Check Redis cache first
+        redis_result = await self._check_redis_cache(redis_cache_key, document_id)
+        if redis_result is not None:
+            return redis_result
+
+        # Use distributed lock
+        lock_result = await self._check_with_distributed_lock(
+            document_id, redis_cache_key
+        )
+        if lock_result is not None:
+            return lock_result
+
+        # Fallback: use local cache
         cache_key = f'active_job:{document_id}'
         if cache_key in self._active_job_cache:
             cached_result = self._active_job_cache[cache_key]
             logger.debug(
-                'active_job_check_from_cache',
+                'active_job_check_from_local_cache',
                 document_id=document_id,
                 has_active_job=cached_result,
             )
             return cached_result
 
-        # Use semaphore to limit concurrent requests to Core API
+        # Query API without lock (fallback)
+        has_active_job = await self._query_active_job_from_api(document_id)
+        self._active_job_cache[cache_key] = has_active_job
+        return has_active_job
+
+    async def _query_active_job_from_api(self, document_id: str) -> bool:
+        """
+        Query Core API for active job status.
+
+        Args:
+            document_id: Document ID to check
+
+        Returns:
+            True if active job exists, False otherwise
+        """
         async with self._core_api_semaphore:
             try:
                 response = await self.core_api_client.get(
@@ -518,14 +861,10 @@ class S3EventHandler:
                     error=str(e),
                 )
                 # On error, return True to skip processing (safer - prevents duplicates)
-                # Cache the error result with a shorter TTL by not caching it
                 return True
 
             if response.get('success') and response.get('data'):
                 has_active_job = response['data'].get('hasActiveJob', False)
-
-                # Cache the result for future requests
-                self._active_job_cache[cache_key] = has_active_job
 
                 if has_active_job:
                     logger.info(
@@ -823,7 +1162,7 @@ class S3EventHandler:
     async def _get_parent_job_by_document_id(self, document_id: str) -> Optional[str]:
         """
         Retrieve parent job ID from Core API using document ID.
-        Uses caching and request throttling to prevent overwhelming Core API.
+        Uses Redis distributed cache with 30-second TTL to prevent staleness.
 
         Args:
             document_id: Document ID
@@ -831,18 +1170,37 @@ class S3EventHandler:
         Returns:
             Parent job ID if found, None otherwise
         """
-        # Check cache first
+        # Check Redis cache first (shared across instances)
+        redis_key = f'parent_job:document:{document_id}'
+        if self._redis_client:
+            try:
+                cached_value = await self._redis_client.get(redis_key)
+                if cached_value:
+                    logger.info(
+                        'parent_job_retrieved_from_redis',
+                        document_id=document_id,
+                        parent_job_id=cached_value,
+                    )
+                    return cached_value
+            except Exception as e:
+                logger.warning(
+                    'redis_parent_job_check_failed',
+                    document_id=document_id,
+                    error=str(e),
+                )
+
+        # Check local cache
         cache_key = f'document:{document_id}'
         if cache_key in self._parent_job_cache:
             cached_job_id = self._parent_job_cache[cache_key]
             logger.info(
-                'parent_job_retrieved_from_cache',
+                'parent_job_retrieved_from_local_cache',
                 document_id=document_id,
                 parent_job_id=cached_job_id,
             )
             return cached_job_id
 
-        # Use semaphore to limit concurrent requests to Core API
+        # Fetch from Core API
         async with self._core_api_semaphore:
             try:
                 response = await self.core_api_client.get(
@@ -856,9 +1214,22 @@ class S3EventHandler:
                         parent_job_id=job_id,
                     )
 
-                    # Cache the result for future requests
+                    # Cache in both local and Redis
                     if job_id:
                         self._parent_job_cache[cache_key] = job_id
+
+                        if self._redis_client:
+                            try:
+                                await self._redis_client.setex(
+                                    redis_key,
+                                    30,  # 30 second TTL (reduced from 5 minutes)
+                                    job_id,
+                                )
+                            except Exception as e:
+                                logger.warning(
+                                    'redis_parent_job_cache_failed', error=str(e)
+                                )
+
                         logger.debug(
                             'parent_job_cached',
                             cache_key=cache_key,
@@ -879,7 +1250,7 @@ class S3EventHandler:
     ) -> Optional[str]:
         """
         Retrieve parent job ID from Core API using SharePoint site ID.
-        Uses caching and request throttling to prevent overwhelming Core API.
+        Uses Redis distributed cache with 30-second TTL to prevent staleness.
 
         Args:
             sharepoint_site_id: SharePoint site ID
@@ -887,18 +1258,37 @@ class S3EventHandler:
         Returns:
             Parent job ID if found, None otherwise
         """
-        # Check cache first
+        # Check Redis cache first (shared across instances)
+        redis_key = f'parent_job:sharepoint:{sharepoint_site_id}'
+        if self._redis_client:
+            try:
+                cached_value = await self._redis_client.get(redis_key)
+                if cached_value:
+                    logger.info(
+                        'parent_job_retrieved_from_redis',
+                        sharepoint_site_id=sharepoint_site_id,
+                        parent_job_id=cached_value,
+                    )
+                    return cached_value
+            except Exception as e:
+                logger.warning(
+                    'redis_parent_job_check_failed',
+                    sharepoint_site_id=sharepoint_site_id,
+                    error=str(e),
+                )
+
+        # Check local cache
         cache_key = f'sharepoint:{sharepoint_site_id}'
         if cache_key in self._parent_job_cache:
             cached_job_id = self._parent_job_cache[cache_key]
             logger.info(
-                'parent_job_retrieved_from_cache',
+                'parent_job_retrieved_from_local_cache',
                 sharepoint_site_id=sharepoint_site_id,
                 parent_job_id=cached_job_id,
             )
             return cached_job_id
 
-        # Use semaphore to limit concurrent requests to Core API
+        # Fetch from Core API
         async with self._core_api_semaphore:
             try:
                 response = await self.core_api_client.get(
@@ -912,9 +1302,22 @@ class S3EventHandler:
                         parent_job_id=job_id,
                     )
 
-                    # Cache the result for future requests
+                    # Cache in both local and Redis
                     if job_id:
                         self._parent_job_cache[cache_key] = job_id
+
+                        if self._redis_client:
+                            try:
+                                await self._redis_client.setex(
+                                    redis_key,
+                                    30,  # 30 second TTL (reduced from 5 minutes)
+                                    job_id,
+                                )
+                            except Exception as e:
+                                logger.warning(
+                                    'redis_parent_job_cache_failed', error=str(e)
+                                )
+
                         logger.debug(
                             'parent_job_cached',
                             cache_key=cache_key,
@@ -957,6 +1360,7 @@ class S3EventHandler:
             'organizationId': organization_id,
             'parentId': parent_job_id,
             'documentId': document_id,
+            'documentStatusPhase': 'PROCESSING',
         }
 
         logger.info(
@@ -1000,6 +1404,7 @@ class S3EventHandler:
             'organizationId': organization_id,
             'parentId': parent_job_id,
             'documentId': document_id,
+            'documentStatusPhase': 'EMBEDDING',
         }
 
         logger.info(
