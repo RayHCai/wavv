@@ -31,6 +31,27 @@ export class AccessLinkService {
      */
     static async createMemberAccessLink(params: CreateMemberAccessLinkParams) {
         try {
+            // Deactivate any existing active access links for this email
+            if (params.email) {
+                const deactivatedCount = await prisma.accessLink.updateMany({
+                    where: {
+                        email: params.email,
+                        type: AccessLinkType.MEMBER,
+                        active: true,
+                    },
+                    data: {
+                        active: false,
+                    },
+                });
+
+                if (deactivatedCount.count > 0) {
+                    logger.info('Deactivated existing member access links', {
+                        email: params.email,
+                        count: deactivatedCount.count,
+                    });
+                }
+            }
+
             const accessLink = await prisma.accessLink.create({
                 data: {
                     type: AccessLinkType.MEMBER,
@@ -88,6 +109,29 @@ export class AccessLinkService {
      */
     static async createGuestAccessLink(params: CreateGuestAccessLinkParams) {
         try {
+            // Deactivate any existing active access links for this email and project
+            if (params.email) {
+                const deactivatedCount = await prisma.accessLink.updateMany({
+                    where: {
+                        email: params.email,
+                        type: AccessLinkType.GUEST,
+                        projectId: params.projectId,
+                        active: true,
+                    },
+                    data: {
+                        active: false,
+                    },
+                });
+
+                if (deactivatedCount.count > 0) {
+                    logger.info('Deactivated existing guest access links', {
+                        email: params.email,
+                        projectId: params.projectId,
+                        count: deactivatedCount.count,
+                    });
+                }
+            }
+
             const accessLink = await prisma.accessLink.create({
                 data: {
                     type: AccessLinkType.GUEST,
