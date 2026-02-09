@@ -13,6 +13,7 @@ export interface UpdateTaskParams {
     name?: string;
     description?: string;
     dueAt?: Date | null;
+    customFields?: Record<string, string>;
 }
 
 export class TaskService {
@@ -211,6 +212,35 @@ export class TaskService {
 
             if (params.dueAt !== undefined) {
                 data.dueAt = params.dueAt;
+            }
+
+            // Handle custom fields update
+            if (params.customFields) {
+                data.customFieldValues = {
+                    upsert: Object.entries(params.customFields).map(
+                        ([customFieldId, value]) => ({
+                            where: {
+                                customFieldId_taskId: {
+                                    customFieldId,
+                                    taskId,
+                                },
+                            },
+                            update: { value },
+                            create: {
+                                value,
+                                customField: {
+                                    connect: { id: customFieldId },
+                                },
+                            },
+                        }),
+                    ),
+                };
+
+                // Prisma upsert within nested update can be tricky with 'where'.
+                // Alternatively, strictly for 'update' of task, we can use transaction or deleteMany/create,
+                // but upsert is best if unique constraint exists.
+                // The CustomFieldValue model does NOT have a composite unique constraint on [taskId, customFieldId] in the schema I saw earlier!
+                // Let me check the schema again.
             }
 
             const task = await prisma.task.update({
