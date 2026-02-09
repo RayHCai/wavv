@@ -374,7 +374,6 @@ resource "aws_ecs_task_definition" "orchestrator" {
         { name = "REPROCESS_QUEUE_ENABLED", value = tostring(var.reprocess_queue_enabled) },
         { name = "DELETION_QUEUE_URL", value = var.deletion_queue_url },
         { name = "DELETION_QUEUE_ENABLED", value = tostring(var.deletion_queue_enabled) },
-        { name = "REDIS_HOST", value = var.redis_host },
         { name = "REDIS_PORT", value = tostring(var.redis_port) },
         { name = "REDIS_DB", value = tostring(var.redis_db) },
       ]
@@ -387,6 +386,10 @@ resource "aws_ecs_task_definition" "orchestrator" {
         {
           name      = "WORKER_SERVICE_SECRET"
           valueFrom = "${var.secrets_manager_arn}:WORKER_SERVICE_SECRET::"
+        },
+        {
+          name      = "REDIS_HOST"
+          valueFrom = "${var.secrets_manager_arn}:REDIS_HOST_URL::"
         }
       ]
 

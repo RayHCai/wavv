@@ -197,11 +197,7 @@ variable "deletion_queue_enabled" {
 # =============================================================================
 # Redis Configuration
 # =============================================================================
-
-variable "redis_host" {
-  description = "Redis host for distributed locking and caching"
-  type        = string
-}
+# Note: REDIS_HOST is stored in Secrets Manager as REDIS_HOST_URL
 
 variable "redis_port" {
   description = "Redis port"
