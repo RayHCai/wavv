@@ -16,6 +16,7 @@ import accessLinkRoutes from './access-link.routes';
 import roleRoutes from './role.routes';
 import dashboardRoutes from './dashboard.routes';
 import serviceJobRoutes from './service-job.routes';
+import signupRequestRoutes from './signup-request.routes';
 
 const router = Router();
 
@@ -36,6 +37,7 @@ router.use('/access-links', accessLinkRoutes);
 router.use('/roles', roleRoutes);
 router.use('/dashboard', dashboardRoutes);
 router.use('/jobs', serviceJobRoutes);
+router.use('/signup-requests', signupRequestRoutes);
 
 // Internal service routes (require SERVICE_SECRET authentication)
 router.use('/internal/auth', internalAuthRoutes);

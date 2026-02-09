@@ -9,6 +9,10 @@ import {
     renderGuestInvitationEmail,
     type GuestInvitationTemplateParams,
 } from '@/templates/emails/guest-invitation';
+import {
+    renderContactRequestEmail,
+    type ContactRequestTemplateParams,
+} from '@/templates/emails/contact-request';
 
 export interface SendAccessLinkEmailParams {
     email: string;
@@ -17,6 +21,13 @@ export interface SendAccessLinkEmailParams {
     inviterName?: string;
     projectName?: string;
     organizationName?: string;
+}
+
+export interface SendContactEmailParams {
+    name: string;
+    email: string;
+    organization: string;
+    message?: string;
 }
 
 export class EmailService {
@@ -89,6 +100,50 @@ export class EmailService {
                 email,
                 accessLinkId,
                 type,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Send a contact form submission email using Resend
+     */
+    static async sendContactEmail(params: SendContactEmailParams) {
+        const { name, email, organization, message } = params;
+
+        try {
+            const subject = `New Contact Request from ${organization}`;
+
+            const templateParams: ContactRequestTemplateParams = {
+                name,
+                email,
+                organization,
+                message,
+            };
+
+            const html = renderContactRequestEmail(templateParams);
+
+            const result = await this.resend.emails.send({
+                from: 'onboarding@resend.dev',
+                to: 'hjkareus@gmail.com',
+                subject,
+                html,
+                replyTo: email,
+            });
+
+            logger.info('Sent contact form email', {
+                email,
+                organization,
+                emailId: result.data?.id,
+            });
+
+            return result;
+        }
+        catch (error) {
+            logger.error('Failed to send contact form email', {
+                error,
+                email,
+                organization,
             });
             throw error;
         }
