@@ -2,6 +2,7 @@ import { prisma } from '@/lib/prisma';
 
 import { logger } from '@/utils/logger';
 import { SharePointService } from './sharepoint.service';
+import { OrganizationService } from './organization.service';
 
 export interface CreateUserParams {
     clerkId: string;
@@ -336,6 +337,55 @@ export class UserService {
             logger.error('Error fetching selected SharePoint sites', {
                 error,
                 organizationId,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Abandon user onboarding - marks user as inactive and deletes organization
+     * Idempotent - safe to call multiple times
+     */
+    static async abandonUserOnboarding(clerkId: string) {
+        try {
+            // Find user with organization
+            const user = await prisma.user.findUnique({
+                where: { clerkId },
+                include: { organization: true },
+            });
+
+            if (!user) {
+                logger.warn('User not found for abandon onboarding', {
+                    clerkId,
+                });
+                return { success: true }; // Idempotent
+            }
+
+            // Delete organization if it exists
+            if (user.organizationId) {
+                await OrganizationService.deleteOrganization(
+                    user.organizationId,
+                );
+            }
+
+            // Mark user as inactive
+            await prisma.user.update({
+                where: { clerkId },
+                data: { active: false },
+            });
+
+            logger.info('User abandoned onboarding', {
+                userId: user.id,
+                clerkId,
+                hadOrganization: !!user.organizationId,
+            });
+
+            return { success: true };
+        }
+        catch (error) {
+            logger.error('Error abandoning user onboarding', {
+                error,
+                clerkId,
             });
             throw error;
         }

@@ -197,6 +197,18 @@ export class OrganizationService {
                     lastName: true,
                     active: true,
                     createdAt: true,
+                    roleAssignments: {
+                        where: {
+                            organizationId,
+                        },
+                        include: {
+                            role: {
+                                include: {
+                                    permissions: true,
+                                },
+                            },
+                        },
+                    },
                 },
             });
 
@@ -251,6 +263,99 @@ export class OrganizationService {
                 error,
                 organizationId,
                 userId,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Update a member's role in an organization
+     */
+    static async updateMemberRole(
+        organizationId: string,
+        userId: string,
+        roleId: string,
+    ) {
+        try {
+            // Verify the user belongs to this organization
+            const user = await prisma.user.findFirst({
+                where: {
+                    id: userId,
+                    organizationId,
+                    active: true,
+                },
+            });
+
+            if (!user) {
+                throw new Error(
+                    'User not found or does not belong to this organization',
+                );
+            }
+
+            // Verify the role exists and is an organization-level role
+            const role = await prisma.role.findUnique({
+                where: { id: roleId },
+                include: {
+                    permissions: true,
+                },
+            });
+
+            if (!role) {
+                throw new Error('Role not found');
+            }
+
+            // Check if it's an organization-level role
+            const hasOrgPermissions = role.permissions.some((p) =>
+                [
+                    'ORG_VIEW',
+                    'ORG_EDIT',
+                    'ORG_DELETE',
+                    'ORG_MANAGE_MEMBERS',
+                ].includes(p.key),
+            );
+
+            if (!hasOrgPermissions) {
+                throw new Error('Role must be an organization-level role');
+            }
+
+            // Delete existing organization-level role assignments for this user
+            await prisma.roleAssignment.deleteMany({
+                where: {
+                    userId,
+                    organizationId,
+                },
+            });
+
+            // Create new role assignment
+            const roleAssignment = await prisma.roleAssignment.create({
+                data: {
+                    roleId,
+                    userId,
+                    organizationId,
+                },
+                include: {
+                    role: {
+                        include: {
+                            permissions: true,
+                        },
+                    },
+                },
+            });
+
+            logger.info('Updated member role', {
+                organizationId,
+                userId,
+                roleId,
+            });
+
+            return roleAssignment;
+        }
+        catch (error) {
+            logger.error('Error updating member role', {
+                error,
+                organizationId,
+                userId,
+                roleId,
             });
             throw error;
         }

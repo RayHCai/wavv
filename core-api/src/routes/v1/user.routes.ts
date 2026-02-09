@@ -22,5 +22,10 @@ router.post(
     requireUserAuth,
     asyncHandler(UserController.completeOnboarding),
 );
+router.post(
+    '/me/abandon-onboarding',
+    requireUserAuth,
+    asyncHandler(UserController.abandonOnboarding),
+);
 
 export default router;

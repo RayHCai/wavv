@@ -67,6 +67,12 @@ export class AccessLinkService {
                             email: true,
                             firstName: true,
                             lastName: true,
+                            organization: {
+                                select: {
+                                    id: true,
+                                    name: true,
+                                },
+                            },
                         },
                     },
                 },
@@ -85,11 +91,15 @@ export class AccessLinkService {
                     ? `${accessLink.createdBy.firstName || ''} ${accessLink.createdBy.lastName || ''}`.trim()
                     : undefined;
 
+                const organizationName =
+                    accessLink.createdBy?.organization?.name;
+
                 await EmailService.sendAccessLinkEmail({
                     email: params.email,
                     accessLinkId: accessLink.id,
                     type: 'MEMBER',
                     inviterName: inviterName || undefined,
+                    organizationName,
                 });
             }
 

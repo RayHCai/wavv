@@ -229,4 +229,37 @@ export class UserController {
             );
         }
     }
+
+    /**
+     * Abandon onboarding - marks user as inactive and deletes organization
+     * POST /api/v1/users/me/abandon-onboarding
+     */
+    static async abandonOnboarding(req: ServiceAuthRequest, res: Response) {
+        try {
+            const clerkId = req.clerkUserId;
+
+            if (!clerkId) {
+                return ResponseUtil.error(
+                    res,
+                    'Authentication required',
+                    401,
+                    'UNAUTHORIZED',
+                );
+            }
+
+            const result = await UserService.abandonUserOnboarding(clerkId);
+
+            return ResponseUtil.success(res, result, 200);
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            return ResponseUtil.error(
+                res,
+                `Failed to abandon onboarding: ${errorMessage}`,
+                500,
+                'INTERNAL_ERROR',
+            );
+        }
+    }
 }

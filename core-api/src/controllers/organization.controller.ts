@@ -313,4 +313,51 @@ export class OrganizationController {
             );
         }
     }
+
+    /**
+     * Update a member's role in an organization
+     * PATCH /api/v1/organizations/:id/users/:userId/role
+     */
+    static async updateMemberRole(req: ServiceAuthRequest, res: Response) {
+        try {
+            if (!req.clerkUserId) {
+                return ResponseUtil.error(
+                    res,
+                    'User not authenticated',
+                    401,
+                    'UNAUTHORIZED',
+                );
+            }
+
+            const { id, userId } = req.params;
+            const { roleId } = req.body;
+
+            if (!id || !userId || !roleId) {
+                return ResponseUtil.error(
+                    res,
+                    'Organization ID, User ID, and Role ID are required',
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
+
+            const result = await OrganizationService.updateMemberRole(
+                id,
+                userId,
+                roleId,
+            );
+
+            return ResponseUtil.success(res, result);
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            return ResponseUtil.error(
+                res,
+                `Failed to update member role: ${errorMessage}`,
+                500,
+                'INTERNAL_ERROR',
+            );
+        }
+    }
 }

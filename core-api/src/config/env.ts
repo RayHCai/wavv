@@ -49,6 +49,7 @@ interface EnvConfig {
     AZURE_TENANT_ID: string;
     FRONTEND_URL: string;
     WORKER_SERVICE_BASE_URL: string;
+    RESEND_API_KEY: string;
 }
 
 function parseEnv(): EnvConfig {
@@ -70,6 +71,7 @@ function parseEnv(): EnvConfig {
         'AZURE_TENANT_ID',
         'FRONTEND_URL',
         'WORKER_SERVICE_BASE_URL',
+        'RESEND_API_KEY',
     ];
 
     for (const envVar of requiredEnvVars) {
@@ -123,6 +125,7 @@ function parseEnv(): EnvConfig {
         AZURE_TENANT_ID: process.env.AZURE_TENANT_ID!,
         FRONTEND_URL: process.env.FRONTEND_URL!,
         WORKER_SERVICE_BASE_URL: process.env.WORKER_SERVICE_BASE_URL!,
+        RESEND_API_KEY: process.env.RESEND_API_KEY!,
     };
 }
 
@@ -170,5 +173,8 @@ export const config = {
     frontendUrl: env.FRONTEND_URL,
     workerService: {
         baseUrl: env.WORKER_SERVICE_BASE_URL,
+    },
+    email: {
+        resendApiKey: env.RESEND_API_KEY,
     },
 };

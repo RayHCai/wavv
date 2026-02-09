@@ -80,6 +80,18 @@ router.delete(
     asyncHandler(OrganizationController.removeUser),
 );
 
+// Update a member's role in the organization
+router.patch(
+    '/:id/users/:userId/role',
+    requireUserAuth,
+    loadAuthContext,
+    requirePermission('ORG_MANAGE_MEMBERS', {
+        resourceIdParam: 'id',
+        resourceType: 'organization',
+    }),
+    asyncHandler(OrganizationController.updateMemberRole),
+);
+
 // Member access link management
 router.post(
     '/:organizationId/access-links/member',
