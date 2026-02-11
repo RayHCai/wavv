@@ -79,7 +79,7 @@ export class EmailService {
             }
 
             const result = await this.resend.emails.send({
-                from: 'onboarding@resend.dev',
+                from: config.email.fromEmail,
                 to: email,
                 subject,
                 html,
@@ -124,7 +124,7 @@ export class EmailService {
             const html = renderContactRequestEmail(templateParams);
 
             const result = await this.resend.emails.send({
-                from: 'onboarding@resend.dev',
+                from: config.email.fromEmail,
                 to: 'hjkareus@gmail.com',
                 subject,
                 html,

@@ -50,6 +50,7 @@ interface EnvConfig {
     FRONTEND_URL: string;
     WORKER_SERVICE_BASE_URL: string;
     RESEND_API_KEY: string;
+    FROM_EMAIL: string;
 }
 
 function parseEnv(): EnvConfig {
@@ -72,6 +73,7 @@ function parseEnv(): EnvConfig {
         'FRONTEND_URL',
         'WORKER_SERVICE_BASE_URL',
         'RESEND_API_KEY',
+        'FROM_EMAIL',
     ];
 
     for (const envVar of requiredEnvVars) {
@@ -126,6 +128,7 @@ function parseEnv(): EnvConfig {
         FRONTEND_URL: process.env.FRONTEND_URL!,
         WORKER_SERVICE_BASE_URL: process.env.WORKER_SERVICE_BASE_URL!,
         RESEND_API_KEY: process.env.RESEND_API_KEY!,
+        FROM_EMAIL: process.env.FROM_EMAIL!,
     };
 }
 
@@ -176,5 +179,6 @@ export const config = {
     },
     email: {
         resendApiKey: env.RESEND_API_KEY,
+        fromEmail: env.FROM_EMAIL,
     },
 };
