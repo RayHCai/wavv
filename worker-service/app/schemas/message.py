@@ -105,6 +105,10 @@ class ChatRequest(BaseModel):
         ..., description='List of SharePoint site IDs'
     )
     created_at: str = Field(..., description='Message creation timestamp (ISO format)')
+    use_external_search: bool = Field(
+        default=False,
+        description='Whether to use external sources to supplement response',
+    )
 
 
 class ChunkDetail(BaseModel):

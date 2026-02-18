@@ -1161,6 +1161,7 @@ def process_chat_task(
     message: str,
     sharepoint_site_ids: list[str],
     created_at: str,
+    use_external_search: bool = False,
 ) -> dict[str, Any]:
     """
     Process a chat message asynchronously.
@@ -1174,6 +1175,7 @@ def process_chat_task(
         message: Chat message content
         sharepoint_site_ids: List of SharePoint site IDs to search
         created_at: Message creation timestamp (ISO format)
+        use_external_search: Whether to use external sources to supplement response
 
     Returns:
         Chat processing result dictionary
@@ -1185,6 +1187,7 @@ def process_chat_task(
         message=message,
         sharepoint_site_ids=sharepoint_site_ids,
         created_at=created_at,
+        use_external_search=use_external_search,
         task_id=self.request.id,
     )
 
@@ -1196,6 +1199,7 @@ def process_chat_task(
                 message=message,
                 sharepoint_site_ids=sharepoint_site_ids,
                 created_at=created_at,
+                use_external_search=use_external_search,
             )
         )
 

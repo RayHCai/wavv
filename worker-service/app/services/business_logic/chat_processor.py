@@ -1163,6 +1163,7 @@ async def process_chat(
     message: str,
     sharepoint_site_ids: list[str],
     created_at: str,
+    use_external_search: bool = False,
 ) -> dict[str, Any]:
     """
     Process a chat message asynchronously using RAG pipeline.
@@ -1185,6 +1186,7 @@ async def process_chat(
         message: Chat message content (user query)
         sharepoint_site_ids: List of SharePoint site IDs to search
         created_at: Message creation timestamp (ISO format)
+        use_external_search: Whether to use external sources to supplement response
 
     Returns:
         Chat processing result dictionary with answer and sources
@@ -1196,6 +1198,7 @@ async def process_chat(
         message=message,
         sharepoint_site_ids=sharepoint_site_ids,
         created_at=created_at,
+        use_external_search=use_external_search,
     )
 
     try:

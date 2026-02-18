@@ -237,6 +237,7 @@ async def submit_chat_task(
             'message': request.message,
             'sharepoint_site_ids': request.sharepoint_site_ids,
             'created_at': request.created_at,
+            'use_external_search': request.use_external_search,
         }
     )
 
