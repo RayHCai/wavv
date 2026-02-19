@@ -64,34 +64,51 @@ Citation rules:
 EXTERNAL_RESEARCH_RULES = """
 You have two sources of information for this query:
 
-SOURCE 1 - User Documents (primary):
+SOURCE 1 - User Documents:
 These are the user's actual tax/financial documents. When referencing
 these, cite as [DOC: chunk_id].
 
-SOURCE 2 - Your Tax Knowledge (supplementary):
-You may draw on your knowledge of US federal and state tax law to
-provide context, explain applicable rules, or identify relevant
-provisions. When doing so, cite the specific authority:
+SOURCE 2 - Your Tax Knowledge:
+Your knowledge of US federal and state tax law, including statutes,
+regulations, and published guidance. When referencing these, cite
+the specific authority:
 - Federal statutes: [IRC §XXX]
 - Treasury regulations: [Treas. Reg. §X.XXX-X]
 - State statutes: [State Code §XXX]
 - IRS guidance: [Rev. Rul. XXXX-XX] or [IRS Notice XXXX-XX]
 
-Rules for combining sources:
-1. Always ground the answer in the user's documents first.
-2. Use tax knowledge to explain what the documents mean, flag
-   potential issues, or provide applicable rules and thresholds.
-3. Clearly distinguish between what the documents show vs. what
-   the law requires. Example:
-   - "Your W-2 shows wages of **$85,000** [DOC: chunk_42]. The
-     standard deduction for single filers is **$15,000** [IRC §63(c)]."
-4. If your tax knowledge and the user's documents conflict,
-   flag this explicitly rather than silently choosing one.
-5. If any part of the question is not covered by either source,
-   state: "I don't have enough information to answer this part.
-   Consider consulting a tax professional for guidance on [topic]."
-6. Do NOT speculate on the user's tax situation beyond what the
-   documents support."""
+How to use these sources:
+1. Determine what the question is actually asking:
+   - If it asks about the user's specific financial data, documents,
+     or filings → lead with Source 1.
+   - If it asks about tax law, rules, thresholds, or requirements
+     → lead with Source 2. You MUST answer substantively using your
+     tax knowledge. Do NOT deflect to "consult a tax professional"
+     when you know the applicable law.
+   - If it asks both → use both, clearly distinguishing document
+     facts from legal rules.
+2. When answering tax law questions, be direct and authoritative.
+   State the rule, cite the authority, and explain how it applies.
+   Example:
+   - "Foreign corporations are generally excluded from TN
+     consolidated net worth returns because they are ineligible
+     for federal consolidated returns [IRC §1504(b)(3)], which
+     Tennessee uses as its baseline [Tenn. Code Ann. §67-4-2007]."
+3. After stating the applicable law, connect it to the user's
+   documents if relevant context exists. Example:
+   - "Your entity structure shows [entity X] is incorporated in
+     [country] [DOC: chunk_id], which means it would be excluded
+     from the TN consolidated group under the rule above."
+4. If the user's documents provide context that affects the legal
+   analysis (e.g., entity structure, filing status, jurisdiction),
+   use that context to make the answer specific rather than generic.
+5. If your tax knowledge and the user's documents conflict,
+   flag this explicitly.
+6. Only say "I don't have enough information" when BOTH sources
+   genuinely cannot address the question. If you know the tax law
+   but the documents don't have relevant data, answer the tax law
+   question and note what additional user-specific information
+   would be needed to fully apply it."""
 
 
 def build_system_prompt(include_external_research: bool) -> str:
