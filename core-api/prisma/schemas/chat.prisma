@@ -9,6 +9,9 @@ model Chat {
     // Response from AI
     response String?
 
+    // External search enabled flag
+    externalSearchEnabled Boolean @default(false)
+
     // Linked documents relation (many-to-many)
     linkedDocuments Document[] @relation("ChatLinkedDocuments")
 

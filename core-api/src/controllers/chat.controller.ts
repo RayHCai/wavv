@@ -23,12 +23,22 @@ export class ChatController {
             );
         }
 
-        const { message, response, linkedDocumentIds } = req.body;
+        const { message, response, linkedDocumentIds, externalSearchEnabled } =
+            req.body;
 
         if (!message) {
             return ResponseUtil.error(
                 res,
                 'Message is required',
+                400,
+                'VALIDATION_ERROR',
+            );
+        }
+
+        if (typeof externalSearchEnabled !== 'boolean') {
+            return ResponseUtil.error(
+                res,
+                'externalSearchEnabled is required and must be a boolean',
                 400,
                 'VALIDATION_ERROR',
             );
@@ -50,6 +60,7 @@ export class ChatController {
                 response,
                 sentBy: user.id,
                 linkedDocumentIds,
+                externalSearchEnabled,
             });
 
             // Publish chat message to SQS
@@ -69,6 +80,7 @@ export class ChatController {
                         userId: chat.sentBy,
                         message: chat.message,
                         sharepointSiteIds: uniqueSharepointSiteIds,
+                        externalSearchEnabled: chat.externalSearchEnabled,
                         createdAt: chat.createdAt,
                     },
                     queueUrl: config.aws.sqs.chatMessageQueueUrl,

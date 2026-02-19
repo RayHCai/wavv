@@ -6,6 +6,7 @@ export interface CreateChatParams {
     sentBy: string;
     response?: string;
     linkedDocumentIds?: string[];
+    externalSearchEnabled: boolean;
 }
 
 export interface UpdateChatResponseParams {
@@ -22,6 +23,7 @@ export class ChatService {
                 data: {
                     message: params.message,
                     response: params.response,
+                    externalSearchEnabled: params.externalSearchEnabled,
                     sentByUser: {
                         connect: { id: params.sentBy },
                     },
