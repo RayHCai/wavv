@@ -54,7 +54,7 @@ class ChatMessageHandler:
             'processing_chat_message',
             chat_id=chat_message.chat_id,
             user_id=chat_message.user_id,
-            site_count=len(chat_message.sharepoint_site_ids),
+            organization_id=chat_message.organization_id,
             message_preview=chat_message.message[:MESSAGE_PREVIEW_LENGTH] + '...'
             if len(chat_message.message) > MESSAGE_PREVIEW_LENGTH
             else chat_message.message,
@@ -66,7 +66,7 @@ class ChatMessageHandler:
                 'sending_chat_message_to_worker',
                 chat_id=chat_message.chat_id,
                 user_id=chat_message.user_id,
-                sharepoint_site_ids=chat_message.sharepoint_site_ids,
+                organization_id=chat_message.organization_id,
                 message_length=len(chat_message.message),
                 created_at=chat_message.created_at.isoformat(),
             )
@@ -76,7 +76,7 @@ class ChatMessageHandler:
                 'chat_id': chat_message.chat_id,
                 'user_id': chat_message.user_id,
                 'message': chat_message.message,
-                'sharepoint_site_ids': chat_message.sharepoint_site_ids,
+                'organization_id': chat_message.organization_id,
                 'created_at': chat_message.created_at.isoformat(),
                 'external_search_enabled': chat_message.external_search_enabled,
             }
@@ -98,7 +98,7 @@ class ChatMessageHandler:
                 details={
                     'chat_id': chat_message.chat_id,
                     'user_id': chat_message.user_id,
-                    'site_count': len(chat_message.sharepoint_site_ids),
+                    'organization_id': chat_message.organization_id,
                     'worker_response': response,
                 },
             )

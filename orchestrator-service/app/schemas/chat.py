@@ -2,7 +2,6 @@
 Pydantic schemas for chat message events from SQS.
 """
 from datetime import datetime
-from typing import List
 
 from pydantic import BaseModel, Field
 
@@ -18,10 +17,10 @@ class ChatMessage(BaseModel):
         ..., alias='userId', description='User ID who sent the message'
     )
     message: str = Field(..., description='Chat message content')
-    sharepoint_site_ids: List[str] = Field(
+    organization_id: str = Field(
         ...,
-        alias='sharepointSiteIds',
-        description='List of SharePoint site IDs to query',
+        alias='organizationId',
+        description='Organization ID for the chat',
     )
     created_at: datetime = Field(
         ..., alias='createdAt', description='Timestamp when chat was created'
