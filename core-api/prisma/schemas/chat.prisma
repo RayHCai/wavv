@@ -6,6 +6,10 @@ model Chat {
     sentBy     String
     sentByUser User   @relation(fields: [sentBy], references: [id], onDelete: Cascade)
 
+    // Organization relation
+    organizationId String
+    organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
     // Response from AI
     response String?
 
@@ -20,6 +24,7 @@ model Chat {
     updatedAt DateTime @updatedAt
 
     @@index([sentBy])
+    @@index([organizationId])
     @@index([createdAt])
     @@map("chats")
 }

@@ -4,6 +4,7 @@ import { logger } from '../utils/logger';
 export interface CreateChatParams {
     message: string;
     sentBy: string;
+    organizationId: string;
     response?: string;
     linkedDocumentIds?: string[];
     externalSearchEnabled: boolean;
@@ -26,6 +27,9 @@ export class ChatService {
                     externalSearchEnabled: params.externalSearchEnabled,
                     sentByUser: {
                         connect: { id: params.sentBy },
+                    },
+                    organization: {
+                        connect: { id: params.organizationId },
                     },
                     ...(params.linkedDocumentIds &&
                         params.linkedDocumentIds.length > 0 && {
@@ -61,6 +65,7 @@ export class ChatService {
             logger.info('Created new chat', {
                 chatId: chat.id,
                 sentBy: params.sentBy,
+                organizationId: params.organizationId,
             });
 
             return chat;

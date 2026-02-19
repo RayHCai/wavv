@@ -55,31 +55,33 @@ export class ChatController {
                 );
             }
 
+            if (!user.organizationId) {
+                return ResponseUtil.error(
+                    res,
+                    'User must belong to an organization',
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
+
             const chat = await ChatService.createChat({
                 message,
                 response,
                 sentBy: user.id,
+                organizationId: user.organizationId,
                 linkedDocumentIds,
                 externalSearchEnabled,
             });
 
             // Publish chat message to SQS
             try {
-                // Get user's selected SharePoint sites to extract site IDs
-                const selectedSites = await UserService.getSelectedSites(
-                    user.organizationId!,
-                );
-                const uniqueSharepointSiteIds = selectedSites.map(
-                    (site) => site.id,
-                );
-
                 await SQSService.publishMessage({
                     messageType: 'chat-message',
                     data: {
                         chatId: chat.id,
                         userId: chat.sentBy,
                         message: chat.message,
-                        sharepointSiteIds: uniqueSharepointSiteIds,
+                        organizationId: user.organizationId,
                         externalSearchEnabled: chat.externalSearchEnabled,
                         createdAt: chat.createdAt,
                     },
@@ -88,7 +90,7 @@ export class ChatController {
 
                 logger.info('Published chat message to SQS', {
                     chatId: chat.id,
-                    sharepointSiteIds: uniqueSharepointSiteIds,
+                    organizationId: user.organizationId,
                 });
             }
             catch (sqsError) {
@@ -174,23 +176,14 @@ export class ChatController {
                     chat.response,
                 );
 
-                if (citationIds.length > 0) {
+                if (citationIds.length > 0 && user.organizationId) {
                     try {
-                        // Get user's selected SharePoint sites
-                        const selectedSites =
-                            await UserService.getSelectedSites(
-                                user.organizationId!,
+                        const chunksResponse =
+                            await WorkerService.getChunksByIds(
+                                citationIds,
+                                user.organizationId,
                             );
-                        const siteIds = selectedSites.map((site) => site.id);
-
-                        if (siteIds.length > 0) {
-                            const chunksResponse =
-                                await WorkerService.getChunksByIds(
-                                    citationIds,
-                                    siteIds,
-                                );
-                            sources = chunksResponse.chunks;
-                        }
+                        sources = chunksResponse.chunks;
                     }
                     catch (enrichError) {
                         // Log error but don't fail the request

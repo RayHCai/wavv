@@ -25,17 +25,17 @@ export class WorkerService {
 
     /**
      * Retrieve chunk details by their IDs from the Worker Service
-     * Searches across all provided SharePoint sites
+     * Searches across the specified organization
      */
     static async getChunksByIds(
         chunkIds: string[],
-        sharepointSiteIds: string[],
+        organizationId: string,
     ): Promise<ChunksResponse> {
         const url = `${this.baseUrl}api/v1/chunks`;
 
         logger.info('Fetching chunks from Worker Service', {
             numChunkIds: chunkIds.length,
-            numSites: sharepointSiteIds.length,
+            organizationId,
         });
 
         try {
@@ -47,7 +47,7 @@ export class WorkerService {
                 },
                 body: JSON.stringify({
                     chunk_ids: chunkIds,
-                    sharepoint_site_ids: sharepointSiteIds,
+                    organization_id: organizationId,
                 }),
             });
 
@@ -71,7 +71,7 @@ export class WorkerService {
             logger.error('Failed to fetch chunks from Worker Service', {
                 error,
                 numChunkIds: chunkIds.length,
-                numSites: sharepointSiteIds.length,
+                organizationId,
             });
             throw error;
         }

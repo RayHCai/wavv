@@ -13,6 +13,7 @@ model Organization {
     documents       Document[]
     roleAssignments RoleAssignment[]
     serviceJobs     ServiceJob[]
+    chats           Chat[]
 
     @@map("organizations")
 }
