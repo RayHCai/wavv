@@ -26,6 +26,11 @@ class ChatMessage(BaseModel):
     created_at: datetime = Field(
         ..., alias='createdAt', description='Timestamp when chat was created'
     )
+    external_search_enabled: bool = Field(
+        False,
+        alias='externalSearchEnabled',
+        description='Whether external search is enabled for this chat',
+    )
 
     class Config:
         populate_by_name = True

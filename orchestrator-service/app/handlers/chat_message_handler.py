@@ -78,6 +78,7 @@ class ChatMessageHandler:
                 'message': chat_message.message,
                 'sharepoint_site_ids': chat_message.sharepoint_site_ids,
                 'created_at': chat_message.created_at.isoformat(),
+                'external_search_enabled': chat_message.external_search_enabled,
             }
 
             # Send POST request to worker service /chat endpoint
