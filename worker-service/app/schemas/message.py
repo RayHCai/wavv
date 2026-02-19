@@ -79,7 +79,6 @@ class DocumentEmbedRequest(BaseModel):
     )
     document_key: str = Field(..., description='Unique document identifier (S3 key)')
     document_url: str = Field(..., description='URL to the document')
-    sharepoint_site_id: str = Field(..., description='Unique Sharepoint ID')
     embedding_options: dict[str, Any] = Field(
         default_factory=dict, description='Document embedding options'
     )
@@ -89,9 +88,7 @@ class DocumentEmbedRequest(BaseModel):
     child_job_id: str | None = Field(
         None, description='Child ServiceJob ID for status updates'
     )
-    organization_id: str | None = Field(
-        None, description='Organization ID for job creation'
-    )
+    organization_id: str = Field(..., description='Organization ID (used as tenant)')
     filename: str | None = Field(None, description='Filename for job description')
 
 
@@ -101,9 +98,7 @@ class ChatRequest(BaseModel):
     chat_id: str = Field(..., description='Unique chat identifier')
     user_id: str = Field(..., description='User identifier')
     message: str = Field(..., description='Chat message content')
-    sharepoint_site_ids: list[str] = Field(
-        ..., description='List of SharePoint site IDs'
-    )
+    organization_id: str = Field(..., description='Organization ID (used as tenant)')
     created_at: str = Field(..., description='Message creation timestamp (ISO format)')
     external_search_enabled: bool = Field(
         default=False,
@@ -137,9 +132,7 @@ class ChunksRequest(BaseModel):
     """Request schema for retrieving chunk details."""
 
     chunk_ids: list[str] = Field(..., description='List of chunk IDs to retrieve')
-    sharepoint_site_ids: list[str] = Field(
-        ..., description='List of SharePoint site IDs (tenants) to search'
-    )
+    organization_id: str = Field(..., description='Organization ID (used as tenant)')
 
 
 class ChunksResponse(BaseModel):

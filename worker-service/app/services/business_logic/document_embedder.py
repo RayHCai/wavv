@@ -583,13 +583,13 @@ def _connect_to_weaviate() -> weaviate.WeaviateClient:
 
 async def check_document_exists_in_weaviate(
     document_id: str,
-    sharepoint_site_id: str,
+    organization_id: str,
 ) -> dict[str, Any]:
     """Check if a document already exists in Weaviate.
 
     Args:
         document_id: Document identifier to check
-        sharepoint_site_id: Tenant ID for multi-tenancy
+        organization_id: Organization ID (used as tenant)
 
     Returns:
         Dictionary with:
@@ -605,16 +605,16 @@ async def check_document_exists_in_weaviate(
         existing_tenants = collection.tenants.get()
         tenant_names = list(existing_tenants) if existing_tenants else []
 
-        if sharepoint_site_id not in tenant_names:
+        if organization_id not in tenant_names:
             logger.info(
                 'tenant_does_not_exist_document_not_in_weaviate',
-                tenant_id=sharepoint_site_id,
+                tenant_id=organization_id,
                 document_id=document_id,
             )
             return {'exists': False, 'chunk_count': 0}
 
         # Get tenant-specific collection
-        tenant_collection = collection.with_tenant(sharepoint_site_id)
+        tenant_collection = collection.with_tenant(organization_id)
 
         # Query for chunks with this document_id
         response = tenant_collection.aggregate.over_all(
@@ -629,7 +629,7 @@ async def check_document_exists_in_weaviate(
         logger.exception(
             'document_existence_check_failed',
             document_id=document_id,
-            sharepoint_site_id=sharepoint_site_id,
+            organization_id=organization_id,
             error=str(e),
         )
         # If check fails, assume document doesn't exist to allow retry
@@ -638,7 +638,7 @@ async def check_document_exists_in_weaviate(
         logger.info(
             'document_existence_check',
             document_id=document_id,
-            sharepoint_site_id=sharepoint_site_id,
+            organization_id=organization_id,
             exists=chunk_count > 0,
             chunk_count=chunk_count,
         )
@@ -653,13 +653,13 @@ async def check_document_exists_in_weaviate(
 
 async def delete_document_from_weaviate(
     document_id: str,
-    sharepoint_site_id: str,
+    organization_id: str,
 ) -> dict[str, Any]:
     """Delete all chunks for a document from Weaviate.
 
     Args:
         document_id: Document identifier
-        sharepoint_site_id: Tenant ID for multi-tenancy
+        organization_id: Organization ID (used as tenant)
 
     Returns:
         Dictionary with deletion results
@@ -667,7 +667,7 @@ async def delete_document_from_weaviate(
     logger.info(
         'deleting_document_from_weaviate',
         document_id=document_id,
-        sharepoint_site_id=sharepoint_site_id,
+        organization_id=organization_id,
     )
 
     client = _connect_to_weaviate()
@@ -679,10 +679,10 @@ async def delete_document_from_weaviate(
         existing_tenants = collection.tenants.get()
         tenant_names = list(existing_tenants) if existing_tenants else []
 
-        if sharepoint_site_id not in tenant_names:
+        if organization_id not in tenant_names:
             logger.info(
                 'tenant_does_not_exist_nothing_to_delete',
-                tenant_id=sharepoint_site_id,
+                tenant_id=organization_id,
                 document_id=document_id,
             )
             return {
@@ -692,7 +692,7 @@ async def delete_document_from_weaviate(
             }
 
         # Get tenant-specific collection
-        tenant_collection = collection.with_tenant(sharepoint_site_id)
+        tenant_collection = collection.with_tenant(organization_id)
 
         # Delete all chunks with this document_id
         result = tenant_collection.data.delete_many(
@@ -707,7 +707,7 @@ async def delete_document_from_weaviate(
         logger.exception(
             'document_deletion_from_weaviate_failed',
             document_id=document_id,
-            sharepoint_site_id=sharepoint_site_id,
+            organization_id=organization_id,
             error=str(e),
         )
         raise
@@ -715,7 +715,7 @@ async def delete_document_from_weaviate(
         logger.info(
             'document_deleted_from_weaviate',
             document_id=document_id,
-            sharepoint_site_id=sharepoint_site_id,
+            organization_id=organization_id,
             deleted_count=deleted_count,
         )
 
@@ -730,7 +730,7 @@ async def delete_document_from_weaviate(
 
 async def insert_chunks_to_vector_db(
     chunks: list[DocumentChunk],
-    sharepoint_site_id: str,
+    organization_id: str,
 ) -> dict[str, Any]:
     """Insert document chunks into Weaviate vector database.
 
@@ -740,7 +740,7 @@ async def insert_chunks_to_vector_db(
 
     Args:
         chunks: List of DocumentChunk objects (with or without embeddings)
-        sharepoint_site_id: Tenant ID for multi-tenancy (typically the SharePoint site ID)
+        organization_id: Organization ID (used as tenant)
 
     Returns:
         Dictionary with insertion results including:
@@ -755,7 +755,7 @@ async def insert_chunks_to_vector_db(
     logger.info(
         'inserting_chunks_to_vector_db',
         total_chunks=len(chunks),
-        sharepoint_site_id=sharepoint_site_id,
+        organization_id=organization_id,
     )
 
     client = _connect_to_weaviate()
@@ -769,15 +769,15 @@ async def insert_chunks_to_vector_db(
         # existing_tenants is a list of tenant names (strings)
         tenant_names = list(existing_tenants) if existing_tenants else []
 
-        if sharepoint_site_id not in tenant_names:
-            logger.info('creating_tenant', tenant_id=sharepoint_site_id)
-            collection.tenants.create(tenants=[sharepoint_site_id])
-            logger.info('tenant_created', tenant_id=sharepoint_site_id)
+        if organization_id not in tenant_names:
+            logger.info('creating_tenant', tenant_id=organization_id)
+            collection.tenants.create(tenants=[organization_id])
+            logger.info('tenant_created', tenant_id=organization_id)
         else:
-            logger.info('tenant_already_exists', tenant_id=sharepoint_site_id)
+            logger.info('tenant_already_exists', tenant_id=organization_id)
 
         # Get tenant-specific collection
-        tenant_collection = collection.with_tenant(sharepoint_site_id)
+        tenant_collection = collection.with_tenant(organization_id)
 
         # Prepare data objects for batch insertion
         inserted_count = 0
@@ -823,7 +823,7 @@ async def insert_chunks_to_vector_db(
             'chunks_inserted_successfully',
             inserted_count=inserted_count,
             chunks_without_embedding=skipped_count,
-            sharepoint_site_id=sharepoint_site_id,
+            organization_id=organization_id,
         )
 
         return {
@@ -831,14 +831,14 @@ async def insert_chunks_to_vector_db(
             'inserted_count': inserted_count,
             'chunks_without_embedding': skipped_count,
             'total_chunks': len(chunks),
-            'tenant_id': sharepoint_site_id,
+            'tenant_id': organization_id,
         }
 
     except Exception as e:
         logger.exception(
             'vector_db_insertion_failed',
             error=str(e),
-            sharepoint_site_id=sharepoint_site_id,
+            organization_id=organization_id,
         )
         raise
     finally:
@@ -849,7 +849,7 @@ async def embed_document(
     document_id: str,
     document_key: str,
     document_url: str,
-    sharepoint_site_id: str,
+    organization_id: str,
     embedding_options: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Embed a document asynchronously with idempotency support.
@@ -861,7 +861,7 @@ async def embed_document(
         document_id: Unique document identifier
         document_key: Unique document identifier (S3 key)
         document_url: URL to the document
-        sharepoint_site_id: SharePoint site ID for multi-tenancy
+        organization_id: Organization ID (used as tenant)
         embedding_options: Optional embedding configuration
 
     Returns:
@@ -874,26 +874,24 @@ async def embed_document(
         document_id=document_id,
         document_key=document_key,
         document_url=document_url,
-        sharepoint_site_id=sharepoint_site_id,
+        organization_id=organization_id,
     )
 
     # Check if document already exists in Weaviate (idempotency check)
-    existing_doc = await check_document_exists_in_weaviate(
-        document_id, sharepoint_site_id
-    )
+    existing_doc = await check_document_exists_in_weaviate(document_id, organization_id)
 
     if existing_doc['exists']:
         logger.warning(
             'document_already_exists_in_weaviate_deleting',
             document_id=document_id,
-            sharepoint_site_id=sharepoint_site_id,
+            organization_id=organization_id,
             existing_chunk_count=existing_doc['chunk_count'],
         )
 
         # Delete existing chunks to ensure clean re-embedding
         try:
             deletion_result = await delete_document_from_weaviate(
-                document_id, sharepoint_site_id
+                document_id, organization_id
             )
             logger.info(
                 'existing_chunks_deleted_before_reembedding',
@@ -959,7 +957,7 @@ async def embed_document(
         # Insert chunks into vector database
         insertion_result = await insert_chunks_to_vector_db(
             chunks=chunks,
-            sharepoint_site_id=sharepoint_site_id,
+            organization_id=organization_id,
         )
 
         result = {

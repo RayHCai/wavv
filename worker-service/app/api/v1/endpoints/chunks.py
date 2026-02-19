@@ -23,11 +23,10 @@ async def get_chunks(request: ChunksRequest) -> ChunksResponse:
     Retrieve chunk details by their IDs.
 
     Returns chunk content, metadata, and position information (sibling index)
-    for displaying citations in context. Searches across all provided
-    SharePoint sites (tenants).
+    for displaying citations in context. Searches the organization tenant.
 
     Args:
-        request: Chunks request with chunk_ids and sharepoint_site_ids
+        request: Chunks request with chunk_ids and organization_id
 
     Returns:
         ChunksResponse with chunk details and list of not found IDs
@@ -35,12 +34,12 @@ async def get_chunks(request: ChunksRequest) -> ChunksResponse:
     logger.info(
         'retrieving_chunks',
         num_chunk_ids=len(request.chunk_ids),
-        num_sites=len(request.sharepoint_site_ids),
+        organization_id=request.organization_id,
     )
 
     result = await get_chunks_by_ids(
         chunk_ids=request.chunk_ids,
-        sharepoint_site_ids=request.sharepoint_site_ids,
+        organization_id=request.organization_id,
     )
 
     logger.info(

@@ -992,11 +992,10 @@ def embed_document_task(
     document_id: str,
     document_key: str,
     document_url: str,
-    sharepoint_site_id: str,
+    organization_id: str,
     embedding_options: dict[str, Any] | None = None,
     parent_job_id: str | None = None,
     child_job_id: str | None = None,
-    organization_id: str | None = None,
     filename: str | None = None,
 ) -> dict[str, Any]:
     """
@@ -1009,11 +1008,10 @@ def embed_document_task(
         document_id: Unique document identifier
         document_key: Unique document identifier (S3 key)
         document_url: URL to the document
-        sharepoint_site_id: SharePoint site ID
+        organization_id: Organization ID (used as tenant)
         embedding_options: Optional embedding configuration
         parent_job_id: Optional parent ServiceJob ID for tracking
         child_job_id: Optional child ServiceJob ID for status updates
-        organization_id: Optional organization ID for job creation
         filename: Optional filename for job description
 
     Returns:
@@ -1026,11 +1024,10 @@ def embed_document_task(
         document_id=document_id,
         document_key=document_key,
         document_url=document_url,
-        sharepoint_site_id=sharepoint_site_id,
+        organization_id=organization_id,
         task_id=self.request.id,
         child_job_id=child_job_id,
         parent_job_id=parent_job_id,
-        organization_id=organization_id,
         filename=filename,
     )
 
@@ -1045,7 +1042,7 @@ def embed_document_task(
                 document_id,
                 document_key,
                 document_url,
-                sharepoint_site_id,
+                organization_id,
                 embedding_options,
             )
         )
@@ -1159,7 +1156,7 @@ def process_chat_task(
     chat_id: str,
     user_id: str,
     message: str,
-    sharepoint_site_ids: list[str],
+    organization_id: str,
     created_at: str,
     external_search_enabled: bool = False,
 ) -> dict[str, Any]:
@@ -1173,7 +1170,7 @@ def process_chat_task(
         chat_id: Unique chat identifier
         user_id: User identifier
         message: Chat message content
-        sharepoint_site_ids: List of SharePoint site IDs to search
+        organization_id: Organization ID (used as tenant)
         created_at: Message creation timestamp (ISO format)
         external_search_enabled: Whether to use external sources to supplement response
 
@@ -1185,7 +1182,7 @@ def process_chat_task(
         chat_id=chat_id,
         user_id=user_id,
         message=message,
-        sharepoint_site_ids=sharepoint_site_ids,
+        organization_id=organization_id,
         created_at=created_at,
         external_search_enabled=external_search_enabled,
         task_id=self.request.id,
@@ -1197,7 +1194,7 @@ def process_chat_task(
                 chat_id=chat_id,
                 user_id=user_id,
                 message=message,
-                sharepoint_site_ids=sharepoint_site_ids,
+                organization_id=organization_id,
                 created_at=created_at,
                 external_search_enabled=external_search_enabled,
             )

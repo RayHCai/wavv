@@ -182,11 +182,10 @@ async def submit_document_embed_task(
             'document_id': request.document_id,
             'document_key': request.document_key,
             'document_url': request.document_url,
-            'sharepoint_site_id': request.sharepoint_site_id,
+            'organization_id': request.organization_id,
             'embedding_options': request.embedding_options,
             'parent_job_id': request.parent_job_id,
             'child_job_id': request.child_job_id,
-            'organization_id': request.organization_id,
             'filename': request.filename,
         }
     )
@@ -235,7 +234,7 @@ async def submit_chat_task(
             'chat_id': request.chat_id,
             'user_id': request.user_id,
             'message': request.message,
-            'sharepoint_site_ids': request.sharepoint_site_ids,
+            'organization_id': request.organization_id,
             'created_at': request.created_at,
             'external_search_enabled': request.external_search_enabled,
         }

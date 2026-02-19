@@ -473,7 +473,7 @@ def _convert_to_chunk_candidate(obj) -> ChunkCandidate:
 async def _hybrid_search(
     query_embedding: list[float],
     search_params: SearchParameters,
-    sharepoint_site_ids: list[str],
+    organization_id: str,
     query_text: str,
     top_k: int = 50,
 ) -> list[ChunkCandidate]:
@@ -486,7 +486,7 @@ async def _hybrid_search(
     Args:
         query_embedding: Query embedding vector from VoyageAI
         search_params: Search parameters from query analysis
-        sharepoint_site_ids: List of tenant IDs (SharePoint site IDs)
+        organization_id: Organization ID (used as tenant)
         query_text: Original query text for BM25
         top_k: Number of candidates to retrieve (default: 50)
 
@@ -501,7 +501,7 @@ async def _hybrid_search(
         alpha=search_params.alpha,
         filters=search_params.filters,
         top_k=top_k,
-        num_tenants=len(sharepoint_site_ids),
+        organization_id=organization_id,
     )
 
     # Connect to Weaviate
@@ -512,32 +512,31 @@ async def _hybrid_search(
         collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
         combined_filter = _build_search_filters(search_params)
 
-        # Search across all specified tenants
-        for site_id in sharepoint_site_ids:
-            logger.info('searching_tenant', tenant_id=site_id)
+        # Search the organization tenant
+        logger.info('searching_tenant', tenant_id=organization_id)
 
-            tenant_collection = collection.with_tenant(site_id)
+        tenant_collection = collection.with_tenant(organization_id)
 
-            # Execute hybrid search
-            response = tenant_collection.query.hybrid(
-                query=query_text,
-                vector=query_embedding,
-                alpha=search_params.alpha,
-                limit=top_k,
-                filters=combined_filter,
-                return_metadata=weaviate.classes.query.MetadataQuery(score=True),
-            )
+        # Execute hybrid search
+        response = tenant_collection.query.hybrid(
+            query=query_text,
+            vector=query_embedding,
+            alpha=search_params.alpha,
+            limit=top_k,
+            filters=combined_filter,
+            return_metadata=weaviate.classes.query.MetadataQuery(score=True),
+        )
 
-            # Convert to ChunkCandidate objects
-            all_candidates.extend(
-                _convert_to_chunk_candidate(obj) for obj in response.objects
-            )
+        # Convert to ChunkCandidate objects
+        all_candidates.extend(
+            _convert_to_chunk_candidate(obj) for obj in response.objects
+        )
 
-            logger.info(
-                'tenant_search_complete',
-                tenant_id=site_id,
-                num_results=len(response.objects),
-            )
+        logger.info(
+            'tenant_search_complete',
+            tenant_id=organization_id,
+            num_results=len(response.objects),
+        )
 
     finally:
         client.close()
@@ -695,7 +694,7 @@ def _fetch_parent_chunk(
 
 async def _expand_to_parent_context(
     candidates: list[ChunkCandidate],
-    sharepoint_site_ids: list[str],
+    organization_id: str,
 ) -> list[ParentContext]:
     """
     Step 6: Expand to parent context (small-to-big retrieval).
@@ -705,7 +704,7 @@ async def _expand_to_parent_context(
 
     Args:
         candidates: List of re-ranked candidate chunks
-        sharepoint_site_ids: List of tenant IDs
+        organization_id: Organization ID (used as tenant)
 
     Returns:
         List of ParentContext objects with expanded context
@@ -725,47 +724,44 @@ async def _expand_to_parent_context(
         # Group candidates by parent_id
         candidate_map = _group_candidates_by_parent(candidates)
 
-        # For each tenant, fetch parent and sibling chunks
-        for site_id in sharepoint_site_ids:
-            tenant_collection = collection.with_tenant(site_id)
+        # Fetch parent and sibling chunks for the organization tenant
+        tenant_collection = collection.with_tenant(organization_id)
 
-            for parent_id, child_candidates in candidate_map.items():
-                if parent_id in parent_contexts:
-                    # Already fetched this parent
+        for parent_id, child_candidates in candidate_map.items():
+            if parent_id in parent_contexts:
+                # Already fetched this parent
+                continue
+
+            try:
+                # Fetch parent chunk (Level 1)
+                parent_result = _fetch_parent_chunk(tenant_collection, parent_id)
+
+                if not parent_result:
                     continue
 
-                try:
-                    # Fetch parent chunk (Level 1)
-                    parent_result = _fetch_parent_chunk(tenant_collection, parent_id)
+                parent_content, section_header = parent_result
 
-                    if not parent_result:
-                        continue
+                # Fetch all sibling chunks (same parent_id)
+                sibling_candidates = _fetch_sibling_chunks(tenant_collection, parent_id)
 
-                    parent_content, section_header = parent_result
-
-                    # Fetch all sibling chunks (same parent_id)
-                    sibling_candidates = _fetch_sibling_chunks(
-                        tenant_collection, parent_id
-                    )
-
-                    # Create parent context
-                    if child_candidates:
-                        parent_contexts[parent_id] = ParentContext(
-                            parent_id=parent_id,
-                            parent_content=parent_content,
-                            section_header=section_header,
-                            child_chunks=sibling_candidates,
-                            doc_type=child_candidates[0].doc_type,
-                            tax_year=child_candidates[0].tax_year,
-                        )
-
-                except Exception as e:
-                    logger.warning(
-                        'parent_expansion_error',
+                # Create parent context
+                if child_candidates:
+                    parent_contexts[parent_id] = ParentContext(
                         parent_id=parent_id,
-                        error=str(e),
+                        parent_content=parent_content,
+                        section_header=section_header,
+                        child_chunks=sibling_candidates,
+                        doc_type=child_candidates[0].doc_type,
+                        tax_year=child_candidates[0].tax_year,
                     )
-                    continue
+
+            except Exception as e:
+                logger.warning(
+                    'parent_expansion_error',
+                    parent_id=parent_id,
+                    error=str(e),
+                )
+                continue
 
     finally:
         client.close()
@@ -1098,17 +1094,17 @@ async def _send_response_to_core_api(
 
 async def get_chunks_by_ids(
     chunk_ids: list[str],
-    sharepoint_site_ids: list[str],
+    organization_id: str,
 ) -> dict[str, Any]:
     """
     Retrieve chunk details by their IDs from Weaviate.
 
     Fetches chunks and their sibling information to provide position context.
-    Searches across all provided SharePoint sites (tenants).
+    Searches the organization tenant.
 
     Args:
         chunk_ids: List of chunk IDs to retrieve
-        sharepoint_site_ids: List of SharePoint site IDs (tenants) to search
+        organization_id: Organization ID (used as tenant)
 
     Returns:
         Dictionary with 'chunks' list and 'not_found' list
@@ -1116,7 +1112,7 @@ async def get_chunks_by_ids(
     logger.info(
         'retrieving_chunks_by_ids',
         num_chunk_ids=len(chunk_ids),
-        num_sites=len(sharepoint_site_ids),
+        organization_id=organization_id,
     )
 
     chunks: list[dict[str, Any]] = []
@@ -1127,90 +1123,89 @@ async def get_chunks_by_ids(
     try:
         collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
 
-        # Search for each chunk across all sites
+        # Get the organization tenant collection
+        tenant_collection = collection.with_tenant(organization_id)
+
+        # Search for each chunk
         for chunk_id in chunk_ids:
             if chunk_id in found_chunk_ids:
                 continue
 
-            for site_id in sharepoint_site_ids:
-                try:
-                    tenant_collection = collection.with_tenant(site_id)
+            try:
+                # Fetch the chunk by chunk_id
+                chunk_filter = weaviate.classes.query.Filter.by_property(
+                    'chunk_id'
+                ).equal(chunk_id)
 
-                    # Fetch the chunk by chunk_id
-                    chunk_filter = weaviate.classes.query.Filter.by_property(
-                        'chunk_id'
-                    ).equal(chunk_id)
+                response = tenant_collection.query.fetch_objects(
+                    filters=chunk_filter,
+                    limit=1,
+                )
 
-                    response = tenant_collection.query.fetch_objects(
-                        filters=chunk_filter,
-                        limit=1,
-                    )
-
-                    if not response.objects:
-                        continue
-
-                    obj = response.objects[0]
-                    props = obj.properties
-
-                    # Get sibling information if parent_id exists
-                    sibling_index = None
-                    total_siblings = None
-                    parent_id = props.get('parent_id')
-
-                    if parent_id:
-                        # Fetch all siblings with same parent_id
-                        sibling_filter = weaviate.classes.query.Filter.by_property(
-                            'parent_id'
-                        ).equal(parent_id)
-
-                        sibling_response = tenant_collection.query.fetch_objects(
-                            filters=sibling_filter,
-                            limit=100,
-                        )
-
-                        if sibling_response.objects:
-                            # Sort siblings by page_number to determine position
-                            siblings = sorted(
-                                sibling_response.objects,
-                                key=lambda s: (
-                                    s.properties.get('page_number') or 0,
-                                    s.properties.get('chunk_id', ''),
-                                ),
-                            )
-                            total_siblings = len(siblings)
-
-                            # Find index of current chunk
-                            for idx, sibling in enumerate(siblings):
-                                if sibling.properties.get('chunk_id') == chunk_id:
-                                    sibling_index = idx
-                                    break
-
-                    chunk_detail = {
-                        'chunk_id': props.get('chunk_id', ''),
-                        'document_id': props.get('document_id', ''),
-                        'content': props.get('content', ''),
-                        'page_number': props.get('page_number'),
-                        'section_header': props.get('section_header'),
-                        'doc_type': props.get('doc_type', ''),
-                        'tax_year': props.get('tax_year', 0),
-                        'parent_id': parent_id,
-                        'sibling_index': sibling_index,
-                        'total_siblings': total_siblings,
-                        'sharepoint_site_id': site_id,
-                    }
-
-                    chunks.append(chunk_detail)
-                    found_chunk_ids.add(chunk_id)
-                    break  # Found the chunk, no need to search other sites
-
-                except Exception as e:
-                    logger.warning(
-                        'failed_to_retrieve_chunk_from_site',
-                        chunk_id=chunk_id,
-                        site_id=site_id,
-                        error=str(e),
-                    )
+                if not response.objects:
                     continue
+
+                obj = response.objects[0]
+                props = obj.properties
+
+                # Get sibling information if parent_id exists
+                sibling_index = None
+                total_siblings = None
+                parent_id = props.get('parent_id')
+
+                if parent_id:
+                    # Fetch all siblings with same parent_id
+                    sibling_filter = weaviate.classes.query.Filter.by_property(
+                        'parent_id'
+                    ).equal(parent_id)
+
+                    sibling_response = tenant_collection.query.fetch_objects(
+                        filters=sibling_filter,
+                        limit=100,
+                    )
+
+                    if sibling_response.objects:
+                        # Sort siblings by page_number to determine position
+                        siblings = sorted(
+                            sibling_response.objects,
+                            key=lambda s: (
+                                s.properties.get('page_number') or 0,
+                                s.properties.get('chunk_id', ''),
+                            ),
+                        )
+                        total_siblings = len(siblings)
+
+                        # Find index of current chunk
+                        for idx, sibling in enumerate(siblings):
+                            if sibling.properties.get('chunk_id') == chunk_id:
+                                sibling_index = idx
+                                break
+
+                chunk_detail = {
+                    'chunk_id': props.get('chunk_id', ''),
+                    'document_id': props.get('document_id', ''),
+                    'content': props.get('content', ''),
+                    'page_number': props.get('page_number'),
+                    'section_header': props.get('section_header'),
+                    'doc_type': props.get('doc_type', ''),
+                    'tax_year': props.get('tax_year', 0),
+                    'parent_id': parent_id,
+                    'sibling_index': sibling_index,
+                    'total_siblings': total_siblings,
+                    'sharepoint_site_id': organization_id,
+                }
+
+                chunks.append(chunk_detail)
+                found_chunk_ids.add(chunk_id)
+
+            except Exception as e:
+                logger.warning(
+                    'failed_to_retrieve_chunk',
+                    chunk_id=chunk_id,
+                    organization_id=organization_id,
+                    error=str(e),
+                )
+                continue
 
     finally:
         client.close()
@@ -1278,7 +1273,7 @@ async def process_chat(
     chat_id: str,
     user_id: str,
     message: str,
-    sharepoint_site_ids: list[str],
+    organization_id: str,
     created_at: str,
     external_search_enabled: bool = False,
 ) -> dict[str, Any]:
@@ -1301,7 +1296,7 @@ async def process_chat(
         chat_id: Unique chat identifier
         user_id: User identifier
         message: Chat message content (user query)
-        sharepoint_site_ids: List of SharePoint site IDs to search
+        organization_id: Organization ID (used as tenant)
         created_at: Message creation timestamp (ISO format)
         external_search_enabled: Whether to use external sources to supplement response
 
@@ -1313,21 +1308,21 @@ async def process_chat(
         chat_id=chat_id,
         user_id=user_id,
         message=message,
-        sharepoint_site_ids=sharepoint_site_ids,
+        organization_id=organization_id,
         created_at=created_at,
         external_search_enabled=external_search_enabled,
     )
 
     try:
         # Step 1: Validate inputs
-        if not sharepoint_site_ids:
-            logger.warning('no_sharepoint_sites_provided', chat_id=chat_id)
+        if not organization_id:
+            logger.warning('no_organization_id_provided', chat_id=chat_id)
             return await _create_early_return_response(
                 chat_id=chat_id,
                 user_id=user_id,
-                answer='I need at least one SharePoint site to search documents.',
+                answer='I need an organization ID to search documents.',
                 success=False,
-                error='No SharePoint sites provided for search',
+                error='No organization ID provided for search',
             )
 
         # Step 2: Analyze query to determine search parameters
@@ -1340,7 +1335,7 @@ async def process_chat(
         candidates = await _hybrid_search(
             query_embedding=query_embedding,
             search_params=search_params,
-            sharepoint_site_ids=sharepoint_site_ids,
+            organization_id=organization_id,
             query_text=message,
             top_k=50,  # Over-fetch for re-ranking
         )
@@ -1369,7 +1364,7 @@ async def process_chat(
         # Step 6: Expand to parent context (small-to-big retrieval)
         parent_contexts = await _expand_to_parent_context(
             candidates=reranked_candidates,
-            sharepoint_site_ids=sharepoint_site_ids,
+            organization_id=organization_id,
         )
 
         # Check if we have any parent contexts
