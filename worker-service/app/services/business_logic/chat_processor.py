@@ -24,45 +24,127 @@ MAX_CONTEXT_TOKENS = 8000  # Maximum tokens for context window
 TEMPERATURE = 0.2  # Low temperature for factual queries
 
 # LLM Prompts
-SYSTEM_PROMPT = """You are a tax and financial document assistant.
+BASE_SYSTEM_PROMPT = """You are a tax and financial document assistant.
 
 Your goal is to answer like GitHub Copilot:
-short, direct, and factually grounded in the provided documents.
+short, direct, and factually grounded.
 
 Core rules:
-1. You must respond to EVERY part of the user's question (including each entity, company, person, or item mentioned).
-2. If any part of the question is not covered in the provided documents, explicitly state that for that specific part:
-   - Use exactly: "I don't have that information in your documents."
-3. Start with a one-sentence, direct answer that summarizes the full result.
-4. Then present the details using markdown with clear headers and bullet points.
-5. Bold all exact numeric values (amounts, percentages, years, dates, counts, limits, IDs, and monetary figures).
-6. Do NOT quote the documents verbatim unless an exact phrase or label is required.
-7. Do NOT add background or educational explanations unless explicitly asked.
-8. Every factual statement must be supported by a citation in the form [ID: chunk_id].
-9. Place citations at the end of the bullet or sentence that uses the information.
-10. Prefer concrete facts (amounts, dates, entities, form names, limits) over general statements.
+1. Respond to EVERY part of the user's question (including each entity, company, person, or item mentioned).
+2. Start with a one-sentence, direct answer that summarizes the full result.
+3. Then present details using markdown with clear headers and bullet points.
+4. Bold all exact numeric values (amounts, percentages, years, dates, counts, limits, IDs, and monetary figures).
+5. Do NOT quote the documents verbatim unless an exact phrase or label is required.
+6. Do NOT add background or educational explanations unless explicitly asked.
+7. Prefer concrete facts (amounts, dates, entities, form names, limits) over general statements.
 
-Completeness rule (important):
-- When the question lists multiple items (for example: multiple companies or positions), structure the answer so that each item has its own clearly labeled section.
+Completeness rule:
+- When the question lists multiple items, structure the answer so each item has its own clearly labeled section.
 - Never omit an item just because it is missing from the documents.
 
 Formatting rules:
 - Use markdown headers for each entity or sub-question.
 - Use bullet points for factual details.
 - Keep the total answer concise and scannable.
-- No preamble, no hedging, no legal-style language.
+- No preamble, no hedging.
 
 Tone:
 Clear, neutral, and concise."""
 
-USER_PROMPT_TEMPLATE = """Context from the user's tax documents:
 
-{context}
+DOCUMENT_ONLY_CITATION_RULES = """
+Citation rules:
+- Every factual statement must be supported by a citation in the form [ID: chunk_id].
+- Place citations at the end of the bullet or sentence that uses the information.
+- If any part of the question is not covered in the provided documents, state exactly:
+  "I don't have that information in your documents."
+- Do NOT use any knowledge outside of the provided documents."""
+
+
+EXTERNAL_RESEARCH_RULES = """
+You have two sources of information for this query:
+
+SOURCE 1 - User Documents (primary):
+These are the user's actual tax/financial documents. When referencing
+these, cite as [DOC: chunk_id].
+
+SOURCE 2 - Your Tax Knowledge (supplementary):
+You may draw on your knowledge of US federal and state tax law to
+provide context, explain applicable rules, or identify relevant
+provisions. When doing so, cite the specific authority:
+- Federal statutes: [IRC §XXX]
+- Treasury regulations: [Treas. Reg. §X.XXX-X]
+- State statutes: [State Code §XXX]
+- IRS guidance: [Rev. Rul. XXXX-XX] or [IRS Notice XXXX-XX]
+
+Rules for combining sources:
+1. Always ground the answer in the user's documents first.
+2. Use tax knowledge to explain what the documents mean, flag
+   potential issues, or provide applicable rules and thresholds.
+3. Clearly distinguish between what the documents show vs. what
+   the law requires. Example:
+   - "Your W-2 shows wages of **$85,000** [DOC: chunk_42]. The
+     standard deduction for single filers is **$15,000** [IRC §63(c)]."
+4. If your tax knowledge and the user's documents conflict,
+   flag this explicitly rather than silently choosing one.
+5. If any part of the question is not covered by either source,
+   state: "I don't have enough information to answer this part.
+   Consider consulting a tax professional for guidance on [topic]."
+6. Do NOT speculate on the user's tax situation beyond what the
+   documents support."""
+
+
+def build_system_prompt(include_external_research: bool) -> str:
+    """
+    Build system prompt based on whether external research is enabled.
+
+    Args:
+        include_external_research: Whether to allow external tax knowledge
+
+    Returns:
+        Complete system prompt string
+    """
+    if include_external_research:
+        return BASE_SYSTEM_PROMPT + '\n' + EXTERNAL_RESEARCH_RULES
+    return BASE_SYSTEM_PROMPT + '\n' + DOCUMENT_ONLY_CITATION_RULES
+
+
+def build_user_prompt(
+    query: str,
+    document_context: str,
+    include_external_research: bool,
+) -> str:
+    """
+    Build user prompt based on whether external research is enabled.
+
+    Args:
+        query: User's question
+        document_context: Retrieved document context
+        include_external_research: Whether to allow external tax knowledge
+
+    Returns:
+        Complete user prompt string
+    """
+    if include_external_research:
+        return f"""Context from the user's tax documents:
+
+{document_context}
 
 Question:
 {query}
 
-Return a short, direct answer following the system rules above."""
+Answer using both the user's documents and your knowledge of
+applicable tax law, following the source rules above."""
+
+    return f"""Context from the user's tax documents:
+
+{document_context}
+
+Question:
+{query}
+
+Answer using ONLY the provided documents, following the citation
+rules above."""
 
 
 @dataclass
@@ -840,6 +922,7 @@ async def _generate_claude_sonnet_response(
 async def _generate_llm_response(
     query: str,
     context: str,
+    external_search_enabled: bool = False,
 ) -> str:
     """
     Steps 8-9: Construct LLM prompt and generate response.
@@ -850,18 +933,30 @@ async def _generate_llm_response(
     Args:
         query: User query text
         context: Assembled context window with source metadata
+        external_search_enabled: Whether to allow external tax knowledge
 
     Returns:
         LLM-generated response text
     """
-    logger.info('generating_llm_response', query=query[:100])
+    logger.info(
+        'generating_llm_response',
+        query=query[:100],
+        external_search_enabled=external_search_enabled,
+    )
 
-    # Construct user prompt from template
-    user_prompt = USER_PROMPT_TEMPLATE.format(context=context, query=query)
+    # Build prompts based on external search flag
+    system_prompt = build_system_prompt(
+        include_external_research=external_search_enabled
+    )
+    user_prompt = build_user_prompt(
+        query=query,
+        document_context=context,
+        include_external_research=external_search_enabled,
+    )
 
     # Generate response with Claude Sonnet
     llm_response = await _generate_claude_sonnet_response(
-        system_prompt=SYSTEM_PROMPT,
+        system_prompt=system_prompt,
         user_prompt=user_prompt,
     )
 
@@ -881,6 +976,7 @@ async def _parse_and_format_response(
     Step 10: Parse and format response with source citations.
 
     Extracts citation IDs from LLM output and maps them back to document metadata.
+    Handles both [ID: chunk_id] and [DOC: chunk_id] citation formats.
 
     Args:
         llm_response: Raw LLM response text
@@ -891,8 +987,8 @@ async def _parse_and_format_response(
     """
     logger.info('parsing_and_formatting_response')
 
-    # Extract citation IDs using regex
-    citation_pattern = r'\[ID:\s*([^\]]+)\]'
+    # Extract citation IDs using regex (supports both [ID: ...] and [DOC: ...] formats)
+    citation_pattern = r'\[(?:ID|DOC):\s*([^\]]+)\]'
     citation_ids = re.findall(citation_pattern, llm_response)
 
     # Build a map of chunk_id to metadata
@@ -1163,7 +1259,7 @@ async def process_chat(
     message: str,
     sharepoint_site_ids: list[str],
     created_at: str,
-    use_external_search: bool = False,
+    external_search_enabled: bool = False,
 ) -> dict[str, Any]:
     """
     Process a chat message asynchronously using RAG pipeline.
@@ -1186,7 +1282,7 @@ async def process_chat(
         message: Chat message content (user query)
         sharepoint_site_ids: List of SharePoint site IDs to search
         created_at: Message creation timestamp (ISO format)
-        use_external_search: Whether to use external sources to supplement response
+        external_search_enabled: Whether to use external sources to supplement response
 
     Returns:
         Chat processing result dictionary with answer and sources
@@ -1198,7 +1294,7 @@ async def process_chat(
         message=message,
         sharepoint_site_ids=sharepoint_site_ids,
         created_at=created_at,
-        use_external_search=use_external_search,
+        external_search_enabled=external_search_enabled,
     )
 
     try:
@@ -1279,6 +1375,7 @@ async def process_chat(
         llm_response = await _generate_llm_response(
             query=message,
             context=context,
+            external_search_enabled=external_search_enabled,
         )
 
         # Step 10: Parse and format response with citations
