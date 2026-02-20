@@ -10,6 +10,7 @@
         "start": "prisma migrate deploy --schema=prisma/schemas && prisma db seed && node dist/index.js",
         "lint": "eslint . --ext .ts",
         "format": "prettier --write .",
+        "type-check": "tsc --noEmit",
         "prepare": "husky"
     },
     "dependencies": {
