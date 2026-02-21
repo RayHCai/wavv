@@ -22,6 +22,7 @@ router.post(
 router.post(
     '/upload',
     requireUserAuth,
+    loadAuthContext,
     asyncHandler(DocumentController.uploadDocument),
 );
 

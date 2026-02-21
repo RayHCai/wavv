@@ -48,6 +48,7 @@ export interface CreateDocumentParams {
     sharepointSiteId?: string;
     metadata?: Record<string, any>;
     upsertOnHash?: boolean; // If true, return existing document with same fileHash instead of creating duplicate
+    source?: 'user' | 'organization'; // Determines S3 key prefix: user/{userId}/ or organization/{organizationId}/
 }
 
 export class DocumentService {

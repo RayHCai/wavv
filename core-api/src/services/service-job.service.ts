@@ -56,8 +56,8 @@ const VALID_TRANSITIONS: Record<DocumentStatus, DocumentStatus[]> = {
     FAILED_TOO_LARGE: [DocumentStatus.PROCESSING], // Allow re-processing
     FAILED_PROCESSING: [DocumentStatus.PROCESSING], // Allow retry
     FAILED_EMBEDDING: [DocumentStatus.PROCESSING], // Allow retry
-    DELETING: [DocumentStatus.DELETED],
-    DELETED: [], // Terminal
+    DELETING: [DocumentStatus.DELETED], // Can transition to DELETED after cleanup
+    DELETED: [], // Terminal state
 };
 
 function validateTransition(
@@ -698,7 +698,6 @@ export class ServiceJobService {
                     }
 
                     const currentVersion = job.version;
-                    const currentDocumentVersion = job.document?.version;
 
                     // Determine target document status using configuration map
                     const documentStatus = getTargetDocumentStatus(
@@ -774,20 +773,14 @@ export class ServiceJobService {
                         }
 
                         // Update document status if applicable
-                        if (
-                            job.documentId &&
-                            documentStatus &&
-                            currentDocumentVersion !== undefined
-                        ) {
+                        if (job.documentId && documentStatus) {
                             const updatedDocResult =
                                 await tx.document.updateMany({
                                     where: {
                                         id: job.documentId,
-                                        version: currentDocumentVersion,
                                     },
                                     data: {
                                         status: documentStatus,
-                                        version: { increment: 1 },
                                         updatedAt: new Date(),
                                     },
                                 });
@@ -807,7 +800,6 @@ export class ServiceJobService {
                                         job.documentStatusPhase,
                                     fromStatus: job.document?.status,
                                     toStatus: documentStatus,
-                                    documentVersion: currentDocumentVersion + 1,
                                 },
                             );
 
@@ -982,20 +974,6 @@ export class ServiceJobService {
                         : null,
                 }));
 
-                // Get document versions
-                const documentIds = updateOperations
-                    .filter((op) => op.documentId)
-                    .map((op) => op.documentId!);
-
-                const documents = await prisma.document.findMany({
-                    where: { id: { in: documentIds } },
-                    select: { id: true, version: true },
-                });
-
-                const documentVersionMap = new Map(
-                    documents.map((doc) => [doc.id, doc.version]),
-                );
-
                 try {
                     await prisma.$transaction(async (tx) => {
                         const updateData: {
@@ -1033,66 +1011,48 @@ export class ServiceJobService {
                         // Group documents by target status
                         const docStatusGroups = new Map<
                             DocumentStatus,
-                            Array<{ id: string; version: number }>
+                            string[]
                         >();
 
                         for (const op of updateOperations) {
                             if (op.documentId && op.targetDocumentStatus) {
-                                const docVersion = documentVersionMap.get(
-                                    op.documentId,
-                                );
-                                if (docVersion !== undefined) {
-                                    const existing =
-                                        docStatusGroups.get(
-                                            op.targetDocumentStatus,
-                                        ) || [];
-                                    existing.push({
-                                        id: op.documentId,
-                                        version: docVersion,
-                                    });
-                                    docStatusGroups.set(
+                                const existing =
+                                    docStatusGroups.get(
                                         op.targetDocumentStatus,
-                                        existing,
-                                    );
-                                }
+                                    ) || [];
+                                existing.push(op.documentId);
+                                docStatusGroups.set(
+                                    op.targetDocumentStatus,
+                                    existing,
+                                );
                             }
                         }
 
-                        // Update documents with version checks
+                        // Update documents in bulk by status
                         for (const [
                             targetStatus,
-                            docs,
+                            docIds,
                         ] of docStatusGroups.entries()) {
-                            for (const doc of docs) {
-                                const result = await tx.document.updateMany({
-                                    where: {
-                                        id: doc.id,
-                                        version: doc.version,
-                                    },
-                                    data: {
-                                        status: targetStatus,
-                                        version: { increment: 1 },
-                                        updatedAt: new Date(),
-                                    },
-                                });
-
-                                if (result.count === 0) {
-                                    throw new OptimisticLockError(
-                                        `Version conflict for document ${doc.id}`,
-                                    );
-                                }
-                            }
+                            await tx.document.updateMany({
+                                where: {
+                                    id: { in: docIds },
+                                },
+                                data: {
+                                    status: targetStatus,
+                                    updatedAt: new Date(),
+                                },
+                            });
                         }
 
-                        logger.info('Bulk update with versioning succeeded', {
+                        logger.info('Bulk update succeeded', {
                             jobIds,
                             status,
                             jobCount: jobs.length,
                             documentGroups: Array.from(
                                 docStatusGroups.entries(),
-                            ).map(([status, docs]) => ({
+                            ).map(([status, docIds]) => ({
                                 status,
-                                count: docs.length,
+                                count: docIds.length,
                             })),
                         });
                     });

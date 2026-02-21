@@ -2,6 +2,7 @@ import { Router } from 'express';
 
 import healthRoutes from './health.routes';
 import documentRoutes from './document.routes';
+import taxLibraryDocumentRoutes from './tax-library-document.routes';
 import userRoutes from './user.routes';
 import organizationRoutes from './organization.routes';
 import internalAuthRoutes from './internal-auth.routes';
@@ -25,6 +26,7 @@ router.use('/', healthRoutes);
 
 // API v1 routes
 router.use('/documents', documentRoutes);
+router.use('/tax-library-documents', taxLibraryDocumentRoutes);
 router.use('/users', userRoutes);
 router.use('/organizations', organizationRoutes);
 router.use('/sharepoint', sharepointRoutes);

@@ -3,6 +3,7 @@ import crypto from 'crypto';
 
 import { s3Service } from '@/services/s3.service';
 import { DocumentService } from '@/services/document.service';
+import { TaxLibraryDocumentService } from '@/services/tax-library-document.service';
 import { SQSService } from '@/services/sqs.service';
 import { ServiceJobService } from '@/services/service-job.service';
 import { prisma } from '@/lib/prisma';
@@ -31,6 +32,7 @@ export class DocumentController {
             s3Region,
             sharepointSiteId,
             metadata,
+            source,
         } = req.body;
 
         // Validate required fields
@@ -83,6 +85,7 @@ export class DocumentController {
                 sharepointSiteId: sharepointSite.id,
                 metadata,
                 upsertOnHash: req.body.upsertOnHash, // Support upsert behavior
+                source, // Optional source field for S3 key organization
             });
 
             logger.info('Document created via create-document endpoint', {
@@ -112,9 +115,10 @@ export class DocumentController {
         req: ServiceAuthRequest,
         res: Response,
     ): Promise<void> {
-        // Get filenames and organizationId
+        // Get filenames, organizationId, and source
         const files = req.body.files as string[];
         const organizationId = req.body.organizationId as string;
+        const requestSource = req.body.source as string;
 
         if (!files || !Array.isArray(files) || files.length === 0) {
             ResponseUtil.error(res, 'No files provided for upload', 400);
@@ -126,15 +130,64 @@ export class DocumentController {
             return;
         }
 
-        // TODO: Fix this with Clerk
-        // Get authenticated user ID from JWT
-        // const userId = req.user!.id;
-        const userId = 'temp-user-id';
+        if (!requestSource) {
+            ResponseUtil.error(res, 'source is required', 400);
+            return;
+        }
 
-        // TODO: Validate filenames (proper MIME types, size limits, etc)
+        // Validate source parameter
+        const validSources = ['chat', 'task', 'library', 'organization'];
+        if (!validSources.includes(requestSource)) {
+            ResponseUtil.error(
+                res,
+                `Invalid source. Must be one of: ${validSources.join(', ')}`,
+                400,
+            );
+            return;
+        }
 
-        // Generate pre-signed URLS for each file
+        // Check if user has permission to upload to this organization
+        const userHasPermission = hasPermission(req.authContext, 'ORG_EDIT', {
+            organizationId,
+        });
+
+        if (!userHasPermission) {
+            throw new ForbiddenError(
+                'You do not have permission to upload documents to this organization',
+            );
+        }
+
         try {
+            // Get authenticated user ID from JWT
+            const userId = req.user!.id;
+
+            // Map request source to storage source
+            // chat/task -> user-scoped storage
+            // library/organization -> organization-scoped storage
+            const storageSource: 'user' | 'organization' =
+                requestSource === 'chat' || requestSource === 'task'
+                    ? 'user'
+                    : 'organization';
+
+            // Create parent service job for this upload batch
+            const parentJobResult = await ServiceJobService.createServiceJob({
+                taskName: `Document Upload: ${requestSource}`,
+                description: `Uploading ${files.length} document(s) from ${requestSource} for organization`,
+                triggeredBy: userId,
+                organizationId,
+            });
+            const parentJob = parentJobResult.job;
+
+            logger.info('Created parent service job for document upload', {
+                parentJobId: parentJob.id,
+                organizationId,
+                source: requestSource,
+                fileCount: files.length,
+            });
+
+            // TODO: Validate filenames (proper MIME types, size limits, etc)
+
+            // Generate pre-signed URLS for each file
             // !: Consder p-limit if this becomes a performance issue
             const uploadUrls = await Promise.all(
                 files.map(async (filename) => {
@@ -166,7 +219,11 @@ export class DocumentController {
                     // Use UUID prefix to ensure unique filenames
                     const uniqueFilename = `${uuid}-${filename}`;
 
-                    const key = `users/${userId}/${uniqueFilename}`;
+                    // Generate S3 key based on storage source
+                    const key =
+                        storageSource === 'user'
+                            ? `user/${userId}/${uniqueFilename}`
+                            : `organization/${organizationId}/${uniqueFilename}`;
 
                     const url = await s3Service.getSignedUploadUrl({
                         key,
@@ -191,20 +248,99 @@ export class DocumentController {
                         s3Region: config.aws.region,
                         uploadedBy: userId,
                         organizationId,
+                        source: storageSource,
                     });
+
+                    // Create child service job for this document upload
+                    let childJob;
+                    try {
+                        const childJobResult =
+                            await ServiceJobService.createServiceJob({
+                                taskName: `Upload Document: ${filename}`,
+                                description: `Uploading document ${filename} from ${requestSource}`,
+                                triggeredBy: userId,
+                                organizationId,
+                                documentId: result.document.id,
+                                parentTaskId: parentJob.id,
+                                documentStatusPhase: 'UPLOADING',
+                            });
+                        childJob = childJobResult.job;
+
+                        logger.info('Created child service job for document', {
+                            childJobId: childJob.id,
+                            documentId: result.document.id,
+                            parentJobId: parentJob.id,
+                            filename,
+                        });
+                    }
+                    catch (jobError) {
+                        logger.error(
+                            'Failed to create child service job for document',
+                            {
+                                error: jobError,
+                                documentId: result.document.id,
+                                filename,
+                            },
+                        );
+                        // Continue - document was created successfully
+                    }
+
+                    // If source is library, create TaxLibraryDocument association
+                    if (requestSource === 'library') {
+                        try {
+                            await TaxLibraryDocumentService.createTaxLibraryDocument(
+                                {
+                                    organizationId,
+                                    documentId: result.document.id,
+                                },
+                            );
+                            logger.info(
+                                'TaxLibraryDocument association created',
+                                {
+                                    documentId: result.document.id,
+                                    organizationId,
+                                },
+                            );
+                        }
+                        catch (taxLibError) {
+                            logger.error(
+                                'Failed to create TaxLibraryDocument association',
+                                {
+                                    error: taxLibError,
+                                    documentId: result.document.id,
+                                    organizationId,
+                                },
+                            );
+                            // Continue - document was created successfully
+                            // The association can be created manually if needed
+                        }
+                    }
 
                     return {
                         key,
                         url,
                         documentId: result.document.id,
+                        jobId: childJob?.id,
                         existing: false,
                     };
                 }),
             );
 
-            ResponseUtil.success(res, { uploadUrls });
+            ResponseUtil.success(res, {
+                uploadUrls,
+                parentJobId: parentJob.id,
+            });
         }
-        catch (_error) {
+        catch (error) {
+            if (error instanceof ForbiddenError) {
+                throw error;
+            }
+
+            logger.error('Error generating upload URLs', {
+                error,
+                organizationId,
+                source: requestSource,
+            });
             ResponseUtil.error(res, 'Error generating upload URLs', 500);
         }
     }
@@ -942,7 +1078,7 @@ export class DocumentController {
             }
 
             // 2. Check if already deleted (idempotent)
-            if (document.status === 'DELETED' || document.deletedAt) {
+            if (document.status === 'DELETING' || document.deletedAt) {
                 ResponseUtil.success(res, {
                     message: 'Document already deleted',
                     alreadyDeleted: true,

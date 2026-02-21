@@ -6,14 +6,15 @@ model Organization {
     updatedAt DateTime @updatedAt
 
     // Relations
-    users           User[]
-    workspaces      Workspace[]
-    projects        Project[]
-    sharepointSites SelectedSharePointSite[]
-    documents       Document[]
-    roleAssignments RoleAssignment[]
-    serviceJobs     ServiceJob[]
-    chats           Chat[]
+    users                User[]
+    workspaces           Workspace[]
+    projects             Project[]
+    sharepointSites      SelectedSharePointSite[]
+    documents            Document[]
+    roleAssignments      RoleAssignment[]
+    serviceJobs          ServiceJob[]
+    chats                Chat[]
+    taxLibraryDocuments  TaxLibraryDocument[]
 
     @@map("organizations")
 }

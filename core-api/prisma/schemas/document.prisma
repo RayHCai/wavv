@@ -41,7 +41,6 @@ model Document {
     sharepointSiteId String?
     sharepointSite   SelectedSharePointSite? @relation(fields: [sharepointSiteId], references: [id])
 
-    // TODO: Consider how to link to OCR + vector DB
     // TODO: Consider versioning of documents
     // TODO: Consider where to higher-level metadata (tax year, etc)
 
@@ -54,9 +53,6 @@ model Document {
     failureDetails Json?     // Full error details (stack traces, metadata)
     failedAt       DateTime? // Timestamp when failure occurred
     retryCount     Int       @default(0) // Number of retry attempts
-
-    // Optimistic locking version field
-    version Int @default(1)
 
     // S3 key for the processed OCR document (JSON file)
     ocrS3Key String?
@@ -75,6 +71,9 @@ model Document {
 
     // ServiceJob relations
     serviceJobs ServiceJob[]
+
+    // TaxLibraryDocument relations
+    taxLibraryDocuments TaxLibraryDocument[]
 
     // Timestamps
     createdAt DateTime  @default(now())
@@ -111,4 +110,25 @@ model SelectedSharePointSite {
     @@unique([organizationId, siteId])
     @@index([organizationId])
     @@map("selected_sharepoint_sites")
+}
+
+model TaxLibraryDocument {
+    id String @id @default(cuid())
+
+    // Organization relation
+    organizationId String
+    organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+    // Document relation
+    documentId String
+    document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+    // Timestamps
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
+
+    @@index([organizationId])
+    @@index([documentId])
+    @@unique([organizationId, documentId])
+    @@map("tax_library_documents")
 }
