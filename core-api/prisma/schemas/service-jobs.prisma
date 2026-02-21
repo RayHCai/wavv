@@ -8,6 +8,9 @@ model ServiceJob {
     status      ServiceJobStatus  @default(PENDING)
     triggeredBy String // User ID or system identifier
 
+    // Job source type - categorizes what kind of operation this job represents
+    jobSourceType JobSourceType?
+
     // Document status phase this job manages
     documentStatusPhase DocumentStatusPhase?
 
@@ -42,6 +45,8 @@ model ServiceJob {
     @@index([status])
     @@index([createdAt])
     @@index([documentStatusPhase])
+    @@index([jobSourceType])
+    @@index([organizationId, jobSourceType, status])
     @@map("service_jobs")
 }
 
@@ -56,4 +61,14 @@ enum DocumentStatusPhase {
     UPLOADING
     PROCESSING
     EMBEDDING
+}
+
+enum JobSourceType {
+    SHAREPOINT_SYNC
+    TAX_LIBRARY_UPLOAD
+    USER_UPLOAD
+    CHAT_UPLOAD
+    TASK_UPLOAD
+    REPROCESS
+    REEMBED
 }

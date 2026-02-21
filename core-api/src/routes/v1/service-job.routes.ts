@@ -48,12 +48,38 @@ router.get(
     asyncHandler(ServiceJobController.getParentJobByDocument),
 );
 
-// Check if there's an active job for a document
+// Check if there's an active job for a document (deprecated - use phase-specific endpoint)
 // Requires service authentication
 router.get(
     '/by-document/:documentId/has-active',
     requireServiceAuth,
     asyncHandler(ServiceJobController.checkActiveJobForDocument),
+);
+
+// Check if there's an active job for a document in a specific phase
+// Requires service authentication
+router.get(
+    '/by-document/:documentId/has-active-phase/:phase',
+    requireServiceAuth,
+    asyncHandler(ServiceJobController.checkActiveJobForDocumentPhase),
+);
+
+// Check if there's an active parent job for a source type
+// Query params: organizationId, sourceType, sourceId (optional)
+// Requires service authentication
+router.get(
+    '/has-active-parent',
+    requireServiceAuth,
+    asyncHandler(ServiceJobController.checkActiveParentJob),
+);
+
+// Get active jobs by source type for an organization
+// Query params: sourceType (optional)
+// Requires service authentication
+router.get(
+    '/organizations/:organizationId/active',
+    requireServiceAuth,
+    asyncHandler(ServiceJobController.getActiveJobsBySourceType),
 );
 
 // Update job status

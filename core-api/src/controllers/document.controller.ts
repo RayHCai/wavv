@@ -15,6 +15,7 @@ import { ForbiddenError } from '@/utils/errors';
 import { config } from '@/config/env';
 import { ServiceAuthRequest } from '@/types';
 import { hasPermission } from '@/middleware/permissions';
+import { JobSourceType } from '@prisma/client';
 
 export class DocumentController {
     static async createDocument(
@@ -169,12 +170,22 @@ export class DocumentController {
                     ? 'user'
                     : 'organization';
 
+            // Map request source to JobSourceType
+            const sourceTypeMap: Record<string, JobSourceType> = {
+                chat: 'CHAT_UPLOAD',
+                task: 'TASK_UPLOAD',
+                library: 'TAX_LIBRARY_UPLOAD',
+                organization: 'USER_UPLOAD',
+            };
+            const jobSourceType = sourceTypeMap[requestSource] || 'USER_UPLOAD';
+
             // Create parent service job for this upload batch
             const parentJobResult = await ServiceJobService.createServiceJob({
                 taskName: `Document Upload: ${requestSource}`,
                 description: `Uploading ${files.length} document(s) from ${requestSource} for organization`,
                 triggeredBy: userId,
                 organizationId,
+                jobSourceType,
             });
             const parentJob = parentJobResult.job;
 
@@ -730,6 +741,7 @@ export class DocumentController {
                     organizationId: document.organizationId,
                     documentId: document.id,
                     sharepointSiteId,
+                    jobSourceType: 'REEMBED',
                 });
                 parentJob = parentResult.job;
 
@@ -742,6 +754,7 @@ export class DocumentController {
                     documentId: document.id,
                     parentTaskId: parentJob.id,
                     documentStatusPhase: 'EMBEDDING',
+                    jobSourceType: 'REEMBED',
                 });
                 childJob = childResult.job;
 
@@ -915,6 +928,7 @@ export class DocumentController {
                     triggeredBy: req.user?.id || 'system',
                     organizationId: document.organizationId,
                     documentId: document.id,
+                    jobSourceType: 'REPROCESS',
                 });
                 parentJob = parentResult.job;
 
@@ -927,6 +941,7 @@ export class DocumentController {
                     documentId: document.id,
                     parentTaskId: parentJob.id,
                     documentStatusPhase: 'PROCESSING',
+                    jobSourceType: 'REPROCESS',
                 });
                 childJob = childResult.job;
 
