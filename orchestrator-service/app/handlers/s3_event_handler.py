@@ -59,27 +59,43 @@ class S3EventHandler:
     def _init_redis_client(self) -> None:
         """Initialize Redis client for distributed locking and caching."""
         try:
-            # Check if Redis is configured
-            redis_host = getattr(settings, 'REDIS_HOST', None)
-            redis_port = getattr(settings, 'REDIS_PORT', 6379)
+            # Check if Redis URL is configured (preferred)
+            redis_url = getattr(settings, 'REDIS_URL', None)
             redis_db = getattr(settings, 'REDIS_DB', 0)
 
-            if redis_host:
-                self._redis_client = redis.Redis(
-                    host=redis_host,
-                    port=redis_port,
+            if redis_url:
+                # Use full Redis URL (e.g., redis://user:pass@host:port)
+                self._redis_client = redis.Redis.from_url(
+                    redis_url,
                     db=redis_db,
                     decode_responses=True,
                     socket_connect_timeout=5,
                 )
                 logger.info(
-                    'redis_client_initialized',
-                    host=redis_host,
-                    port=redis_port,
+                    'redis_client_initialized_from_url',
                     db=redis_db,
                 )
             else:
-                logger.warning('redis_not_configured_event_deduplication_disabled')
+                # Fallback to separate host/port configuration
+                redis_host = getattr(settings, 'REDIS_HOST', None)
+                redis_port = getattr(settings, 'REDIS_PORT', 6379)
+
+                if redis_host:
+                    self._redis_client = redis.Redis(
+                        host=redis_host,
+                        port=redis_port,
+                        db=redis_db,
+                        decode_responses=True,
+                        socket_connect_timeout=5,
+                    )
+                    logger.info(
+                        'redis_client_initialized',
+                        host=redis_host,
+                        port=redis_port,
+                        db=redis_db,
+                    )
+                else:
+                    logger.warning('redis_not_configured_event_deduplication_disabled')
         except Exception as e:
             logger.exception('redis_initialization_failed', error=str(e))
             self._redis_client = None
@@ -451,7 +467,7 @@ class S3EventHandler:
 
             # Create child job if possible
             job_result = await self._create_processing_child_job(
-                document_id, organization_id, key
+                document_id, organization_id, key, file_source
             )
 
             # Check if job already existed - if so, skip worker submission
@@ -597,8 +613,30 @@ class S3EventHandler:
 
         return None
 
+    def _determine_job_source_type(self, file_source: Dict[str, Any]) -> str:
+        """
+        Determine JobSourceType from file source information.
+
+        Args:
+            file_source: File source information from _determine_file_source
+
+        Returns:
+            JobSourceType enum value as string
+        """
+        source_type = file_source.get('type', 'unknown')
+
+        if source_type == 'sharepoint':
+            return 'SHAREPOINT_SYNC'
+        # Could be user upload, chat upload, task upload, etc.
+        # Default to USER_UPLOAD for non-sharepoint and unknown sources
+        return 'USER_UPLOAD'
+
     async def _create_processing_child_job(
-        self, document_id: Optional[str], organization_id: Optional[str], key: str
+        self,
+        document_id: Optional[str],
+        organization_id: Optional[str],
+        key: str,
+        file_source: Optional[Dict[str, Any]] = None,
     ) -> Optional[dict]:
         """
         Create child job for document processing if possible.
@@ -607,6 +645,7 @@ class S3EventHandler:
             document_id: Document ID
             organization_id: Organization ID
             key: S3 object key
+            file_source: File source information for determining job source type
 
         Returns:
             Dictionary with 'job_id' and 'was_existing' keys if successful, None otherwise
@@ -618,6 +657,13 @@ class S3EventHandler:
         if not (parent_job_id and organization_id):
             return None
 
+        # Determine job source type
+        job_source_type = (
+            self._determine_job_source_type(file_source)
+            if file_source
+            else 'USER_UPLOAD'
+        )
+
         try:
             filename = key.split('/')[-1]
             child_job = await self._create_child_job_for_processing(
@@ -625,6 +671,7 @@ class S3EventHandler:
                 document_id=document_id,
                 filename=filename,
                 organization_id=organization_id,
+                job_source_type=job_source_type,
             )
             if child_job.get('success'):
                 job_data = child_job.get('data', {})
@@ -889,6 +936,77 @@ class S3EventHandler:
             )
             return False
 
+    async def _check_for_active_job_phase(self, document_id: str, phase: str) -> bool:
+        """
+        Check if there's an active job for a document in a specific phase.
+        Uses the phase-specific endpoint to allow different phases to run concurrently.
+
+        Args:
+            document_id: Document ID to check
+            phase: DocumentStatusPhase (UPLOADING, PROCESSING, EMBEDDING)
+
+        Returns:
+            True if an active job exists for this phase, False otherwise
+        """
+        cache_key = f'active_job:{document_id}:{phase}'
+
+        # Check local cache first
+        if cache_key in self._active_job_cache:
+            cached_result = self._active_job_cache[cache_key]
+            logger.debug(
+                'active_job_phase_check_from_cache',
+                document_id=document_id,
+                phase=phase,
+                has_active_job=cached_result,
+            )
+            return cached_result
+
+        # Query Core API with phase-specific endpoint
+        async with self._core_api_semaphore:
+            try:
+                response = await self.core_api_client.get(
+                    endpoint=f'/api/v1/jobs/by-document/{document_id}/has-active-phase/{phase}'
+                )
+            except Exception as e:
+                logger.exception(
+                    'failed_to_check_active_jobs_phase',
+                    document_id=document_id,
+                    phase=phase,
+                    error=str(e),
+                )
+                # On error, return True to skip processing (safer - prevents duplicates)
+                return True
+
+            if response.get('success') and response.get('data'):
+                has_active_job = response['data'].get('hasActiveJob', False)
+
+                # Cache the result
+                self._active_job_cache[cache_key] = has_active_job
+
+                if has_active_job:
+                    logger.info(
+                        'active_job_exists_for_phase',
+                        document_id=document_id,
+                        phase=phase,
+                    )
+                else:
+                    logger.debug(
+                        'no_active_job_for_phase',
+                        document_id=document_id,
+                        phase=phase,
+                    )
+
+                return has_active_job
+
+            # If response is not successful, default to False
+            logger.warning(
+                'active_job_phase_check_unsuccessful',
+                document_id=document_id,
+                phase=phase,
+                response=response,
+            )
+            return False
+
     def _get_parent_folder_name(self, key: str) -> str:
         """
         Extract the direct parent folder name from the S3 key.
@@ -984,11 +1102,13 @@ class S3EventHandler:
 
             if parent_job_id and document_id and organization_id:
                 try:
+                    # SharePoint files use SHAREPOINT_SYNC source type
                     child_job = await self._create_child_job_for_embedding(
                         parent_job_id=parent_job_id,
                         document_id=document_id,
                         filename=filename,
                         organization_id=organization_id,
+                        job_source_type='SHAREPOINT_SYNC',
                     )
                     if child_job.get('success'):
                         job_data = child_job.get('data', {})
@@ -1348,6 +1468,7 @@ class S3EventHandler:
         document_id: str,
         filename: str,
         organization_id: str,
+        job_source_type: str = 'USER_UPLOAD',
     ) -> dict:
         """
         Create a child job in Core API for document processing.
@@ -1358,6 +1479,7 @@ class S3EventHandler:
             document_id: Document ID
             filename: Document filename
             organization_id: Organization ID
+            job_source_type: JobSourceType enum value
 
         Returns:
             Response from Core API
@@ -1370,6 +1492,7 @@ class S3EventHandler:
             'parentId': parent_job_id,
             'documentId': document_id,
             'documentStatusPhase': 'PROCESSING',
+            'jobSourceType': job_source_type,
         }
 
         logger.info(
@@ -1377,6 +1500,7 @@ class S3EventHandler:
             filename=filename,
             parent_job_id=parent_job_id,
             document_id=document_id,
+            job_source_type=job_source_type,
         )
 
         # Use semaphore to limit concurrent requests to Core API
@@ -1392,6 +1516,7 @@ class S3EventHandler:
         document_id: str,
         filename: str,
         organization_id: str,
+        job_source_type: str = 'USER_UPLOAD',
     ) -> dict:
         """
         Create a child job in Core API for document embedding.
@@ -1402,6 +1527,7 @@ class S3EventHandler:
             document_id: Document ID
             filename: Document filename
             organization_id: Organization ID
+            job_source_type: JobSourceType enum value
 
         Returns:
             Response from Core API
@@ -1414,6 +1540,7 @@ class S3EventHandler:
             'parentId': parent_job_id,
             'documentId': document_id,
             'documentStatusPhase': 'EMBEDDING',
+            'jobSourceType': job_source_type,
         }
 
         logger.info(
@@ -1421,6 +1548,7 @@ class S3EventHandler:
             filename=filename,
             parent_job_id=parent_job_id,
             document_id=document_id,
+            job_source_type=job_source_type,
         )
 
         # Use semaphore to limit concurrent requests to Core API

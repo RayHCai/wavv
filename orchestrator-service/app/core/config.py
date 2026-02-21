@@ -76,7 +76,10 @@ class Settings(BaseSettings):
     ENABLE_METRICS: bool = True
 
     # Redis Configuration (for distributed locking and caching)
-    REDIS_HOST: Optional[str] = None
+    REDIS_URL: Optional[
+        str
+    ] = None  # Full Redis URL (e.g., redis://user:pass@host:port)
+    REDIS_HOST: Optional[str] = None  # Fallback: hostname only
     REDIS_PORT: int = 6379
     REDIS_DB: int = 1  # Use DB 1 for orchestrator (worker-service uses DB 0 for Celery)
 
