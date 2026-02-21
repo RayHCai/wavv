@@ -98,6 +98,351 @@ def validate_pdf(file_path: str) -> tuple[bool, str]:
         return True, ''
 
 
+def get_pdf_page_count(file_path: str) -> int:
+    """Get the total number of pages in a PDF using qpdf.
+
+    Args:
+        file_path: Path to the PDF file
+
+    Returns:
+        Total number of pages
+
+    Raises:
+        RuntimeError: If page count cannot be determined
+    """
+    logger.info('getting_pdf_page_count', file_path=file_path)
+
+    try:
+        result = subprocess.run(
+            ['qpdf', '--show-npages', file_path],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=True,
+        )
+        page_count = int(result.stdout.strip())
+        logger.info('pdf_page_count', file_path=file_path, page_count=page_count)
+
+    except subprocess.TimeoutExpired as e:
+        msg = f'Page count timed out after 30 seconds for {file_path}'
+        raise RuntimeError(msg) from e
+
+    except subprocess.CalledProcessError as e:
+        msg = f'Failed to get page count: {e.stderr}'
+        raise RuntimeError(msg) from e
+
+    except ValueError as e:
+        msg = f'Invalid page count output: {result.stdout}'
+        raise RuntimeError(msg) from e
+
+    else:
+        return page_count
+
+
+def split_pdf_batch(
+    file_path: str,
+    start_page: int,
+    end_page: int,
+    output_path: str,
+) -> str:
+    """Extract a page range from a PDF using qpdf.
+
+    Args:
+        file_path: Path to source PDF
+        start_page: First page (1-indexed)
+        end_page: Last page (inclusive)
+        output_path: Path for output PDF
+
+    Returns:
+        Path to the output PDF file
+
+    Raises:
+        RuntimeError: If split fails
+    """
+    logger.info(
+        'splitting_pdf_batch',
+        file_path=file_path,
+        start_page=start_page,
+        end_page=end_page,
+        output_path=output_path,
+    )
+
+    try:
+        subprocess.run(
+            [
+                'qpdf',
+                file_path,
+                '--pages',
+                '.',
+                f'{start_page}-{end_page}',
+                '--',
+                output_path,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=True,
+        )
+
+        logger.info(
+            'pdf_batch_split_complete',
+            output_path=output_path,
+            pages=f'{start_page}-{end_page}',
+        )
+
+    except subprocess.TimeoutExpired as e:
+        msg = f'PDF split timed out after 120 seconds for pages {start_page}-{end_page}'
+        raise RuntimeError(msg) from e
+
+    except subprocess.CalledProcessError as e:
+        msg = f'PDF split failed: {e.stderr}'
+        raise RuntimeError(msg) from e
+
+    else:
+        return output_path
+
+
+def calculate_batch_ranges(
+    total_pages: int,
+    batch_size: int,
+) -> list[tuple[int, int]]:
+    """Calculate page ranges for batch processing.
+
+    Args:
+        total_pages: Total number of pages in PDF
+        batch_size: Target pages per batch
+
+    Returns:
+        List of (start_page, end_page) tuples (1-indexed, inclusive)
+    """
+    ranges = []
+    start = 1
+
+    while start <= total_pages:
+        end = min(start + batch_size - 1, total_pages)
+        ranges.append((start, end))
+        start = end + 1
+
+    return ranges
+
+
+def adjust_page_numbers(
+    docling_output: dict[str, Any],
+    page_offset: int,
+) -> dict[str, Any]:
+    """Adjust page numbers in Docling output by adding an offset.
+
+    This is needed when merging batches - batch 2 pages 1-200 become 201-400.
+
+    Args:
+        docling_output: Docling JSON output
+        page_offset: Number to add to each page number
+
+    Returns:
+        Modified Docling output with adjusted page numbers
+    """
+    if page_offset == 0:
+        return docling_output
+
+    import copy
+
+    output = copy.deepcopy(docling_output)
+
+    # Adjust pages in 'texts' array
+    for text_item in output.get('texts', []):
+        prov_list = text_item.get('prov') or []
+        for prov in prov_list:
+            if 'page' in prov and prov['page'] is not None:
+                prov['page'] += page_offset
+
+    # Adjust pages in 'tables' array
+    for table_item in output.get('tables', []):
+        prov_list = table_item.get('prov') or []
+        for prov in prov_list:
+            if 'page' in prov and prov['page'] is not None:
+                prov['page'] += page_offset
+
+    # Adjust 'pages' array indices if present
+    for page in output.get('pages', []):
+        if 'page_no' in page and page['page_no'] is not None:
+            page['page_no'] += page_offset
+
+    logger.debug(
+        'page_numbers_adjusted',
+        page_offset=page_offset,
+        texts_count=len(output.get('texts', [])),
+        tables_count=len(output.get('tables', [])),
+    )
+
+    return output
+
+
+def merge_docling_outputs(
+    outputs: list[dict[str, Any]],
+    batch_ranges: list[tuple[int, int]],
+) -> dict[str, Any]:
+    """Merge multiple Docling batch outputs into a single document.
+
+    Combines all texts, tables, and pages with adjusted page numbers.
+
+    Args:
+        outputs: List of Docling outputs from each batch
+        batch_ranges: List of (start_page, end_page) for each batch
+
+    Returns:
+        Merged Docling output with correct page numbers
+    """
+    if len(outputs) == 1:
+        return outputs[0]
+
+    logger.info(
+        'merging_docling_outputs',
+        num_batches=len(outputs),
+        batch_ranges=batch_ranges,
+    )
+
+    # Use first batch as base
+    merged: dict[str, Any] = {
+        'name': outputs[0].get('name', 'Untitled'),
+        'metadata': outputs[0].get('metadata', {}),
+        'main_text': '',
+        'texts': [],
+        'tables': [],
+        'pages': [],
+    }
+
+    main_text_parts = []
+
+    for idx, (output, (start_page, _end_page)) in enumerate(
+        zip(outputs, batch_ranges, strict=False)
+    ):
+        # Calculate offset: batch 1 starts at page 1, batch 2 at 201, etc.
+        page_offset = start_page - 1
+
+        # Adjust page numbers for this batch
+        adjusted = adjust_page_numbers(output, page_offset)
+
+        # Merge arrays
+        merged['texts'].extend(adjusted.get('texts', []))
+        merged['tables'].extend(adjusted.get('tables', []))
+        merged['pages'].extend(adjusted.get('pages', []))
+
+        # Append main_text with separator
+        batch_main_text = adjusted.get('main_text', '')
+        if batch_main_text:
+            main_text_parts.append(batch_main_text)
+
+        logger.debug(
+            'batch_merged',
+            batch_index=idx,
+            page_offset=page_offset,
+            texts_added=len(adjusted.get('texts', [])),
+            tables_added=len(adjusted.get('tables', [])),
+        )
+
+    merged['main_text'] = '\n\n'.join(main_text_parts)
+
+    logger.info(
+        'docling_outputs_merged',
+        total_texts=len(merged['texts']),
+        total_tables=len(merged['tables']),
+        total_pages=len(merged['pages']),
+    )
+
+    return merged
+
+
+def process_pdf_in_batches(
+    file_path: str,
+    batch_size: int,
+) -> dict[str, Any]:
+    """Process a large PDF in batches.
+
+    Splits the PDF, processes each batch with Docling, and merges results.
+
+    Args:
+        file_path: Path to the PDF file
+        batch_size: Number of pages per batch
+
+    Returns:
+        Merged Docling output with all content and correct page numbers
+
+    Raises:
+        RuntimeError: If any batch fails to process
+    """
+    total_pages = get_pdf_page_count(file_path)
+
+    logger.info(
+        'starting_batch_pdf_processing',
+        file_path=file_path,
+        total_pages=total_pages,
+        batch_size=batch_size,
+    )
+
+    batch_ranges = calculate_batch_ranges(total_pages, batch_size)
+
+    logger.info(
+        'batch_ranges_calculated',
+        num_batches=len(batch_ranges),
+        batch_ranges=batch_ranges,
+    )
+
+    batch_files: list[str] = []
+    batch_outputs: list[dict[str, Any]] = []
+
+    try:
+        for batch_idx, (start_page, end_page) in enumerate(batch_ranges):
+            logger.info(
+                'processing_batch',
+                batch_index=batch_idx + 1,
+                total_batches=len(batch_ranges),
+                start_page=start_page,
+                end_page=end_page,
+            )
+
+            file_path_obj = Path(file_path)
+            batch_path = str(
+                file_path_obj.with_stem(f'{file_path_obj.stem}_batch_{batch_idx + 1}')
+            )
+            batch_files.append(batch_path)
+
+            split_pdf_batch(file_path, start_page, end_page, batch_path)
+
+            converter = DocumentConverter()
+            result = converter.convert(batch_path)
+            batch_output = result.document.export_to_dict()
+
+            batch_output = sanitize_json_nulls(batch_output)
+
+            batch_outputs.append(batch_output)
+
+            logger.info(
+                'batch_processed',
+                batch_index=batch_idx + 1,
+                pages_processed=end_page - start_page + 1,
+                texts_extracted=len(batch_output.get('texts', [])),
+                tables_extracted=len(batch_output.get('tables', [])),
+            )
+
+        merged_output = merge_docling_outputs(batch_outputs, batch_ranges)
+
+        logger.info(
+            'batch_pdf_processing_complete',
+            total_pages=total_pages,
+            total_batches=len(batch_ranges),
+            total_texts=len(merged_output.get('texts', [])),
+            total_tables=len(merged_output.get('tables', [])),
+        )
+
+        return merged_output
+
+    finally:
+        for batch_file in batch_files:
+            if Path(batch_file).exists():
+                Path(batch_file).unlink()
+                logger.debug('batch_file_cleaned_up', file_path=batch_file)
+
+
 def repair_pdf(file_path: str) -> str:
     """Repair PDF to fix null metadata and structure issues using qpdf.
 
@@ -297,6 +642,134 @@ def _validate_and_repair_pdf(processing_path: str) -> str:
     return processing_path
 
 
+def _handle_pdf_batch_processing(
+    processing_path: str,
+) -> tuple[str, str | None, dict[str, Any] | None]:
+    """Handle PDF validation, repair, and batch processing if needed.
+
+    Args:
+        processing_path: Path to the PDF file
+
+    Returns:
+        Tuple of (processing_path, repaired_pdf_path, batch_output)
+        - processing_path: Updated path (may be repaired version)
+        - repaired_pdf_path: Path to repaired PDF if repair was done, None otherwise
+        - batch_output: Docling output if batch processing was used, None otherwise
+    """
+    from app.core.config import settings
+
+    validated_path = _validate_and_repair_pdf(processing_path)
+    repaired_pdf_path = validated_path if validated_path != processing_path else None
+    if repaired_pdf_path:
+        processing_path = validated_path
+
+    page_count = get_pdf_page_count(processing_path)
+
+    if page_count > settings.PDF_LARGE_THRESHOLD:
+        logger.info(
+            'large_pdf_detected_using_batch_processing',
+            file_path=processing_path,
+            page_count=page_count,
+            threshold=settings.PDF_LARGE_THRESHOLD,
+            batch_size=settings.PDF_BATCH_SIZE,
+        )
+
+        docling_output = process_pdf_in_batches(
+            processing_path,
+            settings.PDF_BATCH_SIZE,
+        )
+
+        logger.info(
+            'batch_processing_complete',
+            num_pages=len(docling_output.get('pages', [])),
+        )
+
+        return processing_path, repaired_pdf_path, docling_output
+
+    return processing_path, repaired_pdf_path, None
+
+
+def _cleanup_temp_files(
+    converted_file_path: str | None,
+    repaired_pdf_path: str | None,
+) -> None:
+    """Clean up temporary files created during processing.
+
+    Args:
+        converted_file_path: Path to converted file (e.g., .xls to .xlsx)
+        repaired_pdf_path: Path to repaired PDF file
+    """
+    for file_path, file_type in [
+        (converted_file_path, 'converted_file'),
+        (repaired_pdf_path, 'repaired_pdf'),
+    ]:
+        if file_path and Path(file_path).exists():
+            Path(file_path).unlink()
+            logger.info('%s_cleaned_up', file_type, file_path=file_path)
+
+
+def _convert_document_with_docling(
+    processing_path: str,
+    file_path_obj: Path,
+    repaired_pdf_path: str | None,
+) -> dict[str, Any]:
+    """Convert document using Docling with error recovery for PDFs.
+
+    Args:
+        processing_path: Path to the document to convert
+        file_path_obj: Path object for the original file (for extension checking)
+        repaired_pdf_path: Path to already-repaired PDF, if any
+
+    Returns:
+        Sanitized Docling output dictionary
+    """
+    converter = DocumentConverter()
+    new_repaired_path = None
+
+    try:
+        try:
+            result = converter.convert(processing_path)
+        except RuntimeError as e:
+            # Handle Docling JSON parsing errors (null values in PDF structure)
+            if (
+                'json.exception.type_error' in str(e)
+                and file_path_obj.suffix.lower() == '.pdf'
+                and not repaired_pdf_path  # Only repair if we haven't already
+            ):
+                logger.warning(
+                    'docling_json_error_attempting_pdf_repair',
+                    file_path=processing_path,
+                    error=str(e),
+                )
+
+                # Repair PDF and retry
+                new_repaired_path = repair_pdf(processing_path)
+                result = converter.convert(new_repaired_path)
+                logger.info('pdf_processed_successfully_after_repair')
+            else:
+                raise
+
+        # Convert Docling result to JSON-serializable format
+        docling_output = result.document.export_to_dict()
+
+        # Sanitize null values to prevent JSON serialization errors
+        docling_output = sanitize_json_nulls(docling_output)
+
+        logger.info(
+            'docling_processing_complete',
+            num_pages=len(docling_output.get('pages', [])),
+        )
+
+        return docling_output
+    finally:
+        # Clean up repaired PDF created during error recovery
+        if new_repaired_path and Path(new_repaired_path).exists():
+            Path(new_repaired_path).unlink()
+            logger.info(
+                'error_recovery_repaired_pdf_cleaned_up', file_path=new_repaired_path
+            )
+
+
 def process_with_docling(file_path: str) -> dict[str, Any]:
     """Process document with Docling to extract text, tables, and layout.
 
@@ -321,61 +794,23 @@ def process_with_docling(file_path: str) -> dict[str, Any]:
         processing_path = file_path
 
     try:
-        # Validate PDF structure before processing
+        # Validate PDF structure and check for batch processing
         if file_path_obj.suffix.lower() == '.pdf':
-            validated_path = _validate_and_repair_pdf(processing_path)
-            if validated_path != processing_path:
-                repaired_pdf_path = validated_path
-                processing_path = validated_path
+            (
+                processing_path,
+                repaired_pdf_path,
+                batch_output,
+            ) = _handle_pdf_batch_processing(processing_path)
+            if batch_output:
+                return batch_output
 
-        converter = DocumentConverter()
-
-        # Attempt initial conversion
-        try:
-            result = converter.convert(processing_path)
-        except RuntimeError as e:
-            # Handle Docling JSON parsing errors (null values in PDF structure)
-            if (
-                'json.exception.type_error' in str(e)
-                and file_path_obj.suffix.lower() == '.pdf'
-                and not repaired_pdf_path  # Only repair if we haven't already
-            ):
-                logger.warning(
-                    'docling_json_error_attempting_pdf_repair',
-                    file_path=processing_path,
-                    error=str(e),
-                )
-
-                # Repair PDF and retry
-                repaired_pdf_path = repair_pdf(processing_path)
-                result = converter.convert(repaired_pdf_path)
-                logger.info('pdf_processed_successfully_after_repair')
-            else:
-                # Re-raise if not a JSON type error or not a PDF
-                raise
-
-        # Convert Docling result to JSON-serializable format
-        docling_output = result.document.export_to_dict()
-
-        # Sanitize null values to prevent JSON serialization errors
-        docling_output = sanitize_json_nulls(docling_output)
-
-        logger.info(
-            'docling_processing_complete',
-            num_pages=len(docling_output.get('pages', [])),
+        return _convert_document_with_docling(
+            processing_path,
+            file_path_obj,
+            repaired_pdf_path,
         )
-
-        return docling_output
     finally:
-        # Clean up converted file if one was created
-        if converted_file_path and Path(converted_file_path).exists():
-            Path(converted_file_path).unlink()
-            logger.info('converted_file_cleaned_up', file_path=converted_file_path)
-
-        # Clean up repaired PDF if one was created
-        if repaired_pdf_path and Path(repaired_pdf_path).exists():
-            Path(repaired_pdf_path).unlink()
-            logger.info('repaired_pdf_cleaned_up', file_path=repaired_pdf_path)
+        _cleanup_temp_files(converted_file_path, repaired_pdf_path)
 
 
 async def upload_json_to_s3(s3_url: str, content: dict[str, Any]) -> None:
