@@ -31,7 +31,9 @@ class S3EventHandler:
 
     # Constants for file source pattern matching
     MIN_SHAREPOINT_SOURCE_PARTS = 2  # sharepoint/{id}/{path...}
-    USER_UPLOAD_PARTS = 2  # users/{userId}/{filename}
+    MIN_NON_SHAREPOINT_PARTS = (
+        2  # users/{userId}/{filename}, user/{...}, organization/{...}
+    )
     PROCESSED_FILE_PARTS = 3  # processed/{orgId}/{docId}.json
 
     def __init__(self):
@@ -513,7 +515,7 @@ class S3EventHandler:
         """
         # Use semaphore to limit concurrent requests to Core API
         async with self._core_api_semaphore:
-            if file_source['type'] == 'user_upload':
+            if file_source['type'] == 'non-sharepoint':
                 core_api_response = await self.core_api_client.post(
                     endpoint='/api/v1/documents/process',
                     data={
@@ -564,7 +566,7 @@ class S3EventHandler:
             Result dictionary if document is already processed or unknown, None otherwise
         """
         # Handle unknown source type
-        if file_source['type'] not in {'user_upload', 'sharepoint'}:
+        if file_source['type'] not in {'non-sharepoint', 'sharepoint'}:
             return {
                 'processed': False,
                 'bucket': bucket,
@@ -1078,7 +1080,7 @@ class S3EventHandler:
 
         New patterns:
         - SharePoint files: sharepoint/{selectedSharePointSiteId}/{path}
-        - User uploads: users/{userId}/{uuid}-{filename}
+        - Non-SharePoint files: users/{userId}/{filename}, user/{...}, organization/{...}
         - Processed files: processed/{orgId}/{docId}.json
 
         Args:
@@ -1099,13 +1101,20 @@ class S3EventHandler:
                 'file_path': file_path,
             }
 
-        # User uploads: users/{userId}/{uuid}-{filename}
-        if parts[0] == 'users' and len(parts) == self.USER_UPLOAD_PARTS:
-            user_id = parts[1]
+        # Non-SharePoint files: users/{userId}/{filename}, user/{...}, organization/{...}
+        if (
+            parts[0] in {'users', 'user', 'organization'}
+            and len(parts) >= self.MIN_NON_SHAREPOINT_PARTS
+        ):
+            # Extract user_id or organization_id depending on prefix
+            entity_id = parts[1]
             filename = parts[-1]
             return {
-                'type': 'user_upload',
-                'user_id': user_id,
+                'type': 'non-sharepoint',
+                'prefix': parts[0],
+                'entity_id': entity_id,
+                'user_id': entity_id if parts[0] in {'users', 'user'} else None,
+                'organization_id': entity_id if parts[0] == 'organization' else None,
                 'filename': filename,
             }
 
