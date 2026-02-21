@@ -628,31 +628,61 @@ export class ServiceJobService {
 
     /**
      * Get parent job by document ID
-     * Finds the parent job associated with a document through the SharePoint site relationship
+     * Finds the parent job by looking up child jobs for this document and returning their parent
      */
     static async getParentJobByDocumentId(documentId: string) {
         try {
-            // First, get the document with its SharePoint site
-            const document = await prisma.document.findUnique({
-                where: { id: documentId },
+            // Find a child job for this document that has a parent
+            const childJob = await prisma.serviceJob.findFirst({
+                where: {
+                    documentId,
+                    parentTaskId: { not: null },
+                },
                 select: {
-                    id: true,
-                    sharepointSiteId: true,
+                    parentTaskId: true,
+                },
+                orderBy: {
+                    createdAt: 'desc',
                 },
             });
 
-            if (!document || !document.sharepointSiteId) {
-                logger.info(
-                    'No document found or document has no SharePoint site',
-                    { documentId },
-                );
+            if (!childJob || !childJob.parentTaskId) {
+                logger.info('No child job with parent found for document', {
+                    documentId,
+                });
                 return null;
             }
 
-            // Then find the parent job for that SharePoint site
-            const parentJob = await this.getParentJobBySharePointSiteId(
-                document.sharepointSiteId,
-            );
+            // Get the parent job with full details
+            const parentJob = await prisma.serviceJob.findUnique({
+                where: { id: childJob.parentTaskId },
+                include: {
+                    organization: {
+                        select: {
+                            id: true,
+                            name: true,
+                        },
+                    },
+                    sharepointSite: {
+                        select: {
+                            id: true,
+                            siteName: true,
+                            webUrl: true,
+                        },
+                    },
+                    childTasks: {
+                        select: {
+                            id: true,
+                            taskName: true,
+                            status: true,
+                            resolved: true,
+                        },
+                        orderBy: {
+                            createdAt: 'desc',
+                        },
+                    },
+                },
+            });
 
             if (parentJob) {
                 logger.info('Found parent job by document ID', {

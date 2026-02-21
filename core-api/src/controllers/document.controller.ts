@@ -158,8 +158,8 @@ export class DocumentController {
         }
 
         try {
-            // Get authenticated user ID from JWT
-            const userId = req.user!.id;
+            // Get database user ID from auth context (not Clerk ID)
+            const userId = req.authContext!.userId;
 
             // Map request source to storage source
             // chat/task -> user-scoped storage
@@ -251,40 +251,6 @@ export class DocumentController {
                         source: storageSource,
                     });
 
-                    // Create child service job for this document upload
-                    let childJob;
-                    try {
-                        const childJobResult =
-                            await ServiceJobService.createServiceJob({
-                                taskName: `Upload Document: ${filename}`,
-                                description: `Uploading document ${filename} from ${requestSource}`,
-                                triggeredBy: userId,
-                                organizationId,
-                                documentId: result.document.id,
-                                parentTaskId: parentJob.id,
-                                documentStatusPhase: 'UPLOADING',
-                            });
-                        childJob = childJobResult.job;
-
-                        logger.info('Created child service job for document', {
-                            childJobId: childJob.id,
-                            documentId: result.document.id,
-                            parentJobId: parentJob.id,
-                            filename,
-                        });
-                    }
-                    catch (jobError) {
-                        logger.error(
-                            'Failed to create child service job for document',
-                            {
-                                error: jobError,
-                                documentId: result.document.id,
-                                filename,
-                            },
-                        );
-                        // Continue - document was created successfully
-                    }
-
                     // If source is library, create TaxLibraryDocument association
                     if (requestSource === 'library') {
                         try {
@@ -320,7 +286,6 @@ export class DocumentController {
                         key,
                         url,
                         documentId: result.document.id,
-                        jobId: childJob?.id,
                         existing: false,
                     };
                 }),
