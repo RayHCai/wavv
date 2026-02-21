@@ -133,6 +133,7 @@ export interface CreateServiceJobResult {
 export interface UpdateServiceJobParams {
     resolved?: boolean;
     status?: ServiceJobStatus;
+    documentId?: string;
 }
 
 export class ServiceJobService {
@@ -453,6 +454,9 @@ export class ServiceJobService {
                     ...(params.status && {
                         status: params.status,
                     }),
+                    ...(params.documentId && {
+                        documentId: params.documentId,
+                    }),
                 },
                 include: {
                     organization: {
@@ -628,34 +632,16 @@ export class ServiceJobService {
 
     /**
      * Get parent job by document ID
-     * Finds the parent job by looking up child jobs for this document and returning their parent
+     * Finds the parent job directly by documentId (where parentTaskId is null)
      */
     static async getParentJobByDocumentId(documentId: string) {
         try {
-            // Find a child job for this document that has a parent
-            const childJob = await prisma.serviceJob.findFirst({
+            // Find parent job directly by documentId
+            const parentJob = await prisma.serviceJob.findFirst({
                 where: {
                     documentId,
-                    parentTaskId: { not: null },
+                    parentTaskId: null, // Is a parent (no parent of its own)
                 },
-                select: {
-                    parentTaskId: true,
-                },
-                orderBy: {
-                    createdAt: 'desc',
-                },
-            });
-
-            if (!childJob || !childJob.parentTaskId) {
-                logger.info('No child job with parent found for document', {
-                    documentId,
-                });
-                return null;
-            }
-
-            // Get the parent job with full details
-            const parentJob = await prisma.serviceJob.findUnique({
-                where: { id: childJob.parentTaskId },
                 include: {
                     organization: {
                         select: {
@@ -682,12 +668,20 @@ export class ServiceJobService {
                         },
                     },
                 },
+                orderBy: {
+                    createdAt: 'desc',
+                },
             });
 
             if (parentJob) {
                 logger.info('Found parent job by document ID', {
                     documentId,
                     serviceJobId: parentJob.id,
+                });
+            }
+            else {
+                logger.info('No parent job found for document', {
+                    documentId,
                 });
             }
 

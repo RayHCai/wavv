@@ -291,6 +291,18 @@ export class DocumentController {
                 }),
             );
 
+            // Update parent job with the first new document's ID
+            const firstNewDocument = uploadUrls.find((u) => !u.existing);
+            if (firstNewDocument?.documentId) {
+                await ServiceJobService.updateServiceJob(parentJob.id, {
+                    documentId: firstNewDocument.documentId,
+                });
+                logger.info('Updated parent job with document ID', {
+                    parentJobId: parentJob.id,
+                    documentId: firstNewDocument.documentId,
+                });
+            }
+
             ResponseUtil.success(res, {
                 uploadUrls,
                 parentJobId: parentJob.id,
