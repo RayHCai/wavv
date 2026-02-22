@@ -1,6 +1,6 @@
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/utils/logger';
-import { DocumentStatus } from '@prisma/client';
+import { DocumentStatus, DocumentSource } from '@prisma/client';
 
 /**
  * Failure status constants for document processing
@@ -48,7 +48,7 @@ export interface CreateDocumentParams {
     sharepointSiteId?: string;
     metadata?: Record<string, any>;
     upsertOnHash?: boolean; // If true, return existing document with same fileHash instead of creating duplicate
-    source?: 'user' | 'organization'; // Determines S3 key prefix: user/{userId}/ or organization/{organizationId}/
+    source?: DocumentSource; // Where the document originated from
 }
 
 export class DocumentService {
@@ -235,6 +235,7 @@ export class DocumentService {
                                 organizationId: params.organizationId,
                                 sharepointSiteId: params.sharepointSiteId,
                                 metadata: params.metadata,
+                                source: params.source,
                                 status: 'UPLOADING',
                             },
                             include: {
@@ -313,6 +314,7 @@ export class DocumentService {
                         organizationId: params.organizationId,
                         sharepointSiteId: params.sharepointSiteId,
                         metadata: params.metadata,
+                        source: params.source,
                         status: 'UPLOADING',
                     },
                     include: {

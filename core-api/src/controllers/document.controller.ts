@@ -15,7 +15,7 @@ import { ForbiddenError } from '@/utils/errors';
 import { config } from '@/config/env';
 import { ServiceAuthRequest } from '@/types';
 import { hasPermission } from '@/middleware/permissions';
-import { JobSourceType } from '@prisma/client';
+import { DocumentSource } from '@prisma/client';
 
 export class DocumentController {
     static async createDocument(
@@ -33,7 +33,6 @@ export class DocumentController {
             s3Region,
             sharepointSiteId,
             metadata,
-            source,
         } = req.body;
 
         // Validate required fields
@@ -86,7 +85,7 @@ export class DocumentController {
                 sharepointSiteId: sharepointSite.id,
                 metadata,
                 upsertOnHash: req.body.upsertOnHash, // Support upsert behavior
-                source, // Optional source field for S3 key organization
+                source: 'SHAREPOINT_SYNC', // SharePoint document source
             });
 
             logger.info('Document created via create-document endpoint', {
@@ -170,36 +169,20 @@ export class DocumentController {
                     ? 'user'
                     : 'organization';
 
-            // Map request source to JobSourceType
-            const sourceTypeMap: Record<string, JobSourceType> = {
+            // Map request source to DocumentSource
+            const sourceMap: Record<string, DocumentSource> = {
                 chat: 'CHAT_UPLOAD',
                 task: 'TASK_UPLOAD',
                 library: 'TAX_LIBRARY_UPLOAD',
                 organization: 'USER_UPLOAD',
             };
-            const jobSourceType = sourceTypeMap[requestSource] || 'USER_UPLOAD';
-
-            // Create parent service job for this upload batch
-            const parentJobResult = await ServiceJobService.createServiceJob({
-                taskName: `Document Upload: ${requestSource}`,
-                description: `Uploading ${files.length} document(s) from ${requestSource} for organization`,
-                triggeredBy: userId,
-                organizationId,
-                jobSourceType,
-            });
-            const parentJob = parentJobResult.job;
-
-            logger.info('Created parent service job for document upload', {
-                parentJobId: parentJob.id,
-                organizationId,
-                source: requestSource,
-                fileCount: files.length,
-            });
+            const documentSource = sourceMap[requestSource] || 'USER_UPLOAD';
 
             // TODO: Validate filenames (proper MIME types, size limits, etc)
 
             // Generate pre-signed URLS for each file
-            // !: Consder p-limit if this becomes a performance issue
+            // Creates a document and a parent job per file
+            // !: Consider p-limit if this becomes a performance issue
             const uploadUrls = await Promise.all(
                 files.map(async (filename) => {
                     // Check if document already exists with this filename for this user
@@ -259,7 +242,7 @@ export class DocumentController {
                         s3Region: config.aws.region,
                         uploadedBy: userId,
                         organizationId,
-                        source: storageSource,
+                        source: documentSource,
                     });
 
                     // If source is library, create TaxLibraryDocument association
@@ -293,30 +276,35 @@ export class DocumentController {
                         }
                     }
 
+                    // Create a parent job for this file
+                    const parentJobResult =
+                        await ServiceJobService.createServiceJob({
+                            taskName: `Document Upload: ${requestSource}`,
+                            description: `Uploading ${filename} from ${requestSource} for organization`,
+                            triggeredBy: userId,
+                            organizationId,
+                            documentId: result.document.id,
+                        });
+
+                    logger.info('Created parent service job for document', {
+                        parentJobId: parentJobResult.job.id,
+                        documentId: result.document.id,
+                        filename,
+                        source: requestSource,
+                    });
+
                     return {
                         key,
                         url,
                         documentId: result.document.id,
+                        parentJobId: parentJobResult.job.id,
                         existing: false,
                     };
                 }),
             );
 
-            // Update parent job with the first new document's ID
-            const firstNewDocument = uploadUrls.find((u) => !u.existing);
-            if (firstNewDocument?.documentId) {
-                await ServiceJobService.updateServiceJob(parentJob.id, {
-                    documentId: firstNewDocument.documentId,
-                });
-                logger.info('Updated parent job with document ID', {
-                    parentJobId: parentJob.id,
-                    documentId: firstNewDocument.documentId,
-                });
-            }
-
             ResponseUtil.success(res, {
                 uploadUrls,
-                parentJobId: parentJob.id,
             });
         }
         catch (error) {
@@ -741,7 +729,6 @@ export class DocumentController {
                     organizationId: document.organizationId,
                     documentId: document.id,
                     sharepointSiteId,
-                    jobSourceType: 'REEMBED',
                 });
                 parentJob = parentResult.job;
 
@@ -754,7 +741,6 @@ export class DocumentController {
                     documentId: document.id,
                     parentTaskId: parentJob.id,
                     documentStatusPhase: 'EMBEDDING',
-                    jobSourceType: 'REEMBED',
                 });
                 childJob = childResult.job;
 
@@ -928,7 +914,6 @@ export class DocumentController {
                     triggeredBy: req.user?.id || 'system',
                     organizationId: document.organizationId,
                     documentId: document.id,
-                    jobSourceType: 'REPROCESS',
                 });
                 parentJob = parentResult.job;
 
@@ -941,7 +926,6 @@ export class DocumentController {
                     documentId: document.id,
                     parentTaskId: parentJob.id,
                     documentStatusPhase: 'PROCESSING',
-                    jobSourceType: 'REPROCESS',
                 });
                 childJob = childResult.job;
 

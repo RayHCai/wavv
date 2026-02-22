@@ -194,6 +194,7 @@ export class InternalController {
                         sharepointSiteId: req.body.sharepointSiteId,
                         metadata: req.body.metadata,
                         organizationId: req.body.organizationId,
+                        source: req.body.source,
                         status: 'UPLOADING',
                     },
                 });

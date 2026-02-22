@@ -1,67 +1,67 @@
 model Workspace {
-    id          String  @id @default(cuid())
-    name        String
-    description String?
-    order       Int     @default(0)
+  id          String  @id @default(cuid())
+  name        String
+  description String?
+  order       Int     @default(0)
 
-    // Organization relation
-    organizationId String
-    organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  // Organization relation
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-    // Owners relation (many-to-many)
-    owners User[] @relation("WorkspaceOwners")
+  // Owners relation (many-to-many)
+  owners User[] @relation("WorkspaceOwners")
 
-    // Members relation (many-to-many)
-    members User[] @relation("WorkspaceMembers")
+  // Members relation (many-to-many)
+  members User[] @relation("WorkspaceMembers")
 
-    // Relations
-    projects Project[]
+  // Relations
+  projects Project[]
 
-    // Timestamps
-    createdAt DateTime @default(now())
-    updatedAt DateTime @updatedAt
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-    @@index([organizationId])
-    @@map("workspaces")
+  @@index([organizationId])
+  @@map("workspaces")
 }
 
 model Project {
-    id          String  @id @default(cuid())
-    name        String
-    description String?
-    order       Int     @default(0)
+  id          String  @id @default(cuid())
+  name        String
+  description String?
+  order       Int     @default(0)
 
-    // Organization relation
-    organizationId String
-    organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  // Organization relation
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-    // Workspace relation (optional)
-    workspaceId String?
-    workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  // Workspace relation (optional)
+  workspaceId String?
+  workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
-    // Owners relation (many-to-many)
-    owners User[] @relation("ProjectOwners")
+  // Owners relation (many-to-many)
+  owners User[] @relation("ProjectOwners")
 
-    // Members relation (many-to-many)
-    members User[] @relation("ProjectMembers")
+  // Members relation (many-to-many)
+  members User[] @relation("ProjectMembers")
 
-    // Tasks relation
-    tasks Task[]
+  // Tasks relation
+  tasks Task[]
 
-    // Custom fields relation
-    customFields CustomField[]
+  // Custom fields relation
+  customFields CustomField[]
 
-    // Role assignments
-    roleAssignments RoleAssignment[]
+  // Role assignments
+  roleAssignments RoleAssignment[]
 
-    // Access links
-    accessLinks AccessLink[]
+  // Access links
+  accessLinks AccessLink[]
 
-    // Timestamps
-    createdAt DateTime @default(now())
-    updatedAt DateTime @updatedAt
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-    @@index([organizationId])
-    @@index([workspaceId])
-    @@map("projects")
+  @@index([organizationId])
+  @@index([workspaceId])
+  @@map("projects")
 }

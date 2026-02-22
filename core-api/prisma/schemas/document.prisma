@@ -1,134 +1,146 @@
 enum DocumentStatus {
-    UPLOADING
-    PROCESSING
-    EMBEDDING
-    READY
-    FAILED
-    FAILED_CORRUPTED
-    FAILED_UNSUPPORTED
-    FAILED_TOO_LARGE
-    FAILED_PROCESSING
-    FAILED_EMBEDDING
-    DELETING
-    DELETED
+  UPLOADING
+  PROCESSING
+  EMBEDDING
+  READY
+  FAILED
+  FAILED_CORRUPTED
+  FAILED_UNSUPPORTED
+  FAILED_TOO_LARGE
+  FAILED_PROCESSING
+  FAILED_EMBEDDING
+  DELETING
+  DELETED
+}
+
+enum DocumentSource {
+  SHAREPOINT_SYNC
+  TAX_LIBRARY_UPLOAD
+  USER_UPLOAD
+  CHAT_UPLOAD
+  TASK_UPLOAD
 }
 
 model Document {
-    id String @id @default(cuid())
+  id String @id @default(cuid())
 
-    // File metadata
-    filename     String
-    originalName String
-    filesize     Int
-    mimeType     String
-    fileHash     String @unique
+  // File metadata
+  filename     String
+  originalName String
+  filesize     Int
+  mimeType     String
+  fileHash     String @unique
 
-    // TODO: Consider multi part uploads
+  // TODO: Consider multi part uploads
 
-    // S3 storage information (optional - documents can be from SharePoint)
-    s3Key    String? @unique
-    s3Bucket String?
-    s3Region String?
+  // S3 storage information (optional - documents can be from SharePoint)
+  s3Key    String? @unique
+  s3Bucket String?
+  s3Region String?
 
-    // Document can belong to an organization OR a user
-    organizationId String?
-    organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  // Document can belong to an organization OR a user
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-    uploadedBy     String?
-    uploadedByUser User?   @relation(fields: [uploadedBy], references: [id])
+  uploadedBy     String?
+  uploadedByUser User?   @relation(fields: [uploadedBy], references: [id])
 
-    // Optional SharePoint site relation
-    sharepointSiteId String?
-    sharepointSite   SelectedSharePointSite? @relation(fields: [sharepointSiteId], references: [id])
+  // Optional SharePoint site relation
+  sharepointSiteId String?
+  sharepointSite   SelectedSharePointSite? @relation(fields: [sharepointSiteId], references: [id])
 
-    // TODO: Consider versioning of documents
-    // TODO: Consider where to higher-level metadata (tax year, etc)
+  // TODO: Consider versioning of documents
+  // TODO: Consider where to higher-level metadata (tax year, etc)
 
-    // Document lifecycle status
-    status DocumentStatus @default(UPLOADING)
+  // Document source - where the document originated from
+  source DocumentSource?
 
-    // Error handling fields
-    failureReason  String?   // Short error code (e.g., "FILE_CORRUPTED", "UNSUPPORTED_FORMAT")
-    failureMessage String?   // Human-readable description
-    failureDetails Json?     // Full error details (stack traces, metadata)
-    failedAt       DateTime? // Timestamp when failure occurred
-    retryCount     Int       @default(0) // Number of retry attempts
+  // Document lifecycle status
+  status DocumentStatus @default(UPLOADING)
 
-    // S3 key for the processed OCR document (JSON file)
-    ocrS3Key String?
+  // Error handling fields
+  failureReason  String? // Short error code (e.g., "FILE_CORRUPTED", "UNSUPPORTED_FORMAT")
+  failureMessage String? // Human-readable description
+  failureDetails Json? // Full error details (stack traces, metadata)
+  failedAt       DateTime? // Timestamp when failure occurred
+  retryCount     Int       @default(0) // Number of retry attempts
 
-    // Additional metadata (flexible JSON field)
-    metadata Json?
+  // S3 key for the processed OCR document (JSON file)
+  ocrS3Key String?
 
-    // Task relations
-    linkedToTasks Task[] @relation("TaskLinkedFiles")
+  // Additional metadata (flexible JSON field)
+  metadata Json?
 
-    // TaskComment relations
-    linkedToComments TaskComment[] @relation("TaskCommentLinkedFiles")
+  // Task relations
+  linkedToTasks Task[] @relation("TaskLinkedFiles")
 
-    // Chat relations
-    linkedToChats Chat[] @relation("ChatLinkedDocuments")
+  // TaskComment relations
+  linkedToComments TaskComment[] @relation("TaskCommentLinkedFiles")
 
-    // ServiceJob relations
-    serviceJobs ServiceJob[]
+  // Chat relations
+  linkedToChats Chat[] @relation("ChatLinkedDocuments")
 
-    // TaxLibraryDocument relations
-    taxLibraryDocuments TaxLibraryDocument[]
+  // ServiceJob relations
+  serviceJobs ServiceJob[]
 
-    // Timestamps
-    createdAt DateTime  @default(now())
-    updatedAt DateTime  @updatedAt
-    deletedAt DateTime?
+  // TaxLibraryDocument relations
+  taxLibraryDocuments TaxLibraryDocument[]
 
-    @@index([status])
-    @@index([status, organizationId])
-    @@index([deletedAt])
-    @@index([uploadedBy])
-    @@index([organizationId])
-    @@index([createdAt])
-    @@index([sharepointSiteId])
-    @@index([ocrS3Key])
-    @@index([failedAt])
-    @@index([retryCount])
-    @@map("documents")
+  // Timestamps
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([source])
+  @@index([status])
+  @@index([status, organizationId])
+  @@index([deletedAt])
+  @@index([uploadedBy])
+  @@index([organizationId])
+  @@index([createdAt])
+  @@index([sharepointSiteId])
+  @@index([ocrS3Key])
+  @@index([failedAt])
+  @@index([retryCount])
+  @@map("documents")
 }
 
 model SelectedSharePointSite {
-    id             String @id @default(cuid())
-    organizationId String
-    siteId         String @unique
-    siteName       String
-    webUrl         String
+  id             String @id @default(cuid())
+  organizationId String
+  siteId         String @unique
+  siteName       String
+  webUrl         String
 
-    organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-    documents    Document[]
-    serviceJobs  ServiceJob[]
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  documents    Document[]
+  serviceJobs  ServiceJob[]
 
-    createdAt DateTime @default(now())
-    updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-    @@unique([organizationId, siteId])
-    @@index([organizationId])
-    @@map("selected_sharepoint_sites")
+  @@unique([organizationId, siteId])
+  @@index([organizationId])
+  @@map("selected_sharepoint_sites")
 }
 
 model TaxLibraryDocument {
-    id String @id @default(cuid())
+  id String @id @default(cuid())
 
-    // Organization relation
-    organizationId String
-    organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  // Organization relation
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-    // Document relation
-    documentId String
-    document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  // Document relation
+  documentId String
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
 
-    // Timestamps
-    createdAt DateTime @default(now())
-    updatedAt DateTime @updatedAt
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-    @@index([organizationId])
-    @@index([documentId])
-    @@unique([organizationId, documentId])
-    @@map("tax_library_documents")
+  @@unique([organizationId, documentId])
+  @@index([organizationId])
+  @@index([documentId])
+  @@map("tax_library_documents")
 }

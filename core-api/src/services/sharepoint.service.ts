@@ -344,7 +344,6 @@ export class SharePointService {
                                     triggeredBy: 'system',
                                     organizationId,
                                     sharepointSiteId: site.id, // Database UUID for the selectedSharePointSite
-                                    jobSourceType: 'SHAREPOINT_SYNC',
                                 });
                             const serviceJob = result.job;
 

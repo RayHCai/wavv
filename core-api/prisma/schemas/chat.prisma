@@ -1,30 +1,30 @@
 model Chat {
-    id      String @id @default(cuid())
-    message String
+  id      String @id @default(cuid())
+  message String
 
-    // Sent by relation
-    sentBy     String
-    sentByUser User   @relation(fields: [sentBy], references: [id], onDelete: Cascade)
+  // Sent by relation
+  sentBy     String
+  sentByUser User   @relation(fields: [sentBy], references: [id], onDelete: Cascade)
 
-    // Organization relation
-    organizationId String
-    organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  // Organization relation
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-    // Response from AI
-    response String?
+  // Response from AI
+  response String?
 
-    // External search enabled flag
-    externalSearchEnabled Boolean @default(false)
+  // External search enabled flag
+  externalSearchEnabled Boolean @default(false)
 
-    // Linked documents relation (many-to-many)
-    linkedDocuments Document[] @relation("ChatLinkedDocuments")
+  // Linked documents relation (many-to-many)
+  linkedDocuments Document[] @relation("ChatLinkedDocuments")
 
-    // Timestamps
-    createdAt DateTime @default(now())
-    updatedAt DateTime @updatedAt
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-    @@index([sentBy])
-    @@index([organizationId])
-    @@index([createdAt])
-    @@map("chats")
+  @@index([sentBy])
+  @@index([organizationId])
+  @@index([createdAt])
+  @@map("chats")
 }

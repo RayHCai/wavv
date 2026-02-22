@@ -1,74 +1,60 @@
 model ServiceJob {
-    id String @id @default(cuid())
+  id String @id @default(cuid())
 
-    // Job metadata
-    taskName    String
-    description String
-    resolved    Boolean           @default(false)
-    status      ServiceJobStatus  @default(PENDING)
-    triggeredBy String // User ID or system identifier
+  // Job metadata
+  taskName    String
+  description String
+  resolved    Boolean          @default(false)
+  status      ServiceJobStatus @default(PENDING)
+  triggeredBy String // User ID or system identifier
 
-    // Job source type - categorizes what kind of operation this job represents
-    jobSourceType JobSourceType?
+  // Document status phase this job manages
+  documentStatusPhase DocumentStatusPhase?
 
-    // Document status phase this job manages
-    documentStatusPhase DocumentStatusPhase?
+  // Hierarchy
+  parentTaskId String?
+  parentTask   ServiceJob?  @relation("JobHierarchy", fields: [parentTaskId], references: [id], onDelete: Cascade)
+  childTasks   ServiceJob[] @relation("JobHierarchy")
 
-    // Hierarchy
-    parentTaskId String?
-    parentTask   ServiceJob?  @relation("JobHierarchy", fields: [parentTaskId], references: [id], onDelete: Cascade)
-    childTasks   ServiceJob[] @relation("JobHierarchy")
+  // Organization relation (required)
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-    // Organization relation (required)
-    organizationId String
-    organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  // Document relation (nullable - for child jobs)
+  documentId String?
+  document   Document? @relation(fields: [documentId], references: [id], onDelete: Cascade)
 
-    // Document relation (nullable - for child jobs)
-    documentId String?
-    document   Document? @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  // SharePoint Site relation (optional - for parent jobs)
+  sharepointSiteId String?
+  sharepointSite   SelectedSharePointSite? @relation(fields: [sharepointSiteId], references: [id], onDelete: SetNull)
 
-    // SharePoint Site relation (optional - for parent jobs)
-    sharepointSiteId String?
-    sharepointSite   SelectedSharePointSite? @relation(fields: [sharepointSiteId], references: [id], onDelete: SetNull)
+  // Optimistic locking version field
+  version Int @default(1)
 
-    // Optimistic locking version field
-    version Int @default(1)
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-    // Timestamps
-    createdAt DateTime @default(now())
-    updatedAt DateTime @updatedAt
-
-    @@index([organizationId])
-    @@index([parentTaskId])
-    @@index([documentId])
-    @@index([sharepointSiteId])
-    @@index([status])
-    @@index([createdAt])
-    @@index([documentStatusPhase])
-    @@index([jobSourceType])
-    @@index([organizationId, jobSourceType, status])
-    @@map("service_jobs")
+  @@index([organizationId])
+  @@index([parentTaskId])
+  @@index([documentId])
+  @@index([sharepointSiteId])
+  @@index([status])
+  @@index([createdAt])
+  @@index([documentStatusPhase])
+  @@index([organizationId, status])
+  @@map("service_jobs")
 }
 
 enum ServiceJobStatus {
-    PENDING
-    IN_PROGRESS
-    COMPLETED
-    FAILED
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  FAILED
 }
 
 enum DocumentStatusPhase {
-    UPLOADING
-    PROCESSING
-    EMBEDDING
-}
-
-enum JobSourceType {
-    SHAREPOINT_SYNC
-    TAX_LIBRARY_UPLOAD
-    USER_UPLOAD
-    CHAT_UPLOAD
-    TASK_UPLOAD
-    REPROCESS
-    REEMBED
+  UPLOADING
+  PROCESSING
+  EMBEDDING
 }

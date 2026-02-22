@@ -2,7 +2,6 @@ import {
     ServiceJobStatus,
     DocumentStatus,
     DocumentStatusPhase,
-    JobSourceType,
 } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { logger } from '../utils/logger';
@@ -124,7 +123,6 @@ export interface CreateServiceJobParams {
     documentId?: string;
     sharepointSiteId?: string; // Optional - for parent tasks
     documentStatusPhase?: DocumentStatusPhase; // Document status phase this job manages
-    jobSourceType?: JobSourceType; // What kind of operation this job represents
 }
 
 export interface CreateServiceJobResult {
@@ -255,9 +253,6 @@ export class ServiceJobService {
                             }),
                             ...(params.documentStatusPhase && {
                                 documentStatusPhase: params.documentStatusPhase,
-                            }),
-                            ...(params.jobSourceType && {
-                                jobSourceType: params.jobSourceType,
                             }),
                         },
                         include: {
@@ -1168,49 +1163,6 @@ export class ServiceJobService {
     }
 
     /**
-     * Check if there's an active (PENDING or IN_PROGRESS) job for a document
-     * Used by orchestrator service to prevent duplicate job creation
-     * @deprecated Use hasActiveJobForDocumentPhase for phase-specific checks
-     */
-    static async hasActiveJobForDocument(documentId: string): Promise<boolean> {
-        try {
-            const activeJob = await prisma.serviceJob.findFirst({
-                where: {
-                    documentId,
-                    status: {
-                        in: [
-                            ServiceJobStatus.PENDING,
-                            ServiceJobStatus.IN_PROGRESS,
-                        ],
-                    },
-                },
-                select: {
-                    id: true,
-                    status: true,
-                },
-            });
-
-            const hasActiveJob = activeJob !== null;
-
-            logger.debug('Checked for active job for document', {
-                documentId,
-                hasActiveJob,
-                jobId: activeJob?.id,
-                status: activeJob?.status,
-            });
-
-            return hasActiveJob;
-        }
-        catch (error) {
-            logger.error('Error checking for active job for document', {
-                error,
-                documentId,
-            });
-            throw error;
-        }
-    }
-
-    /**
      * Check if there's an active job for a document in a specific phase.
      * For CHILD jobs (document processing) - check by documentId + phase.
      * This allows an UPLOADING phase job to not block a PROCESSING phase job.
@@ -1261,68 +1213,10 @@ export class ServiceJobService {
     }
 
     /**
-     * Check if there's an active parent job for a given source type.
-     * For PARENT jobs - check by organizationId + jobSourceType + optional source reference.
-     * This prevents duplicate parent jobs (e.g., two SharePoint syncs for the same site).
-     */
-    static async hasActiveParentJob(
-        organizationId: string,
-        sourceType: JobSourceType,
-        sourceId?: string, // e.g., sharepointSiteId for SHAREPOINT_SYNC
-    ): Promise<boolean> {
-        try {
-            const activeJob = await prisma.serviceJob.findFirst({
-                where: {
-                    organizationId,
-                    jobSourceType: sourceType,
-                    parentTaskId: null, // Is a parent (no parent of its own)
-                    status: {
-                        in: [
-                            ServiceJobStatus.PENDING,
-                            ServiceJobStatus.IN_PROGRESS,
-                        ],
-                    },
-                    ...(sourceId && { sharepointSiteId: sourceId }),
-                },
-                select: {
-                    id: true,
-                    status: true,
-                    jobSourceType: true,
-                },
-            });
-
-            const hasActiveJob = activeJob !== null;
-
-            logger.debug('Checked for active parent job', {
-                organizationId,
-                sourceType,
-                sourceId,
-                hasActiveJob,
-                jobId: activeJob?.id,
-                status: activeJob?.status,
-            });
-
-            return hasActiveJob;
-        }
-        catch (error) {
-            logger.error('Error checking for active parent job', {
-                error,
-                organizationId,
-                sourceType,
-                sourceId,
-            });
-            throw error;
-        }
-    }
-
-    /**
-     * Get active jobs by source type for an organization.
+     * Get active parent jobs for an organization.
      * Useful for displaying currently running operations in the UI.
      */
-    static async getActiveJobsBySourceType(
-        organizationId: string,
-        sourceType?: JobSourceType,
-    ) {
+    static async getActiveJobs(organizationId: string) {
         try {
             const activeJobs = await prisma.serviceJob.findMany({
                 where: {
@@ -1334,7 +1228,6 @@ export class ServiceJobService {
                             ServiceJobStatus.IN_PROGRESS,
                         ],
                     },
-                    ...(sourceType && { jobSourceType: sourceType }),
                 },
                 include: {
                     childTasks: {
@@ -1356,19 +1249,17 @@ export class ServiceJobService {
                 },
             });
 
-            logger.debug('Fetched active jobs by source type', {
+            logger.debug('Fetched active jobs', {
                 organizationId,
-                sourceType,
                 count: activeJobs.length,
             });
 
             return activeJobs;
         }
         catch (error) {
-            logger.error('Error fetching active jobs by source type', {
+            logger.error('Error fetching active jobs', {
                 error,
                 organizationId,
-                sourceType,
             });
             throw error;
         }
