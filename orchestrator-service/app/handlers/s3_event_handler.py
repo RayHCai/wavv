@@ -445,8 +445,11 @@ class S3EventHandler:
             document_id = response_data.get('documentId')
             organization_id = response_data.get('organizationId')
 
-            # Check for existing active jobs to prevent duplicate processing
-            if document_id and await self._check_for_active_job(document_id):
+            # Check for existing active processing jobs to prevent duplicate processing
+            # Uses phase-based check (PROCESSING) instead of source-based check
+            if document_id and await self._check_for_active_job_phase(
+                document_id, 'PROCESSING'
+            ):
                 logger.info(
                     'skipping_duplicate_processing',
                     document_id=document_id,
@@ -459,7 +462,7 @@ class S3EventHandler:
                     'key': key,
                     'size': size,
                     'source': file_source['type'],
-                    'message': 'Active job already exists for this document, skipping',
+                    'message': 'Active processing job already exists for this document, skipping',
                     'skipped_duplicate': True,
                 }
                 await self._mark_event_completed(idempotency_key, skip_result)
@@ -613,30 +616,12 @@ class S3EventHandler:
 
         return None
 
-    def _determine_job_source_type(self, file_source: Dict[str, Any]) -> str:
-        """
-        Determine JobSourceType from file source information.
-
-        Args:
-            file_source: File source information from _determine_file_source
-
-        Returns:
-            JobSourceType enum value as string
-        """
-        source_type = file_source.get('type', 'unknown')
-
-        if source_type == 'sharepoint':
-            return 'SHAREPOINT_SYNC'
-        # Could be user upload, chat upload, task upload, etc.
-        # Default to USER_UPLOAD for non-sharepoint and unknown sources
-        return 'USER_UPLOAD'
-
     async def _create_processing_child_job(
         self,
         document_id: Optional[str],
         organization_id: Optional[str],
         key: str,
-        file_source: Optional[Dict[str, Any]] = None,
+        _file_source: Optional[Dict[str, Any]] = None,
     ) -> Optional[dict]:
         """
         Create child job for document processing if possible.
@@ -645,7 +630,7 @@ class S3EventHandler:
             document_id: Document ID
             organization_id: Organization ID
             key: S3 object key
-            file_source: File source information for determining job source type
+            _file_source: File source information (unused, kept for signature compatibility)
 
         Returns:
             Dictionary with 'job_id' and 'was_existing' keys if successful, None otherwise
@@ -657,13 +642,6 @@ class S3EventHandler:
         if not (parent_job_id and organization_id):
             return None
 
-        # Determine job source type
-        job_source_type = (
-            self._determine_job_source_type(file_source)
-            if file_source
-            else 'USER_UPLOAD'
-        )
-
         try:
             filename = key.split('/')[-1]
             child_job = await self._create_child_job_for_processing(
@@ -671,7 +649,6 @@ class S3EventHandler:
                 document_id=document_id,
                 filename=filename,
                 organization_id=organization_id,
-                job_source_type=job_source_type,
             )
             if child_job.get('success'):
                 job_data = child_job.get('data', {})
@@ -763,178 +740,6 @@ class S3EventHandler:
             'source': file_source['type'],
             'message': 'Object created event processed successfully',
         }
-
-    async def _check_redis_cache(
-        self, redis_cache_key: str, document_id: str
-    ) -> Optional[bool]:
-        """Check Redis cache for active job status."""
-        if not self._redis_client:
-            return None
-
-        try:
-            cached_result = await self._redis_client.get(redis_cache_key)
-            if cached_result is not None:
-                has_active = cached_result == '1'
-                logger.debug(
-                    'active_job_check_from_redis',
-                    document_id=document_id,
-                    has_active_job=has_active,
-                )
-                return has_active
-        except Exception as e:
-            logger.warning(
-                'redis_cache_check_failed', document_id=document_id, error=str(e)
-            )
-        return None
-
-    async def _check_with_distributed_lock(
-        self, document_id: str, redis_cache_key: str
-    ) -> Optional[bool]:
-        """Check active job with distributed locking."""
-        if not self._redis_client:
-            return None
-
-        lock_key = f'lock:active_job_check:{document_id}'
-        try:
-            lock = self._redis_client.lock(
-                lock_key,
-                timeout=5,  # Lock expires after 5 seconds
-                blocking_timeout=3,  # Wait up to 3 seconds to acquire
-            )
-
-            acquired = await lock.acquire(blocking=True, blocking_timeout=3)
-            if not acquired:
-                logger.warning(
-                    'failed_to_acquire_lock_for_active_job_check',
-                    document_id=document_id,
-                )
-                return True  # Fail safe: prevent potential duplicate
-
-            try:
-                # Double-check Redis cache within locked section
-                cached_result = await self._redis_client.get(redis_cache_key)
-                if cached_result is not None:
-                    has_active = cached_result == '1'
-                    logger.debug(
-                        'active_job_check_from_redis_locked',
-                        document_id=document_id,
-                        has_active_job=has_active,
-                    )
-                    return has_active
-
-                # Not in cache - query Core API within locked section
-                has_active_job = await self._query_active_job_from_api(document_id)
-
-                # Cache the result in Redis (shared across instances)
-                await self._redis_client.setex(
-                    redis_cache_key, 30, '1' if has_active_job else '0'
-                )
-
-                return has_active_job
-
-            finally:
-                try:
-                    await lock.release()
-                except Exception as e:
-                    logger.warning(
-                        'lock_release_failed', document_id=document_id, error=str(e)
-                    )
-
-        except Exception as e:
-            logger.exception(
-                'distributed_lock_error', document_id=document_id, error=str(e)
-            )
-
-        return None
-
-    async def _check_for_active_job(self, document_id: str) -> bool:
-        """
-        Check if there's an active (PENDING or IN_PROGRESS) job for this document.
-        Uses distributed locking to prevent race conditions during check-then-create.
-
-        Args:
-            document_id: Document ID to check
-
-        Returns:
-            True if an active job exists, False otherwise
-        """
-        redis_cache_key = f'active_job:{document_id}'
-
-        # Check Redis cache first
-        redis_result = await self._check_redis_cache(redis_cache_key, document_id)
-        if redis_result is not None:
-            return redis_result
-
-        # Use distributed lock
-        lock_result = await self._check_with_distributed_lock(
-            document_id, redis_cache_key
-        )
-        if lock_result is not None:
-            return lock_result
-
-        # Fallback: use local cache
-        cache_key = f'active_job:{document_id}'
-        if cache_key in self._active_job_cache:
-            cached_result = self._active_job_cache[cache_key]
-            logger.debug(
-                'active_job_check_from_local_cache',
-                document_id=document_id,
-                has_active_job=cached_result,
-            )
-            return cached_result
-
-        # Query API without lock (fallback)
-        has_active_job = await self._query_active_job_from_api(document_id)
-        self._active_job_cache[cache_key] = has_active_job
-        return has_active_job
-
-    async def _query_active_job_from_api(self, document_id: str) -> bool:
-        """
-        Query Core API for active job status.
-
-        Args:
-            document_id: Document ID to check
-
-        Returns:
-            True if active job exists, False otherwise
-        """
-        async with self._core_api_semaphore:
-            try:
-                response = await self.core_api_client.get(
-                    endpoint=f'/api/v1/jobs/by-document/{document_id}/has-active'
-                )
-            except Exception as e:
-                logger.exception(
-                    'failed_to_check_active_jobs',
-                    document_id=document_id,
-                    error=str(e),
-                )
-                # On error, return True to skip processing (safer - prevents duplicates)
-                return True
-
-            if response.get('success') and response.get('data'):
-                has_active_job = response['data'].get('hasActiveJob', False)
-
-                if has_active_job:
-                    logger.info(
-                        'active_job_exists_skipping',
-                        document_id=document_id,
-                    )
-                else:
-                    logger.debug(
-                        'no_active_job_found',
-                        document_id=document_id,
-                    )
-
-                return has_active_job
-
-            # If response is not successful, default to False
-            logger.warning(
-                'active_job_check_unsuccessful',
-                document_id=document_id,
-                response=response,
-            )
-            return False
 
     async def _check_for_active_job_phase(self, document_id: str, phase: str) -> bool:
         """
@@ -1070,8 +875,10 @@ class S3EventHandler:
             key=key,
         )
 
-        # Check for existing active jobs to prevent duplicate embedding
-        if document_id and await self._check_for_active_job(document_id):
+        # Check for existing active embedding jobs to prevent duplicate embedding
+        if document_id and await self._check_for_active_job_phase(
+            document_id, 'EMBEDDING'
+        ):
             logger.info(
                 'skipping_duplicate_embedding',
                 document_id=document_id,
@@ -1102,13 +909,11 @@ class S3EventHandler:
 
             if parent_job_id and document_id and organization_id:
                 try:
-                    # SharePoint files use SHAREPOINT_SYNC source type
                     child_job = await self._create_child_job_for_embedding(
                         parent_job_id=parent_job_id,
                         document_id=document_id,
                         filename=filename,
                         organization_id=organization_id,
-                        job_source_type='SHAREPOINT_SYNC',
                     )
                     if child_job.get('success'):
                         job_data = child_job.get('data', {})
@@ -1468,7 +1273,6 @@ class S3EventHandler:
         document_id: str,
         filename: str,
         organization_id: str,
-        job_source_type: str = 'USER_UPLOAD',
     ) -> dict:
         """
         Create a child job in Core API for document processing.
@@ -1479,7 +1283,6 @@ class S3EventHandler:
             document_id: Document ID
             filename: Document filename
             organization_id: Organization ID
-            job_source_type: JobSourceType enum value
 
         Returns:
             Response from Core API
@@ -1492,7 +1295,6 @@ class S3EventHandler:
             'parentId': parent_job_id,
             'documentId': document_id,
             'documentStatusPhase': 'PROCESSING',
-            'jobSourceType': job_source_type,
         }
 
         logger.info(
@@ -1500,7 +1302,6 @@ class S3EventHandler:
             filename=filename,
             parent_job_id=parent_job_id,
             document_id=document_id,
-            job_source_type=job_source_type,
         )
 
         # Use semaphore to limit concurrent requests to Core API
@@ -1516,7 +1317,6 @@ class S3EventHandler:
         document_id: str,
         filename: str,
         organization_id: str,
-        job_source_type: str = 'USER_UPLOAD',
     ) -> dict:
         """
         Create a child job in Core API for document embedding.
@@ -1527,7 +1327,6 @@ class S3EventHandler:
             document_id: Document ID
             filename: Document filename
             organization_id: Organization ID
-            job_source_type: JobSourceType enum value
 
         Returns:
             Response from Core API
@@ -1540,7 +1339,6 @@ class S3EventHandler:
             'parentId': parent_job_id,
             'documentId': document_id,
             'documentStatusPhase': 'EMBEDDING',
-            'jobSourceType': job_source_type,
         }
 
         logger.info(
@@ -1548,7 +1346,6 @@ class S3EventHandler:
             filename=filename,
             parent_job_id=parent_job_id,
             document_id=document_id,
-            job_source_type=job_source_type,
         )
 
         # Use semaphore to limit concurrent requests to Core API

@@ -901,7 +901,7 @@ class SharePointSyncService:
                     's3Region': settings.AWS_REGION,
                     'sharepointSiteId': selected_sharepoint_site_id,
                     'organizationId': organization_id,
-                    'success': True,
+                    'source': 'SHAREPOINT_SYNC',
                     'metadata': {
                         'source': 'sharepoint',
                         'uploadedAt': time.time(),
