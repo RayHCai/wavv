@@ -652,6 +652,7 @@ export class DocumentController {
         res: Response,
     ): Promise<void> {
         const { id } = req.params;
+        const { resume = false } = req.body || {};
 
         if (!id) {
             ResponseUtil.error(res, 'Document ID is required', 400);
@@ -777,6 +778,7 @@ export class DocumentController {
                         childJobId: childJob.id,
                         organizationId: document.organizationId,
                         filename: document.filename,
+                        resume: !!resume,
                     },
                     queueUrl: config.aws.sqs.reembedQueueUrl,
                 });
