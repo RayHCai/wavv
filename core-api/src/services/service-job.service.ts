@@ -577,18 +577,15 @@ export class ServiceJobService {
     static async getJobsByDocumentId(documentId: string) {
         try {
             const jobs = await prisma.serviceJob.findMany({
-                where: { documentId },
+                where: {
+                    documentId,
+                    parentTaskId: null,
+                },
                 include: {
                     organization: {
                         select: {
                             id: true,
                             name: true,
-                        },
-                    },
-                    parentTask: {
-                        select: {
-                            id: true,
-                            taskName: true,
                         },
                     },
                     childTasks: {
@@ -597,14 +594,15 @@ export class ServiceJobService {
                             taskName: true,
                             status: true,
                             resolved: true,
+                            createdAt: true,
                         },
                         orderBy: {
-                            createdAt: 'desc',
+                            createdAt: 'asc',
                         },
                     },
                 },
                 orderBy: {
-                    createdAt: 'desc',
+                    createdAt: 'asc',
                 },
             });
 
