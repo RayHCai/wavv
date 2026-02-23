@@ -902,44 +902,48 @@ class S3EventHandler:
         parent_job_id = None
         child_job_id = None
         job_was_existing = False
+
+        # Look up parent job: by SharePoint site ID or by document ID
         if sharepoint_site_id:
             parent_job_id = await self._get_parent_job_by_sharepoint_site_id(
                 sharepoint_site_id
             )
+        elif document_id:
+            parent_job_id = await self._get_parent_job_by_document_id(document_id)
 
-            if parent_job_id and document_id and organization_id:
-                try:
-                    child_job = await self._create_child_job_for_embedding(
-                        parent_job_id=parent_job_id,
-                        document_id=document_id,
-                        filename=filename,
-                        organization_id=organization_id,
-                    )
-                    if child_job.get('success'):
-                        job_data = child_job.get('data', {})
-                        child_job_id = job_data.get('id')
-                        job_was_existing = job_data.get('wasExisting', False)
+        if parent_job_id and document_id and organization_id:
+            try:
+                child_job = await self._create_child_job_for_embedding(
+                    parent_job_id=parent_job_id,
+                    document_id=document_id,
+                    filename=filename,
+                    organization_id=organization_id,
+                )
+                if child_job.get('success'):
+                    job_data = child_job.get('data', {})
+                    child_job_id = job_data.get('id')
+                    job_was_existing = job_data.get('wasExisting', False)
 
-                        if job_was_existing:
-                            logger.info(
-                                'child_job_already_exists_for_embedding',
-                                child_job_id=child_job_id,
-                                document_id=document_id,
-                            )
-                        else:
-                            logger.info(
-                                'child_job_created_for_embedding',
-                                child_job_id=child_job_id,
-                                document_id=document_id,
-                            )
-                except Exception as e:
-                    logger.exception(
-                        'child_job_creation_failed_for_embedding',
-                        document_id=document_id,
-                        parent_job_id=parent_job_id,
-                        error=str(e),
-                    )
-                    # Continue processing even if job creation fails
+                    if job_was_existing:
+                        logger.info(
+                            'child_job_already_exists_for_embedding',
+                            child_job_id=child_job_id,
+                            document_id=document_id,
+                        )
+                    else:
+                        logger.info(
+                            'child_job_created_for_embedding',
+                            child_job_id=child_job_id,
+                            document_id=document_id,
+                        )
+            except Exception as e:
+                logger.exception(
+                    'child_job_creation_failed_for_embedding',
+                    document_id=document_id,
+                    parent_job_id=parent_job_id,
+                    error=str(e),
+                )
+                # Continue processing even if job creation fails
 
         # If job already existed, skip worker submission
         if job_was_existing:
