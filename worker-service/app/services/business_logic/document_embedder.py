@@ -254,8 +254,46 @@ def _create_level_2_chunks(
     """
     chunks: list[DocumentChunk] = []
 
+    # Collect consecutive text runs and tables in order.
+    # Tables flush any accumulated text, get their own chunk, then text
+    # accumulation resumes.  This keeps table chunks isolated while
+    # merging adjacent text items before token-based splitting.
+    text_parts: list[str] = []
+    text_page: int | None = None  # page of the first text item in the run
+
+    def _flush_text() -> None:
+        """Merge accumulated text items, chunk by tokens, and append."""
+        nonlocal text_parts, text_page
+        if not text_parts:
+            return
+
+        merged = '\n'.join(text_parts)
+        text_chunks = chunk_text_by_tokens(merged, target_tokens, overlap_tokens)
+        for text_chunk in text_chunks:
+            text_chunk_id = _generate_deterministic_chunk_id(
+                document_id, text_chunk, CHUNK_LEVEL_TEXT, current_section_header
+            )
+            chunks.append(
+                DocumentChunk(
+                    chunk_id=text_chunk_id,
+                    document_id=document_id,
+                    content=text_chunk,
+                    parent_id=section_chunk_id,
+                    chunk_level=CHUNK_LEVEL_TEXT,
+                    section_header=current_section_header,
+                    page_number=text_page,
+                    is_table=False,
+                )
+            )
+
+        text_parts = []
+        text_page = None
+
     for item in section_content:
         if item['type'] == 'table':
+            # Flush any pending text before handling the table
+            _flush_text()
+
             # Skip tables with empty content
             if not item['content'] or not item['content'].strip():
                 logger.debug(
@@ -282,26 +320,12 @@ def _create_level_2_chunks(
                 )
             )
         elif item['type'] == 'text':
-            # Regular text - chunk by tokens
-            text_chunks = chunk_text_by_tokens(
-                item['content'], target_tokens, overlap_tokens
-            )
-            for text_chunk in text_chunks:
-                text_chunk_id = _generate_deterministic_chunk_id(
-                    document_id, text_chunk, CHUNK_LEVEL_TEXT, current_section_header
-                )
-                chunks.append(
-                    DocumentChunk(
-                        chunk_id=text_chunk_id,
-                        document_id=document_id,
-                        content=text_chunk,
-                        parent_id=section_chunk_id,
-                        chunk_level=CHUNK_LEVEL_TEXT,
-                        section_header=current_section_header,
-                        page_number=item.get('page_number'),
-                        is_table=False,
-                    )
-                )
+            if not text_parts:
+                text_page = item.get('page_number')
+            text_parts.append(item['content'])
+
+    # Flush remaining text after the loop
+    _flush_text()
 
     return chunks
 
