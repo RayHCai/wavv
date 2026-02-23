@@ -706,18 +706,11 @@ export class DocumentController {
                 expiresIn: 3600,
             });
 
-            // Get the SharePoint site ID
+            // Get the SharePoint site ID (optional - not all documents are from SharePoint)
             const sharepointSiteId =
-                document.sharepointSite?.id || document.sharepointSiteId;
-
-            if (!sharepointSiteId) {
-                ResponseUtil.error(
-                    res,
-                    'Document is not associated with a SharePoint site',
-                    400,
-                );
-                return;
-            }
+                document.sharepointSite?.id ||
+                document.sharepointSiteId ||
+                undefined;
 
             // Create parent job for re-embed operation
             let parentJob;
