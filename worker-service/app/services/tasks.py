@@ -1,18 +1,33 @@
 import asyncio
+import json
 from http import HTTPStatus
+from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
 import httpx
 import structlog
+from celery import chord, group
 
+from app.core.config import settings
 from app.core.exceptions import CoreAPIError
 from app.services.business_logic.chat_processor import process_chat
-from app.services.business_logic.document_embedder import embed_document
+from app.services.business_logic.document_embedder import (
+    CHUNK_LEVEL_DOCUMENT,
+    CHUNK_LEVEL_SECTION,
+    CHUNK_LEVEL_TEXT,
+    chunk_docling_document,
+    delete_document_from_weaviate,
+    embed_chunks_batch,
+    get_existing_chunk_ids_from_weaviate,
+    insert_chunks_to_vector_db,
+    serialize_chunk,
+)
 from app.services.business_logic.document_processor import (
     process_document,
     validate_result,
 )
+from app.services.business_logic.document_utils import download_document
 from app.services.celery_app import celery_app
 from app.services.core_api_client import CoreAPIClient
 
@@ -981,11 +996,88 @@ def process_document_task(
         return success_response
 
 
+def _resolve_existing_chunks(
+    document_id: str,
+    organization_id: str,
+    resume: bool,
+) -> set[str]:
+    """Handle existing chunks: fetch IDs when resuming, delete otherwise."""
+    if resume:
+        existing = asyncio.run(
+            get_existing_chunk_ids_from_weaviate(document_id, organization_id)
+        )
+        logger.info(
+            'resume_mode_existing_chunks',
+            document_id=document_id,
+            existing_chunk_count=len(existing),
+        )
+        return existing
+
+    try:
+        asyncio.run(delete_document_from_weaviate(document_id, organization_id))
+    except Exception as e:
+        logger.exception(
+            'failed_to_delete_existing_chunks_continuing',
+            document_id=document_id,
+            error=str(e),
+        )
+    return set()
+
+
+def _load_and_split_chunks(
+    file_path: str,
+    document_id: str,
+    embedding_options: dict[str, Any],
+    existing_chunk_ids: set[str],
+    resume: bool,
+) -> tuple[list[Any], list[Any]]:
+    """Load docling JSON, chunk, split by level, and filter already-embedded chunks."""
+    with Path(file_path).open(encoding='utf-8') as f:
+        docling_json = json.load(f)
+
+    chunks = chunk_docling_document(
+        docling_json=docling_json,
+        document_id=document_id,
+        target_tokens=embedding_options.get('target_tokens', 512),
+        overlap_tokens=embedding_options.get('overlap_tokens', 50),
+    )
+
+    non_embeddable = [
+        c
+        for c in chunks
+        if c.chunk_level in (CHUNK_LEVEL_DOCUMENT, CHUNK_LEVEL_SECTION)
+    ]
+    embeddable = [c for c in chunks if c.chunk_level == CHUNK_LEVEL_TEXT]
+
+    logger.info(
+        'chunks_split_for_embedding',
+        document_id=document_id,
+        non_embeddable=len(non_embeddable),
+        embeddable=len(embeddable),
+    )
+
+    if resume and existing_chunk_ids:
+        embeddable = [c for c in embeddable if c.chunk_id not in existing_chunk_ids]
+        non_embeddable = [
+            c for c in non_embeddable if c.chunk_id not in existing_chunk_ids
+        ]
+        logger.info(
+            'resume_filtered_chunks',
+            document_id=document_id,
+            embeddable_remaining=len(embeddable),
+            non_embeddable_remaining=len(non_embeddable),
+        )
+
+    return embeddable, non_embeddable
+
+
 @celery_app.task(
     bind=True,
     name='tasks.embed_document',
     max_retries=3,
     default_retry_delay=60,
+    time_limit=3600,
+    soft_time_limit=3300,
 )
 def embed_document_task(
     self,
@@ -997,11 +1089,13 @@ def embed_document_task(
     parent_job_id: str | None = None,
     child_job_id: str | None = None,
     filename: str | None = None,
+    resume: bool = False,
 ) -> dict[str, Any]:
     """
-    Embed a document asynchronously.
+    Orchestrator task for document embedding using fan-out chord pattern.
 
-    This is a shell implementation that logs the request and returns success.
+    Downloads and chunks the document, then dispatches parallel batch sub-tasks
+    via a Celery chord. The chord callback marks the job COMPLETED or FAILED.
 
     Args:
         self: Task instance (auto-injected when bind=True)
@@ -1013,14 +1107,15 @@ def embed_document_task(
         parent_job_id: Optional parent ServiceJob ID for tracking
         child_job_id: Optional child ServiceJob ID for status updates
         filename: Optional filename for job description
+        resume: If True, skip chunks already in Weaviate
 
     Returns:
-        Embedding result dictionary
+        Orchestrator result dictionary with chord metadata
     """
     embedding_options = embedding_options or {}
 
     logger.info(
-        'embedding_document',
+        'embedding_document_orchestrator',
         document_id=document_id,
         document_key=document_key,
         document_url=document_url,
@@ -1029,6 +1124,7 @@ def embed_document_task(
         child_job_id=child_job_id,
         parent_job_id=parent_job_id,
         filename=filename,
+        resume=resume,
     )
 
     # Update child job to IN_PROGRESS (non-critical, continue on failure)
@@ -1037,69 +1133,101 @@ def embed_document_task(
     )
 
     try:
-        result = asyncio.run(
-            embed_document(
-                document_id,
-                document_key,
-                document_url,
-                organization_id,
-                embedding_options,
-            )
+        # Step 1: Handle existing chunks based on resume flag
+        existing_chunk_ids = _resolve_existing_chunks(
+            document_id, organization_id, resume
         )
-        embedding_succeeded = result.get('success', False)
 
-        # Handle embedding failure
-        if not embedding_succeeded:
-            error_msg = result.get('error', 'Unknown error')
-            logger.error(
-                'document_embedding_failed',
-                document_key=document_key,
-                error=error_msg,
-                task_id=self.request.id,
+        # Step 2: Download document
+        file_path = asyncio.run(download_document(document_url, document_key))
+
+        try:
+            # Steps 3-6: Load, chunk, split, and filter
+            embeddable_chunks, non_embeddable_chunks = _load_and_split_chunks(
+                file_path, document_id, embedding_options, existing_chunk_ids, resume
             )
 
-            # Mark document as failed with embedding error
-            if document_id:
+            # Step 7: Insert non-embeddable chunks directly into Weaviate
+            if non_embeddable_chunks:
                 asyncio.run(
-                    _mark_document_failed(
-                        document_id=document_id,
-                        failure_status='FAILED_EMBEDDING',
-                        failure_reason='EMBEDDING_ERROR',
-                        failure_message='Document embedding failed',
-                        failure_details={
-                            'error': error_msg,
-                            'document_key': document_key,
-                        },
-                    )
+                    insert_chunks_to_vector_db(non_embeddable_chunks, organization_id)
                 )
 
-            _safe_update_job_status(
-                child_job_id,
-                'FAILED',
-                context='after_embedding_failure',
-                log_level='critical',
-                raise_on_error=True,
-                embedding_error=error_msg,
+            # Step 8: If no embeddable chunks remain, mark job COMPLETED and return
+            if not embeddable_chunks:
+                logger.info(
+                    'no_embeddable_chunks_remaining',
+                    document_id=document_id,
+                    resume=resume,
+                )
+                _safe_update_job_status(
+                    child_job_id,
+                    'COMPLETED',
+                    context='no_embeddable_chunks',
+                    log_level='critical',
+                    raise_on_error=True,
+                    document_id=document_id,
+                )
+                return {
+                    'success': True,
+                    'document_key': document_key,
+                    'message': 'No embeddable chunks to process (all already embedded)',
+                }
+
+            # Step 9: Serialize and batch embeddable chunks
+            batch_size = settings.EMBEDDING_BATCH_SIZE
+            serialized_chunks = [serialize_chunk(c) for c in embeddable_chunks]
+            batches = [
+                serialized_chunks[i : i + batch_size]
+                for i in range(0, len(serialized_chunks), batch_size)
+            ]
+
+            logger.info(
+                'dispatching_embedding_chord',
+                document_id=document_id,
+                total_embeddable=len(embeddable_chunks),
+                num_batches=len(batches),
+                batch_size=batch_size,
             )
 
-            # Check if we can retry
-            can_retry = asyncio.run(_can_retry_document(document_id))
-            if can_retry:
-                asyncio.run(_increment_document_retry_count(document_id))
-                exc = Exception(error_msg)
-                raise self.retry(exc=exc) from exc  # noqa: TRY301
+            # Step 10: Dispatch Celery chord
+            batch_tasks = group(
+                embed_chunk_batch_task.s(
+                    chunk_dicts=batch,
+                    organization_id=organization_id,
+                )
+                for batch in batches
+            )
 
-            logger.exception(
-                'embedding_max_retries_exceeded',
+            callback = embedding_complete_callback.s(
+                document_id=document_id,
                 document_key=document_key,
-                error=error_msg,
+                child_job_id=child_job_id,
+                organization_id=organization_id,
             )
+
+            error_callback = embedding_chord_error_handler.s(
+                document_id=document_id,
+                document_key=document_key,
+                child_job_id=child_job_id,
+            )
+
+            result = chord(batch_tasks)(callback, link_error=error_callback)
+
             return {
-                'success': False,
+                'success': True,
                 'document_key': document_key,
-                'error': 'Max retries exceeded',
-                'permanent_failure': True,
+                'message': 'Embedding chord dispatched',
+                'chord_id': result.id,
+                'num_batches': len(batches),
+                'total_embeddable_chunks': len(embeddable_chunks),
             }
+
+        finally:
+            # Clean up the temporary file
+            if Path(file_path).exists():
+                Path(file_path).unlink()
+                logger.info('temporary_file_cleaned_up', file_path=file_path)
 
     except ValueError as e:
         error_response = _handle_embedding_value_error(
@@ -1117,31 +1245,272 @@ def embed_document_task(
             return error_response
         raise
 
-    # Embedding succeeded - CRITICAL: Must update job to COMPLETED
-    _safe_update_job_status(
-        child_job_id,
-        'COMPLETED',
-        context='after_successful_embedding',
-        log_level='critical',
-        raise_on_error=True,
-        document_id=document_id,
-        document_key=document_key,
-        embedding_result=result,
-    )
 
+@celery_app.task(
+    bind=True,
+    name='tasks.embed_chunk_batch',
+    max_retries=2,
+    default_retry_delay=30,
+    time_limit=settings.EMBEDDING_BATCH_TIME_LIMIT,
+    soft_time_limit=settings.EMBEDDING_BATCH_SOFT_TIME_LIMIT,
+)
+def embed_chunk_batch_task(
+    self,
+    chunk_dicts: list[dict[str, Any]],
+    organization_id: str,
+) -> dict[str, Any]:
+    """
+    Embed and insert a batch of chunks (~20) into Weaviate.
+
+    On transient failure: retries (up to 2 times).
+    On permanent failure: returns failure dict instead of raising, to avoid
+    unreliable chord error propagation with Redis backend.
+
+    Args:
+        self: Task instance (auto-injected when bind=True)
+        chunk_dicts: List of serialized chunk dictionaries
+        organization_id: Organization ID (used as tenant)
+
+    Returns:
+        Result dictionary with success/failure status
+    """
     logger.info(
-        'document_embedded_and_job_updated_successfully',
-        document_id=document_id,
-        child_job_id=child_job_id,
+        'embed_chunk_batch_starting',
+        batch_size=len(chunk_dicts),
+        organization_id=organization_id,
         task_id=self.request.id,
     )
 
+    try:
+        result = asyncio.run(embed_chunks_batch(chunk_dicts, organization_id))
+
+        logger.info(
+            'embed_chunk_batch_completed',
+            batch_size=len(chunk_dicts),
+            task_id=self.request.id,
+            result=result,
+        )
+
+    except Exception as e:
+        logger.exception(
+            'embed_chunk_batch_failed',
+            batch_size=len(chunk_dicts),
+            task_id=self.request.id,
+            error=str(e),
+            retry_count=self.request.retries,
+        )
+
+        # Retry on transient failures
+        if self.request.retries < self.max_retries:
+            raise self.retry(exc=e) from e
+
+        # After max retries, return failure dict instead of raising
+        return {
+            'success': False,
+            'error': str(e),
+            'error_type': type(e).__name__,
+            'batch_size': len(chunk_dicts),
+        }
+    else:
+        return result
+
+
+@celery_app.task(
+    bind=True,
+    name='tasks.embedding_complete_callback',
+    max_retries=3,
+    default_retry_delay=10,
+    time_limit=60,
+    soft_time_limit=45,
+)
+def embedding_complete_callback(
+    self,
+    batch_results: list[dict[str, Any]],
+    document_id: str,
+    document_key: str,
+    child_job_id: str | None = None,
+    organization_id: str | None = None,
+) -> dict[str, Any]:
+    """
+    Chord callback: receives results from all batch tasks.
+
+    Checks all(r['success'] for r in batch_results):
+    - All succeeded -> mark job COMPLETED
+    - Any failed -> mark document FAILED_EMBEDDING, mark job FAILED
+
+    Args:
+        self: Task instance (auto-injected when bind=True)
+        batch_results: List of result dicts from all batch tasks
+        document_id: Document identifier
+        document_key: Document key
+        child_job_id: Optional child ServiceJob ID for status updates
+        organization_id: Organization ID
+
+    Returns:
+        Callback result dictionary
+    """
+    logger.info(
+        'embedding_complete_callback_received',
+        document_id=document_id,
+        document_key=document_key,
+        child_job_id=child_job_id,
+        organization_id=organization_id,
+        num_batches=len(batch_results),
+        task_id=self.request.id,
+    )
+
+    all_succeeded = all(r.get('success', False) for r in batch_results)
+
+    if all_succeeded:
+        total_embedded = sum(r.get('embedded_count', 0) for r in batch_results)
+        total_inserted = sum(r.get('inserted_count', 0) for r in batch_results)
+
+        logger.info(
+            'all_batches_succeeded',
+            document_id=document_id,
+            total_embedded=total_embedded,
+            total_inserted=total_inserted,
+        )
+
+        _safe_update_job_status(
+            child_job_id,
+            'COMPLETED',
+            context='after_successful_embedding',
+            log_level='critical',
+            raise_on_error=True,
+            document_id=document_id,
+            document_key=document_key,
+            total_embedded=total_embedded,
+        )
+
+        return {
+            'success': True,
+            'document_id': document_id,
+            'document_key': document_key,
+            'total_embedded': total_embedded,
+            'total_inserted': total_inserted,
+            'message': 'All embedding batches completed successfully',
+        }
+
+    # Some batches failed
+    failed_batches = [r for r in batch_results if not r.get('success', False)]
+    logger.error(
+        'some_batches_failed',
+        document_id=document_id,
+        document_key=document_key,
+        failed_count=len(failed_batches),
+        total_batches=len(batch_results),
+        failed_errors=[r.get('error', 'unknown') for r in failed_batches],
+    )
+
+    # Mark document as failed
+    asyncio.run(
+        _mark_document_failed(
+            document_id=document_id,
+            failure_status='FAILED_EMBEDDING',
+            failure_reason='BATCH_EMBEDDING_PARTIAL_FAILURE',
+            failure_message=f'{len(failed_batches)}/{len(batch_results)} batches failed',
+            failure_details={
+                'failed_batches': failed_batches,
+                'document_key': document_key,
+            },
+        )
+    )
+
+    _safe_update_job_status(
+        child_job_id,
+        'FAILED',
+        context='after_partial_batch_failure',
+        log_level='critical',
+        raise_on_error=True,
+        document_id=document_id,
+    )
+
     return {
-        'success': True,
+        'success': False,
+        'document_id': document_id,
         'document_key': document_key,
-        'document_url': document_url,
-        'message': 'Document embedded successfully',
-        'core_api_response': result,
+        'message': f'{len(failed_batches)}/{len(batch_results)} batches failed',
+        'failed_batches': failed_batches,
+    }
+
+
+@celery_app.task(
+    bind=True,
+    name='tasks.embedding_chord_error_handler',
+    max_retries=3,
+    default_retry_delay=10,
+    time_limit=60,
+    soft_time_limit=45,
+)
+def embedding_chord_error_handler(
+    self,
+    request,
+    exc,
+    traceback,
+    document_id: str = '',
+    document_key: str = '',
+    child_job_id: str | None = None,
+) -> dict[str, Any]:
+    """
+    Fallback error handler linked via link_error on the chord.
+
+    Catches cases where a batch task crashes entirely (OOM, worker killed)
+    rather than returning a failure dict.
+
+    Args:
+        self: Task instance (auto-injected when bind=True)
+        request: Original task request
+        exc: Exception that caused the failure
+        traceback: Traceback string
+        document_id: Document identifier
+        document_key: Document key
+        child_job_id: Optional child ServiceJob ID
+
+    Returns:
+        Error result dictionary
+    """
+    logger.critical(
+        'embedding_chord_error_handler_invoked',
+        document_id=document_id,
+        document_key=document_key,
+        child_job_id=child_job_id,
+        error=str(exc),
+        failed_task_id=request.id,
+        traceback=traceback,
+        task_id=self.request.id,
+    )
+
+    # Mark document as failed
+    if document_id:
+        asyncio.run(
+            _mark_document_failed(
+                document_id=document_id,
+                failure_status='FAILED_EMBEDDING',
+                failure_reason='CHORD_CRASH',
+                failure_message='Embedding chord task crashed',
+                failure_details={
+                    'error': str(exc),
+                    'document_key': document_key,
+                },
+            )
+        )
+
+    _safe_update_job_status(
+        child_job_id,
+        'FAILED',
+        context='chord_error_handler',
+        log_level='critical',
+        raise_on_error=False,
+        document_id=document_id,
+    )
+
+    return {
+        'success': False,
+        'document_id': document_id,
+        'document_key': document_key,
+        'error': str(exc),
+        'message': 'Embedding chord crashed',
     }
 
 

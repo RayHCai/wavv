@@ -1,6 +1,6 @@
+import hashlib
 import json
 import re
-import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -34,6 +34,77 @@ class DocumentChunk:
     page_number: int | None
     is_table: bool
     embedding: list[float] | None = None
+
+
+def serialize_chunk(chunk: DocumentChunk) -> dict[str, Any]:
+    """Serialize a DocumentChunk to a JSON-compatible dict.
+
+    Needed because task_serializer='json' — dataclasses can't be passed
+    between Celery tasks directly.
+
+    Args:
+        chunk: DocumentChunk to serialize
+
+    Returns:
+        JSON-serializable dictionary
+    """
+    return {
+        'chunk_id': chunk.chunk_id,
+        'document_id': chunk.document_id,
+        'content': chunk.content,
+        'parent_id': chunk.parent_id,
+        'chunk_level': chunk.chunk_level,
+        'section_header': chunk.section_header,
+        'page_number': chunk.page_number,
+        'is_table': chunk.is_table,
+        'embedding': chunk.embedding,
+    }
+
+
+def deserialize_chunk(data: dict[str, Any]) -> DocumentChunk:
+    """Deserialize a dict back into a DocumentChunk.
+
+    Args:
+        data: Dictionary previously created by serialize_chunk()
+
+    Returns:
+        Reconstructed DocumentChunk
+    """
+    return DocumentChunk(
+        chunk_id=data['chunk_id'],
+        document_id=data['document_id'],
+        content=data['content'],
+        parent_id=data.get('parent_id'),
+        chunk_level=data['chunk_level'],
+        section_header=data.get('section_header'),
+        page_number=data.get('page_number'),
+        is_table=data.get('is_table', False),
+        embedding=data.get('embedding'),
+    )
+
+
+def _generate_deterministic_chunk_id(
+    document_id: str,
+    content: str,
+    chunk_level: int,
+    section_header: str | None = None,
+) -> str:
+    """Generate a deterministic chunk ID based on document content.
+
+    The same document will always produce the same chunk IDs, enabling
+    the resume flag to match newly-generated chunks against Weaviate.
+
+    Args:
+        document_id: Document identifier
+        content: Chunk content text
+        chunk_level: Chunk hierarchy level (0, 1, or 2)
+        section_header: Optional section header
+
+    Returns:
+        Deterministic 32-character hex string
+    """
+    hash_input = f'{document_id}:{chunk_level}:{section_header or ""}:{content}'
+    return hashlib.sha256(hash_input.encode('utf-8')).hexdigest()[:32]
 
 
 def count_tokens(text: str, encoding_name: str = 'cl100k_base') -> int:
@@ -138,12 +209,14 @@ def _create_document_metadata_chunk(
     Returns:
         Document metadata chunk
     """
-    doc_chunk_id = str(uuid.uuid4())
     doc_metadata_content = json.dumps(
         {
             'title': doc_title,
             'metadata': doc_metadata,
         }
+    )
+    doc_chunk_id = _generate_deterministic_chunk_id(
+        document_id, doc_metadata_content, CHUNK_LEVEL_DOCUMENT
     )
 
     return DocumentChunk(
@@ -193,7 +266,9 @@ def _create_level_2_chunks(
                 continue
 
             # Tables are never split - each table is a single chunk
-            table_chunk_id = str(uuid.uuid4())
+            table_chunk_id = _generate_deterministic_chunk_id(
+                document_id, item['content'], CHUNK_LEVEL_TEXT, current_section_header
+            )
             chunks.append(
                 DocumentChunk(
                     chunk_id=table_chunk_id,
@@ -212,7 +287,9 @@ def _create_level_2_chunks(
                 item['content'], target_tokens, overlap_tokens
             )
             for text_chunk in text_chunks:
-                text_chunk_id = str(uuid.uuid4())
+                text_chunk_id = _generate_deterministic_chunk_id(
+                    document_id, text_chunk, CHUNK_LEVEL_TEXT, current_section_header
+                )
                 chunks.append(
                     DocumentChunk(
                         chunk_id=text_chunk_id,
@@ -251,7 +328,9 @@ def _process_main_text_fallback(
     chunks: list[DocumentChunk] = []
 
     # Create section chunk
-    section_chunk_id = str(uuid.uuid4())
+    section_chunk_id = _generate_deterministic_chunk_id(
+        document_id, main_text, CHUNK_LEVEL_SECTION, 'Document'
+    )
     chunks.append(
         DocumentChunk(
             chunk_id=section_chunk_id,
@@ -268,7 +347,9 @@ def _process_main_text_fallback(
     # Create level 2 chunks
     text_chunks = chunk_text_by_tokens(main_text, target_tokens, overlap_tokens)
     for text_chunk in text_chunks:
-        text_chunk_id = str(uuid.uuid4())
+        text_chunk_id = _generate_deterministic_chunk_id(
+            document_id, text_chunk, CHUNK_LEVEL_TEXT, 'Document'
+        )
         chunks.append(
             DocumentChunk(
                 chunk_id=text_chunk_id,
@@ -338,7 +419,7 @@ def chunk_docling_document(  # noqa: PLR0915
             return
 
         # Level 1: Section chunk (embedded)
-        section_chunk_id = current_section_id or str(uuid.uuid4())
+        section_chunk_id = current_section_id
         section_text_parts = []
 
         for item in current_section_content:
@@ -387,15 +468,19 @@ def chunk_docling_document(  # noqa: PLR0915
             process_section()
 
             # Start new section
-            current_section_id = str(uuid.uuid4())
             current_section_header = text_content
+            current_section_id = _generate_deterministic_chunk_id(
+                document_id, text_content, CHUNK_LEVEL_SECTION, text_content
+            )
             current_section_content = []
         else:
             # Add to current section
             if current_section_header is None:
                 # If no section yet, create a default one
-                current_section_id = str(uuid.uuid4())
                 current_section_header = 'Introduction'
+                current_section_id = _generate_deterministic_chunk_id(
+                    document_id, 'Introduction', CHUNK_LEVEL_SECTION, 'Introduction'
+                )
                 current_section_content = []
 
             current_section_content.append(
@@ -410,8 +495,10 @@ def chunk_docling_document(  # noqa: PLR0915
 
         if current_section_header is None:
             # If no section yet, create a default one
-            current_section_id = str(uuid.uuid4())
             current_section_header = 'Introduction'
+            current_section_id = _generate_deterministic_chunk_id(
+                document_id, 'Introduction', CHUNK_LEVEL_SECTION, 'Introduction'
+            )
             current_section_content = []
 
         current_section_content.append(
@@ -520,6 +607,51 @@ async def embed_chunk(chunk: DocumentChunk) -> list[float]:
         raise
     else:
         return embedding
+
+
+async def embed_chunks_batch(
+    chunk_dicts: list[dict[str, Any]],
+    organization_id: str,
+) -> dict[str, Any]:
+    """Embed and insert a batch of chunks into Weaviate.
+
+    Deserializes chunk dicts, calls embed_chunk() for each level-2 chunk,
+    then insert_chunks_to_vector_db() for the batch. This is the business
+    logic that each batch sub-task calls.
+
+    Args:
+        chunk_dicts: List of serialized chunk dictionaries
+        organization_id: Organization ID (used as tenant)
+
+    Returns:
+        Dictionary with batch results
+    """
+    chunks = [deserialize_chunk(d) for d in chunk_dicts]
+
+    logger.info(
+        'embedding_chunks_batch',
+        batch_size=len(chunks),
+        organization_id=organization_id,
+    )
+
+    # Embed each level-2 chunk
+    for chunk in chunks:
+        if chunk.chunk_level == CHUNK_LEVEL_TEXT:
+            embedding = await embed_chunk(chunk)
+            chunk.embedding = embedding
+
+    # Insert the batch into Weaviate
+    insertion_result = await insert_chunks_to_vector_db(
+        chunks=chunks,
+        organization_id=organization_id,
+    )
+
+    return {
+        'success': True,
+        'embedded_count': len([c for c in chunks if c.embedding is not None]),
+        'inserted_count': insertion_result.get('inserted_count', 0),
+        'batch_size': len(chunks),
+    }
 
 
 def _connect_to_weaviate() -> weaviate.WeaviateClient:
@@ -647,6 +779,88 @@ async def check_document_exists_in_weaviate(
             'exists': chunk_count > 0,
             'chunk_count': chunk_count,
         }
+    finally:
+        client.close()
+
+
+async def get_existing_chunk_ids_from_weaviate(
+    document_id: str,
+    organization_id: str,
+) -> set[str]:
+    """Query Weaviate for all chunk_id values belonging to a document.
+
+    Uses paginated fetch_objects with a document_id filter.
+    Returns empty set on error (safe fallback — everything gets re-embedded).
+
+    Args:
+        document_id: Document identifier
+        organization_id: Organization ID (used as tenant)
+
+    Returns:
+        Set of chunk_id strings already stored in Weaviate
+    """
+    client = _connect_to_weaviate()
+
+    try:
+        collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
+
+        # Check if tenant exists
+        existing_tenants = collection.tenants.get()
+        tenant_names = list(existing_tenants) if existing_tenants else []
+
+        if organization_id not in tenant_names:
+            logger.info(
+                'tenant_does_not_exist_no_existing_chunks',
+                tenant_id=organization_id,
+                document_id=document_id,
+            )
+            return set()
+
+        tenant_collection = collection.with_tenant(organization_id)
+
+        chunk_ids: set[str] = set()
+        cursor = None
+
+        while True:
+            fetch_kwargs: dict[str, Any] = {
+                'filters': weaviate.classes.query.Filter.by_property(
+                    'document_id'
+                ).equal(document_id),
+                'limit': 100,
+                'return_properties': ['chunk_id'],
+            }
+            if cursor is not None:
+                fetch_kwargs['after'] = cursor
+
+            response = tenant_collection.query.fetch_objects(**fetch_kwargs)
+
+            if not response.objects:
+                break
+
+            for obj in response.objects:
+                chunk_id = obj.properties.get('chunk_id')
+                if chunk_id:
+                    chunk_ids.add(chunk_id)
+                cursor = obj.uuid
+
+        logger.info(
+            'existing_chunk_ids_retrieved',
+            document_id=document_id,
+            organization_id=organization_id,
+            count=len(chunk_ids),
+        )
+
+    except Exception as e:
+        logger.exception(
+            'get_existing_chunk_ids_failed',
+            document_id=document_id,
+            organization_id=organization_id,
+            error=str(e),
+        )
+        # Safe fallback — everything gets re-embedded
+        return set()
+    else:
+        return chunk_ids
     finally:
         client.close()
 

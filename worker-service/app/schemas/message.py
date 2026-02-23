@@ -90,6 +90,10 @@ class DocumentEmbedRequest(BaseModel):
     )
     organization_id: str = Field(..., description='Organization ID (used as tenant)')
     filename: str | None = Field(None, description='Filename for job description')
+    resume: bool = Field(
+        default=False,
+        description='If true, skip chunks already in Weaviate instead of re-embedding everything',
+    )
 
 
 class ChatRequest(BaseModel):

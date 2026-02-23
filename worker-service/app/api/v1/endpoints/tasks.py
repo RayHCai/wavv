@@ -187,6 +187,7 @@ async def submit_document_embed_task(
             'parent_job_id': request.parent_job_id,
             'child_job_id': request.child_job_id,
             'filename': request.filename,
+            'resume': request.resume,
         }
     )
 

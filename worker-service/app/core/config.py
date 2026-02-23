@@ -90,6 +90,11 @@ class Settings(BaseSettings):
     ANTHROPIC_API_KEY: str | None = None
     VOYAGE_AI_API_KEY: str | None = None
 
+    # Embedding Batch Configuration
+    EMBEDDING_BATCH_SIZE: int = 20
+    EMBEDDING_BATCH_TIME_LIMIT: int = 300  # 5 min hard limit per batch
+    EMBEDDING_BATCH_SOFT_TIME_LIMIT: int = 270  # 4.5 min soft limit
+
     # Weaviate Configuration
     WEAVIATE_URL: str = 'http://localhost:8080'
     WEAVIATE_API_KEY: str | None = None
