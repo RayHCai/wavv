@@ -1088,6 +1088,7 @@ def embed_document_task(
     embedding_options: dict[str, Any] | None = None,
     parent_job_id: str | None = None,
     child_job_id: str | None = None,
+    sharepoint_site_id: str | None = None,  # noqa: ARG001
     filename: str | None = None,
     resume: bool = False,
 ) -> dict[str, Any]:
@@ -1106,6 +1107,7 @@ def embed_document_task(
         embedding_options: Optional embedding configuration
         parent_job_id: Optional parent ServiceJob ID for tracking
         child_job_id: Optional child ServiceJob ID for status updates
+        sharepoint_site_id: Optional SharePoint site ID (not all documents are from SharePoint)
         filename: Optional filename for job description
         resume: If True, skip chunks already in Weaviate
 

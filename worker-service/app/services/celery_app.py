@@ -32,6 +32,7 @@ celery_app.conf.update(
     task_reject_on_worker_lost=True,  # Re-queue tasks if worker dies
     # Concurrency settings for ML tasks
     worker_max_memory_per_child=500000,  # 500MB max memory per worker child (adjust for ML tasks)
+    broker_connection_retry_on_startup=True,
 )
 
 # Auto-discover tasks from the services module

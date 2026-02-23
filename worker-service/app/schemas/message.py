@@ -89,6 +89,10 @@ class DocumentEmbedRequest(BaseModel):
         None, description='Child ServiceJob ID for status updates'
     )
     organization_id: str = Field(..., description='Organization ID (used as tenant)')
+    sharepoint_site_id: str | None = Field(
+        None,
+        description='SharePoint site ID (optional, not all documents are from SharePoint)',
+    )
     filename: str | None = Field(None, description='Filename for job description')
     resume: bool = Field(
         default=False,

@@ -186,6 +186,7 @@ async def submit_document_embed_task(
             'embedding_options': request.embedding_options,
             'parent_job_id': request.parent_job_id,
             'child_job_id': request.child_job_id,
+            'sharepoint_site_id': request.sharepoint_site_id,
             'filename': request.filename,
             'resume': request.resume,
         }
