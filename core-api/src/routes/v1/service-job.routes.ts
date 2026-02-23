@@ -49,10 +49,10 @@ router.get(
 );
 
 // Get all jobs for a document
-// Requires service authentication
+// Requires user authentication
 router.get(
     '/by-document/:documentId',
-    requireServiceAuth,
+    requireUserAuth,
     asyncHandler(ServiceJobController.getJobsByDocument),
 );
 
