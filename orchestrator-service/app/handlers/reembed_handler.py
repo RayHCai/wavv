@@ -78,6 +78,7 @@ class ReembedHandler:
                 'child_job_id': reembed_message.child_job_id,
                 'organization_id': reembed_message.organization_id,
                 'filename': reembed_message.filename,
+                'resume': reembed_message.resume,
             }
 
             # Send POST request to worker service /document-embed endpoint

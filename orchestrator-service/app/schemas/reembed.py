@@ -38,6 +38,10 @@ class ReembedDocumentMessage(BaseModel):
         None, alias='organizationId', description='Organization ID'
     )
     filename: Optional[str] = Field(None, description='Document filename')
+    resume: bool = Field(
+        default=False,
+        description='If true, skip chunks already in Weaviate instead of re-embedding everything',
+    )
 
     class Config:
         populate_by_name = True
