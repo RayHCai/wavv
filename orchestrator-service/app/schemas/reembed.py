@@ -21,8 +21,8 @@ class ReembedDocumentMessage(BaseModel):
     document_url: str = Field(
         ..., alias='documentUrl', description='Signed URL to download the OCR document'
     )
-    sharepoint_site_id: str = Field(
-        ..., alias='sharepointSiteId', description='SharePoint site ID'
+    sharepoint_site_id: Optional[str] = Field(
+        None, alias='sharepointSiteId', description='SharePoint site ID'
     )
 
     # Job tracking fields (optional for backward compatibility)
