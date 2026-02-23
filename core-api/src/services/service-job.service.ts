@@ -571,6 +571,60 @@ export class ServiceJobService {
     }
 
     /**
+     * Get all jobs for a document
+     * Returns all service jobs (parent and child) associated with a document ID
+     */
+    static async getJobsByDocumentId(documentId: string) {
+        try {
+            const jobs = await prisma.serviceJob.findMany({
+                where: { documentId },
+                include: {
+                    organization: {
+                        select: {
+                            id: true,
+                            name: true,
+                        },
+                    },
+                    parentTask: {
+                        select: {
+                            id: true,
+                            taskName: true,
+                        },
+                    },
+                    childTasks: {
+                        select: {
+                            id: true,
+                            taskName: true,
+                            status: true,
+                            resolved: true,
+                        },
+                        orderBy: {
+                            createdAt: 'desc',
+                        },
+                    },
+                },
+                orderBy: {
+                    createdAt: 'desc',
+                },
+            });
+
+            logger.info('Fetched jobs by document ID', {
+                documentId,
+                jobCount: jobs.length,
+            });
+
+            return jobs;
+        }
+        catch (error) {
+            logger.error('Error fetching jobs by document ID', {
+                error,
+                documentId,
+            });
+            throw error;
+        }
+    }
+
+    /**
      * Get parent job by SharePoint site ID
      * Returns the most recent parent job for a given SharePoint site
      */

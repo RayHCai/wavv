@@ -48,6 +48,14 @@ router.get(
     asyncHandler(ServiceJobController.getParentJobByDocument),
 );
 
+// Get all jobs for a document
+// Requires service authentication
+router.get(
+    '/by-document/:documentId',
+    requireServiceAuth,
+    asyncHandler(ServiceJobController.getJobsByDocument),
+);
+
 // Check if there's an active job for a document in a specific phase
 // Requires service authentication
 router.get(
