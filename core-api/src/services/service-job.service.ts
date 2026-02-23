@@ -576,42 +576,75 @@ export class ServiceJobService {
      */
     static async getJobsByDocumentId(documentId: string) {
         try {
-            const jobs = await prisma.serviceJob.findMany({
+            const jobInclude = {
+                organization: {
+                    select: {
+                        id: true,
+                        name: true,
+                    },
+                },
+                parentTask: {
+                    select: {
+                        id: true,
+                        taskName: true,
+                    },
+                },
+                childTasks: {
+                    select: {
+                        id: true,
+                        taskName: true,
+                        status: true,
+                        resolved: true,
+                        createdAt: true,
+                    },
+                    orderBy: {
+                        createdAt: 'asc' as const,
+                    },
+                },
+            };
+
+            // First, try to get parent jobs with their children
+            const parentJobs = await prisma.serviceJob.findMany({
                 where: {
                     documentId,
                     parentTaskId: null,
                 },
-                include: {
-                    organization: {
-                        select: {
-                            id: true,
-                            name: true,
-                        },
-                    },
-                    childTasks: {
-                        select: {
-                            id: true,
-                            taskName: true,
-                            status: true,
-                            resolved: true,
-                            createdAt: true,
-                        },
-                        orderBy: {
-                            createdAt: 'asc',
-                        },
-                    },
-                },
+                include: jobInclude,
                 orderBy: {
                     createdAt: 'asc',
                 },
             });
 
-            logger.info('Fetched jobs by document ID', {
+            // If no parent jobs found, fall back to child jobs for this document
+            if (parentJobs.length === 0) {
+                const childJobs = await prisma.serviceJob.findMany({
+                    where: {
+                        documentId,
+                        parentTaskId: { not: null },
+                    },
+                    include: jobInclude,
+                    orderBy: {
+                        createdAt: 'asc',
+                    },
+                });
+
+                logger.info(
+                    'Fetched child jobs by document ID (no parent jobs found)',
+                    {
+                        documentId,
+                        jobCount: childJobs.length,
+                    },
+                );
+
+                return childJobs;
+            }
+
+            logger.info('Fetched parent jobs by document ID', {
                 documentId,
-                jobCount: jobs.length,
+                jobCount: parentJobs.length,
             });
 
-            return jobs;
+            return parentJobs;
         }
         catch (error) {
             logger.error('Error fetching jobs by document ID', {
