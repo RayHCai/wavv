@@ -14,6 +14,7 @@ from openai import AsyncOpenAI
 
 from app.core.config import settings
 from app.services.core_api_client import CoreAPIClient
+from app.services.weaviate_client import create_weaviate_client
 
 logger = structlog.get_logger()
 
@@ -345,66 +346,6 @@ async def _get_query_embedding(query: str) -> list[float]:
     return embedding
 
 
-def _create_weaviate_client() -> weaviate.WeaviateClient:
-    """
-    Create and connect to Weaviate client.
-
-    Returns:
-        Connected Weaviate client
-
-    Raises:
-        ValueError: If Weaviate URL is not configured
-    """
-    if not settings.WEAVIATE_URL:
-        msg = 'WEAVIATE_URL not configured'
-        raise ValueError(msg)
-
-    # Check if this is a Weaviate Cloud URL
-    is_weaviate_cloud = 'weaviate.cloud' in settings.WEAVIATE_URL
-
-    # Connect to Weaviate
-    if settings.WEAVIATE_API_KEY and is_weaviate_cloud:
-        cloud_url = settings.WEAVIATE_URL.replace('http://', '').replace('https://', '')
-        cloud_host = cloud_url.split(':')[0]
-        return weaviate.connect_to_weaviate_cloud(
-            cluster_url=f'https://{cloud_host}',
-            auth_credentials=weaviate.auth.AuthApiKey(settings.WEAVIATE_API_KEY),
-            skip_init_checks=True,
-        )
-
-    # Parse URL to extract host and port
-    url = settings.WEAVIATE_URL.replace('http://', '').replace('https://', '')
-    host = url.split(':')[0]
-    port = int(url.split(':')[-1]) if ':' in url else 8080
-    grpc_port = 50051
-
-    if settings.WEAVIATE_API_KEY:
-        return weaviate.connect_to_custom(
-            http_host=host,
-            http_port=port,
-            http_secure='https://' in settings.WEAVIATE_URL,
-            grpc_host=host,
-            grpc_port=grpc_port,
-            grpc_secure='https://' in settings.WEAVIATE_URL,
-            auth_credentials=weaviate.auth.AuthApiKey(settings.WEAVIATE_API_KEY),
-            skip_init_checks=True,
-        )
-
-    try:
-        return weaviate.connect_to_local(
-            host=host,
-            port=port,
-            grpc_port=grpc_port,
-        )
-    except Exception:
-        return weaviate.connect_to_local(
-            host=host,
-            port=port,
-            grpc_port=grpc_port,
-            skip_init_checks=True,
-        )
-
-
 def _build_search_filters(search_params: SearchParameters):
     """
     Build Weaviate query filters from search parameters.
@@ -505,7 +446,7 @@ async def _hybrid_search(
     )
 
     # Connect to Weaviate
-    client = _create_weaviate_client()
+    client = create_weaviate_client()
     all_candidates: list[ChunkCandidate] = []
 
     try:
@@ -715,7 +656,7 @@ async def _expand_to_parent_context(
     logger.info('expanding_to_parent_context', num_candidates=len(candidates))
 
     # Connect to Weaviate
-    client = _create_weaviate_client()
+    client = create_weaviate_client()
     parent_contexts: dict[str, ParentContext] = {}
 
     try:
@@ -1118,7 +1059,7 @@ async def get_chunks_by_ids(
     chunks: list[dict[str, Any]] = []
     found_chunk_ids: set[str] = set()
 
-    client = _create_weaviate_client()
+    client = create_weaviate_client()
 
     try:
         collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)

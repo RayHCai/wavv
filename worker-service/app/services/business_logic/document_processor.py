@@ -5,10 +5,10 @@ from typing import Any
 
 import httpx
 import structlog
-from docling.document_converter import DocumentConverter
 
 from app.core.exceptions import CoreAPIError
 from app.services.business_logic.document_utils import (
+    _get_converter,
     cleanup_temp_file,
     convert_with_docling,
     download_document,
@@ -801,7 +801,7 @@ def _convert_document_with_docling(
     Returns:
         Sanitized Docling output dictionary
     """
-    converter = DocumentConverter()
+    converter = _get_converter()
     new_repaired_path = None
 
     try:

@@ -61,6 +61,20 @@ def sanitize_json_nulls(obj: Any) -> Any:
     return obj
 
 
+_converter_cache: dict[str, DocumentConverter] = {}
+
+
+def _get_converter() -> DocumentConverter:
+    """Return a cached DocumentConverter singleton.
+
+    Avoids re-initializing Docling/EasyOCR on every call,
+    which is expensive and causes race conditions under concurrency.
+    """
+    if 'instance' not in _converter_cache:
+        _converter_cache['instance'] = DocumentConverter()
+    return _converter_cache['instance']
+
+
 def convert_with_docling(file_path: str) -> dict[str, Any]:
     """Convert a document file using Docling and return sanitized output.
 
@@ -74,7 +88,7 @@ def convert_with_docling(file_path: str) -> dict[str, Any]:
     Returns:
         Sanitized Docling output dictionary
     """
-    converter = DocumentConverter()
+    converter = _get_converter()
     result = converter.convert(file_path)
     docling_output = result.document.export_to_dict()
     return sanitize_json_nulls(docling_output)

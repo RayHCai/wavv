@@ -6,6 +6,7 @@ import weaviate
 from fastapi import APIRouter, HTTPException, status
 
 from app.core.config import settings
+from app.services.weaviate_client import create_weaviate_client
 
 logger = structlog.get_logger()
 
@@ -96,66 +97,6 @@ def _process_all_tenants(collection, document_id: str) -> int:
     return total_deleted
 
 
-def _create_weaviate_client() -> weaviate.WeaviateClient:
-    """
-    Create a Weaviate client connection based on settings.
-
-    Returns:
-        Configured Weaviate client
-
-    Raises:
-        ValueError: If WEAVIATE_URL is not configured
-    """
-    if not settings.WEAVIATE_URL:
-        msg = 'WEAVIATE_URL not configured in settings.'
-        raise ValueError(msg)
-
-    is_weaviate_cloud = 'weaviate.cloud' in settings.WEAVIATE_URL
-
-    if settings.WEAVIATE_API_KEY and is_weaviate_cloud:
-        cloud_url = settings.WEAVIATE_URL.replace('http://', '').replace('https://', '')
-        cloud_host = cloud_url.split(':')[0]
-        return weaviate.connect_to_weaviate_cloud(
-            cluster_url=f'https://{cloud_host}',
-            auth_credentials=weaviate.auth.AuthApiKey(settings.WEAVIATE_API_KEY),
-            skip_init_checks=True,
-        )
-
-    if settings.WEAVIATE_API_KEY:
-        url = settings.WEAVIATE_URL.replace('http://', '').replace('https://', '')
-        host = url.split(':')[0]
-        port = int(url.split(':')[-1]) if ':' in url else 8080
-        grpc_port = 50051
-        return weaviate.connect_to_custom(
-            http_host=host,
-            http_port=port,
-            http_secure='https://' in settings.WEAVIATE_URL,
-            grpc_host=host,
-            grpc_port=grpc_port,
-            grpc_secure='https://' in settings.WEAVIATE_URL,
-            auth_credentials=weaviate.auth.AuthApiKey(settings.WEAVIATE_API_KEY),
-            skip_init_checks=True,
-        )
-
-    url = settings.WEAVIATE_URL.replace('http://', '').replace('https://', '')
-    host = url.split(':')[0]
-    port = int(url.split(':')[-1]) if ':' in url else 8080
-    grpc_port = 50051
-    try:
-        return weaviate.connect_to_local(
-            host=host,
-            port=port,
-            grpc_port=grpc_port,
-        )
-    except Exception:
-        return weaviate.connect_to_local(
-            host=host,
-            port=port,
-            grpc_port=grpc_port,
-            skip_init_checks=True,
-        )
-
-
 @router.delete(
     '/{document_id}/vectors',
     status_code=status.HTTP_200_OK,
@@ -181,7 +122,7 @@ async def delete_document_vectors(document_id: str):
 
     try:
         # Create Weaviate client
-        client = _create_weaviate_client()
+        client = create_weaviate_client()
 
         try:
             # Get collection

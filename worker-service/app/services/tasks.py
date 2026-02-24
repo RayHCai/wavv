@@ -5,6 +5,7 @@ from typing import Any
 from urllib.parse import quote
 
 import httpx
+import redis
 import structlog
 from celery import chord, group
 
@@ -247,6 +248,81 @@ async def _store_idempotency_token(
     except Exception as e:
         logger.exception('idempotency_token_store_failed', token=token, error=str(e))
         # Don't fail the task if token storage fails
+
+
+def _acquire_processing_lock(
+    child_job_id: str | None,
+    task_id: str,
+    lock_ttl: int = 7200,
+) -> bool:
+    """Acquire a distributed lock to prevent duplicate processing of the same job.
+
+    Uses Redis SETNX to ensure only one Celery task processes a given child job.
+    Handles Celery retries (same task_id) by checking if we already hold the lock.
+
+    Args:
+        child_job_id: Child job ID to lock on. If None, lock is skipped.
+        task_id: Celery task ID (used as lock value for ownership checks).
+        lock_ttl: Lock expiry in seconds (safety net for crashes). Default 2 hours.
+
+    Returns:
+        True if the lock was acquired (or already held by this task), False if
+        another task holds it (duplicate).
+    """
+    if not child_job_id:
+        return True
+
+    lock_key = f'processing_lock:{child_job_id}'
+    try:
+        r = redis.from_url(settings.CELERY_BROKER_URL)
+        acquired = r.set(lock_key, task_id, nx=True, ex=lock_ttl)
+        if acquired:
+            return True
+
+        # Check if we already hold the lock (Celery retry reuses the same task_id)
+        existing = r.get(lock_key)
+        if existing and existing.decode() == task_id:
+            r.expire(lock_key, lock_ttl)
+            return True
+
+        logger.info(
+            'duplicate_task_skipped',
+            child_job_id=child_job_id,
+            task_id=task_id,
+            held_by_task_id=existing.decode() if existing else 'unknown',
+            lock_key=lock_key,
+        )
+
+    except Exception as e:
+        logger.warning('processing_lock_error', child_job_id=child_job_id, error=str(e))
+        return True  # Don't block processing on lock failures
+    else:
+        return False
+
+
+def _release_processing_lock(child_job_id: str | None, task_id: str) -> None:
+    """Release a processing lock so that Celery retries can re-acquire it.
+
+    Only releases the lock if the current task holds it (prevents releasing
+    another task's lock).
+
+    Args:
+        child_job_id: Child job ID to release lock for.
+        task_id: Celery task ID (only releases if this matches the lock value).
+    """
+    if not child_job_id:
+        return
+
+    lock_key = f'processing_lock:{child_job_id}'
+    try:
+        r = redis.from_url(settings.CELERY_BROKER_URL)
+        existing = r.get(lock_key)
+        if existing and existing.decode() == task_id:
+            r.delete(lock_key)
+    except Exception as e:
+        logger.warning(
+            'processing_lock_release_error', child_job_id=child_job_id, error=str(e)
+        )
 
 
 def _update_child_job_status_sync(child_job_id: str | None, status: str) -> None:
@@ -956,7 +1032,7 @@ def _process_document_inline(
     max_retries=3,
     default_retry_delay=60,
 )
-def process_document_task(  # noqa: PLR0912
+def process_document_task(  # noqa: PLR0911, PLR0912
     self,
     document_key: str,
     document_url: str,
@@ -996,9 +1072,12 @@ def process_document_task(  # noqa: PLR0912
     """
     processing_options = processing_options or {}
 
-    # Generate idempotency token if not provided
+    # Generate idempotency token using child_job_id (stable across SQS redeliveries)
+    # instead of Celery task ID (unique per task, useless for dedup)
     if not idempotency_token:
-        idempotency_token = f'process_doc:{document_key}:{self.request.id}'
+        idempotency_token = (
+            f'process_doc:{document_key}:{child_job_id or self.request.id}'
+        )
 
     logger.info(
         'processing_document',
@@ -1009,6 +1088,17 @@ def process_document_task(  # noqa: PLR0912
         parent_job_id=parent_job_id,
         idempotency_token=idempotency_token,
     )
+
+    # Distributed lock: prevent duplicate processing from SQS redelivery.
+    # SQS standard queues guarantee at-least-once delivery, so the same message
+    # can arrive multiple times. Only the first task to acquire the lock proceeds.
+    if not _acquire_processing_lock(child_job_id, self.request.id):
+        return {
+            'success': True,
+            'document_key': document_key,
+            'message': 'Duplicate task skipped - already being processed by another worker',
+            'deduplicated': True,
+        }
 
     # Check if this operation was already completed
     existing_result = asyncio.run(_check_idempotency_token(idempotency_token))
@@ -1079,6 +1169,7 @@ def process_document_task(  # noqa: PLR0912
         )
         if error_response:
             return error_response
+        _release_processing_lock(child_job_id, self.request.id)
         raise self.retry(exc=e) from e
 
     except RuntimeError as e:
@@ -1087,6 +1178,7 @@ def process_document_task(  # noqa: PLR0912
         )
         if error_response:
             return error_response
+        _release_processing_lock(child_job_id, self.request.id)
         raise self.retry(exc=e) from e
 
     except CoreAPIError as e:
@@ -1095,6 +1187,7 @@ def process_document_task(  # noqa: PLR0912
         )
         if error_response:
             return error_response
+        _release_processing_lock(child_job_id, self.request.id)
         raise self.retry(exc=e) from e
 
     except Exception as e:
@@ -1270,6 +1363,15 @@ def embed_document_task(
         filename=filename,
         resume=resume,
     )
+
+    # Distributed lock: prevent duplicate processing from SQS redelivery
+    if not _acquire_processing_lock(child_job_id, self.request.id):
+        return {
+            'success': True,
+            'document_key': document_key,
+            'message': 'Duplicate task skipped - already being processed by another worker',
+            'deduplicated': True,
+        }
 
     # Update child job to IN_PROGRESS (non-critical, continue on failure)
     _safe_update_job_status(

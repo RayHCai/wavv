@@ -45,6 +45,10 @@ RUN useradd -m -u 1000 worker && \
 # Switch to non-root user
 USER worker
 
+# Pre-download EasyOCR models (used by Docling for OCR)
+# This avoids runtime downloads and race conditions in concurrent workers
+RUN python -c "import easyocr; easyocr.Reader(['en'], gpu=False)"
+
 # Expose port for FastAPI
 EXPOSE 7000
 

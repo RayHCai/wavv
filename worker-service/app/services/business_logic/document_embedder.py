@@ -10,11 +10,7 @@ import voyageai
 import weaviate
 
 from app.core.config import settings
-from app.services.business_logic.document_utils import (
-    cleanup_temp_file,
-    download_document,
-    load_docling_json,
-)
+from app.services.weaviate_client import create_weaviate_client
 
 logger = structlog.get_logger()
 
@@ -681,135 +677,6 @@ async def embed_chunks_batch(
     }
 
 
-def _connect_to_weaviate() -> weaviate.WeaviateClient:
-    """Connect to Weaviate based on configuration settings.
-
-    Returns:
-        Connected Weaviate client
-
-    Raises:
-        ValueError: If WEAVIATE_URL is not configured
-    """
-    if not settings.WEAVIATE_URL:
-        msg = 'WEAVIATE_URL not configured in settings.'
-        raise ValueError(msg)
-
-    is_weaviate_cloud = 'weaviate.cloud' in settings.WEAVIATE_URL
-
-    if settings.WEAVIATE_API_KEY and is_weaviate_cloud:
-        cloud_url = settings.WEAVIATE_URL.replace('http://', '').replace('https://', '')
-        cloud_host = cloud_url.split(':')[0]
-        return weaviate.connect_to_weaviate_cloud(
-            cluster_url=f'https://{cloud_host}',
-            auth_credentials=weaviate.auth.AuthApiKey(settings.WEAVIATE_API_KEY),
-            skip_init_checks=True,
-        )
-
-    if settings.WEAVIATE_API_KEY:
-        url = settings.WEAVIATE_URL.replace('http://', '').replace('https://', '')
-        host = url.split(':')[0]
-        port = int(url.split(':')[-1]) if ':' in url else 8080
-        grpc_port = 50051
-        return weaviate.connect_to_custom(
-            http_host=host,
-            http_port=port,
-            http_secure='https://' in settings.WEAVIATE_URL,
-            grpc_host=host,
-            grpc_port=grpc_port,
-            grpc_secure='https://' in settings.WEAVIATE_URL,
-            auth_credentials=weaviate.auth.AuthApiKey(settings.WEAVIATE_API_KEY),
-            skip_init_checks=True,
-        )
-
-    url = settings.WEAVIATE_URL.replace('http://', '').replace('https://', '')
-    host = url.split(':')[0]
-    port = int(url.split(':')[-1]) if ':' in url else 8080
-    grpc_port = 50051
-    try:
-        return weaviate.connect_to_local(
-            host=host,
-            port=port,
-            grpc_port=grpc_port,
-        )
-    except Exception:
-        return weaviate.connect_to_local(
-            host=host,
-            port=port,
-            grpc_port=grpc_port,
-            skip_init_checks=True,
-        )
-
-
-async def check_document_exists_in_weaviate(
-    document_id: str,
-    organization_id: str,
-) -> dict[str, Any]:
-    """Check if a document already exists in Weaviate.
-
-    Args:
-        document_id: Document identifier to check
-        organization_id: Organization ID (used as tenant)
-
-    Returns:
-        Dictionary with:
-        - exists: Boolean indicating if document exists
-        - chunk_count: Number of chunks found for this document
-    """
-    client = _connect_to_weaviate()
-
-    try:
-        collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
-
-        # Check if tenant exists
-        existing_tenants = collection.tenants.get()
-        tenant_names = list(existing_tenants) if existing_tenants else []
-
-        if organization_id not in tenant_names:
-            logger.info(
-                'tenant_does_not_exist_document_not_in_weaviate',
-                tenant_id=organization_id,
-                document_id=document_id,
-            )
-            return {'exists': False, 'chunk_count': 0}
-
-        # Get tenant-specific collection
-        tenant_collection = collection.with_tenant(organization_id)
-
-        # Query for chunks with this document_id
-        response = tenant_collection.aggregate.over_all(
-            filters=weaviate.classes.query.Filter.by_property('document_id').equal(
-                document_id
-            )
-        )
-
-        chunk_count = response.total_count if response.total_count else 0
-
-    except Exception as e:
-        logger.exception(
-            'document_existence_check_failed',
-            document_id=document_id,
-            organization_id=organization_id,
-            error=str(e),
-        )
-        # If check fails, assume document doesn't exist to allow retry
-        return {'exists': False, 'chunk_count': 0}
-    else:
-        logger.info(
-            'document_existence_check',
-            document_id=document_id,
-            organization_id=organization_id,
-            exists=chunk_count > 0,
-            chunk_count=chunk_count,
-        )
-
-        return {
-            'exists': chunk_count > 0,
-            'chunk_count': chunk_count,
-        }
-    finally:
-        client.close()
-
-
 async def get_existing_chunk_ids_from_weaviate(
     document_id: str,
     organization_id: str,
@@ -826,7 +693,7 @@ async def get_existing_chunk_ids_from_weaviate(
     Returns:
         Set of chunk_id strings already stored in Weaviate
     """
-    client = _connect_to_weaviate()
+    client = create_weaviate_client()
 
     try:
         collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
@@ -911,7 +778,7 @@ async def delete_document_from_weaviate(
         organization_id=organization_id,
     )
 
-    client = _connect_to_weaviate()
+    client = create_weaviate_client()
 
     try:
         collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
@@ -999,7 +866,7 @@ async def insert_chunks_to_vector_db(
         organization_id=organization_id,
     )
 
-    client = _connect_to_weaviate()
+    client = create_weaviate_client()
 
     try:
         # Get the collection
@@ -1084,150 +951,3 @@ async def insert_chunks_to_vector_db(
         raise
     finally:
         client.close()
-
-
-async def embed_document(
-    document_id: str,
-    document_key: str,
-    document_url: str,
-    organization_id: str,
-    embedding_options: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """Embed a document asynchronously with idempotency support.
-
-    Checks if document already exists in Weaviate before embedding.
-    If found, deletes existing chunks before re-embedding to ensure consistency.
-
-    Args:
-        document_id: Unique document identifier
-        document_key: Unique document identifier (S3 key)
-        document_url: URL to the document
-        organization_id: Organization ID (used as tenant)
-        embedding_options: Optional embedding configuration
-
-    Returns:
-        Embedding result dictionary
-    """
-    embedding_options = embedding_options or {}
-
-    logger.info(
-        'embedding_document',
-        document_id=document_id,
-        document_key=document_key,
-        document_url=document_url,
-        organization_id=organization_id,
-    )
-
-    # Check if document already exists in Weaviate (idempotency check)
-    existing_doc = await check_document_exists_in_weaviate(document_id, organization_id)
-
-    if existing_doc['exists']:
-        logger.warning(
-            'document_already_exists_in_weaviate_deleting',
-            document_id=document_id,
-            organization_id=organization_id,
-            existing_chunk_count=existing_doc['chunk_count'],
-        )
-
-        # Delete existing chunks to ensure clean re-embedding
-        try:
-            deletion_result = await delete_document_from_weaviate(
-                document_id, organization_id
-            )
-            logger.info(
-                'existing_chunks_deleted_before_reembedding',
-                document_id=document_id,
-                deleted_count=deletion_result['deleted_count'],
-            )
-        except Exception as e:
-            logger.exception(
-                'failed_to_delete_existing_chunks_continuing_anyway',
-                document_id=document_id,
-                error=str(e),
-            )
-            # Continue with embedding even if deletion fails
-
-    # Download the document from the URL
-    file_path = await download_document(document_url, document_key)
-
-    try:
-        # Load Docling JSON from downloaded file
-        logger.info('loading_docling_json', file_path=file_path)
-
-        docling_json = load_docling_json(file_path)
-
-        logger.info(
-            'docling_json_loaded',
-            document_key=document_key,
-            has_main_text=bool(docling_json.get('main_text')),
-            num_texts=len(docling_json.get('texts', [])),
-            num_tables=len(docling_json.get('tables', [])),
-        )
-
-        # Chunk the document
-        chunks = chunk_docling_document(
-            docling_json=docling_json,
-            document_id=document_id,
-            target_tokens=embedding_options.get('target_tokens', 512),
-            overlap_tokens=embedding_options.get('overlap_tokens', 50),
-        )
-
-        logger.info(
-            'document_chunked_for_embedding',
-            document_id=document_id,
-            total_chunks=len(chunks),
-            level_0_chunks=len(
-                [c for c in chunks if c.chunk_level == CHUNK_LEVEL_DOCUMENT]
-            ),
-            level_1_chunks=len(
-                [c for c in chunks if c.chunk_level == CHUNK_LEVEL_SECTION]
-            ),
-            level_2_chunks=len(
-                [c for c in chunks if c.chunk_level == CHUNK_LEVEL_TEXT]
-            ),
-            table_chunks=len([c for c in chunks if c.is_table]),
-        )
-
-        # Embed level 2 chunks only
-        for chunk in chunks:
-            if chunk.chunk_level == CHUNK_LEVEL_TEXT:
-                embedding = await embed_chunk(chunk)
-                chunk.embedding = embedding
-
-        # Insert chunks into vector database
-        insertion_result = await insert_chunks_to_vector_db(
-            chunks=chunks,
-            organization_id=organization_id,
-        )
-
-        result = {
-            'success': True,
-            'document_id': document_id,
-            'document_key': document_key,
-            'document_url': document_url,
-            'total_chunks': len(chunks),
-            'level_0_chunks': len(
-                [c for c in chunks if c.chunk_level == CHUNK_LEVEL_DOCUMENT]
-            ),
-            'level_1_chunks': len(
-                [c for c in chunks if c.chunk_level == CHUNK_LEVEL_SECTION]
-            ),
-            'level_2_chunks': len(
-                [c for c in chunks if c.chunk_level == CHUNK_LEVEL_TEXT]
-            ),
-            'table_chunks': len([c for c in chunks if c.is_table]),
-            'inserted_to_vector_db': insertion_result['inserted_count'],
-            'chunks_without_embedding': insertion_result['chunks_without_embedding'],
-            'message': 'Document embedded and stored successfully',
-        }
-
-        logger.info(
-            'document_chunked_successfully',
-            document_key=document_key,
-            total_chunks=len(chunks),
-        )
-
-        return result
-    finally:
-        # Clean up the temporary file
-        cleanup_temp_file(file_path, 'docling_json')
