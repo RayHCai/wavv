@@ -545,6 +545,40 @@ export class ServiceJobController {
     }
 
     /**
+     * Heartbeat: touch a job's updatedAt to signal progress
+     * PATCH /api/v1/jobs/:id/heartbeat
+     * Requires: Service authentication
+     */
+    static async heartbeatJob(req: ServiceAuthRequest, res: Response) {
+        try {
+            const { id } = req.params;
+
+            if (!id) {
+                return ResponseUtil.error(
+                    res,
+                    'Job ID is required',
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
+
+            await ServiceJobService.touchJobUpdatedAt(id);
+
+            return ResponseUtil.success(res, { acknowledged: true });
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            return ResponseUtil.error(
+                res,
+                `Failed to heartbeat job: ${errorMessage}`,
+                500,
+                'INTERNAL_ERROR',
+            );
+        }
+    }
+
+    /**
      * Get active parent jobs for an organization
      * GET /api/v1/organizations/:organizationId/jobs/active
      * Requires: Service authentication or ORG_VIEW permission

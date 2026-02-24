@@ -72,6 +72,14 @@ router.get(
     asyncHandler(ServiceJobController.getActiveJobs),
 );
 
+// Heartbeat: touch a job's updatedAt to signal progress
+// Requires service authentication
+router.patch(
+    '/:id/heartbeat',
+    requireServiceAuth,
+    asyncHandler(ServiceJobController.heartbeatJob),
+);
+
 // Update job status
 // Requires service authentication
 router.patch(
