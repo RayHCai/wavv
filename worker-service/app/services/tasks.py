@@ -1046,6 +1046,20 @@ def process_document_task(  # noqa: PLR0912
             )
             # Only skip cleanup after chord is actually dispatched
             chord_dispatched = True
+
+            # Store idempotency token immediately after chord dispatch
+            # to prevent duplicate chords if the parent task is re-queued
+            # (task_acks_late + task_reject_on_worker_lost can redeliver
+            # the task after the chord is already in the broker)
+            asyncio.run(
+                _store_idempotency_token(
+                    idempotency_token,
+                    chord_result,
+                    operation_type='process_document',
+                    resource_id=document_id or document_key,
+                )
+            )
+
             return chord_result
 
         # Step 3: Small document → process inline
