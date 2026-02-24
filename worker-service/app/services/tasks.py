@@ -29,6 +29,7 @@ from app.services.business_logic.document_processor import (
     merge_docling_outputs,
     process_single_pdf_batch,
     process_with_docling,
+    split_pdf_all_batches,
     validate_and_repair_pdf,
     validate_result,
 )
@@ -1731,6 +1732,7 @@ def _dispatch_large_pdf_chord(
     processing_path = validate_and_repair_pdf(temp_file_path)
     repaired_pdf_path = processing_path if processing_path != temp_file_path else None
 
+    batch_paths: list[str] = []
     try:
         # Calculate batch ranges
         batch_ranges = calculate_batch_ranges(page_count, settings.PDF_BATCH_SIZE)
@@ -1738,13 +1740,19 @@ def _dispatch_large_pdf_chord(
         # Serialize batch_ranges as list of lists for JSON transport
         batch_ranges_serialized = [[s, e] for s, e in batch_ranges]
 
-        # Create batch sub-tasks
+        # Pre-split the PDF into all batch files upfront.
+        # This avoids N concurrent qpdf processes all reading the same
+        # large source PDF in parallel (which causes I/O contention,
+        # memory pressure, and timeouts on very large documents).
+        batch_paths = split_pdf_all_batches(processing_path, batch_ranges)
+
+        # Create batch sub-tasks with pre-split file paths
         batch_tasks = group(
             process_document_batch_task.s(
-                source_pdf_path=processing_path,
+                batch_pdf_path=batch_paths[idx],
+                batch_index=idx,
                 start_page=start_page,
                 end_page=end_page,
-                batch_index=idx,
                 child_job_id=child_job_id,
             )
             for idx, (start_page, end_page) in enumerate(batch_ranges)
@@ -1799,10 +1807,13 @@ def _dispatch_large_pdf_chord(
             'total_pages': page_count,
         }
     except Exception:
-        # Clean up repaired PDF if chord dispatch fails — the callback/error
-        # handler won't run, so we must handle it here.
+        # Clean up repaired PDF and pre-split batch files if chord dispatch
+        # fails — the callback/error handler won't run, so we must handle
+        # it here.
         if repaired_pdf_path:
             cleanup_temp_file(repaired_pdf_path, 'repaired_pdf_chord_dispatch_failed')
+        for path in batch_paths:
+            cleanup_temp_file(path, 'batch_file_chord_dispatch_failed')
         raise
 
 
@@ -1816,26 +1827,26 @@ def _dispatch_large_pdf_chord(
 )
 def process_document_batch_task(
     self,
-    source_pdf_path: str,
+    batch_pdf_path: str,
+    batch_index: int,
     start_page: int,
     end_page: int,
-    batch_index: int,
     child_job_id: str | None = None,
 ) -> dict[str, Any]:
     """
-    Process a single PDF page range with Docling.
+    Process a pre-split PDF batch file with Docling.
 
-    Splits the specified pages from the source PDF, converts with Docling,
-    and returns the sanitized output. On success, sends a heartbeat to the
-    parent job. On permanent failure after retries, returns a failure dict
-    to avoid unreliable chord error propagation.
+    Takes a batch file that was already split upfront by the chord
+    dispatcher and processes it with Docling.  On success, sends a
+    heartbeat to the parent job.  On permanent failure after retries,
+    returns a failure dict to avoid unreliable chord error propagation.
 
     Args:
         self: Task instance (auto-injected when bind=True)
-        source_pdf_path: Path to the full source PDF
-        start_page: First page to process (1-indexed)
-        end_page: Last page to process (inclusive)
+        batch_pdf_path: Path to the pre-split batch PDF file
         batch_index: Batch index for naming and logging
+        start_page: First page in the original PDF (for logging)
+        end_page: Last page in the original PDF (for logging)
         child_job_id: Optional parent job ID for heartbeat
 
     Returns:
@@ -1843,7 +1854,7 @@ def process_document_batch_task(
     """
     logger.info(
         'process_document_batch_starting',
-        source_pdf_path=source_pdf_path,
+        batch_pdf_path=batch_pdf_path,
         start_page=start_page,
         end_page=end_page,
         batch_index=batch_index,
@@ -1852,10 +1863,10 @@ def process_document_batch_task(
 
     try:
         batch_output = process_single_pdf_batch(
-            source_pdf_path=source_pdf_path,
+            batch_pdf_path=batch_pdf_path,
+            batch_index=batch_index,
             start_page=start_page,
             end_page=end_page,
-            batch_index=batch_index,
         )
 
         logger.info(
@@ -1877,11 +1888,12 @@ def process_document_batch_task(
             retry_count=self.request.retries,
         )
 
-        # Retry on transient failures
+        # Retry on transient failures — keep the batch file for the retry
         if self.request.retries < self.max_retries:
             raise self.retry(exc=e) from e
 
-        # After max retries, return failure dict instead of raising
+        # After max retries, clean up and return failure dict
+        cleanup_temp_file(batch_pdf_path, 'batch_file_after_max_retries')
         return {
             'success': False,
             'batch_index': batch_index,
@@ -1889,6 +1901,9 @@ def process_document_batch_task(
             'error_type': type(e).__name__,
         }
     else:
+        # Clean up batch file after successful processing
+        cleanup_temp_file(batch_pdf_path, 'batch_file_after_success')
+
         # Heartbeat the parent job to signal progress
         _heartbeat_job(child_job_id)
 

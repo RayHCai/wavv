@@ -186,6 +186,55 @@ def split_pdf_batch(
         return output_path
 
 
+def split_pdf_all_batches(
+    file_path: str,
+    batch_ranges: list[tuple[int, int]],
+) -> list[str]:
+    """Split a PDF into all batch files in a single sequential pass.
+
+    Splits the entire PDF upfront so that batch workers don't need to
+    each open and parse the (potentially very large) source PDF
+    concurrently.  Each batch is split with its own qpdf call, but
+    sequentially — avoiding the I/O and memory contention that occurs
+    when many workers split from the same file in parallel.
+
+    Args:
+        file_path: Path to the source PDF
+        batch_ranges: List of (start_page, end_page) tuples (1-indexed,
+            inclusive) as returned by ``calculate_batch_ranges``
+
+    Returns:
+        List of output file paths, one per batch (same order as
+        ``batch_ranges``)
+
+    Raises:
+        RuntimeError: If any split operation fails
+    """
+    source = Path(file_path)
+    output_paths: list[str] = []
+
+    for idx, (start_page, end_page) in enumerate(batch_ranges):
+        output_path = str(source.with_stem(f'{source.stem}_chord_batch_{idx}'))
+
+        try:
+            split_pdf_batch(file_path, start_page, end_page, output_path)
+        except RuntimeError:
+            # Clean up any batch files already created before this one failed
+            for path in output_paths:
+                cleanup_temp_file(path, 'batch_split_cleanup_after_error')
+            raise
+
+        output_paths.append(output_path)
+
+    logger.info(
+        'all_pdf_batches_split',
+        file_path=file_path,
+        num_batches=len(output_paths),
+    )
+
+    return output_paths
+
+
 def calculate_batch_ranges(
     total_pages: int,
     batch_size: int,
@@ -429,62 +478,52 @@ def process_pdf_in_batches(
 
 
 def process_single_pdf_batch(
-    source_pdf_path: str,
+    batch_pdf_path: str,
+    batch_index: int,
     start_page: int,
     end_page: int,
-    batch_index: int,
 ) -> dict[str, Any]:
-    """Process a single page range from a PDF with Docling.
+    """Process a pre-split PDF batch file with Docling.
 
-    Splits the specified pages from the source PDF, processes the split
-    with Docling, and returns the sanitized output. Cleans up the
-    temporary split file automatically.
+    Takes a batch file that was already split from the source PDF by
+    ``split_pdf_all_batches`` and processes it with Docling.  The batch
+    file is cleaned up automatically after processing.
 
     Used by the chord-based batch processing tasks for large PDFs.
 
     Args:
-        source_pdf_path: Path to the full source PDF file
-        start_page: First page to process (1-indexed)
-        end_page: Last page to process (inclusive)
-        batch_index: Batch index for naming and logging
+        batch_pdf_path: Path to the pre-split batch PDF file
+        batch_index: Batch index for logging
+        start_page: First page of this batch in the original PDF (for logging)
+        end_page: Last page of this batch in the original PDF (for logging)
 
     Returns:
         Sanitized Docling output dictionary
 
     Raises:
-        RuntimeError: If splitting or Docling processing fails
+        RuntimeError: If Docling processing fails
     """
     logger.info(
         'processing_single_pdf_batch',
-        source_pdf_path=source_pdf_path,
+        batch_pdf_path=batch_pdf_path,
+        batch_index=batch_index,
         start_page=start_page,
         end_page=end_page,
+    )
+
+    batch_output = convert_with_docling(batch_pdf_path)
+
+    logger.info(
+        'single_pdf_batch_processed',
         batch_index=batch_index,
+        start_page=start_page,
+        end_page=end_page,
+        pages_processed=end_page - start_page + 1,
+        texts_extracted=len(batch_output.get('texts', [])),
+        tables_extracted=len(batch_output.get('tables', [])),
     )
 
-    file_path_obj = Path(source_pdf_path)
-    batch_path = str(
-        file_path_obj.with_stem(f'{file_path_obj.stem}_chord_batch_{batch_index}')
-    )
-
-    try:
-        split_pdf_batch(source_pdf_path, start_page, end_page, batch_path)
-
-        batch_output = convert_with_docling(batch_path)
-
-        logger.info(
-            'single_pdf_batch_processed',
-            batch_index=batch_index,
-            start_page=start_page,
-            end_page=end_page,
-            pages_processed=end_page - start_page + 1,
-            texts_extracted=len(batch_output.get('texts', [])),
-            tables_extracted=len(batch_output.get('tables', [])),
-        )
-
-        return batch_output
-    finally:
-        cleanup_temp_file(batch_path, 'chord_batch_split_file')
+    return batch_output
 
 
 def repair_pdf(file_path: str) -> str:
