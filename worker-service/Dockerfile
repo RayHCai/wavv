@@ -45,10 +45,19 @@ RUN useradd -m -u 1000 worker && \
 # Switch to non-root user
 USER worker
 
-# Pre-download all models used by Docling (EasyOCR, layout, table structure, etc.)
-# Initializing DocumentConverter triggers the exact model downloads needed at runtime,
-# avoiding race conditions when concurrent workers all try to download simultaneously.
-RUN python -c "from docling.document_converter import DocumentConverter; DocumentConverter()"
+# Pre-download ALL models at build time to prevent race conditions.
+# DocumentConverter() alone is a no-op (pipelines are lazy-initialized).
+# We must instantiate StandardPdfPipeline directly to trigger:
+#   1. HuggingFace ds4sd/docling-models download (layout + tableformer)
+#   2. EasyOCR CRAFT detection model (craft_mlt_25k.pth)
+#   3. EasyOCR recognition model — Docling defaults to ['fr','de','es','en']
+#      which needs latin_g2.pth (NOT english_g2.pth from ['en'] alone)
+# Without this, 21+ concurrent workers all race to download simultaneously,
+# causing MD5 hash mismatch / file corruption.
+RUN python -c "\
+from docling.datamodel.pipeline_options import PdfPipelineOptions; \
+from docling.pipeline.standard_pdf_pipeline import StandardPdfPipeline; \
+StandardPdfPipeline(pipeline_options=PdfPipelineOptions())"
 
 # Expose port for FastAPI
 EXPOSE 7000
