@@ -526,7 +526,7 @@ def process_single_pdf_batch(
     return batch_output
 
 
-def repair_pdf(file_path: str) -> str:
+def repair_pdf(file_path: str, timeout: int = 120) -> str:
     """Repair PDF to fix null metadata and structure issues using qpdf.
 
     Uses qpdf to normalize the PDF structure, which fixes issues like:
@@ -539,6 +539,7 @@ def repair_pdf(file_path: str) -> str:
 
     Args:
         file_path: Path to the PDF file to repair
+        timeout: Timeout in seconds for the qpdf process (default 120)
 
     Returns:
         Path to the repaired PDF file
@@ -546,7 +547,7 @@ def repair_pdf(file_path: str) -> str:
     Raises:
         RuntimeError: If PDF repair fails
     """
-    logger.info('repairing_pdf_with_qpdf', file_path=file_path)
+    logger.info('repairing_pdf_with_qpdf', file_path=file_path, timeout=timeout)
 
     file_path_obj = Path(file_path)
     repaired_path = str(file_path_obj.with_stem(f'{file_path_obj.stem}_repaired'))
@@ -564,7 +565,7 @@ def repair_pdf(file_path: str) -> str:
             ],
             capture_output=True,
             text=True,
-            timeout=120,  # 2 minute timeout
+            timeout=timeout,
             check=True,
         )
 
@@ -575,8 +576,8 @@ def repair_pdf(file_path: str) -> str:
         )
 
     except subprocess.TimeoutExpired as e:
-        logger.exception('qpdf_repair_timeout', file_path=file_path, timeout=120)
-        msg = f'qpdf repair timed out after 120 seconds for {file_path}'
+        logger.exception('qpdf_repair_timeout', file_path=file_path, timeout=timeout)
+        msg = f'qpdf repair timed out after {timeout} seconds for {file_path}'
         raise RuntimeError(msg) from e
 
     except subprocess.CalledProcessError as e:

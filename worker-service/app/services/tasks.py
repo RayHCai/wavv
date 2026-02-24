@@ -30,8 +30,8 @@ from app.services.business_logic.document_processor import (
     merge_docling_outputs,
     process_single_pdf_batch,
     process_with_docling,
+    repair_pdf,
     split_pdf_all_batches,
-    validate_and_repair_pdf,
     validate_result,
 )
 from app.services.business_logic.document_utils import (
@@ -1817,9 +1817,11 @@ def _dispatch_large_pdf_chord(
         batch_size=settings.PDF_BATCH_SIZE,
     )
 
-    # Validate and repair PDF if needed
-    processing_path = validate_and_repair_pdf(temp_file_path)
-    repaired_pdf_path = processing_path if processing_path != temp_file_path else None
+    # Repair PDF upfront (skip validation — repair implicitly validates,
+    # and qpdf --check times out on very large PDFs).
+    repair_timeout = max(120, int(page_count * 0.15))
+    repaired_pdf_path = repair_pdf(temp_file_path, timeout=repair_timeout)
+    processing_path = repaired_pdf_path
 
     batch_paths: list[str] = []
     try:
