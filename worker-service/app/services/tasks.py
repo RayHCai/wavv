@@ -1,5 +1,4 @@
 import asyncio
-import json
 from http import HTTPStatus
 from pathlib import Path
 from typing import Any
@@ -24,10 +23,20 @@ from app.services.business_logic.document_embedder import (
     serialize_chunk,
 )
 from app.services.business_logic.document_processor import (
-    process_document,
+    calculate_batch_ranges,
+    complete_and_upload_document,
+    get_pdf_page_count,
+    merge_docling_outputs,
+    process_single_pdf_batch,
+    process_with_docling,
+    validate_and_repair_pdf,
     validate_result,
 )
-from app.services.business_logic.document_utils import download_document
+from app.services.business_logic.document_utils import (
+    cleanup_temp_file,
+    download_document,
+    load_docling_json,
+)
 from app.services.celery_app import celery_app
 from app.services.core_api_client import CoreAPIClient
 
@@ -877,13 +886,76 @@ def _handle_embedding_generic_error(
     return None  # Signal to retry
 
 
+def _check_large_pdf_for_chord(
+    temp_file_path: str,
+) -> int:
+    """Check if a downloaded file is a large PDF that needs chord-based processing.
+
+    Args:
+        temp_file_path: Path to the downloaded file
+
+    Returns:
+        Page count if large PDF (> threshold), 0 otherwise
+    """
+    file_ext = Path(temp_file_path).suffix.lower()
+    if file_ext != '.pdf':
+        return 0
+
+    try:
+        page_count = get_pdf_page_count(temp_file_path)
+    except Exception:
+        return 0
+
+    if page_count > settings.PDF_LARGE_THRESHOLD:
+        return page_count
+    return 0
+
+
+def _process_document_inline(
+    temp_file_path: str,
+    document_key: str,
+    parent_job_id: str | None,
+    document_id: str | None,
+    organization_id: str | None,
+    filename: str | None,
+) -> dict[str, Any]:
+    """Process a small document inline: Docling conversion + upload.
+
+    Args:
+        temp_file_path: Path to the downloaded file
+        document_key: Document S3 key
+        parent_job_id: Optional parent ServiceJob ID
+        document_id: Optional document ID
+        organization_id: Optional organization ID
+        filename: Optional filename
+
+    Returns:
+        Core API response dictionary
+    """
+    docling_result = process_with_docling(temp_file_path)
+
+    result = asyncio.run(
+        complete_and_upload_document(
+            document_key=document_key,
+            docling_result=docling_result,
+            parent_job_id=parent_job_id,
+            document_id=document_id,
+            organization_id=organization_id,
+            filename=filename,
+        )
+    )
+
+    validate_result(result)
+    return result
+
+
 @celery_app.task(
     bind=True,
     name='tasks.process_document',
     max_retries=3,
     default_retry_delay=60,
 )
-def process_document_task(
+def process_document_task(  # noqa: PLR0912
     self,
     document_key: str,
     document_url: str,
@@ -897,6 +969,13 @@ def process_document_task(
 ) -> dict[str, Any]:
     """
     Process a document asynchronously with Docling.
+
+    For large PDFs (exceeding PDF_LARGE_THRESHOLD pages), dispatches a Celery
+    chord for parallel batch processing - each batch runs in its own task with
+    tight time limits, and a callback merges results and uploads to S3.
+
+    For small documents, processes inline (download -> Docling -> upload).
+
     Uses idempotency token to prevent duplicate processing on retry.
 
     Args:
@@ -943,21 +1022,41 @@ def process_document_task(
     # Update child job to IN_PROGRESS (idempotent)
     _update_child_job_status_sync(child_job_id, 'IN_PROGRESS')
 
+    temp_file_path = None
+    chord_dispatched = False
+
     try:
-        result = asyncio.run(
-            process_document(
-                document_key,
-                document_url,
-                processing_options,
+        # Step 1: Download the document
+        temp_file_path = asyncio.run(download_document(document_url, document_key))
+        logger.info('document_downloaded', document_key=document_key)
+
+        # Step 2: Check if large PDF → dispatch chord for parallel processing
+        large_pdf_pages = _check_large_pdf_for_chord(temp_file_path)
+        if large_pdf_pages:
+            chord_result = _dispatch_large_pdf_chord(
+                temp_file_path=temp_file_path,
+                page_count=large_pdf_pages,
+                document_key=document_key,
                 parent_job_id=parent_job_id,
+                child_job_id=child_job_id,
                 document_id=document_id,
                 organization_id=organization_id,
                 filename=filename,
+                idempotency_token=idempotency_token,
             )
-        )
+            # Only skip cleanup after chord is actually dispatched
+            chord_dispatched = True
+            return chord_result
 
-        # Validate response after async execution
-        validate_result(result)
+        # Step 3: Small document → process inline
+        result = _process_document_inline(
+            temp_file_path=temp_file_path,
+            document_key=document_key,
+            parent_job_id=parent_job_id,
+            document_id=document_id,
+            organization_id=organization_id,
+            filename=filename,
+        )
 
     except httpx.HTTPStatusError as e:
         error_response = _handle_http_error(
@@ -1018,6 +1117,12 @@ def process_document_task(
 
         return success_response
 
+    finally:
+        # Don't clean up temp files if chord was dispatched - batch tasks need them.
+        # The chord callback or error handler will handle cleanup.
+        if not chord_dispatched:
+            cleanup_temp_file(temp_file_path, 'temp_document')
+
 
 def _resolve_existing_chunks(
     document_id: str,
@@ -1055,8 +1160,7 @@ def _load_and_split_chunks(
     resume: bool,
 ) -> tuple[list[Any], list[Any]]:
     """Load docling JSON, chunk, split by level, and filter already-embedded chunks."""
-    with Path(file_path).open(encoding='utf-8') as f:
-        docling_json = json.load(f)
+    docling_json = load_docling_json(file_path)
 
     chunks = chunk_docling_document(
         docling_json=docling_json,
@@ -1256,9 +1360,7 @@ def embed_document_task(
 
         finally:
             # Clean up the temporary file
-            if Path(file_path).exists():
-                Path(file_path).unlink()
-                logger.info('temporary_file_cleaned_up', file_path=file_path)
+            cleanup_temp_file(file_path, 'docling_json')
 
     except ValueError as e:
         error_response = _handle_embedding_value_error(
@@ -1550,6 +1652,531 @@ def embedding_chord_error_handler(
         'document_key': document_key,
         'error': str(exc),
         'message': 'Embedding chord crashed',
+    }
+
+
+# ---------------------------------------------------------------------------
+# Document Processing Chord Tasks (parallel batch processing for large PDFs)
+# ---------------------------------------------------------------------------
+
+
+def _cleanup_document_temp_files(
+    temp_file_path: str | None,
+    repaired_pdf_path: str | None,
+) -> None:
+    """Clean up temporary files from chord-based document processing.
+
+    Args:
+        temp_file_path: Path to the downloaded document
+        repaired_pdf_path: Path to the repaired PDF (if repair was needed)
+    """
+    cleanup_temp_file(temp_file_path, 'temp_document')
+    cleanup_temp_file(repaired_pdf_path, 'repaired_pdf')
+
+
+def _dispatch_large_pdf_chord(
+    temp_file_path: str,
+    page_count: int,
+    document_key: str,
+    parent_job_id: str | None,
+    child_job_id: str | None,
+    document_id: str | None,
+    organization_id: str | None,
+    filename: str | None,
+    idempotency_token: str | None,
+) -> dict[str, Any]:
+    """Validate a large PDF and dispatch a Celery chord for parallel batch processing.
+
+    Validates/repairs the PDF, calculates batch ranges, and dispatches a chord
+    where each batch sub-task processes a page range with Docling in parallel.
+    The callback merges results and uploads to S3.
+
+    Args:
+        temp_file_path: Path to the downloaded PDF
+        page_count: Total number of pages
+        document_key: Document S3 key
+        parent_job_id: Optional parent ServiceJob ID
+        child_job_id: Optional child ServiceJob ID
+        document_id: Optional document ID
+        organization_id: Optional organization ID
+        filename: Optional filename
+        idempotency_token: Optional idempotency token
+
+    Returns:
+        Chord metadata dictionary
+    """
+    logger.info(
+        'large_pdf_detected_dispatching_chord',
+        document_key=document_key,
+        page_count=page_count,
+        threshold=settings.PDF_LARGE_THRESHOLD,
+        batch_size=settings.PDF_BATCH_SIZE,
+    )
+
+    # Validate and repair PDF if needed
+    processing_path = validate_and_repair_pdf(temp_file_path)
+    repaired_pdf_path = processing_path if processing_path != temp_file_path else None
+
+    try:
+        # Calculate batch ranges
+        batch_ranges = calculate_batch_ranges(page_count, settings.PDF_BATCH_SIZE)
+
+        # Serialize batch_ranges as list of lists for JSON transport
+        batch_ranges_serialized = [[s, e] for s, e in batch_ranges]
+
+        # Create batch sub-tasks
+        batch_tasks = group(
+            process_document_batch_task.s(
+                source_pdf_path=processing_path,
+                start_page=start_page,
+                end_page=end_page,
+                batch_index=idx,
+                child_job_id=child_job_id,
+            )
+            for idx, (start_page, end_page) in enumerate(batch_ranges)
+        )
+
+        # Create callback for merging results and uploading
+        callback = process_document_complete_callback.s(
+            document_key=document_key,
+            batch_ranges=batch_ranges_serialized,
+            total_pages=page_count,
+            temp_file_path=temp_file_path,
+            repaired_pdf_path=repaired_pdf_path,
+            parent_job_id=parent_job_id,
+            child_job_id=child_job_id,
+            document_id=document_id,
+            organization_id=organization_id,
+            filename=filename,
+            idempotency_token=idempotency_token,
+        )
+
+        # Create error handler for chord crashes
+        error_callback = process_document_chord_error_handler.s(
+            document_key=document_key,
+            document_id=document_id,
+            child_job_id=child_job_id,
+            temp_file_path=temp_file_path,
+            repaired_pdf_path=repaired_pdf_path,
+        )
+
+        # Attach error handler to each batch task (same pattern as embedding chord)
+        batch_tasks_with_error = group(
+            task.set(link_error=[error_callback]) for task in batch_tasks.tasks
+        )
+
+        # Dispatch the chord
+        chord_result = chord(batch_tasks_with_error)(callback)
+
+        logger.info(
+            'large_pdf_chord_dispatched',
+            document_key=document_key,
+            page_count=page_count,
+            num_batches=len(batch_ranges),
+            chord_id=chord_result.id,
+        )
+
+        return {
+            'success': True,
+            'document_key': document_key,
+            'message': 'Document processing chord dispatched for large PDF',
+            'chord_id': chord_result.id,
+            'num_batches': len(batch_ranges),
+            'total_pages': page_count,
+        }
+    except Exception:
+        # Clean up repaired PDF if chord dispatch fails — the callback/error
+        # handler won't run, so we must handle it here.
+        if repaired_pdf_path:
+            cleanup_temp_file(repaired_pdf_path, 'repaired_pdf_chord_dispatch_failed')
+        raise
+
+
+@celery_app.task(
+    bind=True,
+    name='tasks.process_document_batch',
+    max_retries=2,
+    default_retry_delay=30,
+    time_limit=settings.DOCUMENT_BATCH_TIME_LIMIT,
+    soft_time_limit=settings.DOCUMENT_BATCH_SOFT_TIME_LIMIT,
+)
+def process_document_batch_task(
+    self,
+    source_pdf_path: str,
+    start_page: int,
+    end_page: int,
+    batch_index: int,
+    child_job_id: str | None = None,
+) -> dict[str, Any]:
+    """
+    Process a single PDF page range with Docling.
+
+    Splits the specified pages from the source PDF, converts with Docling,
+    and returns the sanitized output. On success, sends a heartbeat to the
+    parent job. On permanent failure after retries, returns a failure dict
+    to avoid unreliable chord error propagation.
+
+    Args:
+        self: Task instance (auto-injected when bind=True)
+        source_pdf_path: Path to the full source PDF
+        start_page: First page to process (1-indexed)
+        end_page: Last page to process (inclusive)
+        batch_index: Batch index for naming and logging
+        child_job_id: Optional parent job ID for heartbeat
+
+    Returns:
+        Result dictionary with batch_output on success, error on failure
+    """
+    logger.info(
+        'process_document_batch_starting',
+        source_pdf_path=source_pdf_path,
+        start_page=start_page,
+        end_page=end_page,
+        batch_index=batch_index,
+        task_id=self.request.id,
+    )
+
+    try:
+        batch_output = process_single_pdf_batch(
+            source_pdf_path=source_pdf_path,
+            start_page=start_page,
+            end_page=end_page,
+            batch_index=batch_index,
+        )
+
+        logger.info(
+            'process_document_batch_completed',
+            batch_index=batch_index,
+            start_page=start_page,
+            end_page=end_page,
+            task_id=self.request.id,
+        )
+
+    except Exception as e:
+        logger.exception(
+            'process_document_batch_failed',
+            batch_index=batch_index,
+            start_page=start_page,
+            end_page=end_page,
+            task_id=self.request.id,
+            error=str(e),
+            retry_count=self.request.retries,
+        )
+
+        # Retry on transient failures
+        if self.request.retries < self.max_retries:
+            raise self.retry(exc=e) from e
+
+        # After max retries, return failure dict instead of raising
+        return {
+            'success': False,
+            'batch_index': batch_index,
+            'error': str(e),
+            'error_type': type(e).__name__,
+        }
+    else:
+        # Heartbeat the parent job to signal progress
+        _heartbeat_job(child_job_id)
+
+        return {
+            'success': True,
+            'batch_index': batch_index,
+            'batch_output': batch_output,
+        }
+
+
+@celery_app.task(
+    bind=True,
+    name='tasks.process_document_complete_callback',
+    max_retries=3,
+    default_retry_delay=10,
+    time_limit=300,
+    soft_time_limit=270,
+)
+def process_document_complete_callback(
+    self,
+    batch_results: list[dict[str, Any]],
+    document_key: str,
+    batch_ranges: list[list[int]],
+    total_pages: int,
+    temp_file_path: str,
+    repaired_pdf_path: str | None = None,
+    parent_job_id: str | None = None,
+    child_job_id: str | None = None,
+    document_id: str | None = None,
+    organization_id: str | None = None,
+    filename: str | None = None,
+    idempotency_token: str | None = None,
+) -> dict[str, Any]:
+    """
+    Chord callback: merge batch results, notify Core API, and upload to S3.
+
+    Receives results from all batch tasks. If all succeeded, merges the Docling
+    outputs with correct page numbers, notifies the Core API, and uploads to S3.
+    If any batch failed, marks the document and job as failed.
+
+    Args:
+        self: Task instance (auto-injected when bind=True)
+        batch_results: List of result dicts from all batch tasks
+        document_key: Document S3 key
+        batch_ranges: List of [start_page, end_page] ranges (JSON-serialized)
+        total_pages: Total page count of the original PDF
+        temp_file_path: Path to the downloaded PDF (for cleanup)
+        repaired_pdf_path: Path to repaired PDF if repair was done (for cleanup)
+        parent_job_id: Optional parent ServiceJob ID
+        child_job_id: Optional child ServiceJob ID for status updates
+        document_id: Optional document ID
+        organization_id: Optional organization ID
+        filename: Optional filename
+        idempotency_token: Optional idempotency token for deduplication
+
+    Returns:
+        Callback result dictionary
+    """
+    logger.info(
+        'process_document_complete_callback_received',
+        document_key=document_key,
+        num_batches=len(batch_results),
+        total_pages=total_pages,
+        child_job_id=child_job_id,
+        task_id=self.request.id,
+    )
+
+    try:
+        # Check if all batches succeeded
+        all_succeeded = all(r.get('success', False) for r in batch_results)
+
+        if not all_succeeded:
+            failed_batches = [r for r in batch_results if not r.get('success', False)]
+            logger.error(
+                'document_processing_some_batches_failed',
+                document_key=document_key,
+                failed_count=len(failed_batches),
+                total_batches=len(batch_results),
+                failed_errors=[r.get('error', 'unknown') for r in failed_batches],
+            )
+
+            if document_id:
+                asyncio.run(
+                    _mark_document_failed(
+                        document_id=document_id,
+                        failure_status='FAILED_PROCESSING',
+                        failure_reason='BATCH_PROCESSING_PARTIAL_FAILURE',
+                        failure_message=(
+                            f'{len(failed_batches)}/{len(batch_results)} '
+                            f'document processing batches failed'
+                        ),
+                        failure_details={
+                            'failed_batches': failed_batches,
+                            'document_key': document_key,
+                        },
+                    )
+                )
+
+            _safe_update_job_status(
+                child_job_id,
+                'FAILED',
+                context='after_batch_processing_failure',
+                log_level='critical',
+                raise_on_error=False,
+                document_key=document_key,
+            )
+
+            return {
+                'success': False,
+                'document_key': document_key,
+                'message': (
+                    f'{len(failed_batches)}/{len(batch_results)} batches failed'
+                ),
+                'failed_batches': failed_batches,
+            }
+
+        # All batches succeeded - merge Docling outputs
+        batch_outputs = [r['batch_output'] for r in batch_results]
+        # Convert batch_ranges back to tuples (JSON serializes tuples as lists)
+        batch_range_tuples = [(r[0], r[1]) for r in batch_ranges]
+
+        merged_output = merge_docling_outputs(batch_outputs, batch_range_tuples)
+
+        logger.info(
+            'batch_outputs_merged_for_upload',
+            document_key=document_key,
+            total_texts=len(merged_output.get('texts', [])),
+            total_tables=len(merged_output.get('tables', [])),
+            total_pages_merged=len(merged_output.get('pages', [])),
+        )
+
+        # Complete and upload to S3
+        try:
+            result = asyncio.run(
+                complete_and_upload_document(
+                    document_key=document_key,
+                    docling_result=merged_output,
+                    parent_job_id=parent_job_id,
+                    document_id=document_id,
+                    organization_id=organization_id,
+                    filename=filename,
+                )
+            )
+
+            validate_result(result)
+        except Exception as upload_exc:
+            logger.exception(
+                'document_chord_upload_failed',
+                document_key=document_key,
+                error=str(upload_exc),
+                task_id=self.request.id,
+            )
+
+            if document_id:
+                asyncio.run(
+                    _mark_document_failed(
+                        document_id=document_id,
+                        failure_status='FAILED_PROCESSING',
+                        failure_reason='UPLOAD_FAILED',
+                        failure_message='Failed to upload merged document after batch processing',
+                        failure_details={
+                            'error': str(upload_exc),
+                            'document_key': document_key,
+                            'total_pages': total_pages,
+                        },
+                    )
+                )
+
+            _safe_update_job_status(
+                child_job_id,
+                'FAILED',
+                context='after_upload_failure',
+                log_level='critical',
+                raise_on_error=False,
+                document_key=document_key,
+            )
+
+            return {
+                'success': False,
+                'document_key': document_key,
+                'message': f'Upload failed after batch processing: {upload_exc}',
+            }
+
+        # Update child job to COMPLETED
+        _safe_update_job_status(
+            child_job_id,
+            'COMPLETED',
+            context='after_successful_batch_processing',
+            log_level='critical',
+            raise_on_error=True,
+            document_key=document_key,
+        )
+
+        success_response = {
+            'success': True,
+            'document_key': document_key,
+            'message': 'Large document processed and uploaded successfully',
+            'total_pages': total_pages,
+            'num_batches': len(batch_results),
+            'core_api_response': result,
+        }
+
+        # Store idempotency token
+        if idempotency_token:
+            asyncio.run(
+                _store_idempotency_token(
+                    idempotency_token,
+                    success_response,
+                    operation_type='process_document',
+                    resource_id=document_id or document_key,
+                )
+            )
+
+        return success_response
+
+    finally:
+        # Clean up temp files (original download + repaired PDF)
+        _cleanup_document_temp_files(temp_file_path, repaired_pdf_path)
+
+
+@celery_app.task(
+    bind=True,
+    name='tasks.process_document_chord_error_handler',
+    max_retries=3,
+    default_retry_delay=10,
+    time_limit=60,
+    soft_time_limit=45,
+)
+def process_document_chord_error_handler(
+    self,
+    request,
+    exc,
+    traceback,
+    document_key: str = '',
+    document_id: str | None = None,
+    child_job_id: str | None = None,
+    temp_file_path: str | None = None,
+    repaired_pdf_path: str | None = None,
+) -> dict[str, Any]:
+    """
+    Fallback error handler for document processing chord crashes.
+
+    Catches cases where a batch task crashes entirely (OOM, worker killed,
+    SoftTimeLimitExceeded) rather than returning a failure dict. Marks the
+    document and job as failed and cleans up temp files.
+
+    Args:
+        self: Task instance (auto-injected when bind=True)
+        request: Original task request
+        exc: Exception that caused the failure
+        traceback: Traceback string
+        document_key: Document S3 key
+        document_id: Optional document ID
+        child_job_id: Optional child ServiceJob ID
+        temp_file_path: Path to temp PDF for cleanup
+        repaired_pdf_path: Path to repaired PDF for cleanup
+
+    Returns:
+        Error result dictionary
+    """
+    logger.critical(
+        'process_document_chord_error_handler_invoked',
+        document_key=document_key,
+        child_job_id=child_job_id,
+        error=str(exc),
+        failed_task_id=request.id,
+        traceback=traceback,
+        task_id=self.request.id,
+    )
+
+    # Mark document as failed
+    if document_id:
+        asyncio.run(
+            _mark_document_failed(
+                document_id=document_id,
+                failure_status='FAILED_PROCESSING',
+                failure_reason='CHORD_CRASH',
+                failure_message='Document processing chord task crashed',
+                failure_details={
+                    'error': str(exc),
+                    'document_key': document_key,
+                },
+            )
+        )
+
+    _safe_update_job_status(
+        child_job_id,
+        'FAILED',
+        context='document_chord_error_handler',
+        log_level='critical',
+        raise_on_error=False,
+        document_key=document_key,
+    )
+
+    # Clean up temp files
+    _cleanup_document_temp_files(temp_file_path, repaired_pdf_path)
+
+    return {
+        'success': False,
+        'document_key': document_key,
+        'error': str(exc),
+        'message': 'Document processing chord crashed',
     }
 
 

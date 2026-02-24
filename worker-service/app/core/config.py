@@ -95,6 +95,10 @@ class Settings(BaseSettings):
     EMBEDDING_BATCH_TIME_LIMIT: int = 300  # 5 min hard limit per batch
     EMBEDDING_BATCH_SOFT_TIME_LIMIT: int = 270  # 4.5 min soft limit
 
+    # Document Processing Batch Configuration (chord-based for large PDFs)
+    DOCUMENT_BATCH_TIME_LIMIT: int = 600  # 10 min hard limit per batch task
+    DOCUMENT_BATCH_SOFT_TIME_LIMIT: int = 540  # 9 min soft limit per batch task
+
     # Weaviate Configuration
     WEAVIATE_URL: str = 'http://localhost:8080'
     WEAVIATE_API_KEY: str | None = None

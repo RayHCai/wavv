@@ -1,13 +1,99 @@
 """Shared utilities for document processing."""
 
+import json
 import os
 import tempfile
 from pathlib import Path
+from typing import Any
 
 import httpx
 import structlog
+from docling.document_converter import DocumentConverter
 
 logger = structlog.get_logger()
+
+
+def cleanup_temp_file(file_path: str | None, file_type: str = 'temp_file') -> None:
+    """Safely delete a temporary file if it exists.
+
+    No-op if file_path is None or the file doesn't exist.
+    Logs a warning instead of raising on cleanup failure.
+
+    Args:
+        file_path: Path to file to delete
+        file_type: Label for logging (e.g., 'repaired_pdf', 'batch_file')
+    """
+    if not file_path:
+        return
+    try:
+        if Path(file_path).exists():
+            Path(file_path).unlink()
+            logger.info(
+                'temp_file_cleaned_up', file_type=file_type, file_path=file_path
+            )
+    except Exception as e:
+        logger.warning(
+            'temp_file_cleanup_failed',
+            file_type=file_type,
+            file_path=file_path,
+            error=str(e),
+        )
+
+
+def sanitize_json_nulls(obj: Any) -> Any:
+    """Recursively replace None/null values with appropriate defaults.
+
+    This prevents JSON serialization errors when Docling outputs contain null
+    values in fields that should be strings.
+
+    Args:
+        obj: Object to sanitize (dict, list, or primitive)
+
+    Returns:
+        Sanitized object with None values replaced with empty strings
+    """
+    if isinstance(obj, dict):
+        return {k: sanitize_json_nulls(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [sanitize_json_nulls(item) for item in obj]
+    if obj is None:
+        return ''  # Replace None with empty string
+    return obj
+
+
+def convert_with_docling(file_path: str) -> dict[str, Any]:
+    """Convert a document file using Docling and return sanitized output.
+
+    Creates a DocumentConverter, converts the file, exports to dict,
+    and sanitizes null values. This is the common conversion pipeline
+    used across batch and single-file processing.
+
+    Args:
+        file_path: Path to the document file to convert
+
+    Returns:
+        Sanitized Docling output dictionary
+    """
+    converter = DocumentConverter()
+    result = converter.convert(file_path)
+    docling_output = result.document.export_to_dict()
+    return sanitize_json_nulls(docling_output)
+
+
+def load_docling_json(file_path: str) -> dict[str, Any]:
+    """Load a Docling JSON document from a file.
+
+    Used by the embedding pipeline to load already-processed Docling
+    output from S3 downloads.
+
+    Args:
+        file_path: Path to the JSON file
+
+    Returns:
+        Parsed Docling JSON dictionary
+    """
+    with Path(file_path).open(encoding='utf-8') as f:
+        return json.load(f)
 
 
 async def download_document(document_url: str, document_key: str) -> str:
@@ -39,8 +125,7 @@ async def download_document(document_url: str, document_key: str) -> str:
                 f.write(response.content)
         except Exception:
             # Clean up temp file if write fails
-            if Path(temp_file_path).exists():
-                Path(temp_file_path).unlink()
+            cleanup_temp_file(temp_file_path, 'failed_download')
             raise
         else:
             logger.info('document_downloaded', file_path=temp_file_path)

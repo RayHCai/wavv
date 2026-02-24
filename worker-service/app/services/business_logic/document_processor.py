@@ -8,31 +8,15 @@ import structlog
 from docling.document_converter import DocumentConverter
 
 from app.core.exceptions import CoreAPIError
-from app.services.business_logic.document_utils import download_document
+from app.services.business_logic.document_utils import (
+    cleanup_temp_file,
+    convert_with_docling,
+    download_document,
+    sanitize_json_nulls,
+)
 from app.services.core_api_client import CoreAPIClient
 
 logger = structlog.get_logger()
-
-
-def sanitize_json_nulls(obj: Any) -> Any:
-    """Recursively replace None/null values with appropriate defaults.
-
-    This prevents JSON serialization errors when Docling outputs contain null
-    values in fields that should be strings.
-
-    Args:
-        obj: Object to sanitize (dict, list, or primitive)
-
-    Returns:
-        Sanitized object with None values replaced with empty strings
-    """
-    if isinstance(obj, dict):
-        return {k: sanitize_json_nulls(v) for k, v in obj.items()}
-    if isinstance(obj, list):
-        return [sanitize_json_nulls(item) for item in obj]
-    if obj is None:
-        return ''  # Replace None with empty string
-    return obj
 
 
 def validate_result(result: dict[str, Any]) -> None:
@@ -248,19 +232,13 @@ def adjust_page_numbers(
 
     output = copy.deepcopy(docling_output)
 
-    # Adjust pages in 'texts' array
-    for text_item in output.get('texts', []):
-        prov_list = text_item.get('prov') or []
-        for prov in prov_list:
-            if 'page' in prov and prov['page'] is not None:
-                prov['page'] += page_offset
-
-    # Adjust pages in 'tables' array
-    for table_item in output.get('tables', []):
-        prov_list = table_item.get('prov') or []
-        for prov in prov_list:
-            if 'page' in prov and prov['page'] is not None:
-                prov['page'] += page_offset
+    # Adjust pages in arrays that have provenance entries (texts, tables, figures, pictures)
+    for array_key in ('texts', 'tables', 'figures', 'pictures', 'key_value_items'):
+        for item in output.get(array_key, []):
+            prov_list = item.get('prov') or []
+            for prov in prov_list:
+                if 'page' in prov and prov['page'] is not None:
+                    prov['page'] += page_offset
 
     # Adjust 'pages' array indices if present
     for page in output.get('pages', []):
@@ -272,6 +250,8 @@ def adjust_page_numbers(
         page_offset=page_offset,
         texts_count=len(output.get('texts', [])),
         tables_count=len(output.get('tables', [])),
+        figures_count=len(output.get('figures', [])),
+        pictures_count=len(output.get('pictures', [])),
     )
 
     return output
@@ -301,15 +281,24 @@ def merge_docling_outputs(
         batch_ranges=batch_ranges,
     )
 
+    # Arrays in Docling output that contain content with provenance
+    mergeable_arrays = (
+        'texts',
+        'tables',
+        'figures',
+        'pictures',
+        'key_value_items',
+        'pages',
+    )
+
     # Use first batch as base
     merged: dict[str, Any] = {
         'name': outputs[0].get('name', 'Untitled'),
         'metadata': outputs[0].get('metadata', {}),
         'main_text': '',
-        'texts': [],
-        'tables': [],
-        'pages': [],
     }
+    for key in mergeable_arrays:
+        merged[key] = []
 
     main_text_parts = []
 
@@ -322,10 +311,9 @@ def merge_docling_outputs(
         # Adjust page numbers for this batch
         adjusted = adjust_page_numbers(output, page_offset)
 
-        # Merge arrays
-        merged['texts'].extend(adjusted.get('texts', []))
-        merged['tables'].extend(adjusted.get('tables', []))
-        merged['pages'].extend(adjusted.get('pages', []))
+        # Merge all content arrays
+        for key in mergeable_arrays:
+            merged[key].extend(adjusted.get(key, []))
 
         # Append main_text with separator
         batch_main_text = adjusted.get('main_text', '')
@@ -338,6 +326,7 @@ def merge_docling_outputs(
             page_offset=page_offset,
             texts_added=len(adjusted.get('texts', [])),
             tables_added=len(adjusted.get('tables', [])),
+            figures_added=len(adjusted.get('figures', [])),
         )
 
     merged['main_text'] = '\n\n'.join(main_text_parts)
@@ -346,6 +335,8 @@ def merge_docling_outputs(
         'docling_outputs_merged',
         total_texts=len(merged['texts']),
         total_tables=len(merged['tables']),
+        total_figures=len(merged.get('figures', [])),
+        total_pictures=len(merged.get('pictures', [])),
         total_pages=len(merged['pages']),
     )
 
@@ -408,11 +399,7 @@ def process_pdf_in_batches(
 
             split_pdf_batch(file_path, start_page, end_page, batch_path)
 
-            converter = DocumentConverter()
-            result = converter.convert(batch_path)
-            batch_output = result.document.export_to_dict()
-
-            batch_output = sanitize_json_nulls(batch_output)
+            batch_output = convert_with_docling(batch_path)
 
             batch_outputs.append(batch_output)
 
@@ -438,9 +425,66 @@ def process_pdf_in_batches(
 
     finally:
         for batch_file in batch_files:
-            if Path(batch_file).exists():
-                Path(batch_file).unlink()
-                logger.debug('batch_file_cleaned_up', file_path=batch_file)
+            cleanup_temp_file(batch_file, 'batch_file')
+
+
+def process_single_pdf_batch(
+    source_pdf_path: str,
+    start_page: int,
+    end_page: int,
+    batch_index: int,
+) -> dict[str, Any]:
+    """Process a single page range from a PDF with Docling.
+
+    Splits the specified pages from the source PDF, processes the split
+    with Docling, and returns the sanitized output. Cleans up the
+    temporary split file automatically.
+
+    Used by the chord-based batch processing tasks for large PDFs.
+
+    Args:
+        source_pdf_path: Path to the full source PDF file
+        start_page: First page to process (1-indexed)
+        end_page: Last page to process (inclusive)
+        batch_index: Batch index for naming and logging
+
+    Returns:
+        Sanitized Docling output dictionary
+
+    Raises:
+        RuntimeError: If splitting or Docling processing fails
+    """
+    logger.info(
+        'processing_single_pdf_batch',
+        source_pdf_path=source_pdf_path,
+        start_page=start_page,
+        end_page=end_page,
+        batch_index=batch_index,
+    )
+
+    file_path_obj = Path(source_pdf_path)
+    batch_path = str(
+        file_path_obj.with_stem(f'{file_path_obj.stem}_chord_batch_{batch_index}')
+    )
+
+    try:
+        split_pdf_batch(source_pdf_path, start_page, end_page, batch_path)
+
+        batch_output = convert_with_docling(batch_path)
+
+        logger.info(
+            'single_pdf_batch_processed',
+            batch_index=batch_index,
+            start_page=start_page,
+            end_page=end_page,
+            pages_processed=end_page - start_page + 1,
+            texts_extracted=len(batch_output.get('texts', [])),
+            tables_extracted=len(batch_output.get('tables', [])),
+        )
+
+        return batch_output
+    finally:
+        cleanup_temp_file(batch_path, 'chord_batch_split_file')
 
 
 def repair_pdf(file_path: str) -> str:
@@ -599,7 +643,7 @@ def convert_xls_to_xlsx(xls_path: str) -> str:
     return xlsx_path
 
 
-def _validate_and_repair_pdf(processing_path: str) -> str:
+def validate_and_repair_pdf(processing_path: str) -> str:
     """Validate and repair PDF if needed.
 
     Args:
@@ -658,7 +702,7 @@ def _handle_pdf_batch_processing(
     """
     from app.core.config import settings
 
-    validated_path = _validate_and_repair_pdf(processing_path)
+    validated_path = validate_and_repair_pdf(processing_path)
     repaired_pdf_path = validated_path if validated_path != processing_path else None
     if repaired_pdf_path:
         processing_path = validated_path
@@ -699,13 +743,8 @@ def _cleanup_temp_files(
         converted_file_path: Path to converted file (e.g., .xls to .xlsx)
         repaired_pdf_path: Path to repaired PDF file
     """
-    for file_path, file_type in [
-        (converted_file_path, 'converted_file'),
-        (repaired_pdf_path, 'repaired_pdf'),
-    ]:
-        if file_path and Path(file_path).exists():
-            Path(file_path).unlink()
-            logger.info('%s_cleaned_up', file_type, file_path=file_path)
+    cleanup_temp_file(converted_file_path, 'converted_file')
+    cleanup_temp_file(repaired_pdf_path, 'repaired_pdf')
 
 
 def _convert_document_with_docling(
@@ -763,11 +802,7 @@ def _convert_document_with_docling(
         return docling_output
     finally:
         # Clean up repaired PDF created during error recovery
-        if new_repaired_path and Path(new_repaired_path).exists():
-            Path(new_repaired_path).unlink()
-            logger.info(
-                'error_recovery_repaired_pdf_cleaned_up', file_path=new_repaired_path
-            )
+        cleanup_temp_file(new_repaired_path, 'error_recovery_repaired_pdf')
 
 
 def process_with_docling(file_path: str) -> dict[str, Any]:
@@ -958,6 +993,98 @@ async def _update_job_status(job_id: str, status: str) -> None:
         )
 
 
+async def complete_and_upload_document(
+    document_key: str,
+    docling_result: dict[str, Any],
+    parent_job_id: str | None = None,
+    document_id: str | None = None,
+    organization_id: str | None = None,
+    filename: str | None = None,
+) -> dict[str, Any]:
+    """Notify Core API of completion and upload Docling result to S3.
+
+    This is the shared upload logic used by both the inline document processing
+    path (small documents) and the chord callback path (large PDFs).
+
+    Args:
+        document_key: Unique document identifier (S3 key)
+        docling_result: Processed document data from Docling
+        parent_job_id: Optional parent ServiceJob ID for tracking
+        document_id: Optional document ID for job creation
+        organization_id: Optional organization ID for job creation
+        filename: Optional filename for job description
+
+    Returns:
+        Processing result dictionary with success status and S3 URL
+    """
+    logger.info('completing_and_uploading_document', document_key=document_key)
+
+    # Notify core API that processing is complete and get signed S3 URL
+    core_api_client = CoreAPIClient()
+    response = await core_api_client.post(
+        endpoint='/api/v1/documents/complete',
+        data={'key': document_key},
+    )
+
+    if not response.get('success', False):
+        raise CoreAPIError(
+            message='Document processing notification failed',
+            response=response,
+        )
+
+    response_data = response.get('data', {})
+
+    # Check if document was already completed by another worker
+    if response_data.get('alreadyCompleted', False):
+        logger.info(
+            'document_already_completed_skipping_upload',
+            document_key=document_key,
+            ocr_s3_key=response_data.get('ocrS3Key'),
+        )
+        return {
+            'success': True,
+            'already_completed': True,
+            'ocr_s3_key': response_data.get('ocrS3Key'),
+        }
+
+    # Get signed S3 URL from response
+    s3_url = response_data.get('s3Url')
+    if not s3_url:
+        msg = 'No s3Url provided in core API response'
+        raise ValueError(msg)
+
+    # Create upload child job if parent job ID provided
+    upload_job_id = None
+    if parent_job_id and document_id and organization_id:
+        upload_job_id = await _create_upload_child_job(
+            parent_job_id=parent_job_id,
+            _document_key=document_key,
+            filename=filename or document_key,
+            organization_id=organization_id,
+            document_id=document_id,
+        )
+
+        # Update upload job to IN_PROGRESS
+        if upload_job_id:
+            await _update_job_status(upload_job_id, 'IN_PROGRESS')
+
+    # Upload Docling result to S3 using signed URL
+    try:
+        await upload_json_to_s3(s3_url, docling_result)
+
+        # Update upload job to COMPLETED
+        if upload_job_id:
+            await _update_job_status(upload_job_id, 'COMPLETED')
+
+    except Exception:
+        # Update upload job to FAILED
+        if upload_job_id:
+            await _update_job_status(upload_job_id, 'FAILED')
+        raise
+
+    return {'success': True, 's3_url': s3_url}
+
+
 async def process_document(
     document_key: str,
     document_url: str,
@@ -1001,72 +1128,15 @@ async def process_document(
         # Process document with Docling
         docling_result = process_with_docling(temp_file_path)
 
-        # Notify core API that processing is complete and get signed S3 URL
-        core_api_client = CoreAPIClient()
-        response = await core_api_client.post(
-            endpoint='/api/v1/documents/complete',
-            data={'key': document_key},
+        # Complete and upload
+        return await complete_and_upload_document(
+            document_key=document_key,
+            docling_result=docling_result,
+            parent_job_id=parent_job_id,
+            document_id=document_id,
+            organization_id=organization_id,
+            filename=filename,
         )
-
-        if not response.get('success', False):
-            raise CoreAPIError(
-                message='Document processing notification failed',
-                response=response,
-            )
-
-        response_data = response.get('data', {})
-
-        # Check if document was already completed by another worker
-        if response_data.get('alreadyCompleted', False):
-            logger.info(
-                'document_already_completed_skipping_upload',
-                document_key=document_key,
-                ocr_s3_key=response_data.get('ocrS3Key'),
-            )
-            return {
-                'success': True,
-                'already_completed': True,
-                'ocr_s3_key': response_data.get('ocrS3Key'),
-            }
-
-        # Get signed S3 URL from response
-        s3_url = response_data.get('s3Url')
-        if not s3_url:
-            msg = 'No s3Url provided in core API response'
-            raise ValueError(msg)
-
-        # Create upload child job if parent job ID provided
-        upload_job_id = None
-        if parent_job_id and document_id and organization_id:
-            upload_job_id = await _create_upload_child_job(
-                parent_job_id=parent_job_id,
-                _document_key=document_key,
-                filename=filename or document_key,
-                organization_id=organization_id,
-                document_id=document_id,
-            )
-
-            # Update upload job to IN_PROGRESS
-            if upload_job_id:
-                await _update_job_status(upload_job_id, 'IN_PROGRESS')
-
-        # Upload Docling result to S3 using signed URL
-        try:
-            await upload_json_to_s3(s3_url, docling_result)
-
-            # Update upload job to COMPLETED
-            if upload_job_id:
-                await _update_job_status(upload_job_id, 'COMPLETED')
-
-        except Exception:
-            # Update upload job to FAILED
-            if upload_job_id:
-                await _update_job_status(upload_job_id, 'FAILED')
-            raise
-
-        return {'success': True, 's3_url': s3_url}
     finally:
         # Clean up temporary file
-        if Path(temp_file_path).exists():
-            Path(temp_file_path).unlink()
-            logger.info('temp_file_cleaned_up', file_path=temp_file_path)
+        cleanup_temp_file(temp_file_path, 'temp_document')

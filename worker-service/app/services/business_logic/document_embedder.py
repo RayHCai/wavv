@@ -2,7 +2,6 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 import structlog
@@ -11,7 +10,11 @@ import voyageai
 import weaviate
 
 from app.core.config import settings
-from app.services.business_logic.document_utils import download_document
+from app.services.business_logic.document_utils import (
+    cleanup_temp_file,
+    download_document,
+    load_docling_json,
+)
 
 logger = structlog.get_logger()
 
@@ -1151,8 +1154,7 @@ async def embed_document(
         # Load Docling JSON from downloaded file
         logger.info('loading_docling_json', file_path=file_path)
 
-        with Path(file_path).open(encoding='utf-8') as f:
-            docling_json = json.load(f)
+        docling_json = load_docling_json(file_path)
 
         logger.info(
             'docling_json_loaded',
@@ -1228,6 +1230,4 @@ async def embed_document(
         return result
     finally:
         # Clean up the temporary file
-        if Path(file_path).exists():
-            Path(file_path).unlink()
-            logger.info('temporary_file_cleaned_up', file_path=file_path)
+        cleanup_temp_file(file_path, 'docling_json')
