@@ -848,6 +848,13 @@ async def _create_upload_child_job(
 ) -> str | None:
     """Create a child job for upload operation.
 
+    Uses the Core API's built-in idempotency (advisory locks + active job check).
+    If a PENDING/IN_PROGRESS upload job already exists for this document, the API
+    returns the existing job instead of creating a duplicate.
+
+    If a COMPLETED upload job was already created (e.g., from a previous attempt),
+    we skip creation entirely to prevent duplicate completed jobs.
+
     Args:
         parent_job_id: Parent ServiceJob ID
         document_key: Document S3 key
@@ -856,19 +863,51 @@ async def _create_upload_child_job(
         document_id: Document ID
 
     Returns:
-        Upload child job ID or None if creation fails
+        Upload child job ID or None if creation fails or skipped
     """
+    task_name = f'Upload Processed Document: {filename}'
+
     try:
         core_api_client = CoreAPIClient()
+
+        # Check if a completed upload job already exists for this document
+        # (The Core API's createServiceJob only deduplicates PENDING/IN_PROGRESS)
+        try:
+            jobs_response = await core_api_client.get(
+                endpoint=f'/api/v1/jobs/by-document/{document_id}'
+            )
+            if jobs_response.get('success') and jobs_response.get('data'):
+                existing_jobs = jobs_response['data']
+                for job in existing_jobs:
+                    # Check child tasks for completed upload jobs
+                    for child in job.get('childTasks', []):
+                        if (
+                            child.get('taskName') == task_name
+                            and child.get('status') == 'COMPLETED'
+                        ):
+                            logger.info(
+                                'upload_job_already_completed_skipping',
+                                document_id=document_id,
+                                existing_job_id=child.get('id'),
+                            )
+                            return None
+        except Exception as e:
+            # Non-critical: continue with job creation if check fails
+            logger.warning(
+                'upload_job_duplicate_check_failed',
+                document_id=document_id,
+                error=str(e),
+            )
+
         response = await core_api_client.post(
             endpoint='/api/v1/jobs',
             data={
-                'taskName': f'Upload Processed Document: {filename}',
+                'taskName': task_name,
                 'description': f'Uploading processed document {filename} to S3',
                 'triggeredBy': 'worker-service',
                 'organizationId': organization_id,
                 'documentId': document_id,
-                'parentTaskId': parent_job_id,
+                'parentId': parent_job_id,
             },
         )
 
@@ -876,12 +915,22 @@ async def _create_upload_child_job(
             logger.error('failed_to_create_upload_job', parent_job_id=parent_job_id)
             return None
 
-        upload_job_id = response.get('data', {}).get('id')
-        logger.info(
-            'upload_child_job_created',
-            upload_job_id=upload_job_id,
-            parent_job_id=parent_job_id,
-        )
+        response_data = response.get('data', {})
+        upload_job_id = response_data.get('id')
+        was_existing = response_data.get('wasExisting', False)
+
+        if was_existing:
+            logger.info(
+                'upload_child_job_already_exists',
+                upload_job_id=upload_job_id,
+                parent_job_id=parent_job_id,
+            )
+        else:
+            logger.info(
+                'upload_child_job_created',
+                upload_job_id=upload_job_id,
+                parent_job_id=parent_job_id,
+            )
     except Exception as e:
         logger.exception('error_creating_upload_child_job', error=str(e))
         return None

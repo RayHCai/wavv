@@ -254,6 +254,29 @@ def _update_child_job_status_sync(child_job_id: str | None, status: str) -> None
         asyncio.run(_update_job_status(child_job_id, status))
 
 
+def _heartbeat_job(job_id: str | None) -> None:
+    """
+    Send a heartbeat for a job, touching its updatedAt to signal progress.
+    Non-critical: failures are logged but do not propagate.
+
+    Args:
+        job_id: Optional ServiceJob ID to heartbeat
+    """
+    if not job_id:
+        return
+
+    try:
+        core_api_client = CoreAPIClient()
+        asyncio.run(
+            core_api_client.patch(
+                endpoint=f'/api/v1/jobs/{job_id}/heartbeat',
+                data={},
+            )
+        )
+    except Exception as e:
+        logger.warning('job_heartbeat_failed', job_id=job_id, error=str(e))
+
+
 def _safe_update_job_status(
     child_job_id: str | None,
     status: str,
@@ -1197,6 +1220,7 @@ def embed_document_task(
                 embed_chunk_batch_task.s(
                     chunk_dicts=batch,
                     organization_id=organization_id,
+                    child_job_id=child_job_id,
                 )
                 for batch in batches
             )
@@ -1214,7 +1238,12 @@ def embed_document_task(
                 child_job_id=child_job_id,
             )
 
-            result = chord(batch_tasks)(callback, link_error=error_callback)
+            # link_error must be set on individual tasks, not on the chord callback
+            batch_tasks = group(
+                task.set(link_error=[error_callback]) for task in batch_tasks.tasks
+            )
+
+            result = chord(batch_tasks)(callback)
 
             return {
                 'success': True,
@@ -1260,6 +1289,7 @@ def embed_chunk_batch_task(
     self,
     chunk_dicts: list[dict[str, Any]],
     organization_id: str,
+    child_job_id: str | None = None,
 ) -> dict[str, Any]:
     """
     Embed and insert a batch of chunks (~20) into Weaviate.
@@ -1268,10 +1298,15 @@ def embed_chunk_batch_task(
     On permanent failure: returns failure dict instead of raising, to avoid
     unreliable chord error propagation with Redis backend.
 
+    After a successful batch, sends a heartbeat to the parent embed job
+    (child_job_id) to keep its updatedAt fresh, preventing the stale job
+    detector from incorrectly failing legitimately running jobs.
+
     Args:
         self: Task instance (auto-injected when bind=True)
         chunk_dicts: List of serialized chunk dictionaries
         organization_id: Organization ID (used as tenant)
+        child_job_id: Optional embed child job ID for heartbeat
 
     Returns:
         Result dictionary with success/failure status
@@ -1314,6 +1349,8 @@ def embed_chunk_batch_task(
             'batch_size': len(chunk_dicts),
         }
     else:
+        # Heartbeat the embed job to signal progress
+        _heartbeat_job(child_job_id)
         return result
 
 
