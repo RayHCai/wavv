@@ -1,9 +1,19 @@
 """
 Celery application configuration.
 """
+import warnings
+
 from celery import Celery
 
 from app.core.config import settings
+
+# Suppress torch.ao.quantization DeprecationWarnings emitted by EasyOCR internals.
+# These come from easyocr/detection.py and easyocr/recognition.py calling
+# torch.quantization.quantize_dynamic — not from our code.
+warnings.filterwarnings(
+    'ignore', category=DeprecationWarning, module=r'torch\.ao\.quantization'
+)
+warnings.filterwarnings('ignore', category=DeprecationWarning, module=r'easyocr\.')
 
 # Initialize Celery app
 celery_app = Celery(

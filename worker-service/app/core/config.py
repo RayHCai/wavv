@@ -60,7 +60,7 @@ class Settings(BaseSettings):
     CELERY_TASK_TIME_LIMIT: int = 3600  # 1 hour max for ML tasks
     CELERY_TASK_SOFT_TIME_LIMIT: int = 3300  # 55 minutes soft limit
     CELERY_WORKER_PREFETCH_MULTIPLIER: int = 1  # For long-running tasks
-    CELERY_WORKER_MAX_TASKS_PER_CHILD: int = 10  # Prevent memory leaks in ML tasks
+    CELERY_WORKER_MAX_TASKS_PER_CHILD: int = 50  # Prevent memory leaks in ML tasks
 
     # External API Configuration
     CORE_API_BASE_URL: str = ''
@@ -76,7 +76,7 @@ class Settings(BaseSettings):
     LOG_FORMAT: str = 'json'  # json or console
 
     # Batch PDF Processing
-    PDF_BATCH_SIZE: int = 100  # Pages per batch
+    PDF_BATCH_SIZE: int = 25  # Pages per batch
     PDF_LARGE_THRESHOLD: int = 100  # Trigger batching above this page count
 
     # Monitoring
@@ -98,6 +98,7 @@ class Settings(BaseSettings):
     # Document Processing Batch Configuration (chord-based for large PDFs)
     DOCUMENT_BATCH_TIME_LIMIT: int = 600  # 10 min hard limit per batch task
     DOCUMENT_BATCH_SOFT_TIME_LIMIT: int = 540  # 9 min soft limit per batch task
+    DOCUMENT_BATCH_STAGGER_SECONDS: float = 2.0  # Stagger between batch task launches
 
     # Weaviate Configuration
     WEAVIATE_URL: str = 'http://localhost:8080'

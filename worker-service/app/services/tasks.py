@@ -1871,9 +1871,13 @@ def _dispatch_large_pdf_chord(
             repaired_pdf_path=repaired_pdf_path,
         )
 
-        # Attach error handler to each batch task (same pattern as embedding chord)
+        # Attach error handler and stagger countdown to each batch task.
+        # The countdown spaces out task starts so workers don't all try to
+        # initialize Docling/EasyOCR models simultaneously (thundering herd).
+        stagger = settings.DOCUMENT_BATCH_STAGGER_SECONDS
         batch_tasks_with_error = group(
-            task.set(link_error=[error_callback]) for task in batch_tasks.tasks
+            task.set(link_error=[error_callback], countdown=idx * stagger)
+            for idx, task in enumerate(batch_tasks.tasks)
         )
 
         # Dispatch the chord
