@@ -233,6 +233,41 @@ export class ServiceJobController {
     }
 
     /**
+     * Get all jobs for a document
+     * GET /api/v1/jobs/by-document/:documentId
+     * Requires: Service authentication
+     */
+    static async getJobsByDocument(req: ServiceAuthRequest, res: Response) {
+        try {
+            const { documentId } = req.params;
+
+            if (!documentId) {
+                return ResponseUtil.error(
+                    res,
+                    'Document ID is required',
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
+
+            const jobs =
+                await ServiceJobService.getJobsByDocumentId(documentId);
+
+            return ResponseUtil.success(res, jobs);
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            return ResponseUtil.error(
+                res,
+                `Failed to get jobs by document: ${errorMessage}`,
+                500,
+                'INTERNAL_ERROR',
+            );
+        }
+    }
+
+    /**
      * Get parent job by SharePoint site ID
      * GET /api/v1/jobs/parent/sharepoint/:sharepointSiteId
      * Requires: Service authentication
@@ -503,6 +538,40 @@ export class ServiceJobController {
             return ResponseUtil.error(
                 res,
                 `Failed to check for active job phase: ${errorMessage}`,
+                500,
+                'INTERNAL_ERROR',
+            );
+        }
+    }
+
+    /**
+     * Heartbeat: touch a job's updatedAt to signal progress
+     * PATCH /api/v1/jobs/:id/heartbeat
+     * Requires: Service authentication
+     */
+    static async heartbeatJob(req: ServiceAuthRequest, res: Response) {
+        try {
+            const { id } = req.params;
+
+            if (!id) {
+                return ResponseUtil.error(
+                    res,
+                    'Job ID is required',
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
+
+            await ServiceJobService.touchJobUpdatedAt(id);
+
+            return ResponseUtil.success(res, { acknowledged: true });
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            return ResponseUtil.error(
+                res,
+                `Failed to heartbeat job: ${errorMessage}`,
                 500,
                 'INTERNAL_ERROR',
             );

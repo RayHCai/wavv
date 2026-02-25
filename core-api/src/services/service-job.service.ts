@@ -49,13 +49,13 @@ const VALID_TRANSITIONS: Record<DocumentStatus, DocumentStatus[]> = {
         DocumentStatus.FAILED,
         DocumentStatus.FAILED_EMBEDDING,
     ],
-    READY: [DocumentStatus.PROCESSING], // Allow re-processing
+    READY: [DocumentStatus.PROCESSING, DocumentStatus.EMBEDDING], // Allow re-processing and re-embedding
     FAILED: [DocumentStatus.PROCESSING], // Allow re-processing from failed state
     FAILED_CORRUPTED: [DocumentStatus.PROCESSING], // Allow re-processing
     FAILED_UNSUPPORTED: [DocumentStatus.PROCESSING], // Allow re-processing
     FAILED_TOO_LARGE: [DocumentStatus.PROCESSING], // Allow re-processing
     FAILED_PROCESSING: [DocumentStatus.PROCESSING], // Allow retry
-    FAILED_EMBEDDING: [DocumentStatus.PROCESSING], // Allow retry
+    FAILED_EMBEDDING: [DocumentStatus.PROCESSING, DocumentStatus.EMBEDDING], // Allow retry processing or re-embedding
     DELETING: [DocumentStatus.DELETED], // Can transition to DELETED after cleanup
     DELETED: [], // Terminal state
 };
@@ -543,6 +543,73 @@ export class ServiceJobService {
     }
 
     /**
+     * Sync a parent job's status based on its children's statuses.
+     * Called after a child job status is updated to keep the parent in sync.
+     * Non-critical: failures are logged but do not propagate.
+     */
+    private static async syncParentJobStatus(
+        parentJobId: string,
+    ): Promise<void> {
+        try {
+            // Fetch all children of the parent
+            const children = await prisma.serviceJob.findMany({
+                where: { parentTaskId: parentJobId },
+                select: { status: true },
+            });
+
+            const computedStatus = this.computeParentStatus(children);
+
+            // Fetch current parent to check if update is needed
+            const parent = await prisma.serviceJob.findUnique({
+                where: { id: parentJobId },
+                select: { status: true, version: true },
+            });
+
+            if (!parent || parent.status === computedStatus) {
+                return; // No update needed
+            }
+
+            const updateData: {
+                status: ServiceJobStatus;
+                resolved?: boolean;
+                version: { increment: number };
+            } = {
+                status: computedStatus,
+                version: { increment: 1 },
+            };
+
+            if (
+                computedStatus === ServiceJobStatus.COMPLETED ||
+                computedStatus === ServiceJobStatus.FAILED
+            ) {
+                updateData.resolved = true;
+            }
+
+            await prisma.serviceJob.updateMany({
+                where: {
+                    id: parentJobId,
+                    version: parent.version,
+                },
+                data: updateData,
+            });
+
+            logger.info('Parent job status synced from children', {
+                parentJobId,
+                computedStatus,
+                previousStatus: parent.status,
+                childCount: children.length,
+            });
+        }
+        catch (error) {
+            // Non-critical: log but don't propagate
+            logger.error('Failed to sync parent job status', {
+                error,
+                parentJobId,
+            });
+        }
+    }
+
+    /**
      * Get the most recent service job for a document
      */
     static async getMostRecentJobForDocument(documentId: string) {
@@ -563,6 +630,91 @@ export class ServiceJobService {
         }
         catch (error) {
             logger.error('Error fetching most recent job for document', {
+                error,
+                documentId,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Get all jobs for a document
+     * Returns all service jobs (parent and child) associated with a document ID
+     */
+    static async getJobsByDocumentId(documentId: string) {
+        try {
+            const jobInclude = {
+                organization: {
+                    select: {
+                        id: true,
+                        name: true,
+                    },
+                },
+                parentTask: {
+                    select: {
+                        id: true,
+                        taskName: true,
+                    },
+                },
+                childTasks: {
+                    select: {
+                        id: true,
+                        taskName: true,
+                        status: true,
+                        resolved: true,
+                        createdAt: true,
+                    },
+                    orderBy: {
+                        createdAt: 'asc' as const,
+                    },
+                },
+            };
+
+            // First, try to get parent jobs with their children
+            const parentJobs = await prisma.serviceJob.findMany({
+                where: {
+                    documentId,
+                    parentTaskId: null,
+                },
+                include: jobInclude,
+                orderBy: {
+                    createdAt: 'asc',
+                },
+            });
+
+            // If no parent jobs found, fall back to child jobs for this document
+            if (parentJobs.length === 0) {
+                const childJobs = await prisma.serviceJob.findMany({
+                    where: {
+                        documentId,
+                        parentTaskId: { not: null },
+                    },
+                    include: jobInclude,
+                    orderBy: {
+                        createdAt: 'asc',
+                    },
+                });
+
+                logger.info(
+                    'Fetched child jobs by document ID (no parent jobs found)',
+                    {
+                        documentId,
+                        jobCount: childJobs.length,
+                    },
+                );
+
+                return childJobs;
+            }
+
+            logger.info('Fetched parent jobs by document ID', {
+                documentId,
+                jobCount: parentJobs.length,
+            });
+
+            return parentJobs;
+        }
+        catch (error) {
+            logger.error('Error fetching jobs by document ID', {
                 error,
                 documentId,
             });
@@ -764,7 +916,7 @@ export class ServiceJobService {
                     }
 
                     // Use transaction to update both job and document atomically
-                    return await prisma.$transaction(async (tx) => {
+                    const updatedJob = await prisma.$transaction(async (tx) => {
                         // Update job with version check
                         const updateData: {
                             status: ServiceJobStatus;
@@ -875,6 +1027,13 @@ export class ServiceJobService {
 
                         return finalJob;
                     });
+
+                    // After child job transaction succeeds, sync parent job status
+                    if (job.parentTaskId) {
+                        await this.syncParentJobStatus(job.parentTaskId);
+                    }
+
+                    return updatedJob;
                 }
                 catch (error) {
                     if (error instanceof OptimisticLockError) {
@@ -1163,15 +1322,57 @@ export class ServiceJobService {
     }
 
     /**
+     * Stale job threshold in milliseconds.
+     * Jobs IN_PROGRESS for longer than this (without a heartbeat) are considered
+     * stuck and will be automatically failed. Default: 2 hours.
+     *
+     * Embed batch tasks send heartbeats (touching updatedAt) after each batch
+     * completes, so a legitimately progressing job will always have a recent
+     * updatedAt. Only truly stuck jobs (e.g., lost Celery chord callbacks when
+     * Redis drops chord state) will have a stale updatedAt.
+     */
+    private static readonly STALE_JOB_THRESHOLD_MS = 2 * 60 * 60 * 1000;
+
+    /**
+     * Lightweight heartbeat: touch a job's updatedAt without changing status.
+     * Used by embedding batch tasks to signal progress, preventing the stale
+     * job detector from incorrectly failing legitimately running jobs.
+     */
+    static async touchJobUpdatedAt(serviceJobId: string): Promise<void> {
+        try {
+            await prisma.serviceJob.update({
+                where: { id: serviceJobId },
+                data: { updatedAt: new Date() },
+            });
+            logger.debug('Job heartbeat updated', { serviceJobId });
+        }
+        catch (error) {
+            // Non-critical: log but don't propagate
+            logger.warn('Failed to update job heartbeat', {
+                error,
+                serviceJobId,
+            });
+        }
+    }
+
+    /**
      * Check if there's an active job for a document in a specific phase.
      * For CHILD jobs (document processing) - check by documentId + phase.
      * This allows an UPLOADING phase job to not block a PROCESSING phase job.
+     *
+     * Jobs whose updatedAt is older than STALE_JOB_THRESHOLD_MS (2h) are
+     * automatically marked as FAILED and excluded from the active check.
+     * Embed batch tasks send heartbeats to keep updatedAt fresh, so only
+     * truly stuck jobs will exceed this threshold.
      */
     static async hasActiveJobForDocumentPhase(
         documentId: string,
         phase: DocumentStatusPhase,
     ): Promise<boolean> {
         try {
+            // First, detect and fail any stale jobs for this document/phase
+            await this.failStaleJobsForPhase(documentId, phase);
+
             const activeJob = await prisma.serviceJob.findFirst({
                 where: {
                     documentId,
@@ -1213,12 +1414,98 @@ export class ServiceJobService {
     }
 
     /**
+     * Find and fail stale IN_PROGRESS jobs for a document in a specific phase.
+     * A job is considered stale if its updatedAt is older than
+     * STALE_JOB_THRESHOLD_MS (default: 2 hours).
+     *
+     * This prevents stuck jobs (e.g., from lost Celery chord callbacks when
+     * Redis drops chord state) from permanently blocking new work for a document.
+     *
+     * Embed batch tasks send heartbeats after each batch completes, keeping
+     * updatedAt fresh for legitimately progressing jobs. Only truly stuck jobs
+     * will have a stale updatedAt, making the 2-hour threshold reliable.
+     */
+    private static async failStaleJobsForPhase(
+        documentId: string,
+        phase: DocumentStatusPhase,
+    ): Promise<void> {
+        try {
+            const staleThreshold = new Date(
+                Date.now() - this.STALE_JOB_THRESHOLD_MS,
+            );
+
+            const staleJobs = await prisma.serviceJob.findMany({
+                where: {
+                    documentId,
+                    documentStatusPhase: phase,
+                    status: ServiceJobStatus.IN_PROGRESS,
+                    updatedAt: {
+                        lt: staleThreshold,
+                    },
+                },
+                select: {
+                    id: true,
+                    updatedAt: true,
+                },
+            });
+
+            if (staleJobs.length === 0) {
+                return;
+            }
+
+            logger.warn('Detected stale IN_PROGRESS jobs - marking as FAILED', {
+                documentId,
+                phase,
+                staleJobCount: staleJobs.length,
+                staleJobIds: staleJobs.map((j) => j.id),
+                thresholdMs: this.STALE_JOB_THRESHOLD_MS,
+            });
+
+            // Fail each stale job
+            for (const staleJob of staleJobs) {
+                try {
+                    await this.updateJobStatus(
+                        staleJob.id,
+                        ServiceJobStatus.FAILED,
+                    );
+                    logger.info('Stale job marked as FAILED', {
+                        jobId: staleJob.id,
+                        documentId,
+                        phase,
+                        lastUpdatedAt: staleJob.updatedAt,
+                    });
+                }
+                catch (error) {
+                    logger.error('Failed to mark stale job as FAILED', {
+                        error,
+                        jobId: staleJob.id,
+                        documentId,
+                        phase,
+                    });
+                }
+            }
+        }
+        catch (error) {
+            // Non-critical: log and continue - don't block the active job check
+            logger.error('Error checking for stale jobs', {
+                error,
+                documentId,
+                phase,
+            });
+        }
+    }
+
+    /**
      * Get active parent jobs for an organization.
      * Useful for displaying currently running operations in the UI.
+     *
+     * Computes real parent status from children and filters out jobs
+     * that are actually completed or failed (safety net for any parent
+     * jobs whose stored status hasn't been synced yet).
      */
     static async getActiveJobs(organizationId: string) {
         try {
-            const activeJobs = await prisma.serviceJob.findMany({
+            const candidateJobs = await prisma.serviceJob.findMany({
                 where: {
                     organizationId,
                     parentTaskId: null, // Only parent jobs
@@ -1249,9 +1536,22 @@ export class ServiceJobService {
                 },
             });
 
+            // Filter out parent jobs whose children indicate they're actually done
+            const activeJobs = candidateJobs.filter((job) => {
+                if (job.childTasks.length === 0) {
+                    return true; // No children yet, still active
+                }
+                const computedStatus = this.computeParentStatus(job.childTasks);
+                return (
+                    computedStatus !== ServiceJobStatus.COMPLETED &&
+                    computedStatus !== ServiceJobStatus.FAILED
+                );
+            });
+
             logger.debug('Fetched active jobs', {
                 organizationId,
-                count: activeJobs.length,
+                candidateCount: candidateJobs.length,
+                activeCount: activeJobs.length,
             });
 
             return activeJobs;

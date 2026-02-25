@@ -652,6 +652,7 @@ export class DocumentController {
         res: Response,
     ): Promise<void> {
         const { id } = req.params;
+        const { resume = false } = req.body || {};
 
         if (!id) {
             ResponseUtil.error(res, 'Document ID is required', 400);
@@ -705,18 +706,11 @@ export class DocumentController {
                 expiresIn: 3600,
             });
 
-            // Get the SharePoint site ID
+            // Get the SharePoint site ID (optional - not all documents are from SharePoint)
             const sharepointSiteId =
-                document.sharepointSite?.id || document.sharepointSiteId;
-
-            if (!sharepointSiteId) {
-                ResponseUtil.error(
-                    res,
-                    'Document is not associated with a SharePoint site',
-                    400,
-                );
-                return;
-            }
+                document.sharepointSite?.id ||
+                document.sharepointSiteId ||
+                undefined;
 
             // Create parent job for re-embed operation
             let parentJob;
@@ -777,6 +771,7 @@ export class DocumentController {
                         childJobId: childJob.id,
                         organizationId: document.organizationId,
                         filename: document.filename,
+                        resume: !!resume,
                     },
                     queueUrl: config.aws.sqs.reembedQueueUrl,
                 });

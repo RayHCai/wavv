@@ -48,6 +48,14 @@ router.get(
     asyncHandler(ServiceJobController.getParentJobByDocument),
 );
 
+// Get all jobs for a document
+// Requires user authentication
+router.get(
+    '/by-document/:documentId',
+    requireUserAuth,
+    asyncHandler(ServiceJobController.getJobsByDocument),
+);
+
 // Check if there's an active job for a document in a specific phase
 // Requires service authentication
 router.get(
@@ -62,6 +70,14 @@ router.get(
     '/organizations/:organizationId/active',
     requireServiceAuth,
     asyncHandler(ServiceJobController.getActiveJobs),
+);
+
+// Heartbeat: touch a job's updatedAt to signal progress
+// Requires service authentication
+router.patch(
+    '/:id/heartbeat',
+    requireServiceAuth,
+    asyncHandler(ServiceJobController.heartbeatJob),
 );
 
 // Update job status
