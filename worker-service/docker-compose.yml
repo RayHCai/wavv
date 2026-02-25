@@ -75,7 +75,7 @@ services:
                 condition: service_healthy
             weaviate:
                 condition: service_healthy
-        command: celery -A app.services.celery_app worker --loglevel=info --concurrency=4 -Q celery
+        command: celery -A app.services.celery_app worker --loglevel=info --concurrency=4 -Q default
         networks:
             - worker-network
         deploy:

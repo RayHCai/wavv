@@ -43,6 +43,22 @@ celery_app.conf.update(
     # Concurrency settings for ML tasks
     worker_max_memory_per_child=500000,  # 500MB max memory per worker child (adjust for ML tasks)
     broker_connection_retry_on_startup=True,
+    # Queue routing: GPU tasks → gpu queue, chat tasks → default queue (Railway)
+    task_routes={
+        # Document processing → GPU queue (ECS)
+        'tasks.process_document': {'queue': 'gpu'},
+        'tasks.process_document_batch': {'queue': 'gpu'},
+        'tasks.process_document_complete_callback': {'queue': 'gpu'},
+        'tasks.process_document_chord_error_handler': {'queue': 'gpu'},
+        # Embedding → GPU queue (ECS)
+        'tasks.embed_document': {'queue': 'gpu'},
+        'tasks.embed_chunk_batch': {'queue': 'gpu'},
+        'tasks.embedding_complete_callback': {'queue': 'gpu'},
+        'tasks.embedding_chord_error_handler': {'queue': 'gpu'},
+        # Chat → default queue (Railway)
+        'tasks.process_chat': {'queue': 'default'},
+    },
+    task_default_queue='default',
 )
 
 # Auto-discover tasks from the services module

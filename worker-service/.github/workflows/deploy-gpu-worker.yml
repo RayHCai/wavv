@@ -1,0 +1,54 @@
+name: Deploy GPU Worker
+
+on:
+  push:
+    branches: [main, development]
+
+env:
+  AWS_REGION: us-east-2
+  ECR_REGISTRY: 401753844890.dkr.ecr.us-east-2.amazonaws.com
+  ECR_REPO: wavv/worker-service-gpu
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: us-east-2
+
+      - name: Login to ECR
+        run: aws ecr get-login-password | docker login --username AWS --password-stdin $ECR_REGISTRY
+
+      - name: Determine environment
+        id: env
+        run: |
+          if [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            echo "env=production" >> $GITHUB_OUTPUT
+            echo "cluster=wavv-production-gpu" >> $GITHUB_OUTPUT
+          else
+            echo "env=staging" >> $GITHUB_OUTPUT
+            echo "cluster=wavv-staging-gpu" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Build and push
+        run: |
+          IMAGE=$ECR_REGISTRY/$ECR_REPO
+          TAG=${{ github.sha }}
+          ENV=${{ steps.env.outputs.env }}
+
+          docker build -f Dockerfile.gpu -t $IMAGE:$TAG -t $IMAGE:$ENV .
+          docker push $IMAGE:$TAG
+          docker push $IMAGE:$ENV
+
+      - name: Deploy to ECS
+        run: |
+          aws ecs update-service \
+            --cluster ${{ steps.env.outputs.cluster }} \
+            --service celery-worker-gpu \
+            --force-new-deployment
