@@ -51,6 +51,7 @@ export class WorkspaceService {
                     owners: {
                         select: {
                             id: true,
+                            clerkId: true,
                             email: true,
                             firstName: true,
                             lastName: true,
@@ -59,6 +60,7 @@ export class WorkspaceService {
                     members: {
                         select: {
                             id: true,
+                            clerkId: true,
                             email: true,
                             firstName: true,
                             lastName: true,
@@ -97,6 +99,7 @@ export class WorkspaceService {
                     owners: {
                         select: {
                             id: true,
+                            clerkId: true,
                             email: true,
                             firstName: true,
                             lastName: true,
@@ -105,6 +108,7 @@ export class WorkspaceService {
                     members: {
                         select: {
                             id: true,
+                            clerkId: true,
                             email: true,
                             firstName: true,
                             lastName: true,
@@ -201,6 +205,7 @@ export class WorkspaceService {
                             owners: {
                                 select: {
                                     id: true,
+                                    clerkId: true,
                                     email: true,
                                     firstName: true,
                                     lastName: true,
@@ -209,6 +214,7 @@ export class WorkspaceService {
                             members: {
                                 select: {
                                     id: true,
+                                    clerkId: true,
                                     email: true,
                                     firstName: true,
                                     lastName: true,
@@ -251,6 +257,7 @@ export class WorkspaceService {
                     owners: {
                         select: {
                             id: true,
+                            clerkId: true,
                             email: true,
                             firstName: true,
                             lastName: true,
@@ -259,6 +266,7 @@ export class WorkspaceService {
                     members: {
                         select: {
                             id: true,
+                            clerkId: true,
                             email: true,
                             firstName: true,
                             lastName: true,
@@ -300,6 +308,7 @@ export class WorkspaceService {
                     owners: {
                         select: {
                             id: true,
+                            clerkId: true,
                             email: true,
                             firstName: true,
                             lastName: true,
@@ -308,6 +317,7 @@ export class WorkspaceService {
                     members: {
                         select: {
                             id: true,
+                            clerkId: true,
                             email: true,
                             firstName: true,
                             lastName: true,
@@ -349,6 +359,7 @@ export class WorkspaceService {
                     owners: {
                         select: {
                             id: true,
+                            clerkId: true,
                             email: true,
                             firstName: true,
                             lastName: true,
@@ -357,6 +368,7 @@ export class WorkspaceService {
                     members: {
                         select: {
                             id: true,
+                            clerkId: true,
                             email: true,
                             firstName: true,
                             lastName: true,
@@ -398,6 +410,7 @@ export class WorkspaceService {
                     owners: {
                         select: {
                             id: true,
+                            clerkId: true,
                             email: true,
                             firstName: true,
                             lastName: true,
@@ -406,6 +419,7 @@ export class WorkspaceService {
                     members: {
                         select: {
                             id: true,
+                            clerkId: true,
                             email: true,
                             firstName: true,
                             lastName: true,
@@ -488,6 +502,7 @@ export class WorkspaceService {
                     owners: {
                         select: {
                             id: true,
+                            clerkId: true,
                             email: true,
                             firstName: true,
                             lastName: true,
@@ -496,6 +511,7 @@ export class WorkspaceService {
                     members: {
                         select: {
                             id: true,
+                            clerkId: true,
                             email: true,
                             firstName: true,
                             lastName: true,
@@ -773,6 +789,7 @@ export class WorkspaceService {
                             owners: {
                                 select: {
                                     id: true,
+                                    clerkId: true,
                                     email: true,
                                     firstName: true,
                                     lastName: true,
@@ -781,6 +798,7 @@ export class WorkspaceService {
                             members: {
                                 select: {
                                     id: true,
+                                    clerkId: true,
                                     email: true,
                                     firstName: true,
                                     lastName: true,

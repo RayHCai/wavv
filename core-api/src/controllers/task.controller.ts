@@ -7,6 +7,7 @@ import { UserService } from '../services/user.service';
 import { CustomFieldService } from '../services/customField.service';
 import { ResponseUtil } from '../utils/response';
 import { logger } from '../utils/logger';
+import { triggerNotification } from '../lib/knock';
 
 export class TaskController {
     /**
@@ -166,6 +167,22 @@ export class TaskController {
                 dueAt: dueAt ? new Date(dueAt) : undefined,
                 customFields,
             });
+
+            const allUsers = [...project.owners, ...project.members];
+            const recipients = [
+                ...new Set(allUsers.map((u: { clerkId: string }) => u.clerkId)),
+            ].filter((id) => id !== req.clerkUserId);
+            if (recipients.length > 0) {
+                triggerNotification(
+                    'task-created',
+                    {
+                        id: req.clerkUserId,
+                        name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
+                    },
+                    recipients,
+                    { taskName: task.name, projectName: project.name },
+                );
+            }
 
             return ResponseUtil.success(res, task, 201);
         }
@@ -422,6 +439,29 @@ export class TaskController {
                         : undefined,
             });
 
+            if (name || description) {
+                const proj = await ProjectService.getProjectById(projectId);
+                if (proj) {
+                    const allUsers = [...proj.owners, ...proj.members];
+                    const recipients = [
+                        ...new Set(
+                            allUsers.map((u: { clerkId: string }) => u.clerkId),
+                        ),
+                    ].filter((id) => id !== req.clerkUserId);
+                    if (recipients.length > 0) {
+                        triggerNotification(
+                            'task-updated',
+                            {
+                                id: req.clerkUserId,
+                                name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
+                            },
+                            recipients,
+                            { taskName: task.name, projectName: proj.name },
+                        );
+                    }
+                }
+            }
+
             return ResponseUtil.success(res, task);
         }
         catch (error) {
@@ -501,7 +541,31 @@ export class TaskController {
                 );
             }
 
+            // Capture data before deletion for notification
+            const taskName = existingTask.name;
+            const proj = await ProjectService.getProjectById(projectId);
+
             await TaskService.deleteTask(id);
+
+            if (proj) {
+                const allUsers = [...proj.owners, ...proj.members];
+                const recipients = [
+                    ...new Set(
+                        allUsers.map((u: { clerkId: string }) => u.clerkId),
+                    ),
+                ].filter((id) => id !== req.clerkUserId);
+                if (recipients.length > 0) {
+                    triggerNotification(
+                        'task-deleted',
+                        {
+                            id: req.clerkUserId,
+                            name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
+                        },
+                        recipients,
+                        { taskName, projectName: proj.name },
+                    );
+                }
+            }
 
             return ResponseUtil.success(res, {
                 message: 'Task deleted successfully',

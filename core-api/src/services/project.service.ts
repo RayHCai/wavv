@@ -123,6 +123,7 @@ export class ProjectService {
                             owners: {
                                 select: {
                                     id: true,
+                                    clerkId: true,
                                     email: true,
                                     firstName: true,
                                     lastName: true,
@@ -131,6 +132,7 @@ export class ProjectService {
                             members: {
                                 select: {
                                     id: true,
+                                    clerkId: true,
                                     email: true,
                                     firstName: true,
                                     lastName: true,
@@ -192,6 +194,7 @@ export class ProjectService {
                     owners: {
                         select: {
                             id: true,
+                            clerkId: true,
                             email: true,
                             firstName: true,
                             lastName: true,
@@ -200,6 +203,7 @@ export class ProjectService {
                     members: {
                         select: {
                             id: true,
+                            clerkId: true,
                             email: true,
                             firstName: true,
                             lastName: true,
@@ -234,6 +238,7 @@ export class ProjectService {
                     owners: {
                         select: {
                             id: true,
+                            clerkId: true,
                             email: true,
                             firstName: true,
                             lastName: true,
@@ -242,6 +247,7 @@ export class ProjectService {
                     members: {
                         select: {
                             id: true,
+                            clerkId: true,
                             email: true,
                             firstName: true,
                             lastName: true,
@@ -394,6 +400,7 @@ export class ProjectService {
                             owners: {
                                 select: {
                                     id: true,
+                                    clerkId: true,
                                     email: true,
                                     firstName: true,
                                     lastName: true,
@@ -402,6 +409,7 @@ export class ProjectService {
                             members: {
                                 select: {
                                     id: true,
+                                    clerkId: true,
                                     email: true,
                                     firstName: true,
                                     lastName: true,
@@ -477,6 +485,7 @@ export class ProjectService {
                     owners: {
                         select: {
                             id: true,
+                            clerkId: true,
                             email: true,
                             firstName: true,
                             lastName: true,
@@ -485,6 +494,7 @@ export class ProjectService {
                     members: {
                         select: {
                             id: true,
+                            clerkId: true,
                             email: true,
                             firstName: true,
                             lastName: true,
@@ -530,6 +540,7 @@ export class ProjectService {
                     owners: {
                         select: {
                             id: true,
+                            clerkId: true,
                             email: true,
                             firstName: true,
                             lastName: true,
@@ -538,6 +549,7 @@ export class ProjectService {
                     members: {
                         select: {
                             id: true,
+                            clerkId: true,
                             email: true,
                             firstName: true,
                             lastName: true,
@@ -583,6 +595,7 @@ export class ProjectService {
                     owners: {
                         select: {
                             id: true,
+                            clerkId: true,
                             email: true,
                             firstName: true,
                             lastName: true,
@@ -591,6 +604,7 @@ export class ProjectService {
                     members: {
                         select: {
                             id: true,
+                            clerkId: true,
                             email: true,
                             firstName: true,
                             lastName: true,
@@ -636,6 +650,7 @@ export class ProjectService {
                     owners: {
                         select: {
                             id: true,
+                            clerkId: true,
                             email: true,
                             firstName: true,
                             lastName: true,
@@ -644,6 +659,7 @@ export class ProjectService {
                     members: {
                         select: {
                             id: true,
+                            clerkId: true,
                             email: true,
                             firstName: true,
                             lastName: true,
@@ -762,6 +778,7 @@ export class ProjectService {
                                 owners: {
                                     select: {
                                         id: true,
+                                        clerkId: true,
                                         email: true,
                                         firstName: true,
                                         lastName: true,
@@ -770,6 +787,7 @@ export class ProjectService {
                                 members: {
                                     select: {
                                         id: true,
+                                        clerkId: true,
                                         email: true,
                                         firstName: true,
                                         lastName: true,
@@ -838,6 +856,7 @@ export class ProjectService {
                             owners: {
                                 select: {
                                     id: true,
+                                    clerkId: true,
                                     email: true,
                                     firstName: true,
                                     lastName: true,
@@ -846,6 +865,7 @@ export class ProjectService {
                             members: {
                                 select: {
                                     id: true,
+                                    clerkId: true,
                                     email: true,
                                     firstName: true,
                                     lastName: true,
@@ -1037,6 +1057,7 @@ export class ProjectService {
                     owners: {
                         select: {
                             id: true,
+                            clerkId: true,
                             email: true,
                             firstName: true,
                             lastName: true,
@@ -1045,6 +1066,7 @@ export class ProjectService {
                     members: {
                         select: {
                             id: true,
+                            clerkId: true,
                             email: true,
                             firstName: true,
                             lastName: true,

@@ -7,6 +7,7 @@ import { DataType } from '@prisma/client';
 
 import { ResponseUtil } from '../utils/response';
 import { logger } from '../utils/logger';
+import { triggerNotification } from '../lib/knock';
 
 export class ProjectController {
     /**
@@ -92,6 +93,25 @@ export class ProjectController {
                     createdById: user.id,
                 }),
             ]);
+
+            const allUsers = [...project.owners, ...project.members];
+            const recipients = [
+                ...new Set(allUsers.map((u) => u.clerkId)),
+            ].filter((id) => id !== req.clerkUserId);
+            if (recipients.length > 0) {
+                triggerNotification(
+                    'project-created',
+                    {
+                        id: req.clerkUserId,
+                        name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
+                    },
+                    recipients,
+                    {
+                        projectName: project.name,
+                        workspaceName: project.workspace?.name ?? '',
+                    },
+                );
+            }
 
             return ResponseUtil.success(res, project, 201);
         }
@@ -300,6 +320,33 @@ export class ProjectController {
                 order,
             });
 
+            if (project && (name || description)) {
+                const allUsers = [
+                    ...(project.owners ?? []),
+                    ...(project.members ?? []),
+                ];
+                const recipients = [
+                    ...new Set(
+                        allUsers.map((u: { clerkId: string }) => u.clerkId),
+                    ),
+                ].filter((id) => id !== req.clerkUserId);
+                if (recipients.length > 0) {
+                    triggerNotification(
+                        'project-updated',
+                        {
+                            id: req.clerkUserId,
+                            name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
+                        },
+                        recipients,
+                        {
+                            projectName: project.name,
+                            workspaceName:
+                                (project as any).workspace?.name ?? '',
+                        },
+                    );
+                }
+            }
+
             return ResponseUtil.success(res, project);
         }
         catch (error) {
@@ -370,8 +417,30 @@ export class ProjectController {
                 );
             }
 
+            // Capture members before deletion for notification
+            const allUsers = [
+                ...existingProject.owners,
+                ...existingProject.members,
+            ];
+            const recipients = [
+                ...new Set(allUsers.map((u) => u.clerkId)),
+            ].filter((cid) => cid !== req.clerkUserId);
+            const projectName = existingProject.name;
+
             // Delete project
             await ProjectService.deleteProject(id);
+
+            if (recipients.length > 0) {
+                triggerNotification(
+                    'project-deleted',
+                    {
+                        id: req.clerkUserId,
+                        name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
+                    },
+                    recipients,
+                    { projectName },
+                );
+            }
 
             return ResponseUtil.success(res, {
                 message: 'Project deleted successfully',

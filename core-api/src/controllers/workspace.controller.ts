@@ -5,6 +5,7 @@ import { UserService } from '@/services/user.service';
 import { ResponseUtil } from '@/utils/response';
 import { ServiceAuthRequest } from '@/types';
 import { logger } from '@/utils/logger';
+import { triggerNotification } from '@/lib/knock';
 
 export class WorkspaceController {
     /**
@@ -60,6 +61,22 @@ export class WorkspaceController {
                 ownerId: user.id,
                 organizationId: user.organizationId,
             });
+
+            const allUsers = [...workspace.owners, ...workspace.members];
+            const recipients = [
+                ...new Set(allUsers.map((u) => u.clerkId)),
+            ].filter((id) => id !== req.clerkUserId);
+            if (recipients.length > 0) {
+                triggerNotification(
+                    'workspace-created',
+                    {
+                        id: req.clerkUserId,
+                        name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
+                    },
+                    recipients,
+                    { workspaceName: workspace.name },
+                );
+            }
 
             return ResponseUtil.success(res, workspace, 201);
         }
@@ -231,6 +248,32 @@ export class WorkspaceController {
                 description,
                 order,
             });
+
+            if (workspace && (name || description)) {
+                const actorUser = await UserService.findUserByClerkId(
+                    req.clerkUserId,
+                );
+                const allUsers = [
+                    ...(workspace.owners ?? []),
+                    ...(workspace.members ?? []),
+                ];
+                const recipients = [
+                    ...new Set(
+                        allUsers.map((u: { clerkId: string }) => u.clerkId),
+                    ),
+                ].filter((id) => id !== req.clerkUserId);
+                if (recipients.length > 0) {
+                    triggerNotification(
+                        'workspace-updated',
+                        {
+                            id: req.clerkUserId,
+                            name: `${actorUser?.firstName ?? ''} ${actorUser?.lastName ?? ''}`.trim(),
+                        },
+                        recipients,
+                        { workspaceName: workspace.name },
+                    );
+                }
+            }
 
             return ResponseUtil.success(res, workspace);
         }
@@ -622,7 +665,26 @@ export class WorkspaceController {
                 );
             }
 
+            // Capture members before deletion for notification
+            const allUsers = [...workspace.owners, ...workspace.members];
+            const recipients = [
+                ...new Set(allUsers.map((u) => u.clerkId)),
+            ].filter((cid) => cid !== req.clerkUserId);
+            const workspaceName = workspace.name;
+
             await WorkspaceService.deleteWorkspace(id, user.id);
+
+            if (recipients.length > 0) {
+                triggerNotification(
+                    'workspace-deleted',
+                    {
+                        id: req.clerkUserId,
+                        name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
+                    },
+                    recipients,
+                    { workspaceName },
+                );
+            }
 
             return ResponseUtil.success(res, {
                 message: 'Workspace deleted successfully',
