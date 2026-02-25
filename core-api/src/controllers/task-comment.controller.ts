@@ -6,6 +6,7 @@ import { ProjectService } from '../services/project.service';
 import { UserService } from '../services/user.service';
 import { ResponseUtil } from '../utils/response';
 import { logger } from '../utils/logger';
+import { triggerNotification } from '../lib/knock';
 
 export class TaskCommentController {
     /**
@@ -111,6 +112,31 @@ export class TaskCommentController {
                 postedBy: user.id,
                 linkedFileIds,
             });
+
+            const proj = await ProjectService.getProjectById(projectId);
+            if (proj) {
+                const allUsers = [...proj.owners, ...proj.members];
+                const recipients = [
+                    ...new Set(
+                        allUsers.map((u: { clerkId: string }) => u.clerkId),
+                    ),
+                ].filter((id) => id !== req.clerkUserId);
+                if (recipients.length > 0) {
+                    triggerNotification(
+                        'comment-added',
+                        {
+                            id: req.clerkUserId,
+                            name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
+                        },
+                        recipients,
+                        {
+                            taskName: task.name,
+                            projectName: proj.name,
+                            comment,
+                        },
+                    );
+                }
+            }
 
             return ResponseUtil.success(res, newComment, 201);
         }

@@ -3,6 +3,7 @@ import { createClerkClient } from '@clerk/backend';
 
 import { UserService } from '@/services/user.service';
 import { ResponseUtil } from '@/utils/response';
+import { knock } from '@/lib/knock';
 
 import { config } from '@/config/env';
 import { ServiceAuthRequest } from '@/types';
@@ -71,6 +72,19 @@ export class UserController {
                 firstName: clerkUser.firstName || undefined,
                 lastName: clerkUser.lastName || undefined,
             });
+
+            // Identify user in Knock for notifications (fire-and-forget)
+            knock.users
+                .update(user.clerkId, {
+                    name:
+                        [user.firstName, user.lastName]
+                            .filter(Boolean)
+                            .join(' ') || user.email,
+                    email: user.email,
+                })
+                .catch((err: unknown) =>
+                    console.error('Knock identify error:', err),
+                );
 
             // Return 200 for idempotent operation (could be create or retrieve)
             return ResponseUtil.success(res, user, 200);
@@ -150,6 +164,15 @@ export class UserController {
             firstName,
             lastName,
         });
+
+        // Keep Knock user identity in sync (fire-and-forget)
+        knock.users
+            .update(req.clerkUserId, {
+                name: [user.firstName, user.lastName].filter(Boolean).join(' '),
+            })
+            .catch((err: unknown) =>
+                console.error('Knock identify error:', err),
+            );
 
         return ResponseUtil.success(res, user);
     }
