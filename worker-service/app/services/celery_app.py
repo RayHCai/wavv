@@ -43,19 +43,16 @@ celery_app.conf.update(
     # Concurrency settings for ML tasks
     worker_max_memory_per_child=500000,  # 500MB max memory per worker child (adjust for ML tasks)
     broker_connection_retry_on_startup=True,
-    # Queue routing: GPU tasks → gpu queue, chat tasks → default queue (Railway)
+    # Queue routing: document processing moved to Modal (GPU), everything else on default
     task_routes={
-        # Document processing → GPU queue (ECS)
-        'tasks.process_document': {'queue': 'gpu'},
-        'tasks.process_document_batch': {'queue': 'gpu'},
-        'tasks.process_document_complete_callback': {'queue': 'gpu'},
-        'tasks.process_document_chord_error_handler': {'queue': 'gpu'},
-        # Embedding → GPU queue (ECS)
-        'tasks.embed_document': {'queue': 'gpu'},
-        'tasks.embed_chunk_batch': {'queue': 'gpu'},
-        'tasks.embedding_complete_callback': {'queue': 'gpu'},
-        'tasks.embedding_chord_error_handler': {'queue': 'gpu'},
-        # Chat → default queue (Railway)
+        # Document processing → Modal (no longer routed through Celery)
+        # See app/services/modal_app.py for GPU document processing
+        # Embedding → default queue (calls VoyageAI API, no GPU needed)
+        'tasks.embed_document': {'queue': 'default'},
+        'tasks.embed_chunk_batch': {'queue': 'default'},
+        'tasks.embedding_complete_callback': {'queue': 'default'},
+        'tasks.embedding_chord_error_handler': {'queue': 'default'},
+        # Chat → default queue
         'tasks.process_chat': {'queue': 'default'},
     },
     task_default_queue='default',

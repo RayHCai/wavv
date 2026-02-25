@@ -1,6 +1,7 @@
+import modal
 import structlog
 from celery.result import AsyncResult
-from fastapi import APIRouter, status
+from fastapi import APIRouter, HTTPException, status
 
 from app.schemas.message import (
     ChatRequest,
@@ -14,7 +15,6 @@ from app.services.celery_app import celery_app
 from app.services.tasks import (
     embed_document_task,
     process_chat_task,
-    process_document_task,
 )
 
 logger = structlog.get_logger()
@@ -32,44 +32,60 @@ async def submit_document_task(
     request: DocumentProcessingRequest,
 ) -> TaskSubmissionResponse:
     """
-    Submit a document processing task.
+    Submit a document processing task via Modal (GPU).
+
+    Dispatches the task to Modal's GPU infrastructure instead of Celery.
+    The Modal function handles the full lifecycle: download, Docling processing,
+    upload to S3, and Core API status updates.
 
     Args:
         request: Document processing request
 
     Returns:
-        Task submission response with task ID
+        Task submission response with Modal call ID
     """
     logger.info(
-        'submitting_document_task',
+        'submitting_document_task_to_modal',
         document_key=request.document_key,
         child_job_id=request.child_job_id,
     )
 
-    result = process_document_task.apply_async(
-        kwargs={
-            'document_key': request.document_key,
-            'document_url': request.document_url,
-            'processing_options': request.processing_options,
-            'parent_job_id': request.parent_job_id,
-            'child_job_id': request.child_job_id,
-            'document_id': request.document_id,
-            'organization_id': request.organization_id,
-            'filename': request.filename,
-        }
-    )
+    try:
+        fn = modal.Function.from_name(
+            'wavv-document-processor', 'process_document_modal'
+        )
+        call = fn.spawn(
+            document_key=request.document_key,
+            document_url=request.document_url,
+            processing_options=request.processing_options,
+            parent_job_id=request.parent_job_id,
+            child_job_id=request.child_job_id,
+            document_id=request.document_id,
+            organization_id=request.organization_id,
+            filename=request.filename,
+        )
+    except Exception as e:
+        logger.exception(
+            'modal_dispatch_failed',
+            document_key=request.document_key,
+            error=str(e),
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f'Failed to dispatch document processing to Modal: {e}',
+        ) from e
 
     logger.info(
-        'document_task_submitted',
-        task_id=result.id,
+        'document_task_submitted_to_modal',
+        call_id=call.object_id,
         document_key=request.document_key,
         child_job_id=request.child_job_id,
     )
 
     return TaskSubmissionResponse(
-        task_id=result.id,
+        task_id=call.object_id,
         status=TaskStatus.PENDING,
-        message=f'Document processing task submitted for document {request.document_key}',
+        message=f'Document processing task submitted to Modal for document {request.document_key}',
     )
 
 
