@@ -48,10 +48,11 @@ model User {
   commentReactions     TaskCommentReaction[]
   resolvedComments     TaskComment[]         @relation("CommentResolvedBy")
   chats                Chat[]
-  createdRoles         Role[]                @relation("RoleCreatedBy")
-  roleAssignments      RoleAssignment[]
-  customFields         CustomField[]
-  createdAccessLinks   AccessLink[]
+  createdRoles           Role[]                @relation("RoleCreatedBy")
+  roleAssignments        RoleAssignment[]
+  customFields           CustomField[]
+  createdAccessLinks     AccessLink[]
+  approvalWorkflowSteps  ApprovalWorkflowStep[]
 
   @@index([organizationId])
   @@map("users")

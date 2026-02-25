@@ -126,6 +126,18 @@ export class UserController {
             );
         }
 
+        // Keep Knock user identity in sync on every login (fire-and-forget)
+        knock.users
+            .update(user.clerkId, {
+                name:
+                    [user.firstName, user.lastName].filter(Boolean).join(' ') ||
+                    user.email,
+                email: user.email,
+            })
+            .catch((err: unknown) =>
+                console.error('Knock identify error:', err),
+            );
+
         return ResponseUtil.success(res, {
             ...user,
             permissions: req.authContext?.permissions ?? {

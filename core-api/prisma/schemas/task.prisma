@@ -16,6 +16,11 @@ model Task {
   // Custom field values relation
   customFieldValues CustomFieldValue[]
 
+  // Approval workflow fields
+  approvalStatus       ApprovalStatus @default(IN_PREPARATION)
+  currentReviewerIndex Int            @default(0)
+  isLocked             Boolean        @default(false)
+
   // Timestamps
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -23,6 +28,7 @@ model Task {
 
   @@index([projectId])
   @@index([dueAt])
+  @@index([approvalStatus])
   @@map("tasks")
 }
 

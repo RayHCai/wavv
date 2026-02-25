@@ -429,6 +429,16 @@ export class TaskController {
                 );
             }
 
+            // Prevent editing locked tasks
+            if (existingTask.isLocked) {
+                return ResponseUtil.error(
+                    res,
+                    'Task is locked for review and cannot be edited',
+                    403,
+                    'FORBIDDEN',
+                );
+            }
+
             const task = await TaskService.updateTask(id, {
                 name,
                 description,

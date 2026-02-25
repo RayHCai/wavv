@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { ProjectController } from '../../controllers/project.controller';
 import { CustomFieldController } from '../../controllers/customField.controller';
 import { AccessLinkController } from '../../controllers/access-link.controller';
+import { ApprovalController } from '../../controllers/approval.controller';
 import { requireUserAuth, loadAuthContext } from '../../middleware/auth';
 import { requirePermission } from '../../middleware/permissions';
 import { asyncHandler } from '../../utils/asyncHandler';
@@ -185,6 +186,29 @@ router.delete(
         resourceType: 'project',
     }),
     asyncHandler(AccessLinkController.archiveGuestAccessLink),
+);
+
+// Approval workflow configuration
+router.get(
+    '/:projectId/approval-workflow',
+    requireUserAuth,
+    loadAuthContext,
+    requirePermission('PROJECT_VIEW', {
+        resourceIdParam: 'projectId',
+        resourceType: 'project',
+    }),
+    asyncHandler(ApprovalController.getWorkflow),
+);
+
+router.put(
+    '/:projectId/approval-workflow',
+    requireUserAuth,
+    loadAuthContext,
+    requirePermission('PROJECT_EDIT', {
+        resourceIdParam: 'projectId',
+        resourceType: 'project',
+    }),
+    asyncHandler(ApprovalController.setWorkflow),
 );
 
 // Reorder project

@@ -57,6 +57,9 @@ model Project {
   // Access links
   accessLinks AccessLink[]
 
+  // Approval workflow steps
+  approvalWorkflowSteps ApprovalWorkflowStep[]
+
   // Timestamps
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

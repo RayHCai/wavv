@@ -1,0 +1,26 @@
+enum ApprovalStatus {
+  IN_PREPARATION
+  IN_REVIEW
+  COMPLETED
+}
+
+model ApprovalWorkflowStep {
+  id    String @id @default(cuid())
+  order Int // 0 = first reviewer, 1 = second reviewer, etc.
+
+  // User relation (the reviewer at this level)
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Project relation
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([projectId, order])
+  @@index([projectId])
+  @@index([userId])
+  @@map("approval_workflow_steps")
+}

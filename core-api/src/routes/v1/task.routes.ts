@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { TaskController } from '../../controllers/task.controller';
+import { ApprovalController } from '../../controllers/approval.controller';
 import { requireUserAuth, loadAuthContext } from '../../middleware/auth';
 import { requirePermission } from '../../middleware/permissions';
 import { asyncHandler } from '../../utils/asyncHandler';
@@ -27,6 +28,40 @@ router.post(
         resourceType: 'project',
     }),
     asyncHandler(TaskController.createTask),
+);
+
+// Approval workflow operations (must come before generic /:id routes)
+router.post(
+    '/:projectId/tasks/:id/submit',
+    requireUserAuth,
+    loadAuthContext,
+    requirePermission('TASK_EDIT', {
+        resourceIdParam: 'projectId',
+        resourceType: 'project',
+    }),
+    asyncHandler(ApprovalController.submitTask),
+);
+
+router.post(
+    '/:projectId/tasks/:id/reject',
+    requireUserAuth,
+    loadAuthContext,
+    requirePermission('TASK_EDIT', {
+        resourceIdParam: 'projectId',
+        resourceType: 'project',
+    }),
+    asyncHandler(ApprovalController.rejectTask),
+);
+
+router.post(
+    '/:projectId/tasks/:id/reopen',
+    requireUserAuth,
+    loadAuthContext,
+    requirePermission('TASK_EDIT', {
+        resourceIdParam: 'projectId',
+        resourceType: 'project',
+    }),
+    asyncHandler(ApprovalController.reopenTask),
 );
 
 // Specific routes MUST come before general /:id routes

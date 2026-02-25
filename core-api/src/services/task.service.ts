@@ -16,6 +16,57 @@ export interface UpdateTaskParams {
     customFields?: Record<string, string>;
 }
 
+/**
+ * Shared Prisma include block for task queries.
+ * Includes project workflow steps so the frontend can determine approval actions.
+ */
+const TASK_INCLUDE = {
+    project: {
+        select: {
+            id: true,
+            description: true,
+            approvalWorkflowSteps: {
+                select: {
+                    id: true,
+                    order: true,
+                    userId: true,
+                    user: {
+                        select: {
+                            id: true,
+                            firstName: true,
+                            lastName: true,
+                            email: true,
+                            clerkId: true,
+                        },
+                    },
+                },
+                orderBy: { order: 'asc' as const },
+            },
+        },
+    },
+    linkedFiles: {
+        select: {
+            id: true,
+            filename: true,
+            originalName: true,
+            filesize: true,
+            mimeType: true,
+        },
+    },
+    customFieldValues: {
+        include: {
+            customField: {
+                select: {
+                    id: true,
+                    name: true,
+                    dataType: true,
+                    required: true,
+                },
+            },
+        },
+    },
+} as const;
+
 export class TaskService {
     /**
      * Create a new task
@@ -50,35 +101,7 @@ export class TaskService {
 
             const task = await prisma.task.create({
                 data: taskData,
-                include: {
-                    project: {
-                        select: {
-                            id: true,
-                            description: true,
-                        },
-                    },
-                    linkedFiles: {
-                        select: {
-                            id: true,
-                            filename: true,
-                            originalName: true,
-                            filesize: true,
-                            mimeType: true,
-                        },
-                    },
-                    customFieldValues: {
-                        include: {
-                            customField: {
-                                select: {
-                                    id: true,
-                                    name: true,
-                                    dataType: true,
-                                    required: true,
-                                },
-                            },
-                        },
-                    },
-                },
+                include: TASK_INCLUDE,
             });
 
             logger.info('Created new task', {
@@ -109,35 +132,7 @@ export class TaskService {
         try {
             const task = await prisma.task.findUnique({
                 where: { id: taskId },
-                include: {
-                    project: {
-                        select: {
-                            id: true,
-                            description: true,
-                        },
-                    },
-                    linkedFiles: {
-                        select: {
-                            id: true,
-                            filename: true,
-                            originalName: true,
-                            filesize: true,
-                            mimeType: true,
-                        },
-                    },
-                    customFieldValues: {
-                        include: {
-                            customField: {
-                                select: {
-                                    id: true,
-                                    name: true,
-                                    dataType: true,
-                                    required: true,
-                                },
-                            },
-                        },
-                    },
-                },
+                include: TASK_INCLUDE,
             });
 
             return task;
@@ -155,35 +150,7 @@ export class TaskService {
         try {
             const tasks = await prisma.task.findMany({
                 where: { projectId },
-                include: {
-                    project: {
-                        select: {
-                            id: true,
-                            description: true,
-                        },
-                    },
-                    linkedFiles: {
-                        select: {
-                            id: true,
-                            filename: true,
-                            originalName: true,
-                            filesize: true,
-                            mimeType: true,
-                        },
-                    },
-                    customFieldValues: {
-                        include: {
-                            customField: {
-                                select: {
-                                    id: true,
-                                    name: true,
-                                    dataType: true,
-                                    required: true,
-                                },
-                            },
-                        },
-                    },
-                },
+                include: TASK_INCLUDE,
                 orderBy: {
                     createdAt: 'desc',
                 },
@@ -235,46 +202,12 @@ export class TaskService {
                         }),
                     ),
                 };
-
-                // Prisma upsert within nested update can be tricky with 'where'.
-                // Alternatively, strictly for 'update' of task, we can use transaction or deleteMany/create,
-                // but upsert is best if unique constraint exists.
-                // The CustomFieldValue model does NOT have a composite unique constraint on [taskId, customFieldId] in the schema I saw earlier!
-                // Let me check the schema again.
             }
 
             const task = await prisma.task.update({
                 where: { id: taskId },
                 data,
-                include: {
-                    project: {
-                        select: {
-                            id: true,
-                            description: true,
-                        },
-                    },
-                    linkedFiles: {
-                        select: {
-                            id: true,
-                            filename: true,
-                            originalName: true,
-                            filesize: true,
-                            mimeType: true,
-                        },
-                    },
-                    customFieldValues: {
-                        include: {
-                            customField: {
-                                select: {
-                                    id: true,
-                                    name: true,
-                                    dataType: true,
-                                    required: true,
-                                },
-                            },
-                        },
-                    },
-                },
+                include: TASK_INCLUDE,
             });
 
             logger.info('Updated task', { taskId, params });
@@ -320,35 +253,7 @@ export class TaskService {
                         connect: { id: documentId },
                     },
                 },
-                include: {
-                    project: {
-                        select: {
-                            id: true,
-                            description: true,
-                        },
-                    },
-                    linkedFiles: {
-                        select: {
-                            id: true,
-                            filename: true,
-                            originalName: true,
-                            filesize: true,
-                            mimeType: true,
-                        },
-                    },
-                    customFieldValues: {
-                        include: {
-                            customField: {
-                                select: {
-                                    id: true,
-                                    name: true,
-                                    dataType: true,
-                                    required: true,
-                                },
-                            },
-                        },
-                    },
-                },
+                include: TASK_INCLUDE,
             });
 
             logger.info('Attached file to task', { taskId, documentId });
@@ -377,35 +282,7 @@ export class TaskService {
                         disconnect: { id: documentId },
                     },
                 },
-                include: {
-                    project: {
-                        select: {
-                            id: true,
-                            description: true,
-                        },
-                    },
-                    linkedFiles: {
-                        select: {
-                            id: true,
-                            filename: true,
-                            originalName: true,
-                            filesize: true,
-                            mimeType: true,
-                        },
-                    },
-                    customFieldValues: {
-                        include: {
-                            customField: {
-                                select: {
-                                    id: true,
-                                    name: true,
-                                    dataType: true,
-                                    required: true,
-                                },
-                            },
-                        },
-                    },
-                },
+                include: TASK_INCLUDE,
             });
 
             logger.info('Removed file from task', { taskId, documentId });
@@ -432,35 +309,7 @@ export class TaskService {
                 data: {
                     dueAt: dueAt,
                 },
-                include: {
-                    project: {
-                        select: {
-                            id: true,
-                            description: true,
-                        },
-                    },
-                    linkedFiles: {
-                        select: {
-                            id: true,
-                            filename: true,
-                            originalName: true,
-                            filesize: true,
-                            mimeType: true,
-                        },
-                    },
-                    customFieldValues: {
-                        include: {
-                            customField: {
-                                select: {
-                                    id: true,
-                                    name: true,
-                                    dataType: true,
-                                    required: true,
-                                },
-                            },
-                        },
-                    },
-                },
+                include: TASK_INCLUDE,
             });
 
             logger.info('Changed task due date', { taskId, dueAt });
@@ -548,6 +397,7 @@ export class TaskService {
                 );
 
             // Create the copied task with all related data
+            // Copied tasks always start fresh in IN_PREPARATION with no lock
             const copiedTask = await prisma.task.create({
                 data: {
                     name: `Copy of ${originalTask.name}`,
@@ -569,35 +419,7 @@ export class TaskService {
                         create: customFieldValuesCreate,
                     },
                 },
-                include: {
-                    project: {
-                        select: {
-                            id: true,
-                            description: true,
-                        },
-                    },
-                    linkedFiles: {
-                        select: {
-                            id: true,
-                            filename: true,
-                            originalName: true,
-                            filesize: true,
-                            mimeType: true,
-                        },
-                    },
-                    customFieldValues: {
-                        include: {
-                            customField: {
-                                select: {
-                                    id: true,
-                                    name: true,
-                                    dataType: true,
-                                    required: true,
-                                },
-                            },
-                        },
-                    },
-                },
+                include: TASK_INCLUDE,
             });
 
             logger.info('Copied task', {
