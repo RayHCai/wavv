@@ -8,7 +8,7 @@ interface RoleDefinition {
 
 const roles: RoleDefinition[] = [
     {
-        name: 'OrganizationAdmin',
+        name: 'Organization Admin',
         description:
             'Full administrative access to organization settings and members',
         permissions: [
@@ -19,7 +19,7 @@ const roles: RoleDefinition[] = [
         ],
     },
     {
-        name: 'ProjectAdmin',
+        name: 'Project Admin',
         description: 'Full access to projects and tasks',
         permissions: [
             'PROJECT_VIEW',
@@ -33,7 +33,7 @@ const roles: RoleDefinition[] = [
         ],
     },
     {
-        name: 'ProjectMember',
+        name: 'Project Member',
         description: 'Can view projects and manage all tasks',
         permissions: [
             'PROJECT_VIEW',
@@ -44,12 +44,12 @@ const roles: RoleDefinition[] = [
         ],
     },
     {
-        name: 'OrganizationMember',
+        name: 'Organization Member',
         description: 'Basic member with view access to organization',
         permissions: ['ORG_VIEW'],
     },
     {
-        name: 'ProjectGuest',
+        name: 'Project Guest',
         description: 'Read-only access to projects and tasks',
         permissions: ['PROJECT_VIEW', 'TASK_VIEW'],
     },
@@ -57,6 +57,27 @@ const roles: RoleDefinition[] = [
 
 export async function seedRoles(prisma: PrismaClient) {
     console.log('Seeding roles...');
+
+    // Rename legacy roles that were stored without spaces
+    const legacyRenames = [
+        { old: 'OrganizationAdmin', new: 'Organization Admin' },
+        { old: 'ProjectAdmin', new: 'Project Admin' },
+        { old: 'ProjectMember', new: 'Project Member' },
+        { old: 'OrganizationMember', new: 'Organization Member' },
+        { old: 'ProjectGuest', new: 'Project Guest' },
+    ];
+    for (const rename of legacyRenames) {
+        const legacy = await prisma.role.findFirst({
+            where: { name: rename.old },
+        });
+        if (legacy) {
+            await prisma.role.update({
+                where: { id: legacy.id },
+                data: { name: rename.new },
+            });
+            console.log(`  ✓ Renamed role: ${rename.old} → ${rename.new}`);
+        }
+    }
 
     for (const roleDef of roles) {
         // Fetch the permission records

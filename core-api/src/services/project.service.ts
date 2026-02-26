@@ -27,12 +27,12 @@ export class ProjectService {
         try {
             // Find the ProjectAdmin role
             const projectAdminRole = await prisma.role.findFirst({
-                where: { name: 'ProjectAdmin' },
+                where: { name: 'Project Admin' },
             });
 
             if (!projectAdminRole) {
                 throw new Error(
-                    'ProjectAdmin role not found. Please run the seed script.',
+                    'Project Admin role not found. Please run the seed script.',
                 );
             }
 

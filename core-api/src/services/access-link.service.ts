@@ -335,12 +335,12 @@ export class AccessLinkService {
 
             // Find the ProjectGuest role
             const projectGuestRole = await prisma.role.findFirst({
-                where: { name: 'ProjectGuest' },
+                where: { name: 'Project Guest' },
             });
 
             if (!projectGuestRole) {
                 throw new Error(
-                    'ProjectGuest role not found. Please run the seed script.',
+                    'Project Guest role not found. Please run the seed script.',
                 );
             }
 
@@ -457,12 +457,12 @@ export class AccessLinkService {
 
             // Find the OrganizationMember role
             const organizationMemberRole = await prisma.role.findFirst({
-                where: { name: 'OrganizationMember' },
+                where: { name: 'Organization Member' },
             });
 
             if (!organizationMemberRole) {
                 throw new Error(
-                    'OrganizationMember role not found. Please run the seed script.',
+                    'Organization Member role not found. Please run the seed script.',
                 );
             }
 

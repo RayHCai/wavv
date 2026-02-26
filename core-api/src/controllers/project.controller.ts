@@ -81,7 +81,7 @@ export class ProjectController {
                     name: 'Status',
                     dataType: 'CUSTOM' as DataType,
                     required: true,
-                    customOptions: ['ToDo', 'In Progress', 'Done'],
+                    customOptions: ['To Do', 'In Progress', 'Done'],
                     projectId: project.id,
                     createdById: user.id,
                 }),

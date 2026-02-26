@@ -19,12 +19,12 @@ export class OrganizationService {
         try {
             // Find the OrganizationAdmin role
             const organizationAdminRole = await prisma.role.findFirst({
-                where: { name: 'OrganizationAdmin' },
+                where: { name: 'Organization Admin' },
             });
 
             if (!organizationAdminRole) {
                 throw new Error(
-                    'OrganizationAdmin role not found. Please run the seed script.',
+                    'Organization Admin role not found. Please run the seed script.',
                 );
             }
 
