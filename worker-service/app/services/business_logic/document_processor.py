@@ -128,6 +128,7 @@ def split_pdf_batch(
     start_page: int,
     end_page: int,
     output_path: str,
+    timeout: int = 120,
 ) -> str:
     """Extract a page range from a PDF using qpdf.
 
@@ -136,6 +137,7 @@ def split_pdf_batch(
         start_page: First page (1-indexed)
         end_page: Last page (inclusive)
         output_path: Path for output PDF
+        timeout: Timeout in seconds for the qpdf process (default 120)
 
     Returns:
         Path to the output PDF file
@@ -149,6 +151,7 @@ def split_pdf_batch(
         start_page=start_page,
         end_page=end_page,
         output_path=output_path,
+        timeout=timeout,
     )
 
     try:
@@ -164,7 +167,7 @@ def split_pdf_batch(
             ],
             capture_output=True,
             text=True,
-            timeout=120,
+            timeout=timeout,
             check=True,
         )
 
@@ -175,7 +178,7 @@ def split_pdf_batch(
         )
 
     except subprocess.TimeoutExpired as e:
-        msg = f'PDF split timed out after 120 seconds for pages {start_page}-{end_page}'
+        msg = f'PDF split timed out after {timeout} seconds for pages {start_page}-{end_page}'
         raise RuntimeError(msg) from e
 
     except subprocess.CalledProcessError as e:
@@ -189,6 +192,7 @@ def split_pdf_batch(
 def split_pdf_all_batches(
     file_path: str,
     batch_ranges: list[tuple[int, int]],
+    timeout: int = 120,
 ) -> list[str]:
     """Split a PDF into all batch files in a single sequential pass.
 
@@ -202,6 +206,7 @@ def split_pdf_all_batches(
         file_path: Path to the source PDF
         batch_ranges: List of (start_page, end_page) tuples (1-indexed,
             inclusive) as returned by ``calculate_batch_ranges``
+        timeout: Timeout in seconds for each qpdf split (default 120)
 
     Returns:
         List of output file paths, one per batch (same order as
@@ -217,7 +222,9 @@ def split_pdf_all_batches(
         output_path = str(source.with_stem(f'{source.stem}_chord_batch_{idx}'))
 
         try:
-            split_pdf_batch(file_path, start_page, end_page, output_path)
+            split_pdf_batch(
+                file_path, start_page, end_page, output_path, timeout=timeout
+            )
         except RuntimeError:
             # Clean up any batch files already created before this one failed
             for path in output_paths:
@@ -420,6 +427,7 @@ def process_pdf_in_batches(
     )
 
     batch_ranges = calculate_batch_ranges(total_pages, batch_size)
+    split_timeout = max(120, int(total_pages * 0.15))
 
     logger.info(
         'batch_ranges_calculated',
@@ -446,7 +454,9 @@ def process_pdf_in_batches(
             )
             batch_files.append(batch_path)
 
-            split_pdf_batch(file_path, start_page, end_page, batch_path)
+            split_pdf_batch(
+                file_path, start_page, end_page, batch_path, timeout=split_timeout
+            )
 
             batch_output = convert_with_docling(batch_path)
 

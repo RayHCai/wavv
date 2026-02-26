@@ -411,8 +411,11 @@ def process_document_modal(  # noqa: PLR0911, PLR0912, PLR0915
             repaired_pdf_path = repair_pdf(temp_file_path, timeout=repair_timeout)
 
             # Calculate batch ranges and pre-split PDF
+            split_timeout = max(120, int(page_count * 0.15))
             batch_ranges = calculate_batch_ranges(page_count, settings.PDF_BATCH_SIZE)
-            local_batch_paths = split_pdf_all_batches(repaired_pdf_path, batch_ranges)
+            local_batch_paths = split_pdf_all_batches(
+                repaired_pdf_path, batch_ranges, timeout=split_timeout
+            )
 
             # Copy batch files to shared volume for cross-container access
             vol_dir = f"/data/{document_key.replace('/', '_')}_{call_id}"
