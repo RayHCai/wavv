@@ -293,21 +293,22 @@ export class ApprovalController {
                     }
                 }
                 else {
-                    // Notify only the next reviewer
-                    const nextStep =
-                        updatedTask.project.approvalWorkflowSteps?.find(
-                            (s) =>
-                                s.order ===
-                                updatedTask.currentReviewerIndex - 1,
+                    // Notify only the next reviewer — derived from approvalChain
+                    const chain = (updatedTask as any).approvalChain ?? [];
+                    const reviewerChain = chain
+                        .filter((e: any) => e.role === 'REVIEWER')
+                        .sort(
+                            (a: any, b: any) =>
+                                (a.reviewerOrder ?? 0) - (b.reviewerOrder ?? 0),
                         );
-                    if (
-                        nextStep?.user?.clerkId &&
-                        nextStep.user.clerkId !== req.clerkUserId
-                    ) {
+                    const nextEntry =
+                        reviewerChain[updatedTask.currentReviewerIndex - 1];
+                    const nextClerkId = nextEntry?.user?.clerkId;
+                    if (nextClerkId && nextClerkId !== req.clerkUserId) {
                         triggerNotification(
                             'task-submitted',
                             actor,
-                            [nextStep.user.clerkId],
+                            [nextClerkId],
                             taskData,
                         );
                     }
@@ -440,21 +441,22 @@ export class ApprovalController {
                     }
                 }
                 else {
-                    // Returned to the previous reviewer
-                    const prevStep =
-                        updatedTask.project.approvalWorkflowSteps?.find(
-                            (s) =>
-                                s.order ===
-                                updatedTask.currentReviewerIndex - 1,
+                    // Returned to the previous reviewer — derived from approvalChain
+                    const chain = (updatedTask as any).approvalChain ?? [];
+                    const reviewerChain = chain
+                        .filter((e: any) => e.role === 'REVIEWER')
+                        .sort(
+                            (a: any, b: any) =>
+                                (a.reviewerOrder ?? 0) - (b.reviewerOrder ?? 0),
                         );
-                    if (
-                        prevStep?.user?.clerkId &&
-                        prevStep.user.clerkId !== req.clerkUserId
-                    ) {
+                    const prevEntry =
+                        reviewerChain[updatedTask.currentReviewerIndex - 1];
+                    const prevClerkId = prevEntry?.user?.clerkId;
+                    if (prevClerkId && prevClerkId !== req.clerkUserId) {
                         triggerNotification(
                             'task-rejected',
                             actor,
-                            [prevStep.user.clerkId],
+                            [prevClerkId],
                             taskData,
                         );
                     }

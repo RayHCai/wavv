@@ -18,30 +18,13 @@ export interface UpdateTaskParams {
 
 /**
  * Shared Prisma include block for task queries.
- * Includes project workflow steps so the frontend can determine approval actions.
+ * Custom field values include approvalRole so the frontend can derive the per-task approval chain.
  */
 const TASK_INCLUDE = {
     project: {
         select: {
             id: true,
             description: true,
-            approvalWorkflowSteps: {
-                select: {
-                    id: true,
-                    order: true,
-                    userId: true,
-                    user: {
-                        select: {
-                            id: true,
-                            firstName: true,
-                            lastName: true,
-                            email: true,
-                            clerkId: true,
-                        },
-                    },
-                },
-                orderBy: { order: 'asc' as const },
-            },
         },
     },
     linkedFiles: {
@@ -61,6 +44,8 @@ const TASK_INCLUDE = {
                     name: true,
                     dataType: true,
                     required: true,
+                    approvalRole: true,
+                    customOptions: true,
                 },
             },
         },

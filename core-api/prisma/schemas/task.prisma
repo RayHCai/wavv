@@ -103,6 +103,12 @@ enum DataType {
   CUSTOM
 }
 
+enum ApprovalRole {
+  NONE
+  PREPARER
+  REVIEWER
+}
+
 model CustomField {
   id            String   @id @default(cuid())
   name          String
@@ -112,6 +118,9 @@ model CustomField {
   customOptions String[] @default([])
   color         String?
   required      Boolean  @default(false)
+  multiple      Boolean  @default(false)
+  approvalRole  ApprovalRole @default(NONE)
+  reviewerOrder Int?         // ordering for REVIEWER-role fields; null for NONE/PREPARER
 
   // Project relation
   projectId String
@@ -131,6 +140,8 @@ model CustomField {
   @@index([projectId])
   @@index([createdById])
   @@index([dataType])
+  @@index([dataType, approvalRole])
+  @@index([projectId, approvalRole, reviewerOrder])
   @@map("custom_fields")
 }
 

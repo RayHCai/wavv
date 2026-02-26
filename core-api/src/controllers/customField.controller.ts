@@ -5,7 +5,7 @@ import { ProjectService } from '../services/project.service';
 import { UserService } from '../services/user.service';
 import { ResponseUtil } from '../utils/response';
 import { logger } from '../utils/logger';
-import { DataType } from '@prisma/client';
+import { ApprovalRole, DataType } from '@prisma/client';
 
 export class CustomFieldController {
     /**
@@ -30,6 +30,8 @@ export class CustomFieldController {
             customOptions,
             color,
             required,
+            multiple,
+            approvalRole,
         } = req.body;
         const { projectId } = req.params;
 
@@ -58,6 +60,28 @@ export class CustomFieldController {
                 400,
                 'VALIDATION_ERROR',
             );
+        }
+
+        if (approvalRole !== undefined) {
+            if (!Object.values(ApprovalRole).includes(approvalRole)) {
+                return ResponseUtil.error(
+                    res,
+                    'Invalid approvalRole value',
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
+            if (
+                approvalRole !== ApprovalRole.NONE &&
+                dataType !== DataType.USER
+            ) {
+                return ResponseUtil.error(
+                    res,
+                    'approvalRole can only be set on USER-type fields',
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
         }
 
         if (dataType === DataType.CUSTOM) {
@@ -114,6 +138,8 @@ export class CustomFieldController {
                 customOptions,
                 color,
                 required,
+                multiple,
+                approvalRole,
                 projectId,
                 createdById: user.id,
             });
@@ -289,6 +315,8 @@ export class CustomFieldController {
             customOptions,
             color,
             required,
+            multiple,
+            approvalRole,
         } = req.body;
 
         if (dataType && !Object.values(DataType).includes(dataType)) {
@@ -360,6 +388,8 @@ export class CustomFieldController {
                 customOptions,
                 color,
                 required,
+                multiple,
+                approvalRole,
             });
 
             return ResponseUtil.success(res, customField);
