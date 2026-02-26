@@ -6,6 +6,7 @@ import { ProjectService } from '../services/project.service';
 import { UserService } from '../services/user.service';
 import { ResponseUtil } from '../utils/response';
 import { logger } from '../utils/logger';
+import { triggerNotification } from '../lib/knock';
 
 export class ApprovalController {
     /**
@@ -261,6 +262,64 @@ export class ApprovalController {
             }
 
             const updatedTask = await ApprovalService.submitTask(id);
+
+            // Notifications
+            try {
+                const actorName =
+                    `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim();
+                const actor = { id: req.clerkUserId, name: actorName };
+                const taskData = { taskName: updatedTask.name };
+
+                if (updatedTask.approvalStatus === 'COMPLETED') {
+                    // Notify all project members that the task is complete
+                    const project =
+                        await ProjectService.getProjectById(projectId);
+                    if (project) {
+                        const allUsers = [
+                            ...project.owners,
+                            ...project.members,
+                        ];
+                        const recipients = [
+                            ...new Set(allUsers.map((u) => u.clerkId)),
+                        ].filter((cid) => cid !== req.clerkUserId);
+                        if (recipients.length > 0) {
+                            triggerNotification(
+                                'task-completed',
+                                actor,
+                                recipients,
+                                taskData,
+                            );
+                        }
+                    }
+                }
+                else {
+                    // Notify only the next reviewer
+                    const nextStep =
+                        updatedTask.project.approvalWorkflowSteps?.find(
+                            (s) =>
+                                s.order ===
+                                updatedTask.currentReviewerIndex - 1,
+                        );
+                    if (
+                        nextStep?.user?.clerkId &&
+                        nextStep.user.clerkId !== req.clerkUserId
+                    ) {
+                        triggerNotification(
+                            'task-submitted',
+                            actor,
+                            [nextStep.user.clerkId],
+                            taskData,
+                        );
+                    }
+                }
+            }
+            catch (notifErr) {
+                logger.error('Failed to send submit notification', {
+                    notifErr,
+                    taskId: id,
+                });
+            }
+
             return ResponseUtil.success(res, updatedTask);
         }
         catch (error) {
@@ -350,6 +409,64 @@ export class ApprovalController {
             }
 
             const updatedTask = await ApprovalService.rejectTask(id);
+
+            // Notifications
+            try {
+                const actorName =
+                    `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim();
+                const actor = { id: req.clerkUserId, name: actorName };
+                const taskData = { taskName: updatedTask.name };
+
+                if (updatedTask.approvalStatus === 'IN_PREPARATION') {
+                    // Task returned to preparer — notify all project members
+                    const project =
+                        await ProjectService.getProjectById(projectId);
+                    if (project) {
+                        const allUsers = [
+                            ...project.owners,
+                            ...project.members,
+                        ];
+                        const recipients = [
+                            ...new Set(allUsers.map((u) => u.clerkId)),
+                        ].filter((cid) => cid !== req.clerkUserId);
+                        if (recipients.length > 0) {
+                            triggerNotification(
+                                'task-rejected',
+                                actor,
+                                recipients,
+                                taskData,
+                            );
+                        }
+                    }
+                }
+                else {
+                    // Returned to the previous reviewer
+                    const prevStep =
+                        updatedTask.project.approvalWorkflowSteps?.find(
+                            (s) =>
+                                s.order ===
+                                updatedTask.currentReviewerIndex - 1,
+                        );
+                    if (
+                        prevStep?.user?.clerkId &&
+                        prevStep.user.clerkId !== req.clerkUserId
+                    ) {
+                        triggerNotification(
+                            'task-rejected',
+                            actor,
+                            [prevStep.user.clerkId],
+                            taskData,
+                        );
+                    }
+                }
+            }
+            catch (notifErr) {
+                logger.error('Failed to send reject notification', {
+                    notifErr,
+                    taskId: id,
+                });
+            }
+
             return ResponseUtil.success(res, updatedTask);
         }
         catch (error) {
@@ -438,6 +555,34 @@ export class ApprovalController {
             }
 
             const updatedTask = await ApprovalService.reopenTask(id);
+
+            // Notifications — notify all project members that the task was reopened
+            try {
+                const project = await ProjectService.getProjectById(projectId);
+                if (project) {
+                    const actorName =
+                        `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim();
+                    const allUsers = [...project.owners, ...project.members];
+                    const recipients = [
+                        ...new Set(allUsers.map((u) => u.clerkId)),
+                    ].filter((cid) => cid !== req.clerkUserId);
+                    if (recipients.length > 0) {
+                        triggerNotification(
+                            'task-reopened',
+                            { id: req.clerkUserId, name: actorName },
+                            recipients,
+                            { taskName: updatedTask.name },
+                        );
+                    }
+                }
+            }
+            catch (notifErr) {
+                logger.error('Failed to send reopen notification', {
+                    notifErr,
+                    taskId: id,
+                });
+            }
+
             return ResponseUtil.success(res, updatedTask);
         }
         catch (error) {

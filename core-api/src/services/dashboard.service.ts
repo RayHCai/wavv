@@ -3,22 +3,32 @@ import { logger } from '../utils/logger';
 
 export class DashboardService {
     /**
-     * Get tasks assigned to the user (or in user's projects)
+     * Get tasks that are actionable by the user:
+     * - Tasks IN_PREPARATION in projects where the user is a member or owner
+     * - Tasks IN_REVIEW where the user is the current active reviewer
      */
     static async getMyTasks(userId: string) {
         try {
-            // Since we don't have direct assignment yet, we fetch tasks from projects
-            // where the user is a member or owner.
             const tasks = await prisma.task.findMany({
                 where: {
                     OR: [
-                        { project: { owners: { some: { id: userId } } } }, // Project owners
-                        { project: { members: { some: { id: userId } } } }, // Project members
+                        // Tasks in preparation in projects the user belongs to
                         {
-                            customFieldValues: {
-                                some: {
-                                    value: userId, // User ID stored as value
-                                    customField: { dataType: 'USER' },
+                            approvalStatus: 'IN_PREPARATION',
+                            project: {
+                                OR: [
+                                    { owners: { some: { id: userId } } },
+                                    { members: { some: { id: userId } } },
+                                ],
+                            },
+                        },
+                        // Tasks under review where the user is a reviewer in the project
+                        // (post-filtered below to the exact active step)
+                        {
+                            approvalStatus: 'IN_REVIEW',
+                            project: {
+                                approvalWorkflowSteps: {
+                                    some: { userId },
                                 },
                             },
                         },
@@ -52,6 +62,12 @@ export class DashboardService {
                                     email: true,
                                 },
                             },
+                            approvalWorkflowSteps: {
+                                select: {
+                                    order: true,
+                                    userId: true,
+                                },
+                            },
                         },
                     },
                     customFieldValues: {
@@ -59,19 +75,26 @@ export class DashboardService {
                             customField: true,
                         },
                     },
-                    // We need to return preparers/reviewers eventually, but for now empty
                     linkedFiles: true,
-                    comments: true,
                 },
                 orderBy: {
                     dueAt: 'asc',
                 },
             });
 
-            // Enhance with dummy preparers/reviewers to satisfy interface if needed
-            // But usually we just return what we have. API response typing is loose on backend.
-
-            return tasks;
+            // For IN_REVIEW tasks, only keep those where the user is the *active* reviewer
+            // (step.order === currentReviewerIndex - 1)
+            return tasks.filter((task) => {
+                if (task.approvalStatus === 'IN_PREPARATION') return true;
+                if (task.approvalStatus === 'IN_REVIEW') {
+                    return task.project.approvalWorkflowSteps.some(
+                        (s) =>
+                            s.userId === userId &&
+                            s.order === task.currentReviewerIndex - 1,
+                    );
+                }
+                return false;
+            });
         }
         catch (error) {
             logger.error('Error fetching my tasks', { error, userId });
