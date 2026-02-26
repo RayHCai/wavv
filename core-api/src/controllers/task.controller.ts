@@ -121,43 +121,6 @@ export class TaskController {
                         );
                     }
                 }
-
-                // Check if all required fields are provided
-                const requiredFields = projectCustomFields.filter(
-                    (cf: CustomField) => cf.required,
-                );
-                for (const requiredField of requiredFields) {
-                    if (!customFields[requiredField.id]) {
-                        return ResponseUtil.error(
-                            res,
-                            `Required custom field '${requiredField.name}' is missing`,
-                            400,
-                            'VALIDATION_ERROR',
-                        );
-                    }
-                }
-            }
-            else {
-                // Check if there are any required fields in the project
-                const projectCustomFields =
-                    await CustomFieldService.getCustomFieldsByProject(
-                        projectId,
-                    );
-                const requiredFields = projectCustomFields.filter(
-                    (cf: CustomField) => cf.required,
-                );
-
-                if (requiredFields.length > 0) {
-                    const missingFieldNames = requiredFields
-                        .map((f: CustomField) => f.name)
-                        .join(', ');
-                    return ResponseUtil.error(
-                        res,
-                        `Required custom fields are missing: ${missingFieldNames}`,
-                        400,
-                        'VALIDATION_ERROR',
-                    );
-                }
             }
 
             const task = await TaskService.createTask({
