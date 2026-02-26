@@ -554,12 +554,10 @@ def repair_pdf(file_path: str, timeout: int = 120) -> str:
 
     try:
         # Use qpdf to normalize the PDF structure
-        # --linearize: Optimize for web viewing and fix structure
-        # This normalizes the entire PDF, fixing null values throughout
+        # Re-writing the PDF fixes null values, broken xrefs, etc.
         result = subprocess.run(
             [
                 'qpdf',
-                '--linearize',
                 file_path,
                 repaired_path,
             ],
