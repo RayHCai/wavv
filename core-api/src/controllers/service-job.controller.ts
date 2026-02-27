@@ -371,7 +371,8 @@ export class ServiceJobController {
     static async updateJobStatus(req: ServiceAuthRequest, res: Response) {
         try {
             const { id } = req.params;
-            const { status } = req.body;
+            const { status, failureReason, failureMessage, failureDetails } =
+                req.body;
 
             if (!id) {
                 return ResponseUtil.error(
@@ -401,9 +402,22 @@ export class ServiceJobController {
                 );
             }
 
+            // Build failure info when status is FAILED
+            const failureInfo =
+                status === ServiceJobStatus.FAILED &&
+                (failureReason || failureMessage || failureDetails)
+                    ? {
+                        failureReason,
+                        failureMessage,
+                        failureDetails,
+                        failedAt: new Date(),
+                    }
+                    : undefined;
+
             const serviceJob = await ServiceJobService.updateJobStatus(
                 id,
                 status as ServiceJobStatus,
+                failureInfo,
             );
 
             return ResponseUtil.success(res, serviceJob);
