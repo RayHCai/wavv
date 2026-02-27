@@ -57,6 +57,8 @@ jobs:
     name: Build and Push
     needs: lint
     runs-on: ubuntu-latest
+    environment:
+      name: ${{ github.event.inputs.environment || (github.ref == 'refs/heads/main' && 'production' || 'staging') }}
     outputs:
       image: ${{ steps.build-image.outputs.image }}
 
