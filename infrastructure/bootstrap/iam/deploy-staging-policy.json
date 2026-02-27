@@ -20,8 +20,8 @@
         "ecr:BatchGetImage"
       ],
       "Resource": [
-        "arn:aws:ecr:us-east-2:401753844890:repository/orchestrator-service",
-        "arn:aws:ecr:us-east-2:401753844890:repository/worker-service"
+        "arn:aws:ecr:us-east-2:401753844890:repository/orchestrator-service-staging",
+        "arn:aws:ecr:us-east-2:401753844890:repository/worker-service-staging"
       ]
     },
     {
