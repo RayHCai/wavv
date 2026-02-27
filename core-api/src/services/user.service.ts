@@ -68,9 +68,34 @@ export class UserService {
      * Complete onboarding for a new user.
      * Creates Organization + User + Personal Workspace + WorkspaceMembership in a single transaction.
      * This is the first DB record creation — no User record exists before this.
+     * Idempotent: if the user already exists, returns the existing records.
      */
     static async completeOnboarding(params: CompleteOnboardingParams) {
         try {
+            // Idempotency: if the user was already created (e.g. retry after
+            // a partial failure or a double-submit), return the existing data
+            // instead of failing with a unique-constraint error.
+            const existingUser = await prisma.user.findUnique({
+                where: { clerkId: params.clerkId },
+                include: { organization: true },
+            });
+
+            if (existingUser) {
+                logger.info(
+                    'completeOnboarding called for existing user — returning existing records',
+                    {
+                        userId: existingUser.id,
+                        clerkId: params.clerkId,
+                    },
+                );
+
+                return {
+                    organization: existingUser.organization,
+                    user: existingUser,
+                    workspace: null,
+                };
+            }
+
             const result = await prisma.$transaction(async (tx) => {
                 // Create Organization
                 const organization = await tx.organization.create({
