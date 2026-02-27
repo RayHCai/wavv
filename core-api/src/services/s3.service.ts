@@ -2,6 +2,7 @@ import {
     PutObjectCommand,
     GetObjectCommand,
     DeleteObjectCommand,
+    DeleteObjectsCommand,
     HeadObjectCommand,
     ListObjectsV2Command,
 } from '@aws-sdk/client-s3';
@@ -39,6 +40,30 @@ export class S3Service {
         }
         catch (error) {
             logger.error(`Error deleting file from S3: ${key}`, error);
+            throw error;
+        }
+    }
+
+    /**
+     * Delete multiple files from S3 in a single request (up to 1000 keys)
+     */
+    async deleteFiles(keys: string[]): Promise<void> {
+        if (keys.length === 0) return;
+
+        try {
+            const command = new DeleteObjectsCommand({
+                Bucket: S3_BUCKET_NAME,
+                Delete: {
+                    Objects: keys.map((key) => ({ Key: key })),
+                    Quiet: true,
+                },
+            });
+
+            await s3Client.send(command);
+            logger.info(`Batch deleted ${keys.length} files from S3`);
+        }
+        catch (error) {
+            logger.error(`Error batch deleting files from S3`, error);
             throw error;
         }
     }

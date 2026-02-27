@@ -40,6 +40,10 @@ export function createApp(): Application {
                 '/v1/documents/ocr-download-url',
                 // Internal auth service routes
                 '/v1/internal/auth/sharepoint-token',
+                // Internal signed-url routes
+                '/v1/internal/signed-url/upload',
+                '/v1/internal/signed-url/download',
+                '/v1/internal/signed-url/delete-batch',
             ];
 
             // Service routes with prefix patterns

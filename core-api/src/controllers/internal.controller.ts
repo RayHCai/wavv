@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { prisma } from '@/lib/prisma';
+import { s3Service } from '@/services/s3.service';
 import { logger } from '@/utils/logger';
 
 export class InternalController {
@@ -241,6 +242,114 @@ export class InternalController {
             return res.status(500).json({
                 success: false,
                 error: 'Failed to create document and job atomically',
+            });
+        }
+    }
+
+    /**
+     * Generate a pre-signed upload URL
+     * POST /api/v1/internal/signed-url/upload
+     */
+    static async getSignedUploadUrl(req: Request, res: Response) {
+        try {
+            const { key, contentType } = req.body;
+
+            if (!key || !contentType) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Missing required fields: key, contentType',
+                });
+            }
+
+            const uploadUrl = await s3Service.getSignedUploadUrl({
+                key,
+                contentType,
+            });
+
+            return res.json({
+                success: true,
+                data: { uploadUrl, key },
+            });
+        }
+        catch (error) {
+            logger.error('Failed to generate signed upload URL', {
+                error,
+                key: req.body.key,
+            });
+
+            return res.status(500).json({
+                success: false,
+                error: 'Failed to generate signed upload URL',
+            });
+        }
+    }
+
+    /**
+     * Generate a pre-signed download URL
+     * POST /api/v1/internal/signed-url/download
+     */
+    static async getSignedDownloadUrl(req: Request, res: Response) {
+        try {
+            const { key } = req.body;
+
+            if (!key) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Missing required field: key',
+                });
+            }
+
+            const downloadUrl = await s3Service.getSignedDownloadUrl({ key });
+
+            return res.json({
+                success: true,
+                data: { downloadUrl },
+            });
+        }
+        catch (error) {
+            logger.error('Failed to generate signed download URL', {
+                error,
+                key: req.body.key,
+            });
+
+            return res.status(500).json({
+                success: false,
+                error: 'Failed to generate signed download URL',
+            });
+        }
+    }
+
+    /**
+     * Delete multiple S3 objects in batch
+     * POST /api/v1/internal/signed-url/delete-batch
+     */
+    static async deleteBatch(req: Request, res: Response) {
+        try {
+            const { keys } = req.body;
+
+            if (!keys || !Array.isArray(keys) || keys.length === 0) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Missing required field: keys (non-empty array of strings)',
+                });
+            }
+
+            await s3Service.deleteFiles(keys);
+
+            return res.json({
+                success: true,
+                data: { deleted: keys.length },
+            });
+        }
+        catch (error) {
+            logger.error('Failed to batch delete S3 objects', {
+                error,
+                count: req.body.keys?.length,
+            });
+
+            return res.status(500).json({
+                success: false,
+                error: 'Failed to batch delete S3 objects',
             });
         }
     }

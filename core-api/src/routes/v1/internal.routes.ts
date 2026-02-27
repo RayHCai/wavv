@@ -31,4 +31,23 @@ router.post(
     asyncHandler(InternalController.createDocumentWithJob),
 );
 
+// Signed URL endpoints (for orchestrator / GPU workers)
+router.post(
+    '/signed-url/upload',
+    requireServiceAuth,
+    asyncHandler(InternalController.getSignedUploadUrl),
+);
+
+router.post(
+    '/signed-url/download',
+    requireServiceAuth,
+    asyncHandler(InternalController.getSignedDownloadUrl),
+);
+
+router.post(
+    '/signed-url/delete-batch',
+    requireServiceAuth,
+    asyncHandler(InternalController.deleteBatch),
+);
+
 export default router;
