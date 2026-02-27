@@ -948,7 +948,7 @@ async def _create_upload_child_job(
     Returns:
         Upload child job ID or None if creation fails or skipped
     """
-    task_name = f'Upload Processed Document: {filename}'
+    job_name = f'Upload Processed Document: {filename}'
 
     try:
         core_api_client = CoreAPIClient()
@@ -963,9 +963,9 @@ async def _create_upload_child_job(
                 existing_jobs = jobs_response['data']
                 for job in existing_jobs:
                     # Check child tasks for completed upload jobs
-                    for child in job.get('childTasks', []):
+                    for child in job.get('childJobs', []):
                         if (
-                            child.get('taskName') == task_name
+                            child.get('jobName') == job_name
                             and child.get('status') == 'COMPLETED'
                         ):
                             logger.info(
@@ -985,12 +985,13 @@ async def _create_upload_child_job(
         response = await core_api_client.post(
             endpoint='/api/v1/jobs',
             data={
-                'taskName': task_name,
+                'jobName': job_name,
                 'description': f'Uploading processed document {filename} to S3',
                 'triggeredBy': 'worker-service',
                 'organizationId': organization_id,
                 'documentId': document_id,
                 'parentId': parent_job_id,
+                'documentStatusPhase': 'UPLOADING',
             },
         )
 
@@ -1021,18 +1022,37 @@ async def _create_upload_child_job(
         return upload_job_id
 
 
-async def _update_job_status(job_id: str, status: str) -> None:
+async def _update_job_status(
+    job_id: str,
+    status: str,
+    failure_reason: str | None = None,
+    failure_message: str | None = None,
+    failure_details: dict[str, Any] | None = None,
+) -> None:
     """Update job status in Core API.
 
     Args:
         job_id: ServiceJob ID
         status: New status (PENDING, IN_PROGRESS, COMPLETED, FAILED)
+        failure_reason: Categorized failure reason (when status is FAILED)
+        failure_message: Human-readable failure message (when status is FAILED)
+        failure_details: Additional failure context (when status is FAILED)
     """
     try:
         core_api_client = CoreAPIClient()
+        data: dict[str, Any] = {'status': status}
+        if status == 'FAILED' and (
+            failure_reason or failure_message or failure_details
+        ):
+            if failure_reason:
+                data['failureReason'] = failure_reason
+            if failure_message:
+                data['failureMessage'] = failure_message
+            if failure_details:
+                data['failureDetails'] = failure_details
         await core_api_client.patch(
             endpoint=f'/api/v1/jobs/{job_id}/status',
-            data={'status': status},
+            data=data,
         )
         logger.info('job_status_updated', job_id=job_id, status=status)
     except Exception as e:
@@ -1124,10 +1144,16 @@ async def complete_and_upload_document(
         if upload_job_id:
             await _update_job_status(upload_job_id, 'COMPLETED')
 
-    except Exception:
+    except Exception as e:
         # Update upload job to FAILED
         if upload_job_id:
-            await _update_job_status(upload_job_id, 'FAILED')
+            await _update_job_status(
+                upload_job_id,
+                'FAILED',
+                failure_reason='S3_UPLOAD_ERROR',
+                failure_message='Failed to upload processed document to S3',
+                failure_details={'error': str(e), 'document_key': document_key},
+            )
         raise
 
     return {'success': True, 's3_url': s3_url}

@@ -84,6 +84,35 @@ services:
                     cpus: '2.0'
                     memory: 2G
 
+    # Celery GPU Worker - Document processing (simulates gpu queue locally)
+    # In production, this queue is consumed by EC2 GPU instances managed by Terraform.
+    celery-gpu-worker:
+        build:
+            context: .
+            dockerfile: Dockerfile
+        container_name: worker-service-celery-gpu
+        env_file:
+            - ${ENV_FILE:-.env}
+        environment:
+            - CELERY_BROKER_URL=redis://redis:6379/0
+            - CELERY_RESULT_BACKEND=redis://redis:6379/0
+            - WEAVIATE_URL=http://weaviate:8080
+            - USE_DEV_CORE_API=${USE_DEV_CORE_API:-false}
+        volumes:
+            - ./app:/app/app
+            - ./.env.development:/app/.env.development:ro
+        depends_on:
+            redis:
+                condition: service_healthy
+        command: celery -A app.services.celery_app worker --loglevel=info --concurrency=1 -Q gpu
+        networks:
+            - worker-network
+        deploy:
+            resources:
+                limits:
+                    cpus: '2.0'
+                    memory: 4G
+
     # Celery Flower - Task monitoring UI (optional)
     flower:
         build:

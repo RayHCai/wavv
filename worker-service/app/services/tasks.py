@@ -136,7 +136,14 @@ async def _increment_document_retry_count(document_id: str) -> None:
         )
 
 
-async def _update_job_status(job_id: str, status: str, max_retries: int = 5) -> None:
+async def _update_job_status(
+    job_id: str,
+    status: str,
+    max_retries: int = 5,
+    failure_reason: str | None = None,
+    failure_message: str | None = None,
+    failure_details: dict[str, Any] | None = None,
+) -> None:
     """
     Update job status in Core API with retry logic.
 
@@ -144,18 +151,29 @@ async def _update_job_status(job_id: str, status: str, max_retries: int = 5) -> 
         job_id: ServiceJob ID
         status: New status (PENDING, IN_PROGRESS, COMPLETED, FAILED)
         max_retries: Maximum number of retry attempts
+        failure_reason: Categorized failure reason (when status is FAILED)
+        failure_message: Human-readable failure message (when status is FAILED)
+        failure_details: Additional failure context (when status is FAILED)
 
     Raises:
         Exception: If all retry attempts fail
     """
     last_exception = None
+    data: dict[str, Any] = {'status': status}
+    if status == 'FAILED' and (failure_reason or failure_message or failure_details):
+        if failure_reason:
+            data['failureReason'] = failure_reason
+        if failure_message:
+            data['failureMessage'] = failure_message
+        if failure_details:
+            data['failureDetails'] = failure_details
 
     for attempt in range(max_retries):
         try:
             core_api_client = CoreAPIClient()
             await core_api_client.patch(
                 endpoint=f'/api/v1/jobs/{job_id}/status',
-                data={'status': status},
+                data=data,
             )
         except Exception as e:
             last_exception = e
@@ -325,19 +343,36 @@ def _release_processing_lock(child_job_id: str | None, task_id: str) -> None:
         )
 
 
-def _update_child_job_status_sync(child_job_id: str | None, status: str) -> None:
+def _update_child_job_status_sync(
+    child_job_id: str | None,
+    status: str,
+    failure_reason: str | None = None,
+    failure_message: str | None = None,
+    failure_details: dict[str, Any] | None = None,
+) -> None:
     """
     Update child job status synchronously (wrapper for async function).
 
     Args:
         child_job_id: Optional child ServiceJob ID
         status: New status (PENDING, IN_PROGRESS, COMPLETED, FAILED)
+        failure_reason: Categorized failure reason (when status is FAILED)
+        failure_message: Human-readable failure message (when status is FAILED)
+        failure_details: Additional failure context (when status is FAILED)
 
     Raises:
         Exception: If status update fails after all retries
     """
     if child_job_id:
-        asyncio.run(_update_job_status(child_job_id, status))
+        asyncio.run(
+            _update_job_status(
+                child_job_id,
+                status,
+                failure_reason=failure_reason,
+                failure_message=failure_message,
+                failure_details=failure_details,
+            )
+        )
 
 
 def _heartbeat_job(job_id: str | None) -> None:
@@ -369,6 +404,9 @@ def _safe_update_job_status(
     context: str,
     log_level: str = 'exception',
     raise_on_error: bool = False,
+    failure_reason: str | None = None,
+    failure_message: str | None = None,
+    failure_details: dict[str, Any] | None = None,
     **extra_context,
 ) -> None:
     """
@@ -380,6 +418,9 @@ def _safe_update_job_status(
         context: Description of when this update is happening (for logging)
         log_level: Log level to use ('exception', 'critical', 'error')
         raise_on_error: Whether to raise exception on status update failure
+        failure_reason: Categorized failure reason (when status is FAILED)
+        failure_message: Human-readable failure message (when status is FAILED)
+        failure_details: Additional failure context (when status is FAILED)
         **extra_context: Additional context to include in logs
 
     Raises:
@@ -389,7 +430,15 @@ def _safe_update_job_status(
         return
 
     try:
-        asyncio.run(_update_job_status(child_job_id, status))
+        asyncio.run(
+            _update_job_status(
+                child_job_id,
+                status,
+                failure_reason=failure_reason,
+                failure_message=failure_message,
+                failure_details=failure_details,
+            )
+        )
     except Exception as e:
         log_func = getattr(logger, log_level)
         log_func(
@@ -401,6 +450,117 @@ def _safe_update_job_status(
         )
         if raise_on_error:
             raise
+
+
+# ---------------------------------------------------------------------------
+# S3 Signed URL Helpers (for cross-instance file transfer via Core API)
+# ---------------------------------------------------------------------------
+
+
+async def _get_signed_download_url(document_key: str) -> str:
+    """Request a fresh signed download URL from Core API.
+
+    Args:
+        document_key: S3 key for the document or batch file
+
+    Returns:
+        Pre-signed download URL
+
+    Raises:
+        CoreAPIError: If Core API request fails
+    """
+    core_api_client = CoreAPIClient()
+    response = await core_api_client.post(
+        endpoint='/api/v1/internal/signed-url/download',
+        data={'key': document_key},
+    )
+    if not response.get('success'):
+        raise CoreAPIError(
+            message=f'Failed to get signed download URL for {document_key}',
+            response=response,
+        )
+    url = response.get('data', {}).get('downloadUrl')
+    if not url:
+        raise CoreAPIError(
+            message=f'No downloadUrl in response for {document_key}',
+            response=response,
+        )
+    return url
+
+
+async def _get_signed_upload_url(
+    key: str, content_type: str = 'application/pdf'
+) -> str:
+    """Request a signed upload URL from Core API.
+
+    Args:
+        key: Target S3 key
+        content_type: MIME type of the upload
+
+    Returns:
+        Pre-signed upload URL
+
+    Raises:
+        CoreAPIError: If Core API request fails
+    """
+    core_api_client = CoreAPIClient()
+    response = await core_api_client.post(
+        endpoint='/api/v1/internal/signed-url/upload',
+        data={'key': key, 'contentType': content_type},
+    )
+    if not response.get('success'):
+        raise CoreAPIError(
+            message=f'Failed to get signed upload URL for {key}',
+            response=response,
+        )
+    url = response.get('data', {}).get('uploadUrl')
+    if not url:
+        raise CoreAPIError(
+            message=f'No uploadUrl in response for {key}',
+            response=response,
+        )
+    return url
+
+
+async def _delete_s3_batch_keys(keys: list[str]) -> None:
+    """Delete temporary batch files from S3 via Core API.
+
+    Non-critical: failures are logged but do not propagate.
+
+    Args:
+        keys: List of S3 keys to delete
+    """
+    if not keys:
+        return
+    try:
+        core_api_client = CoreAPIClient()
+        await core_api_client.post(
+            endpoint='/api/v1/internal/signed-url/delete-batch',
+            data={'keys': keys},
+        )
+        logger.info('batch_s3_keys_deleted', count=len(keys))
+    except Exception as e:
+        logger.warning('batch_s3_keys_delete_failed', keys=keys, error=str(e))
+
+
+async def _upload_file_to_s3(file_path: str, upload_url: str) -> None:
+    """Upload a local file to S3 using a pre-signed upload URL.
+
+    Args:
+        file_path: Path to the local file
+        upload_url: Pre-signed S3 upload URL
+    """
+    with Path(file_path).open('rb') as f:
+        content = f.read()
+
+    async with httpx.AsyncClient() as client:
+        response = await client.put(
+            upload_url,
+            content=content,
+            headers={'Content-Type': 'application/pdf'},
+            timeout=300.0,
+        )
+        response.raise_for_status()
 
 
 def _handle_http_error(
@@ -423,7 +583,26 @@ def _handle_http_error(
     Returns:
         Error response dict if permanent failure (don't retry), None if should retry
     """
-    _update_child_job_status_sync(child_job_id, 'FAILED')
+    if e.response.status_code == HTTPStatus.NOT_FOUND:
+        _update_child_job_status_sync(
+            child_job_id,
+            'FAILED',
+            failure_reason='DOCUMENT_NOT_FOUND',
+            failure_message='Document not found or URL expired (404)',
+            failure_details={'status_code': 404, 'document_key': document_key},
+        )
+    else:
+        _update_child_job_status_sync(
+            child_job_id,
+            'FAILED',
+            failure_reason='HTTP_ERROR',
+            failure_message=f'HTTP error {e.response.status_code} during document download',
+            failure_details={
+                'status_code': e.response.status_code,
+                'error': str(e),
+                'document_key': document_key,
+            },
+        )
 
     # Handle 404 as permanent failure
     if e.response.status_code == HTTPStatus.NOT_FOUND:
@@ -503,7 +682,7 @@ def _handle_http_error(
     return None  # Signal to retry
 
 
-def _handle_runtime_error(
+def _handle_runtime_error(  # noqa: PLR0912
     e: RuntimeError,
     document_key: str,
     document_id: str | None,
@@ -523,8 +702,33 @@ def _handle_runtime_error(
     Returns:
         Error response dict if permanent failure (don't retry), None if should retry
     """
-    _update_child_job_status_sync(child_job_id, 'FAILED')
     error_str = str(e).lower()
+
+    # Categorize the failure reason
+    if 'pdf' in error_str and (
+        'corrupt' in error_str
+        or 'invalid' in error_str
+        or 'validation failed' in error_str
+    ):
+        failure_reason = 'PDF_CORRUPTED'
+        failure_message = 'PDF file is corrupted and could not be repaired'
+    elif 'unsupported' in error_str or 'not supported' in error_str:
+        failure_reason = 'UNSUPPORTED_FORMAT'
+        failure_message = 'File format is not supported'
+    elif 'too large' in error_str or 'size' in error_str or 'timeout' in error_str:
+        failure_reason = 'FILE_TOO_LARGE'
+        failure_message = 'File is too large to process'
+    else:
+        failure_reason = 'PROCESSING_ERROR'
+        failure_message = 'Document processing failed'
+
+    _update_child_job_status_sync(
+        child_job_id,
+        'FAILED',
+        failure_reason=failure_reason,
+        failure_message=failure_message,
+        failure_details={'error': str(e), 'document_key': document_key},
+    )
 
     # PDF corruption
     if 'pdf' in error_str and (
@@ -669,7 +873,13 @@ def _handle_core_api_error(
     Returns:
         Error response dict if max retries exceeded, None if should retry
     """
-    _update_child_job_status_sync(child_job_id, 'FAILED')
+    _update_child_job_status_sync(
+        child_job_id,
+        'FAILED',
+        failure_reason='CORE_API_ERROR',
+        failure_message='Core API error during processing',
+        failure_details={'error': str(e), 'document_key': document_key},
+    )
 
     if document_id:
         asyncio.run(
@@ -729,7 +939,17 @@ def _handle_generic_processing_error(
         task_request_id: Task request ID
         child_job_id: Optional child job ID
     """
-    _update_child_job_status_sync(child_job_id, 'FAILED')
+    _update_child_job_status_sync(
+        child_job_id,
+        'FAILED',
+        failure_reason='UNKNOWN_ERROR',
+        failure_message='Unexpected error during document processing',
+        failure_details={
+            'error': str(e),
+            'error_type': type(e).__name__,
+            'document_key': document_key,
+        },
+    )
 
     if document_id:
         asyncio.run(
@@ -790,6 +1010,9 @@ def _handle_embedding_value_error(
             context='after_configuration_error',
             log_level='critical',
             raise_on_error=True,
+            failure_reason='CONFIGURATION_ERROR',
+            failure_message='Embedding API key configuration error',
+            failure_details={'error': str(e), 'document_key': document_key},
             original_error=str(e),
         )
         return None  # Signal to raise
@@ -819,6 +1042,9 @@ def _handle_embedding_value_error(
             context='after_empty_content_error',
             log_level='critical',
             raise_on_error=True,
+            failure_reason='EMPTY_CONTENT',
+            failure_message='Document has no extractable content for embedding',
+            failure_details={'error': str(e), 'document_key': document_key},
             original_error=str(e),
         )
         return {
@@ -852,6 +1078,9 @@ def _handle_embedding_value_error(
         context='after_validation_error',
         log_level='critical',
         raise_on_error=True,
+        failure_reason='VALIDATION_ERROR',
+        failure_message='Embedding validation error',
+        failure_details={'error': str(e), 'document_key': document_key},
         original_error=str(e),
     )
     return None  # Signal to raise
@@ -925,6 +1154,17 @@ def _handle_embedding_generic_error(
             )
         )
 
+    # Determine failure reason for the job status update
+    if 'weaviate' in error_str or 'vector' in error_str or 'db' in error_str:
+        job_failure_reason = 'VECTOR_DB_ERROR'
+        job_failure_message = 'Failed to store embeddings in vector database'
+    elif 'voyage' in error_str or 'embedding' in error_str:
+        job_failure_reason = 'EMBEDDING_SERVICE_ERROR'
+        job_failure_message = 'Embedding service failed to generate embeddings'
+    else:
+        job_failure_reason = 'UNKNOWN_ERROR'
+        job_failure_message = 'Unexpected error during document embedding'
+
     logger.exception(
         'document_embedding_error',
         document_key=document_key,
@@ -937,6 +1177,13 @@ def _handle_embedding_generic_error(
         context='after_embedding_error',
         log_level='critical',
         raise_on_error=True,
+        failure_reason=job_failure_reason,
+        failure_message=job_failure_message,
+        failure_details={
+            'error': str(e),
+            'error_type': type(e).__name__,
+            'document_key': document_key,
+        },
         original_error=str(e),
     )
 
@@ -986,44 +1233,6 @@ def _check_large_pdf_for_chord(
     if page_count > settings.PDF_LARGE_THRESHOLD:
         return page_count
     return 0
-
-
-def _process_document_inline(
-    temp_file_path: str,
-    document_key: str,
-    parent_job_id: str | None,
-    document_id: str | None,
-    organization_id: str | None,
-    filename: str | None,
-) -> dict[str, Any]:
-    """Process a small document inline: Docling conversion + upload.
-
-    Args:
-        temp_file_path: Path to the downloaded file
-        document_key: Document S3 key
-        parent_job_id: Optional parent ServiceJob ID
-        document_id: Optional document ID
-        organization_id: Optional organization ID
-        filename: Optional filename
-
-    Returns:
-        Core API response dictionary
-    """
-    docling_result = process_with_docling(temp_file_path)
-
-    result = asyncio.run(
-        complete_and_upload_document(
-            document_key=document_key,
-            docling_result=docling_result,
-            parent_job_id=parent_job_id,
-            document_id=document_id,
-            organization_id=organization_id,
-            filename=filename,
-        )
-    )
-
-    validate_result(result)
-    return result
 
 
 @celery_app.task(
@@ -1114,17 +1323,17 @@ def process_document_task(  # noqa: PLR0911, PLR0912
     _update_child_job_status_sync(child_job_id, 'IN_PROGRESS')
 
     temp_file_path = None
-    chord_dispatched = False
 
     try:
         # Step 1: Download the document
         temp_file_path = asyncio.run(download_document(document_url, document_key))
         logger.info('document_downloaded', document_key=document_key)
+        _heartbeat_job(child_job_id)
 
         # Step 2: Check if large PDF → dispatch chord for parallel processing
         large_pdf_pages = _check_large_pdf_for_chord(temp_file_path)
         if large_pdf_pages:
-            chord_result = _dispatch_large_pdf_chord(
+            return _dispatch_large_pdf_chord(
                 temp_file_path=temp_file_path,
                 page_count=large_pdf_pages,
                 document_key=document_key,
@@ -1135,20 +1344,32 @@ def process_document_task(  # noqa: PLR0911, PLR0912
                 filename=filename,
                 idempotency_token=idempotency_token,
             )
-            # Only skip cleanup after chord is actually dispatched
-            chord_dispatched = True
 
-            return chord_result
-
-        # Step 3: Small document → process inline
-        result = _process_document_inline(
-            temp_file_path=temp_file_path,
-            document_key=document_key,
-            parent_job_id=parent_job_id,
-            document_id=document_id,
-            organization_id=organization_id,
-            filename=filename,
+        # Step 3: Small document → dispatch to GPU queue
+        gpu_result = process_document_gpu_task.apply_async(
+            kwargs={
+                'document_key': document_key,
+                'parent_job_id': parent_job_id,
+                'child_job_id': child_job_id,
+                'document_id': document_id,
+                'organization_id': organization_id,
+                'filename': filename,
+                'idempotency_token': idempotency_token,
+            },
         )
+
+        logger.info(
+            'document_dispatched_to_gpu_queue',
+            document_key=document_key,
+            gpu_task_id=gpu_result.id,
+        )
+
+        return {  # noqa: TRY300
+            'success': True,
+            'document_key': document_key,
+            'message': 'Document dispatched to GPU queue for processing',
+            'gpu_task_id': gpu_result.id,
+        }
 
     except httpx.HTTPStatusError as e:
         error_response = _handle_http_error(
@@ -1183,40 +1404,136 @@ def process_document_task(  # noqa: PLR0911, PLR0912
         )
         raise
 
+    finally:
+        # Always clean up temp file — GPU worker will re-download via signed URL.
+        # Chord batch files are uploaded to S3 before this point.
+        cleanup_temp_file(temp_file_path, 'temp_document')
+
+
+@celery_app.task(
+    bind=True,
+    name='tasks.process_document_gpu',
+    max_retries=3,
+    default_retry_delay=60,
+)
+def process_document_gpu_task(
+    self,
+    document_key: str,
+    parent_job_id: str | None = None,
+    child_job_id: str | None = None,
+    document_id: str | None = None,
+    organization_id: str | None = None,
+    filename: str | None = None,
+    idempotency_token: str | None = None,
+) -> dict[str, Any]:
+    """Process a single document with Docling on a GPU worker.
+
+    Runs on the gpu queue (EC2 GPU instance). Downloads the document via a
+    fresh signed URL from Core API (eliminates URL expiration), processes
+    with Docling, and uploads the result to S3.
+
+    Called by the orchestrator (process_document_task) for small documents
+    that don't need batch splitting.
+
+    Args:
+        self: Task instance (auto-injected when bind=True)
+        document_key: S3 key of the document to process
+        parent_job_id: Optional parent ServiceJob ID
+        child_job_id: Optional child ServiceJob ID for status updates
+        document_id: Optional document ID
+        organization_id: Optional organization ID
+        filename: Optional filename
+        idempotency_token: Optional idempotency token for deduplication
+
+    Returns:
+        Processing result dictionary
+    """
+    logger.info(
+        'gpu_processing_document',
+        document_key=document_key,
+        task_id=self.request.id,
+        child_job_id=child_job_id,
+    )
+
+    temp_file_path = None
+    try:
+        # Get fresh signed download URL from Core API
+        download_url = asyncio.run(_get_signed_download_url(document_key))
+
+        # Download the document
+        temp_file_path = asyncio.run(download_document(download_url, document_key))
+        _heartbeat_job(child_job_id)
+
+        # Process with Docling (GPU-accelerated)
+        docling_result = process_with_docling(temp_file_path)
+
+        # Upload result to S3 via Core API
+        result = asyncio.run(
+            complete_and_upload_document(
+                document_key=document_key,
+                docling_result=docling_result,
+                parent_job_id=parent_job_id,
+                document_id=document_id,
+                organization_id=organization_id,
+                filename=filename,
+            )
+        )
+        validate_result(result)
+
+    except httpx.HTTPStatusError as e:
+        error_response = _handle_http_error(
+            e, document_key, document_id, self.request.id, child_job_id
+        )
+        if error_response:
+            return error_response
+        raise self.retry(exc=e) from e
+
+    except RuntimeError as e:
+        error_response = _handle_runtime_error(
+            e, document_key, document_id, self.request.id, child_job_id
+        )
+        if error_response:
+            return error_response
+        raise self.retry(exc=e) from e
+
+    except CoreAPIError as e:
+        error_response = _handle_core_api_error(
+            e, document_key, document_id, self.request.id, child_job_id
+        )
+        if error_response:
+            return error_response
+        raise self.retry(exc=e) from e
+
+    except Exception as e:
+        _handle_generic_processing_error(
+            e, document_key, document_id, self.request.id, child_job_id
+        )
+        raise
+
     else:
         _update_child_job_status_sync(child_job_id, 'COMPLETED')
-
-        logger.info(
-            'document_processed_successfully',
-            document_key=document_key,
-            task_id=self.request.id,
-        )
 
         success_response = {
             'success': True,
             'document_key': document_key,
-            'document_url': document_url,
-            'message': 'Document processed successfully',
+            'message': 'Document processed successfully on GPU',
             'core_api_response': result,
         }
 
-        # Store result with idempotency token
-        asyncio.run(
-            _store_idempotency_token(
-                idempotency_token,
-                success_response,
-                operation_type='process_document',
-                resource_id=document_id or document_key,
+        if idempotency_token:
+            asyncio.run(
+                _store_idempotency_token(
+                    idempotency_token,
+                    success_response,
+                    operation_type='process_document',
+                    resource_id=document_id or document_key,
+                )
             )
-        )
 
         return success_response
 
     finally:
-        # Don't clean up temp files if chord was dispatched - batch tasks need them.
-        # The chord callback or error handler will handle cleanup.
-        if not chord_dispatched:
-            cleanup_temp_file(temp_file_path, 'temp_document')
+        cleanup_temp_file(temp_file_path, 'gpu_temp_document')
 
 
 def _resolve_existing_chunks(
@@ -1370,9 +1687,11 @@ def embed_document_task(
         existing_chunk_ids = _resolve_existing_chunks(
             document_id, organization_id, resume
         )
+        _heartbeat_job(child_job_id)
 
         # Step 2: Download document
         file_path = asyncio.run(download_document(document_url, document_key))
+        _heartbeat_job(child_job_id)
 
         try:
             # Steps 3-6: Load, chunk, split, and filter
@@ -1385,6 +1704,7 @@ def embed_document_task(
                 asyncio.run(
                     insert_chunks_to_vector_db(non_embeddable_chunks, organization_id)
                 )
+                _heartbeat_job(child_job_id)
 
             # Step 8: If no embeddable chunks remain, mark job COMPLETED and return
             if not embeddable_chunks:
@@ -1668,6 +1988,12 @@ def embedding_complete_callback(
         context='after_partial_batch_failure',
         log_level='critical',
         raise_on_error=True,
+        failure_reason='BATCH_EMBEDDING_PARTIAL_FAILURE',
+        failure_message=f'{len(failed_batches)}/{len(batch_results)} batches failed',
+        failure_details={
+            'failed_batches': failed_batches,
+            'document_key': document_key,
+        },
         document_id=document_id,
     )
 
@@ -1747,6 +2073,12 @@ def embedding_chord_error_handler(
         context='chord_error_handler',
         log_level='critical',
         raise_on_error=False,
+        failure_reason='CHORD_CRASH',
+        failure_message='Embedding chord task crashed',
+        failure_details={
+            'error': str(exc),
+            'document_key': document_key,
+        },
         document_id=document_id,
     )
 
@@ -1764,20 +2096,6 @@ def embedding_chord_error_handler(
 # ---------------------------------------------------------------------------
 
 
-def _cleanup_document_temp_files(
-    temp_file_path: str | None,
-    repaired_pdf_path: str | None,
-) -> None:
-    """Clean up temporary files from chord-based document processing.
-
-    Args:
-        temp_file_path: Path to the downloaded document
-        repaired_pdf_path: Path to the repaired PDF (if repair was needed)
-    """
-    cleanup_temp_file(temp_file_path, 'temp_document')
-    cleanup_temp_file(repaired_pdf_path, 'repaired_pdf')
-
-
 def _dispatch_large_pdf_chord(
     temp_file_path: str,
     page_count: int,
@@ -1789,11 +2107,12 @@ def _dispatch_large_pdf_chord(
     filename: str | None,
     idempotency_token: str | None,
 ) -> dict[str, Any]:
-    """Validate a large PDF and dispatch a Celery chord for parallel batch processing.
+    """Split a large PDF, upload batches to S3, and dispatch a chord to the gpu queue.
 
-    Validates/repairs the PDF, calculates batch ranges, and dispatches a chord
-    where each batch sub-task processes a page range with Docling in parallel.
-    The callback merges results and uploads to S3.
+    Repairs the PDF, splits into batches, uploads each batch to S3 via Core API
+    signed upload URLs, and dispatches a Celery chord where each batch task runs
+    on the gpu queue. S3 keys (not URLs) are passed to batch tasks — GPU workers
+    request fresh download URLs just-in-time to avoid expiration.
 
     Args:
         temp_file_path: Path to the downloaded PDF
@@ -1813,7 +2132,6 @@ def _dispatch_large_pdf_chord(
         'large_pdf_detected_dispatching_chord',
         document_key=document_key,
         page_count=page_count,
-        threshold=settings.PDF_LARGE_THRESHOLD,
         batch_size=settings.PDF_BATCH_SIZE,
     )
 
@@ -1824,6 +2142,8 @@ def _dispatch_large_pdf_chord(
     processing_path = repaired_pdf_path
 
     batch_paths: list[str] = []
+    batch_s3_keys: list[str] = []
+
     try:
         # Calculate batch ranges
         batch_ranges = calculate_batch_ranges(page_count, settings.PDF_BATCH_SIZE)
@@ -1831,16 +2151,33 @@ def _dispatch_large_pdf_chord(
         # Serialize batch_ranges as list of lists for JSON transport
         batch_ranges_serialized = [[s, e] for s, e in batch_ranges]
 
-        # Pre-split the PDF into all batch files upfront.
-        # This avoids N concurrent qpdf processes all reading the same
-        # large source PDF in parallel (which causes I/O contention,
-        # memory pressure, and timeouts on very large documents).
-        batch_paths = split_pdf_all_batches(processing_path, batch_ranges)
+        # Pre-split the PDF into all batch files upfront
+        split_timeout = max(120, int(page_count * 0.15))
+        batch_paths = split_pdf_all_batches(
+            processing_path, batch_ranges, timeout=split_timeout
+        )
 
-        # Create batch sub-tasks with pre-split file paths
+        # Upload each batch to S3 via signed upload URLs
+        sanitized_key = document_key.replace('/', '_')
+        batch_prefix = f'tmp/batches/{sanitized_key}/{child_job_id or "no-job"}'
+
+        for idx, local_path in enumerate(batch_paths):
+            batch_s3_key = f'{batch_prefix}/batch_{idx}.pdf'
+            batch_s3_keys.append(batch_s3_key)
+
+            upload_url = asyncio.run(_get_signed_upload_url(batch_s3_key))
+            asyncio.run(_upload_file_to_s3(local_path, upload_url))
+
+            logger.info(
+                'batch_uploaded_to_s3',
+                batch_index=idx,
+                s3_key=batch_s3_key,
+            )
+
+        # Create batch sub-tasks with S3 keys (GPU workers download JIT)
         batch_tasks = group(
             process_document_batch_task.s(
-                batch_pdf_path=batch_paths[idx],
+                batch_s3_key=batch_s3_keys[idx],
                 batch_index=idx,
                 start_page=start_page,
                 end_page=end_page,
@@ -1849,13 +2186,12 @@ def _dispatch_large_pdf_chord(
             for idx, (start_page, end_page) in enumerate(batch_ranges)
         )
 
-        # Create callback for merging results and uploading
+        # Create callback for merging results and uploading (runs on default queue)
         callback = process_document_complete_callback.s(
             document_key=document_key,
             batch_ranges=batch_ranges_serialized,
             total_pages=page_count,
-            temp_file_path=temp_file_path,
-            repaired_pdf_path=repaired_pdf_path,
+            batch_s3_keys=batch_s3_keys,
             parent_job_id=parent_job_id,
             child_job_id=child_job_id,
             document_id=document_id,
@@ -1869,8 +2205,7 @@ def _dispatch_large_pdf_chord(
             document_key=document_key,
             document_id=document_id,
             child_job_id=child_job_id,
-            temp_file_path=temp_file_path,
-            repaired_pdf_path=repaired_pdf_path,
+            batch_s3_keys=batch_s3_keys,
         )
 
         # Attach error handler and stagger countdown to each batch task.
@@ -1902,14 +2237,18 @@ def _dispatch_large_pdf_chord(
             'total_pages': page_count,
         }
     except Exception:
-        # Clean up repaired PDF and pre-split batch files if chord dispatch
-        # fails — the callback/error handler won't run, so we must handle
-        # it here.
-        if repaired_pdf_path:
-            cleanup_temp_file(repaired_pdf_path, 'repaired_pdf_chord_dispatch_failed')
+        # Clean up local files and any S3 uploads that succeeded
+        cleanup_temp_file(repaired_pdf_path, 'repaired_pdf_chord_dispatch_failed')
         for path in batch_paths:
             cleanup_temp_file(path, 'batch_file_chord_dispatch_failed')
+        if batch_s3_keys:
+            asyncio.run(_delete_s3_batch_keys(batch_s3_keys))
         raise
+    finally:
+        # Always clean up local files — they've been uploaded to S3
+        cleanup_temp_file(repaired_pdf_path, 'repaired_pdf_after_upload')
+        for path in batch_paths:
+            cleanup_temp_file(path, 'batch_file_after_upload')
 
 
 @celery_app.task(
@@ -1922,23 +2261,21 @@ def _dispatch_large_pdf_chord(
 )
 def process_document_batch_task(
     self,
-    batch_pdf_path: str,
+    batch_s3_key: str,
     batch_index: int,
     start_page: int,
     end_page: int,
     child_job_id: str | None = None,
 ) -> dict[str, Any]:
-    """
-    Process a pre-split PDF batch file with Docling.
+    """Process a PDF batch from S3 with Docling on GPU.
 
-    Takes a batch file that was already split upfront by the chord
-    dispatcher and processes it with Docling.  On success, sends a
-    heartbeat to the parent job.  On permanent failure after retries,
-    returns a failure dict to avoid unreliable chord error propagation.
+    Runs on the gpu queue (EC2 GPU instance). Downloads the batch PDF via a
+    fresh signed URL from Core API (eliminates URL expiration), processes it
+    with Docling, and returns the output.
 
     Args:
         self: Task instance (auto-injected when bind=True)
-        batch_pdf_path: Path to the pre-split batch PDF file
+        batch_s3_key: S3 key of the pre-split batch PDF
         batch_index: Batch index for naming and logging
         start_page: First page in the original PDF (for logging)
         end_page: Last page in the original PDF (for logging)
@@ -1949,16 +2286,26 @@ def process_document_batch_task(
     """
     logger.info(
         'process_document_batch_starting',
-        batch_pdf_path=batch_pdf_path,
+        batch_s3_key=batch_s3_key,
+        batch_index=batch_index,
         start_page=start_page,
         end_page=end_page,
-        batch_index=batch_index,
         task_id=self.request.id,
     )
 
+    temp_file_path = None
     try:
+        # Get fresh signed download URL from Core API (avoids URL expiration)
+        download_url = asyncio.run(_get_signed_download_url(batch_s3_key))
+
+        # Download batch PDF
+        temp_file_path = asyncio.run(
+            download_document(download_url, f'batch_{batch_index}.pdf')
+        )
+
+        # Process with Docling (GPU-accelerated)
         batch_output = process_single_pdf_batch(
-            batch_pdf_path=batch_pdf_path,
+            batch_pdf_path=temp_file_path,
             batch_index=batch_index,
             start_page=start_page,
             end_page=end_page,
@@ -1967,8 +2314,6 @@ def process_document_batch_task(
         logger.info(
             'process_document_batch_completed',
             batch_index=batch_index,
-            start_page=start_page,
-            end_page=end_page,
             task_id=self.request.id,
         )
 
@@ -1976,19 +2321,17 @@ def process_document_batch_task(
         logger.exception(
             'process_document_batch_failed',
             batch_index=batch_index,
-            start_page=start_page,
-            end_page=end_page,
+            batch_s3_key=batch_s3_key,
             task_id=self.request.id,
             error=str(e),
             retry_count=self.request.retries,
         )
 
-        # Retry on transient failures — keep the batch file for the retry
+        # Retry on transient failures
         if self.request.retries < self.max_retries:
             raise self.retry(exc=e) from e
 
-        # After max retries, clean up and return failure dict
-        cleanup_temp_file(batch_pdf_path, 'batch_file_after_max_retries')
+        # After max retries, return failure dict
         return {
             'success': False,
             'batch_index': batch_index,
@@ -1996,9 +2339,6 @@ def process_document_batch_task(
             'error_type': type(e).__name__,
         }
     else:
-        # Clean up batch file after successful processing
-        cleanup_temp_file(batch_pdf_path, 'batch_file_after_success')
-
         # Heartbeat the parent job to signal progress
         _heartbeat_job(child_job_id)
 
@@ -2007,6 +2347,8 @@ def process_document_batch_task(
             'batch_index': batch_index,
             'batch_output': batch_output,
         }
+    finally:
+        cleanup_temp_file(temp_file_path, 'gpu_batch_file')
 
 
 @celery_app.task(
@@ -2023,8 +2365,7 @@ def process_document_complete_callback(
     document_key: str,
     batch_ranges: list[list[int]],
     total_pages: int,
-    temp_file_path: str,
-    repaired_pdf_path: str | None = None,
+    batch_s3_keys: list[str] | None = None,
     parent_job_id: str | None = None,
     child_job_id: str | None = None,
     document_id: str | None = None,
@@ -2045,8 +2386,7 @@ def process_document_complete_callback(
         document_key: Document S3 key
         batch_ranges: List of [start_page, end_page] ranges (JSON-serialized)
         total_pages: Total page count of the original PDF
-        temp_file_path: Path to the downloaded PDF (for cleanup)
-        repaired_pdf_path: Path to repaired PDF if repair was done (for cleanup)
+        batch_s3_keys: S3 keys of temporary batch files (for cleanup)
         parent_job_id: Optional parent ServiceJob ID
         child_job_id: Optional child ServiceJob ID for status updates
         document_id: Optional document ID
@@ -2103,6 +2443,15 @@ def process_document_complete_callback(
                 context='after_batch_processing_failure',
                 log_level='critical',
                 raise_on_error=False,
+                failure_reason='BATCH_PROCESSING_PARTIAL_FAILURE',
+                failure_message=(
+                    f'{len(failed_batches)}/{len(batch_results)} '
+                    f'document processing batches failed'
+                ),
+                failure_details={
+                    'failed_batches': failed_batches,
+                    'document_key': document_key,
+                },
                 document_key=document_key,
             )
 
@@ -2173,6 +2522,13 @@ def process_document_complete_callback(
                 context='after_upload_failure',
                 log_level='critical',
                 raise_on_error=False,
+                failure_reason='UPLOAD_FAILED',
+                failure_message='Failed to upload merged document after batch processing',
+                failure_details={
+                    'error': str(upload_exc),
+                    'document_key': document_key,
+                    'total_pages': total_pages,
+                },
                 document_key=document_key,
             )
 
@@ -2215,8 +2571,9 @@ def process_document_complete_callback(
         return success_response
 
     finally:
-        # Clean up temp files (original download + repaired PDF)
-        _cleanup_document_temp_files(temp_file_path, repaired_pdf_path)
+        # Clean up temporary batch files from S3
+        if batch_s3_keys:
+            asyncio.run(_delete_s3_batch_keys(batch_s3_keys))
 
 
 @celery_app.task(
@@ -2235,15 +2592,14 @@ def process_document_chord_error_handler(
     document_key: str = '',
     document_id: str | None = None,
     child_job_id: str | None = None,
-    temp_file_path: str | None = None,
-    repaired_pdf_path: str | None = None,
+    batch_s3_keys: list[str] | None = None,
 ) -> dict[str, Any]:
     """
     Fallback error handler for document processing chord crashes.
 
     Catches cases where a batch task crashes entirely (OOM, worker killed,
     SoftTimeLimitExceeded) rather than returning a failure dict. Marks the
-    document and job as failed and cleans up temp files.
+    document and job as failed and cleans up temporary S3 batch files.
 
     Args:
         self: Task instance (auto-injected when bind=True)
@@ -2253,8 +2609,7 @@ def process_document_chord_error_handler(
         document_key: Document S3 key
         document_id: Optional document ID
         child_job_id: Optional child ServiceJob ID
-        temp_file_path: Path to temp PDF for cleanup
-        repaired_pdf_path: Path to repaired PDF for cleanup
+        batch_s3_keys: S3 keys of temporary batch files (for cleanup)
 
     Returns:
         Error result dictionary
@@ -2290,11 +2645,18 @@ def process_document_chord_error_handler(
         context='document_chord_error_handler',
         log_level='critical',
         raise_on_error=False,
+        failure_reason='CHORD_CRASH',
+        failure_message='Document processing chord task crashed',
+        failure_details={
+            'error': str(exc),
+            'document_key': document_key,
+        },
         document_key=document_key,
     )
 
-    # Clean up temp files
-    _cleanup_document_temp_files(temp_file_path, repaired_pdf_path)
+    # Clean up temporary batch files from S3
+    if batch_s3_keys:
+        asyncio.run(_delete_s3_batch_keys(batch_s3_keys))
 
     return {
         'success': False,

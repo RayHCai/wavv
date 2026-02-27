@@ -1,0 +1,65 @@
+# GPU-enabled Dockerfile for Celery GPU Worker (Docling + EasyOCR with CUDA)
+# Base image includes CUDA runtime for NVIDIA T4 (g4dn.xlarge)
+FROM nvidia/cuda:12.1.1-runtime-ubuntu22.04
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    DEBIAN_FRONTEND=noninteractive
+
+# Install Python 3.10 and system dependencies (mirrors the CPU Dockerfile)
+RUN apt-get update && apt-get install -y \
+    software-properties-common \
+    && add-apt-repository ppa:deadsnakes/ppa \
+    && apt-get update && apt-get install -y \
+    python3.10 \
+    python3.10-venv \
+    python3.10-dev \
+    python3-pip \
+    curl \
+    libpq-dev \
+    gcc \
+    libgl1 \
+    libglib2.0-0 \
+    libsm6 \
+    libxext6 \
+    libxrender1 \
+    libxcb1 \
+    libreoffice-calc \
+    libreoffice-writer \
+    libreoffice-core \
+    qpdf \
+    && rm -rf /var/lib/apt/lists/*
+
+# Make python3.10 the default
+RUN update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.10 1 && \
+    update-alternatives --install /usr/bin/python python /usr/bin/python3.10 1
+
+WORKDIR /app
+
+COPY requirements.txt .
+
+# Install PyTorch with CUDA *first* so docling uses GPU-enabled torch
+RUN pip install --upgrade pip && \
+    pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121 && \
+    pip install -r requirements.txt
+
+COPY ./app ./app
+COPY ./scripts ./scripts
+
+RUN useradd -m -u 1000 worker && \
+    chown -R worker:worker /app
+
+USER worker
+
+# Pre-download all ML models (same as CPU Dockerfile — prevents race conditions)
+RUN python -c "\
+from docling.datamodel.pipeline_options import PdfPipelineOptions; \
+from docling.pipeline.standard_pdf_pipeline import StandardPdfPipeline; \
+StandardPdfPipeline(pipeline_options=PdfPipelineOptions())"
+
+EXPOSE 7000
+
+# Default: run Celery GPU worker on the gpu queue
+CMD ["celery", "-A", "app.services.celery_app", "worker", "--loglevel=info", "--concurrency=1", "-Q", "gpu"]

@@ -43,10 +43,14 @@ celery_app.conf.update(
     # Concurrency settings for ML tasks
     worker_max_memory_per_child=500000,  # 500MB max memory per worker child (adjust for ML tasks)
     broker_connection_retry_on_startup=True,
-    # Queue routing: document processing moved to Modal (GPU), everything else on default
+    # Queue routing: GPU Docling processing on gpu queue, everything else on default
     task_routes={
-        # Document processing → Modal (no longer routed through Celery)
-        # See app/services/modal_app.py for GPU document processing
+        # Document processing: orchestrator + callbacks on default, GPU work on gpu queue
+        'tasks.process_document': {'queue': 'default'},
+        'tasks.process_document_gpu': {'queue': 'gpu'},
+        'tasks.process_document_batch': {'queue': 'gpu'},
+        'tasks.process_document_complete_callback': {'queue': 'default'},
+        'tasks.process_document_chord_error_handler': {'queue': 'default'},
         # Embedding → default queue (calls VoyageAI API, no GPU needed)
         'tasks.embed_document': {'queue': 'default'},
         'tasks.embed_chunk_batch': {'queue': 'default'},
