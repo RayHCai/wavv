@@ -22,7 +22,7 @@ on:
 
 env:
   AWS_REGION: us-east-2
-  ECR_REPOSITORY: orchestrator-service
+  ECR_REPOSITORY: orchestrator-service-staging
 
 jobs:
   # ---------------------------------------------------------------------------
