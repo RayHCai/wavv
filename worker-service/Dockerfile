@@ -54,10 +54,8 @@ USER worker
 #      which needs latin_g2.pth (NOT english_g2.pth from ['en'] alone)
 # Without this, 21+ concurrent workers all race to download simultaneously,
 # causing MD5 hash mismatch / file corruption.
-RUN python -c "\
-from docling.datamodel.pipeline_options import PdfPipelineOptions; \
-from docling.pipeline.standard_pdf_pipeline import StandardPdfPipeline; \
-StandardPdfPipeline(pipeline_options=PdfPipelineOptions())"
+# Retries handle transient GitHub connection resets (RemoteDisconnected).
+RUN python /app/scripts/predownload_models.py
 
 # Expose port for FastAPI
 EXPOSE 7000
