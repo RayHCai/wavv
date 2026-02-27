@@ -1292,7 +1292,7 @@ class S3EventHandler:
             Response from Core API
         """
         payload = {
-            'taskName': f'Process: {filename}',
+            'jobName': f'Process: {filename}',
             'description': 'Processing document with OCR extraction',
             'triggeredBy': 'system',
             'organizationId': organization_id,
@@ -1336,7 +1336,7 @@ class S3EventHandler:
             Response from Core API
         """
         payload = {
-            'taskName': f'Embed: {filename}',
+            'jobName': f'Embed: {filename}',
             'description': 'Creating embeddings and storing in vector database',
             'triggeredBy': 'system',
             'organizationId': organization_id,

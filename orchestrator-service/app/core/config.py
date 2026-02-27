@@ -25,8 +25,6 @@ class Settings(BaseSettings):
 
     # AWS Configuration
     AWS_REGION: str = 'us-east-2'
-    AWS_ACCESS_KEY_ID: Optional[str] = None
-    AWS_SECRET_ACCESS_KEY: Optional[str] = None
     AWS_ENDPOINT_URL: Optional[str] = None  # For LocalStack in development
 
     # SQS Configuration (S3 Events)

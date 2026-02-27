@@ -9,7 +9,7 @@ Handles the full sync flow:
 """
 import json
 import time
-from typing import List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import aioboto3
 import aiohttp
@@ -769,8 +769,6 @@ class SharePointSyncService:
         """Create S3 session if it doesn't exist."""
         if not self.s3_session:
             self.s3_session = aioboto3.Session(
-                aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
-                aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
                 region_name=settings.AWS_REGION,
             )
 
@@ -909,7 +907,7 @@ class SharePointSyncService:
                     # Job data
                     'parentJobId': parent_job_id,
                     'jobStatus': 'PENDING',
-                    'taskName': f'Upload: {file_meta.name}',
+                    'jobName': f'Upload: {file_meta.name}',
                     'description': 'Uploading document to temporary S3 storage',
                 },
             )
@@ -980,9 +978,10 @@ class SharePointSyncService:
             error_message: Optional error message for failed jobs
         """
         try:
-            payload = {'status': status}
-            if error_message:
-                payload['errorMessage'] = error_message
+            payload: Dict[str, Any] = {'status': status}
+            if status == 'FAILED' and error_message:
+                payload['failureReason'] = 'SHAREPOINT_UPLOAD_ERROR'
+                payload['failureMessage'] = error_message
 
             response = await self.core_api_client.patch(
                 endpoint=f'/api/v1/jobs/{job_id}/status',
