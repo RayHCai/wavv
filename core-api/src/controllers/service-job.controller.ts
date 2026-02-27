@@ -15,7 +15,7 @@ export class ServiceJobController {
     static async createServiceJob(req: ServiceAuthRequest, res: Response) {
         try {
             const {
-                taskName,
+                jobName,
                 description,
                 triggeredBy,
                 organizationId,
@@ -26,10 +26,10 @@ export class ServiceJobController {
             } = req.body;
 
             // Validate required fields
-            if (!taskName || !description || !triggeredBy || !organizationId) {
+            if (!jobName || !description || !triggeredBy || !organizationId) {
                 return ResponseUtil.error(
                     res,
-                    'Missing required fields: taskName, description, triggeredBy, organizationId',
+                    'Missing required fields: jobName, description, triggeredBy, organizationId',
                     400,
                     'VALIDATION_ERROR',
                 );
@@ -60,11 +60,11 @@ export class ServiceJobController {
             }
 
             const result = await ServiceJobService.createServiceJob({
-                taskName,
+                jobName,
                 description,
                 triggeredBy,
                 organizationId,
-                parentTaskId: parentId,
+                parentJobId: parentId,
                 documentId,
                 sharepointSiteId,
                 documentStatusPhase,

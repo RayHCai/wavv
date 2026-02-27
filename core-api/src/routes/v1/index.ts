@@ -2,7 +2,6 @@ import { Router } from 'express';
 
 import healthRoutes from './health.routes';
 import documentRoutes from './document.routes';
-import taxLibraryDocumentRoutes from './tax-library-document.routes';
 import userRoutes from './user.routes';
 import organizationRoutes from './organization.routes';
 import internalAuthRoutes from './internal-auth.routes';
@@ -14,7 +13,6 @@ import taskRoutes from './task.routes';
 import taskCommentRoutes from './task-comment.routes';
 import chatRoutes from './chat.routes';
 import accessLinkRoutes from './access-link.routes';
-import roleRoutes from './role.routes';
 import dashboardRoutes from './dashboard.routes';
 import serviceJobRoutes from './service-job.routes';
 import signupRequestRoutes from './signup-request.routes';
@@ -26,7 +24,6 @@ router.use('/', healthRoutes);
 
 // API v1 routes
 router.use('/documents', documentRoutes);
-router.use('/tax-library-documents', taxLibraryDocumentRoutes);
 router.use('/users', userRoutes);
 router.use('/organizations', organizationRoutes);
 router.use('/sharepoint', sharepointRoutes);
@@ -36,7 +33,6 @@ router.use('/projects', taskRoutes);
 router.use('/projects', taskCommentRoutes);
 router.use('/chats', chatRoutes);
 router.use('/access-links', accessLinkRoutes);
-router.use('/roles', roleRoutes);
 router.use('/dashboard', dashboardRoutes);
 router.use('/jobs', serviceJobRoutes);
 router.use('/signup-requests', signupRequestRoutes);

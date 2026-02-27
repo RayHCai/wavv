@@ -109,18 +109,18 @@ export class TaskCommentController {
                 comment,
                 parentTaskId: taskId,
                 parentCommentId,
-                postedBy: user.id,
+                createdById: user.id,
                 linkedFileIds,
             });
 
             const proj = await ProjectService.getProjectById(projectId);
             if (proj) {
-                const allUsers = [...proj.owners, ...proj.members];
+                const allUsers = ((proj as any).memberships ?? []).map(
+                    (m: any) => m.user,
+                );
                 const recipients = [
-                    ...new Set(
-                        allUsers.map((u: { clerkId: string }) => u.clerkId),
-                    ),
-                ].filter((id) => id !== req.clerkUserId);
+                    ...new Set(allUsers.map((u: any) => u.clerkId)),
+                ].filter((id) => id !== req.clerkUserId) as string[];
                 if (recipients.length > 0) {
                     triggerNotification(
                         'comment-added',
@@ -428,7 +428,7 @@ export class TaskCommentController {
                 projectId,
                 user.id,
             );
-            const isAuthor = existingComment.postedBy === user.id;
+            const isAuthor = existingComment.createdById === user.id;
 
             if (!isAuthor && !isOwner) {
                 return ResponseUtil.error(
@@ -534,7 +534,7 @@ export class TaskCommentController {
                 projectId,
                 user.id,
             );
-            const isAuthor = existingComment.postedBy === user.id;
+            const isAuthor = existingComment.createdById === user.id;
 
             if (!isAuthor && !isOwner) {
                 return ResponseUtil.error(
@@ -880,7 +880,7 @@ export class TaskCommentController {
                 user.id,
             );
 
-            const isAuthor = existingComment.postedBy === user.id;
+            const isAuthor = existingComment.createdById === user.id;
 
             if (!isAuthor && !isOwner) {
                 return ResponseUtil.error(

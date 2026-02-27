@@ -68,6 +68,15 @@ export class ProjectController {
                 organizationId: user.organizationId,
             });
 
+            if (!project) {
+                return ResponseUtil.error(
+                    res,
+                    'Failed to create project',
+                    500,
+                    'INTERNAL_SERVER_ERROR',
+                );
+            }
+
             // Create default custom fields for the project
             await Promise.all([
                 CustomFieldService.createCustomField({
@@ -94,10 +103,12 @@ export class ProjectController {
                 }),
             ]);
 
-            const allUsers = [...project.owners, ...project.members];
+            const allUsers = (project.memberships ?? []).map(
+                (m: any) => m.user,
+            );
             const recipients = [
-                ...new Set(allUsers.map((u) => u.clerkId)),
-            ].filter((id) => id !== req.clerkUserId);
+                ...new Set(allUsers.map((u: any) => u.clerkId)),
+            ].filter((id) => id !== req.clerkUserId) as string[];
             if (recipients.length > 0) {
                 triggerNotification(
                     'project-created',
@@ -108,7 +119,7 @@ export class ProjectController {
                     recipients,
                     {
                         projectName: project.name,
-                        workspaceName: project.workspace?.name ?? '',
+                        workspaceName: (project as any).workspace?.name ?? '',
                     },
                 );
             }
@@ -161,11 +172,10 @@ export class ProjectController {
                 );
             }
 
-            // Check if user is a member or owner of the project
+            // Check if user is a member of the project
             const isMember = await ProjectService.isUserMember(id, user.id);
-            const isOwner = await ProjectService.isUserOwner(id, user.id);
 
-            if (!isMember && !isOwner) {
+            if (!isMember) {
                 return ResponseUtil.error(
                     res,
                     'You do not have permission to view this project',
@@ -313,23 +323,19 @@ export class ProjectController {
             }
 
             // Update project
-            const project = await ProjectService.updateProject(id, {
-                name,
-                description,
-                workspaceId,
-                order,
-            });
+            const project = await ProjectService.updateProject(
+                id,
+                { name, description, workspaceId, order },
+                { userId: user.id, organizationId: user.organizationId },
+            );
 
             if (project && (name || description)) {
-                const allUsers = [
-                    ...(project.owners ?? []),
-                    ...(project.members ?? []),
-                ];
+                const allUsers = ((project as any).memberships ?? []).map(
+                    (m: any) => m.user,
+                );
                 const recipients = [
-                    ...new Set(
-                        allUsers.map((u: { clerkId: string }) => u.clerkId),
-                    ),
-                ].filter((id) => id !== req.clerkUserId);
+                    ...new Set(allUsers.map((u: any) => u.clerkId)),
+                ].filter((id) => id !== req.clerkUserId) as string[];
                 if (recipients.length > 0) {
                     triggerNotification(
                         'project-updated',
@@ -418,17 +424,19 @@ export class ProjectController {
             }
 
             // Capture members before deletion for notification
-            const allUsers = [
-                ...existingProject.owners,
-                ...existingProject.members,
-            ];
+            const allUsers = ((existingProject as any).memberships ?? []).map(
+                (m: any) => m.user,
+            );
             const recipients = [
-                ...new Set(allUsers.map((u) => u.clerkId)),
-            ].filter((cid) => cid !== req.clerkUserId);
+                ...new Set(allUsers.map((u: any) => u.clerkId)),
+            ].filter((cid) => cid !== req.clerkUserId) as string[];
             const projectName = existingProject.name;
 
             // Delete project
-            await ProjectService.deleteProject(id);
+            await ProjectService.deleteProject(id, {
+                userId: user.id,
+                organizationId: user.organizationId,
+            });
 
             if (recipients.length > 0) {
                 triggerNotification(
@@ -464,185 +472,6 @@ export class ProjectController {
     }
 
     /**
-     * Add an owner to a project
-     * POST /api/v1/projects/:id/owners
-     */
-    static async addOwner(req: ServiceAuthRequest, res: Response) {
-        // Check authentication
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
-        const { id } = req.params;
-        const { userId } = req.body;
-
-        if (!userId) {
-            return ResponseUtil.error(
-                res,
-                'User ID is required',
-                400,
-                'VALIDATION_ERROR',
-            );
-        }
-
-        try {
-            // Get user database ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
-
-            // Check if project exists
-            const existingProject = await ProjectService.getProjectById(id);
-            if (!existingProject) {
-                return ResponseUtil.error(
-                    res,
-                    'Project not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
-
-            // Check if user is an owner
-            const isOwner = await ProjectService.isUserOwner(id, user.id);
-            if (!isOwner) {
-                return ResponseUtil.error(
-                    res,
-                    'Only project owners can add other owners',
-                    403,
-                    'FORBIDDEN',
-                );
-            }
-
-            // Verify the user to be added exists
-            const userToAdd = await UserService.getUserById(userId);
-            if (!userToAdd) {
-                return ResponseUtil.error(
-                    res,
-                    'User to add not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
-
-            // Add owner
-            const project = await ProjectService.addOwner(id, userId);
-
-            return ResponseUtil.success(res, project);
-        }
-        catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to add owner to project', {
-                error: errorMessage,
-                clerkUserId: req.clerkUserId,
-                projectId: id,
-                userId,
-            });
-            return ResponseUtil.error(
-                res,
-                `Failed to add owner: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
-        }
-    }
-
-    /**
-     * Remove an owner from a project
-     * DELETE /api/v1/projects/:id/owners/:userId
-     */
-    static async removeOwner(req: ServiceAuthRequest, res: Response) {
-        // Check authentication
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
-        const { id, userId } = req.params;
-
-        try {
-            // Get user database ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
-
-            // Check if project exists
-            const existingProject = await ProjectService.getProjectById(id);
-            if (!existingProject) {
-                return ResponseUtil.error(
-                    res,
-                    'Project not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
-
-            // Check if user is an owner
-            const isOwner = await ProjectService.isUserOwner(id, user.id);
-            if (!isOwner) {
-                return ResponseUtil.error(
-                    res,
-                    'Only project owners can remove other owners',
-                    403,
-                    'FORBIDDEN',
-                );
-            }
-
-            // Check if the project would have at least one owner left
-            if (existingProject.owners.length <= 1) {
-                return ResponseUtil.error(
-                    res,
-                    'Cannot remove the last owner from the project',
-                    400,
-                    'VALIDATION_ERROR',
-                );
-            }
-
-            // Remove owner
-            const project = await ProjectService.removeOwner(id, userId);
-
-            return ResponseUtil.success(res, project);
-        }
-        catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to remove owner from project', {
-                error: errorMessage,
-                clerkUserId: req.clerkUserId,
-                projectId: id,
-                userId,
-            });
-            return ResponseUtil.error(
-                res,
-                `Failed to remove owner: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
-        }
-    }
-
-    /**
      * Add a member to a project
      * POST /api/v1/projects/:id/members
      */
@@ -658,7 +487,7 @@ export class ProjectController {
         }
 
         const { id } = req.params;
-        const { userId } = req.body;
+        const { userId, role } = req.body;
 
         if (!userId) {
             return ResponseUtil.error(
@@ -715,7 +544,10 @@ export class ProjectController {
             }
 
             // Add member
-            const project = await ProjectService.addMember(id, userId);
+            const project = await ProjectService.addMember(id, userId, role, {
+                userId: user.id,
+                organizationId: user.organizationId,
+            });
 
             return ResponseUtil.success(res, project);
         }
@@ -789,7 +621,10 @@ export class ProjectController {
             }
 
             // Remove member
-            const project = await ProjectService.removeMember(id, userId);
+            const project = await ProjectService.removeMember(id, userId, {
+                userId: user.id,
+                organizationId: user.organizationId,
+            });
 
             return ResponseUtil.success(res, project);
         }

@@ -1,12 +1,11 @@
 import { Response, NextFunction } from 'express';
 import { verifyToken } from '@clerk/backend';
-import { PrismaClient } from '@prisma/client';
+import { MembershipRole } from '@prisma/client';
+import { prisma } from '@/lib/prisma';
 import { config } from '@/config/env';
 import { UnauthorizedError } from '@/utils/errors';
-import { ServiceAuthRequest, AuthContext, PermissionMap } from '@/types';
+import { ServiceAuthRequest, AuthContext } from '@/types';
 import { logger } from '@/utils/logger';
-
-const prisma = new PrismaClient();
 
 /**
  * Authentication middleware that handles two authentication scenarios:
@@ -53,7 +52,6 @@ export async function authMiddleware(
             });
 
             // Extract user information from Clerk token
-            // Clerk JWT payload structure: { sub: userId, email: email, ... }
             const clerkUserId =
                 sessionToken.sub || (sessionToken as any).userId;
             const email =
@@ -66,9 +64,9 @@ export async function authMiddleware(
 
             // Attach user information to request
             req.user = {
-                id: clerkUserId, // Using Clerk user ID as the identifier
+                id: clerkUserId,
                 email: email || '',
-                role: 'user', // Default role, can be enhanced later
+                role: 'user',
             };
 
             // Store Clerk user ID for database lookups
@@ -89,12 +87,10 @@ export async function authMiddleware(
         }
     }
     catch (error) {
-        // If it's already an UnauthorizedError, pass it through
         if (error instanceof UnauthorizedError) {
             next(error);
         }
         else {
-            // Wrap any other errors as UnauthorizedError
             next(new UnauthorizedError('Authentication failed'));
         }
     }
@@ -102,7 +98,6 @@ export async function authMiddleware(
 
 /**
  * Middleware to require user authentication only (rejects service tokens)
- * Use this when an endpoint should only be accessible by authenticated users
  */
 export async function requireUserAuth(
     req: ServiceAuthRequest,
@@ -115,7 +110,6 @@ export async function requireUserAuth(
             return;
         }
 
-        // Reject service authentication
         if (req.isServiceAuth) {
             next(
                 new UnauthorizedError(
@@ -125,7 +119,6 @@ export async function requireUserAuth(
             return;
         }
 
-        // Require user authentication
         if (!req.user) {
             next(new UnauthorizedError('User authentication required'));
             return;
@@ -137,7 +130,6 @@ export async function requireUserAuth(
 
 /**
  * Middleware to require service authentication only (rejects user tokens)
- * Use this when an endpoint should only be accessible by internal services
  */
 export function requireServiceAuth(
     req: ServiceAuthRequest,
@@ -149,8 +141,6 @@ export function requireServiceAuth(
             next(error);
             return;
         }
-
-        // TODO: Does this actually verify
 
         if (!req.isServiceAuth) {
             next(
@@ -166,9 +156,14 @@ export function requireServiceAuth(
 }
 
 /**
- * Middleware to load auth context with all user permissions
- * Should be called after requireUserAuth
- * Loads all permissions for the authenticated user into req.authContext
+ * Middleware to load auth context with user's organization role and memberships.
+ * Should be called after requireUserAuth.
+ *
+ * Builds an AuthContext containing:
+ * - organizationId and organizationRole (from User record)
+ * - workspaceMemberships map (workspaceId -> MembershipRole)
+ * - projectMemberships map (projectId -> MembershipRole)
+ * - projectToWorkspace map (for cascading workspace access to projects)
  */
 export async function loadAuthContext(
     req: ServiceAuthRequest,
@@ -176,113 +171,83 @@ export async function loadAuthContext(
     next: NextFunction,
 ): Promise<void> {
     try {
-        // Skip if service auth (services have all permissions)
+        // Skip if service auth (services have all access)
         if (req.isServiceAuth) {
             next();
             return;
         }
 
-        // Ensure user is authenticated
         if (!req.user || !req.clerkUserId) {
             throw new UnauthorizedError('Authentication required');
         }
 
-        // Get the user from database
+        // Get the user with organization info
         const user = await prisma.user.findUnique({
-            where: { clerkId: req.clerkUserId },
-            select: { id: true },
+            where: { clerkId: req.clerkUserId, deletedAt: null },
+            select: {
+                id: true,
+                organizationId: true,
+                organizationRole: true,
+            },
         });
 
         if (!user) {
-            throw new UnauthorizedError('User not found');
+            // User exists in Clerk but not in DB — pre-onboarding state
+            throw new UnauthorizedError(
+                'User record not found. Please complete onboarding.',
+            );
         }
 
-        // Fetch all role assignments with their permissions
-        const roleAssignments = await prisma.roleAssignment.findMany({
-            where: {
-                userId: user.id,
-            },
-            include: {
-                role: {
-                    include: {
-                        permissions: {
-                            select: {
-                                key: true,
-                            },
-                        },
-                    },
-                },
-            },
+        // Fetch workspace memberships
+        const workspaceMemberships = await prisma.workspaceMembership.findMany({
+            where: { userId: user.id },
+            select: { workspaceId: true, role: true },
         });
 
-        // Build permission map
-        const permissionMap: PermissionMap = {
-            organizations: {},
-            projects: {},
-        };
-
-        for (const assignment of roleAssignments) {
-            const permissionKeys = assignment.role.permissions.map(
-                (p: { key: string }) => p.key,
-            );
-
-            if (assignment.organizationId) {
-                // Organization-level permission
-                if (!permissionMap.organizations[assignment.organizationId]) {
-                    permissionMap.organizations[assignment.organizationId] = [];
-                }
-                permissionMap.organizations[assignment.organizationId].push(
-                    ...permissionKeys,
-                );
-            }
-
-            if (assignment.projectId) {
-                // Project-level permission
-                if (!permissionMap.projects[assignment.projectId]) {
-                    permissionMap.projects[assignment.projectId] = [];
-                }
-                permissionMap.projects[assignment.projectId].push(
-                    ...permissionKeys,
-                );
-            }
+        const workspaceMembershipMap: Record<string, MembershipRole> = {};
+        for (const wm of workspaceMemberships) {
+            workspaceMembershipMap[wm.workspaceId] = wm.role;
         }
 
-        // Fetch all projects from organizations the user belongs to for permission cascading
-        const organizationIds = Object.keys(permissionMap.organizations);
-        const projectToOrganization: Record<string, string> = {};
+        // Fetch project memberships
+        const projectMemberships = await prisma.projectMembership.findMany({
+            where: { userId: user.id },
+            select: { projectId: true, role: true },
+        });
 
-        if (organizationIds.length > 0) {
-            const projects = await prisma.project.findMany({
-                where: {
-                    organizationId: {
-                        in: organizationIds,
-                    },
-                },
-                select: {
-                    id: true,
-                    organizationId: true,
-                },
-            });
-
-            for (const project of projects) {
-                projectToOrganization[project.id] = project.organizationId;
-            }
+        const projectMembershipMap: Record<string, MembershipRole> = {};
+        for (const pm of projectMemberships) {
+            projectMembershipMap[pm.projectId] = pm.role;
         }
 
-        // Create and attach auth context to request
+        // Build projectId -> workspaceId map for workspace access cascading
+        const projectToWorkspace: Record<string, string | null> = {};
+        const projects = await prisma.project.findMany({
+            where: { organizationId: user.organizationId },
+            select: { id: true, workspaceId: true },
+        });
+
+        for (const project of projects) {
+            projectToWorkspace[project.id] = project.workspaceId;
+        }
+
         const authContext: AuthContext = {
             userId: user.id,
             clerkUserId: req.clerkUserId,
-            permissions: permissionMap,
-            projectToOrganization,
+            organizationId: user.organizationId,
+            organizationRole: user.organizationRole,
+            workspaceMemberships: workspaceMembershipMap,
+            projectMemberships: projectMembershipMap,
+            projectToWorkspace,
         };
 
         req.authContext = authContext;
 
         logger.debug('Auth context loaded', {
             userId: user.id,
-            organizationCount: Object.keys(permissionMap.organizations).length,
-            projectCount: Object.keys(permissionMap.projects).length,
+            organizationRole: user.organizationRole,
+            workspaceCount: Object.keys(workspaceMembershipMap).length,
+            projectCount: Object.keys(projectMembershipMap).length,
         });
 
         next();

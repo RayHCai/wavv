@@ -1,20 +1,27 @@
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/utils/logger';
-import { AccessLinkType, Prisma } from '@prisma/client';
+import {
+    AccessLinkType,
+    MembershipRole,
+    OrganizationRole,
+    Prisma,
+} from '@prisma/client';
 import { EmailService } from './email.service';
 
 export interface CreateMemberAccessLinkParams {
-    email?: string;
+    email: string;
     expiresAt: Date;
     createdById: string;
     organizationId: string;
 }
 
 export interface CreateGuestAccessLinkParams {
-    email?: string;
+    email: string;
     expiresAt: Date;
     createdById: string;
     projectId: string;
+    organizationId: string;
+    workspaceId: string;
 }
 
 export interface AcceptAccessLinkParams {
@@ -31,25 +38,23 @@ export class AccessLinkService {
      */
     static async createMemberAccessLink(params: CreateMemberAccessLinkParams) {
         try {
-            // Deactivate any existing active access links for this email
-            if (params.email) {
-                const deactivatedCount = await prisma.accessLink.updateMany({
-                    where: {
-                        email: params.email,
-                        type: AccessLinkType.MEMBER,
-                        active: true,
-                    },
-                    data: {
-                        active: false,
-                    },
-                });
+            // Soft-delete any existing active access links for this email
+            const deactivatedCount = await prisma.accessLink.updateMany({
+                where: {
+                    email: params.email,
+                    type: AccessLinkType.MEMBER,
+                    deletedAt: null,
+                },
+                data: {
+                    deletedAt: new Date(),
+                },
+            });
 
-                if (deactivatedCount.count > 0) {
-                    logger.info('Deactivated existing member access links', {
-                        email: params.email,
-                        count: deactivatedCount.count,
-                    });
-                }
+            if (deactivatedCount.count > 0) {
+                logger.info('Soft-deleted existing member access links', {
+                    email: params.email,
+                    count: deactivatedCount.count,
+                });
             }
 
             const accessLink = await prisma.accessLink.create({
@@ -58,7 +63,7 @@ export class AccessLinkService {
                     email: params.email,
                     expiresAt: params.expiresAt,
                     createdById: params.createdById,
-                    active: true,
+                    organizationId: params.organizationId,
                 },
                 include: {
                     createdBy: {
@@ -85,23 +90,20 @@ export class AccessLinkService {
                 createdById: params.createdById,
             });
 
-            // Send invitation email if email is provided
-            if (params.email) {
-                const inviterName = accessLink.createdBy
-                    ? `${accessLink.createdBy.firstName || ''} ${accessLink.createdBy.lastName || ''}`.trim()
-                    : undefined;
+            // Send invitation email
+            const inviterName = accessLink.createdBy
+                ? `${accessLink.createdBy.firstName || ''} ${accessLink.createdBy.lastName || ''}`.trim()
+                : undefined;
 
-                const organizationName =
-                    accessLink.createdBy?.organization?.name;
+            const organizationName = accessLink.createdBy?.organization?.name;
 
-                await EmailService.sendAccessLinkEmail({
-                    email: params.email,
-                    accessLinkId: accessLink.id,
-                    type: 'MEMBER',
-                    inviterName: inviterName || undefined,
-                    organizationName,
-                });
-            }
+            await EmailService.sendAccessLinkEmail({
+                email: params.email,
+                accessLinkId: accessLink.id,
+                type: 'MEMBER',
+                inviterName: inviterName || undefined,
+                organizationName,
+            });
 
             return accessLink;
         }
@@ -119,27 +121,25 @@ export class AccessLinkService {
      */
     static async createGuestAccessLink(params: CreateGuestAccessLinkParams) {
         try {
-            // Deactivate any existing active access links for this email and project
-            if (params.email) {
-                const deactivatedCount = await prisma.accessLink.updateMany({
-                    where: {
-                        email: params.email,
-                        type: AccessLinkType.GUEST,
-                        projectId: params.projectId,
-                        active: true,
-                    },
-                    data: {
-                        active: false,
-                    },
-                });
+            // Soft-delete any existing active access links for this email and project
+            const deactivatedCount = await prisma.accessLink.updateMany({
+                where: {
+                    email: params.email,
+                    type: AccessLinkType.GUEST,
+                    projectId: params.projectId,
+                    deletedAt: null,
+                },
+                data: {
+                    deletedAt: new Date(),
+                },
+            });
 
-                if (deactivatedCount.count > 0) {
-                    logger.info('Deactivated existing guest access links', {
-                        email: params.email,
-                        projectId: params.projectId,
-                        count: deactivatedCount.count,
-                    });
-                }
+            if (deactivatedCount.count > 0) {
+                logger.info('Soft-deleted existing guest access links', {
+                    email: params.email,
+                    projectId: params.projectId,
+                    count: deactivatedCount.count,
+                });
             }
 
             const accessLink = await prisma.accessLink.create({
@@ -149,7 +149,8 @@ export class AccessLinkService {
                     expiresAt: params.expiresAt,
                     createdById: params.createdById,
                     projectId: params.projectId,
-                    active: true,
+                    organizationId: params.organizationId,
+                    workspaceId: params.workspaceId,
                 },
                 include: {
                     createdBy: {
@@ -177,20 +178,18 @@ export class AccessLinkService {
                 createdById: params.createdById,
             });
 
-            // Send invitation email if email is provided
-            if (params.email) {
-                const inviterName = accessLink.createdBy
-                    ? `${accessLink.createdBy.firstName || ''} ${accessLink.createdBy.lastName || ''}`.trim()
-                    : undefined;
+            // Send invitation email
+            const inviterName = accessLink.createdBy
+                ? `${accessLink.createdBy.firstName || ''} ${accessLink.createdBy.lastName || ''}`.trim()
+                : undefined;
 
-                await EmailService.sendAccessLinkEmail({
-                    email: params.email,
-                    accessLinkId: accessLink.id,
-                    type: 'GUEST',
-                    inviterName: inviterName || undefined,
-                    projectName: accessLink.project?.name,
-                });
-            }
+            await EmailService.sendAccessLinkEmail({
+                email: params.email,
+                accessLinkId: accessLink.id,
+                type: 'GUEST',
+                inviterName: inviterName || undefined,
+                projectName: accessLink.project?.name,
+            });
 
             return accessLink;
         }
@@ -204,13 +203,13 @@ export class AccessLinkService {
     }
 
     /**
-     * Archive (deactivate) an access link
+     * Archive (soft-delete) an access link
      */
     static async archiveAccessLink(accessLinkId: string) {
         try {
             const accessLink = await prisma.accessLink.update({
                 where: { id: accessLinkId },
-                data: { active: false },
+                data: { deletedAt: new Date() },
             });
 
             logger.info('Archived access link', { accessLinkId });
@@ -262,21 +261,18 @@ export class AccessLinkService {
 
     /**
      * Validate and accept a guest access link
-     * Creates a temporary user and assigns ProjectGuest role
+     * Creates a user and assigns ProjectMembership (GUEST) + WorkspaceMembership (GUEST)
      */
     static async acceptGuestAccessLink(params: AcceptAccessLinkParams) {
         try {
-            // Get the access link
             const accessLink = await prisma.accessLink.findUnique({
                 where: { id: params.accessLinkId },
                 include: {
                     project: {
-                        include: {
-                            workspace: {
-                                include: {
-                                    owners: true,
-                                },
-                            },
+                        select: {
+                            id: true,
+                            organizationId: true,
+                            workspaceId: true,
                         },
                     },
                 },
@@ -286,7 +282,7 @@ export class AccessLinkService {
                 throw new Error('Access link not found');
             }
 
-            if (!accessLink.active) {
+            if (accessLink.deletedAt) {
                 throw new Error('Access link is not active');
             }
 
@@ -298,57 +294,21 @@ export class AccessLinkService {
                 throw new Error('Access link has expired');
             }
 
-            if (accessLink.email && accessLink.email !== params.email) {
+            if (accessLink.email !== params.email) {
                 throw new Error('Email does not match access link');
             }
 
-            if (!accessLink.projectId) {
+            if (!accessLink.projectId || !accessLink.project) {
                 throw new Error('Access link is not associated with a project');
             }
 
-            // Get the organization from the project's workspace
-            const project = await prisma.project.findUnique({
-                where: { id: accessLink.projectId },
-                include: {
-                    workspace: {
-                        include: {
-                            owners: {
-                                include: {
-                                    organization: true,
-                                },
-                            },
-                        },
-                    },
-                },
-            });
-
-            if (!project) {
-                throw new Error('Project not found');
-            }
-
-            // Find organization from workspace owners
-            const organizationId = project.workspace?.owners[0]?.organizationId;
-
-            if (!organizationId) {
-                throw new Error('Unable to determine organization for project');
-            }
-
-            // Find the ProjectGuest role
-            const projectGuestRole = await prisma.role.findFirst({
-                where: { name: 'Project Guest' },
-            });
-
-            if (!projectGuestRole) {
-                throw new Error(
-                    'Project Guest role not found. Please run the seed script.',
-                );
-            }
+            const organizationId = accessLink.project.organizationId;
+            const workspaceId = accessLink.project.workspaceId;
 
             // Generate a temporary Clerk ID if not provided
             const tempClerkId =
                 params.clerkId || `temp_${Date.now()}_${Math.random()}`;
 
-            // Create user and role assignment in a transaction
             const result = await prisma.$transaction(
                 async (tx: Prisma.TransactionClient) => {
                     // Create or update the user
@@ -358,37 +318,63 @@ export class AccessLinkService {
                             clerkId: params.clerkId || tempClerkId,
                             firstName: params.firstName,
                             lastName: params.lastName,
-                            active: true,
-                            organizationId,
-                            hasCompletedOnboarding: true,
+                            deletedAt: null,
                         },
                         create: {
                             clerkId: params.clerkId || tempClerkId,
                             email: params.email,
                             firstName: params.firstName,
                             lastName: params.lastName,
-                            active: true,
                             organizationId,
-                            hasCompletedOnboarding: true,
+                            organizationRole: OrganizationRole.MEMBER,
                         },
                     });
 
-                    // Create role assignment for ProjectGuest on this project
-                    const roleAssignment = await tx.roleAssignment.create({
-                        data: {
-                            roleId: projectGuestRole.id,
+                    // Create ProjectMembership (GUEST)
+                    await tx.projectMembership.upsert({
+                        where: {
+                            userId_projectId: {
+                                userId: user.id,
+                                projectId: accessLink.projectId!,
+                            },
+                        },
+                        update: { role: MembershipRole.GUEST },
+                        create: {
                             userId: user.id,
                             projectId: accessLink.projectId!,
+                            role: MembershipRole.GUEST,
                         },
                     });
 
-                    // Update access link with accessed timestamp and deactivate it
+                    // Create WorkspaceMembership (GUEST) if project has a workspace
+                    if (workspaceId) {
+                        await tx.workspaceMembership.upsert({
+                            where: {
+                                userId_workspaceId: {
+                                    userId: user.id,
+                                    workspaceId,
+                                },
+                            },
+                            update: {},
+                            create: {
+                                userId: user.id,
+                                workspaceId,
+                                role: MembershipRole.GUEST,
+                            },
+                        });
+                    }
+
+                    // Mark access link as used
                     await tx.accessLink.update({
                         where: { id: params.accessLinkId },
-                        data: { accessedAt: new Date(), active: false },
+                        data: {
+                            accessedAt: new Date(),
+                            deletedAt: new Date(),
+                            usedById: user.id,
+                        },
                     });
 
-                    return { user, roleAssignment };
+                    return { user };
                 },
             );
 
@@ -411,17 +397,16 @@ export class AccessLinkService {
 
     /**
      * Validate and accept a member access link
-     * Creates a temporary user and assigns OrganizationMember role
+     * Creates a user with organizationRole = MEMBER
      */
     static async acceptMemberAccessLink(params: AcceptAccessLinkParams) {
         try {
-            // Get the access link
             const accessLink = await prisma.accessLink.findUnique({
                 where: { id: params.accessLinkId },
                 include: {
                     createdBy: {
-                        include: {
-                            organization: true,
+                        select: {
+                            organizationId: true,
                         },
                     },
                 },
@@ -431,7 +416,7 @@ export class AccessLinkService {
                 throw new Error('Access link not found');
             }
 
-            if (!accessLink.active) {
+            if (accessLink.deletedAt) {
                 throw new Error('Access link is not active');
             }
 
@@ -443,11 +428,13 @@ export class AccessLinkService {
                 throw new Error('Access link has expired');
             }
 
-            if (accessLink.email && accessLink.email !== params.email) {
+            if (accessLink.email !== params.email) {
                 throw new Error('Email does not match access link');
             }
 
-            const organizationId = accessLink.createdBy.organizationId;
+            const organizationId =
+                accessLink.organizationId ||
+                accessLink.createdBy.organizationId;
 
             if (!organizationId) {
                 throw new Error(
@@ -455,22 +442,10 @@ export class AccessLinkService {
                 );
             }
 
-            // Find the OrganizationMember role
-            const organizationMemberRole = await prisma.role.findFirst({
-                where: { name: 'Organization Member' },
-            });
-
-            if (!organizationMemberRole) {
-                throw new Error(
-                    'Organization Member role not found. Please run the seed script.',
-                );
-            }
-
             // Generate a temporary Clerk ID if not provided
             const tempClerkId =
                 params.clerkId || `temp_${Date.now()}_${Math.random()}`;
 
-            // Create user and role assignment in a transaction
             const result = await prisma.$transaction(
                 async (tx: Prisma.TransactionClient) => {
                     // Create or update the user
@@ -480,37 +455,31 @@ export class AccessLinkService {
                             clerkId: params.clerkId || tempClerkId,
                             firstName: params.firstName,
                             lastName: params.lastName,
-                            active: true,
+                            deletedAt: null,
                             organizationId,
-                            hasCompletedOnboarding: true,
+                            organizationRole: OrganizationRole.MEMBER,
                         },
                         create: {
                             clerkId: params.clerkId || tempClerkId,
                             email: params.email,
                             firstName: params.firstName,
                             lastName: params.lastName,
-                            active: true,
                             organizationId,
-                            hasCompletedOnboarding: true,
+                            organizationRole: OrganizationRole.MEMBER,
                         },
                     });
 
-                    // Create role assignment for OrganizationMember
-                    const roleAssignment = await tx.roleAssignment.create({
-                        data: {
-                            roleId: organizationMemberRole.id,
-                            userId: user.id,
-                            organizationId,
-                        },
-                    });
-
-                    // Update access link with accessed timestamp and deactivate it
+                    // Mark access link as used
                     await tx.accessLink.update({
                         where: { id: params.accessLinkId },
-                        data: { accessedAt: new Date(), active: false },
+                        data: {
+                            accessedAt: new Date(),
+                            deletedAt: new Date(),
+                            usedById: user.id,
+                        },
                     });
 
-                    return { user, roleAssignment };
+                    return { user };
                 },
             );
 

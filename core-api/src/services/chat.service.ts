@@ -1,36 +1,75 @@
-import { prisma } from '../lib/prisma';
-import { logger } from '../utils/logger';
+import { prisma } from '@/lib/prisma';
+import { logger } from '@/utils/logger';
 
-export interface CreateChatParams {
-    message: string;
-    sentBy: string;
+export interface CreateConversationParams {
+    title?: string;
+    createdById: string;
     organizationId: string;
-    response?: string;
+    taskId?: string;
+    projectId?: string;
+    workspaceId?: string;
     linkedDocumentIds?: string[];
-    externalSearchEnabled: boolean;
 }
 
-export interface UpdateChatResponseParams {
+export interface AddMessageParams {
+    conversationId: string;
+    message: string;
+    createdById: string;
+    response?: string;
+}
+
+export interface UpdateMessageResponseParams {
     response: string;
 }
 
+const CONVERSATION_INCLUDE = {
+    createdBy: {
+        select: {
+            id: true,
+            email: true,
+            firstName: true,
+            lastName: true,
+        },
+    },
+    messages: {
+        include: {
+            createdBy: {
+                select: {
+                    id: true,
+                    email: true,
+                    firstName: true,
+                    lastName: true,
+                },
+            },
+        },
+        orderBy: { createdAt: 'asc' as const },
+    },
+    linkedDocuments: {
+        select: {
+            id: true,
+            filename: true,
+            originalName: true,
+            filesize: true,
+            mimeType: true,
+            sharepointSiteId: true,
+        },
+    },
+};
+
 export class ChatService {
     /**
-     * Create a new chat
+     * Create a new conversation
      */
-    static async createChat(params: CreateChatParams) {
+    static async createConversation(params: CreateConversationParams) {
         try {
-            const chat = await prisma.chat.create({
+            const conversation = await prisma.chatConversation.create({
                 data: {
-                    message: params.message,
-                    response: params.response,
-                    externalSearchEnabled: params.externalSearchEnabled,
-                    sentByUser: {
-                        connect: { id: params.sentBy },
-                    },
-                    organization: {
-                        connect: { id: params.organizationId },
-                    },
+                    title: params.title,
+                    createdById: params.createdById,
+                    organizationId: params.organizationId,
+                    taskId: params.taskId,
+                    projectId: params.projectId,
+                    workspaceId: params.workspaceId,
                     ...(params.linkedDocumentIds &&
                         params.linkedDocumentIds.length > 0 && {
                         linkedDocuments: {
@@ -40,38 +79,19 @@ export class ChatService {
                         },
                     }),
                 },
-                include: {
-                    sentByUser: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    linkedDocuments: {
-                        select: {
-                            id: true,
-                            filename: true,
-                            originalName: true,
-                            filesize: true,
-                            mimeType: true,
-                            sharepointSiteId: true,
-                        },
-                    },
-                },
+                include: CONVERSATION_INCLUDE,
             });
 
-            logger.info('Created new chat', {
-                chatId: chat.id,
-                sentBy: params.sentBy,
+            logger.info('Created new conversation', {
+                conversationId: conversation.id,
+                createdById: params.createdById,
                 organizationId: params.organizationId,
             });
 
-            return chat;
+            return conversation;
         }
         catch (error) {
-            logger.error('Error creating chat', {
+            logger.error('Error creating conversation', {
                 error,
                 params,
             });
@@ -80,99 +100,108 @@ export class ChatService {
     }
 
     /**
-     * Get a chat by ID
+     * Add a message to a conversation
      */
-    static async getChatById(chatId: string) {
+    static async addMessage(params: AddMessageParams) {
         try {
-            const chat = await prisma.chat.findUnique({
-                where: { id: chatId },
+            const message = await prisma.chatMessage.create({
+                data: {
+                    message: params.message,
+                    response: params.response,
+                    createdById: params.createdById,
+                    conversationId: params.conversationId,
+                },
                 include: {
-                    sentByUser: {
+                    createdBy: {
                         select: {
                             id: true,
                             email: true,
                             firstName: true,
                             lastName: true,
-                        },
-                    },
-                    linkedDocuments: {
-                        select: {
-                            id: true,
-                            filename: true,
-                            originalName: true,
-                            filesize: true,
-                            mimeType: true,
-                            sharepointSiteId: true,
                         },
                     },
                 },
             });
 
-            return chat;
+            logger.info('Added message to conversation', {
+                messageId: message.id,
+                conversationId: params.conversationId,
+                createdById: params.createdById,
+            });
+
+            return message;
         }
         catch (error) {
-            logger.error('Error fetching chat', { error, chatId });
+            logger.error('Error adding message', {
+                error,
+                params,
+            });
             throw error;
         }
     }
 
     /**
-     * Get all chats for a specific user
+     * Get a conversation by ID (with messages)
      */
-    static async getChatsByUser(userId: string) {
+    static async getConversationById(conversationId: string) {
         try {
-            const chats = await prisma.chat.findMany({
+            const conversation = await prisma.chatConversation.findUnique({
+                where: { id: conversationId },
+                include: CONVERSATION_INCLUDE,
+            });
+
+            return conversation;
+        }
+        catch (error) {
+            logger.error('Error fetching conversation', {
+                error,
+                conversationId,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Get all conversations for a specific user
+     */
+    static async getConversationsByUser(userId: string) {
+        try {
+            const conversations = await prisma.chatConversation.findMany({
                 where: {
-                    sentBy: userId,
+                    createdById: userId,
                 },
-                include: {
-                    sentByUser: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    linkedDocuments: {
-                        select: {
-                            id: true,
-                            filename: true,
-                            originalName: true,
-                            filesize: true,
-                            mimeType: true,
-                            sharepointSiteId: true,
-                        },
-                    },
-                },
+                include: CONVERSATION_INCLUDE,
                 orderBy: {
                     createdAt: 'desc',
                 },
             });
 
-            return chats;
+            return conversations;
         }
         catch (error) {
-            logger.error('Error fetching user chats', { error, userId });
+            logger.error('Error fetching user conversations', {
+                error,
+                userId,
+            });
             throw error;
         }
     }
 
     /**
-     * Update a chat's response
+     * Update a message's response
      */
-    static async updateChatResponse(
-        chatId: string,
-        params: UpdateChatResponseParams,
+    static async updateMessageResponse(
+        messageId: string,
+        params: UpdateMessageResponseParams,
     ) {
         try {
-            const chat = await prisma.chat.update({
-                where: { id: chatId },
+            const message = await prisma.chatMessage.update({
+                where: { id: messageId },
                 data: {
                     response: params.response,
                 },
                 include: {
-                    sentByUser: {
+                    createdBy: {
                         select: {
                             id: true,
                             email: true,
@@ -180,29 +209,17 @@ export class ChatService {
                             lastName: true,
                         },
                     },
-                    linkedDocuments: {
-                        select: {
-                            id: true,
-                            filename: true,
-                            originalName: true,
-                            filesize: true,
-                            mimeType: true,
-                            sharepointSiteId: true,
-                        },
-                    },
                 },
             });
 
-            logger.info('Updated chat response', {
-                chatId,
-            });
+            logger.info('Updated message response', { messageId });
 
-            return chat;
+            return message;
         }
         catch (error) {
-            logger.error('Error updating chat response', {
+            logger.error('Error updating message response', {
                 error,
-                chatId,
+                messageId,
                 params,
             });
             throw error;
@@ -210,18 +227,21 @@ export class ChatService {
     }
 
     /**
-     * Delete a chat
+     * Delete a conversation and all its messages
      */
-    static async deleteChat(chatId: string) {
+    static async deleteConversation(conversationId: string) {
         try {
-            await prisma.chat.delete({
-                where: { id: chatId },
+            await prisma.chatConversation.delete({
+                where: { id: conversationId },
             });
 
-            logger.info('Deleted chat', { chatId });
+            logger.info('Deleted conversation', { conversationId });
         }
         catch (error) {
-            logger.error('Error deleting chat', { error, chatId });
+            logger.error('Error deleting conversation', {
+                error,
+                conversationId,
+            });
             throw error;
         }
     }

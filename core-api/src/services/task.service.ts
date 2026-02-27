@@ -1,10 +1,19 @@
-import { prisma } from '../lib/prisma';
-import { logger } from '../utils/logger';
+import { Prisma } from '@prisma/client';
+import { prisma } from '@/lib/prisma';
+import { logger } from '@/utils/logger';
+import { ActionService } from './action.service';
+import {
+    computeChanges,
+    computeCreateChanges,
+    computeDeleteChanges,
+} from '@/utils/action-helpers';
+import { ActorContext } from '@/types';
 
 export interface CreateTaskParams {
     name: string;
     description?: string;
     projectId: string;
+    createdById: string;
     dueAt?: Date;
     customFields?: Record<string, string>;
 }
@@ -18,7 +27,6 @@ export interface UpdateTaskParams {
 
 /**
  * Shared Prisma include block for task queries.
- * Custom field values include approvalRole so the frontend can derive the per-task approval chain.
  */
 const TASK_INCLUDE = {
     project: {
@@ -44,7 +52,7 @@ const TASK_INCLUDE = {
                     name: true,
                     dataType: true,
                     required: true,
-                    approvalRole: true,
+                    order: true,
                     customOptions: true,
                 },
             },
@@ -58,40 +66,73 @@ export class TaskService {
      */
     static async createTask(params: CreateTaskParams) {
         try {
-            const taskData: any = {
-                name: params.name,
-                description: params.description,
-                dueAt: params.dueAt,
-                project: {
-                    connect: { id: params.projectId },
-                },
-            };
+            const task = await prisma.$transaction(
+                async (tx: Prisma.TransactionClient) => {
+                    const taskData: any = {
+                        name: params.name,
+                        description: params.description,
+                        dueAt: params.dueAt,
+                        project: {
+                            connect: { id: params.projectId },
+                        },
+                        createdBy: {
+                            connect: { id: params.createdById },
+                        },
+                    };
 
-            // If custom fields are provided, create the custom field values
-            if (
-                params.customFields &&
-                Object.keys(params.customFields).length > 0
-            ) {
-                taskData.customFieldValues = {
-                    create: Object.entries(params.customFields).map(
-                        ([customFieldId, value]) => ({
-                            value: value,
-                            customField: {
-                                connect: { id: customFieldId },
+                    if (
+                        params.customFields &&
+                        Object.keys(params.customFields).length > 0
+                    ) {
+                        taskData.customFieldValues = {
+                            create: Object.entries(params.customFields).map(
+                                ([customFieldId, value]) => ({
+                                    value: value,
+                                    customField: {
+                                        connect: { id: customFieldId },
+                                    },
+                                }),
+                            ),
+                        };
+                    }
+
+                    const newTask = await tx.task.create({
+                        data: taskData,
+                        include: TASK_INCLUDE,
+                    });
+
+                    // Resolve organizationId from project
+                    const project = await tx.project.findUnique({
+                        where: { id: params.projectId },
+                        select: { organizationId: true },
+                    });
+
+                    if (project) {
+                        await ActionService.createAction(
+                            {
+                                type: 'CREATED',
+                                entityType: 'TASK',
+                                entityId: newTask.id,
+                                changes: computeCreateChanges(newTask, [
+                                    'name',
+                                    'description',
+                                    'dueAt',
+                                ]),
+                                userId: params.createdById,
+                                organizationId: project.organizationId,
                             },
-                        }),
-                    ),
-                };
-            }
+                            tx,
+                        );
+                    }
 
-            const task = await prisma.task.create({
-                data: taskData,
-                include: TASK_INCLUDE,
-            });
+                    return newTask;
+                },
+            );
 
             logger.info('Created new task', {
                 taskId: task.id,
                 projectId: params.projectId,
+                createdById: params.createdById,
                 name: params.name,
                 customFieldsCount: params.customFields
                     ? Object.keys(params.customFields).length
@@ -153,47 +194,141 @@ export class TaskService {
     }
 
     /**
-     * Update a task's basic information (name, description)
+     * Update a task
      */
-    static async updateTask(taskId: string, params: UpdateTaskParams) {
+    static async updateTask(
+        taskId: string,
+        params: UpdateTaskParams,
+        actor?: ActorContext,
+    ) {
         try {
-            const data: any = {
-                name: params.name,
-                description: params.description,
-            };
-
-            if (params.dueAt !== undefined) {
-                data.dueAt = params.dueAt;
-            }
-
-            // Handle custom fields update
-            if (params.customFields) {
-                data.customFieldValues = {
-                    upsert: Object.entries(params.customFields).map(
-                        ([customFieldId, value]) => ({
-                            where: {
-                                customFieldId_taskId: {
-                                    customFieldId,
-                                    taskId,
+            const task = await prisma.$transaction(
+                async (tx: Prisma.TransactionClient) => {
+                    // Fetch previous state for diff
+                    const previousTask = await tx.task.findUnique({
+                        where: { id: taskId },
+                        select: {
+                            name: true,
+                            description: true,
+                            dueAt: true,
+                            projectId: true,
+                            customFieldValues: {
+                                include: {
+                                    customField: {
+                                        select: { id: true, name: true },
+                                    },
                                 },
                             },
-                            update: { value },
-                            create: {
-                                value,
-                                customField: {
-                                    connect: { id: customFieldId },
-                                },
-                            },
-                        }),
-                    ),
-                };
-            }
+                        },
+                    });
 
-            const task = await prisma.task.update({
-                where: { id: taskId },
-                data,
-                include: TASK_INCLUDE,
-            });
+                    if (!previousTask) {
+                        throw new Error('Task not found');
+                    }
+
+                    const data: any = {
+                        name: params.name,
+                        description: params.description,
+                    };
+
+                    if (params.dueAt !== undefined) {
+                        data.dueAt = params.dueAt;
+                    }
+
+                    if (params.customFields) {
+                        data.customFieldValues = {
+                            upsert: Object.entries(params.customFields).map(
+                                ([customFieldId, value]) => ({
+                                    where: {
+                                        customFieldId_taskId: {
+                                            customFieldId,
+                                            taskId,
+                                        },
+                                    },
+                                    update: { value },
+                                    create: {
+                                        value,
+                                        customField: {
+                                            connect: { id: customFieldId },
+                                        },
+                                    },
+                                }),
+                            ),
+                        };
+                    }
+
+                    const updatedTask = await tx.task.update({
+                        where: { id: taskId },
+                        data,
+                        include: TASK_INCLUDE,
+                    });
+
+                    // Record action
+                    if (actor) {
+                        const changes: Record<string, { from: any; to: any }> =
+                            {};
+
+                        // Track scalar field changes
+                        const scalarChanges = computeChanges(
+                            previousTask,
+                            {
+                                name: params.name,
+                                description: params.description,
+                                dueAt: params.dueAt,
+                            },
+                            ['name', 'description', 'dueAt'],
+                        );
+                        if (scalarChanges) {
+                            Object.assign(changes, scalarChanges);
+                        }
+
+                        // Track custom field changes
+                        if (params.customFields) {
+                            const oldCfMap: Record<
+                                string,
+                                { value: string; name: string }
+                            > = {};
+                            for (const cfv of previousTask.customFieldValues) {
+                                oldCfMap[cfv.customField.id] = {
+                                    value: cfv.value,
+                                    name: cfv.customField.name,
+                                };
+                            }
+
+                            for (const [
+                                customFieldId,
+                                newValue,
+                            ] of Object.entries(params.customFields)) {
+                                const old = oldCfMap[customFieldId];
+                                const oldValue = old?.value ?? null;
+                                const fieldName = old?.name ?? customFieldId;
+                                if (oldValue !== newValue) {
+                                    changes[`customField:${fieldName}`] = {
+                                        from: oldValue,
+                                        to: newValue,
+                                    };
+                                }
+                            }
+                        }
+
+                        if (Object.keys(changes).length > 0) {
+                            await ActionService.createAction(
+                                {
+                                    type: 'UPDATED',
+                                    entityType: 'TASK',
+                                    entityId: taskId,
+                                    changes,
+                                    userId: actor.userId,
+                                    organizationId: actor.organizationId,
+                                },
+                                tx,
+                            );
+                        }
+                    }
+
+                    return updatedTask;
+                },
+            );
 
             logger.info('Updated task', { taskId, params });
 
@@ -212,10 +347,47 @@ export class TaskService {
     /**
      * Delete a task
      */
-    static async deleteTask(taskId: string) {
+    static async deleteTask(taskId: string, actor?: ActorContext) {
         try {
-            await prisma.task.delete({
-                where: { id: taskId },
+            await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+                const taskToDelete = await tx.task.findUnique({
+                    where: { id: taskId },
+                    select: {
+                        name: true,
+                        description: true,
+                        dueAt: true,
+                        projectId: true,
+                    },
+                });
+
+                if (actor && taskToDelete) {
+                    const project = await tx.project.findUnique({
+                        where: { id: taskToDelete.projectId },
+                        select: { organizationId: true },
+                    });
+
+                    if (project) {
+                        await ActionService.createAction(
+                            {
+                                type: 'DELETED',
+                                entityType: 'TASK',
+                                entityId: taskId,
+                                changes: computeDeleteChanges(taskToDelete, [
+                                    'name',
+                                    'description',
+                                    'dueAt',
+                                ]),
+                                userId: actor.userId,
+                                organizationId: project.organizationId,
+                            },
+                            tx,
+                        );
+                    }
+                }
+
+                await tx.task.delete({
+                    where: { id: taskId },
+                });
             });
 
             logger.info('Deleted task', { taskId });
@@ -291,9 +463,7 @@ export class TaskService {
         try {
             const task = await prisma.task.update({
                 where: { id: taskId },
-                data: {
-                    dueAt: dueAt,
-                },
+                data: { dueAt },
                 include: TASK_INCLUDE,
             });
 
@@ -313,10 +483,6 @@ export class TaskService {
 
     /**
      * Copy a task including custom field values and linked files (but not comments)
-     * @param taskId - The ID of the task to copy
-     * @param options - Optional parameters for copying to a different project
-     * @param options.targetProjectId - If provided, copy to this project instead of the original
-     * @param options.customFieldMapping - Map of original custom field IDs to new custom field IDs (required when copying to new project)
      */
     static async copyTask(
         taskId: string,
@@ -326,14 +492,11 @@ export class TaskService {
         },
     ) {
         try {
-            // Get the original task with all related data
             const originalTask = await prisma.task.findUnique({
                 where: { id: taskId },
                 include: {
                     linkedFiles: {
-                        select: {
-                            id: true,
-                        },
+                        select: { id: true },
                     },
                     customFieldValues: {
                         select: {
@@ -352,15 +515,12 @@ export class TaskService {
                 options?.targetProjectId ?? originalTask.projectId;
             const customFieldMapping = options?.customFieldMapping;
 
-            // Build custom field values for the copied task
             const customFieldValuesCreate = originalTask.customFieldValues
                 .map((cfv: { customFieldId: string; value: string }) => {
-                    // If we have a mapping, use the new custom field ID
                     const newCustomFieldId = customFieldMapping
                         ? customFieldMapping.get(cfv.customFieldId)
                         : cfv.customFieldId;
 
-                    // Skip if no mapping found for this custom field (shouldn't happen normally)
                     if (!newCustomFieldId) {
                         return null;
                     }
@@ -381,17 +541,14 @@ export class TaskService {
                     ): item is NonNullable<typeof item> => item !== null,
                 );
 
-            // Create the copied task with all related data
-            // Copied tasks always start fresh in IN_PREPARATION with no lock
+            // Copied tasks start fresh in IN_PREPARATION
             const copiedTask = await prisma.task.create({
                 data: {
                     name: `Copy of ${originalTask.name}`,
                     description: originalTask.description,
                     dueAt: originalTask.dueAt,
-                    project: {
-                        connect: { id: targetProjectId },
-                    },
-                    // Link to the same documents (not copying, just referencing)
+                    createdById: originalTask.createdById,
+                    projectId: targetProjectId,
                     linkedFiles: {
                         connect: originalTask.linkedFiles.map(
                             (file: { id: string }) => ({
@@ -399,7 +556,6 @@ export class TaskService {
                             }),
                         ),
                     },
-                    // Copy custom field values
                     customFieldValues: {
                         create: customFieldValuesCreate,
                     },

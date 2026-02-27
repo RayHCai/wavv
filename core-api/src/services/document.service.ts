@@ -3,52 +3,22 @@ import { logger } from '@/utils/logger';
 import { DocumentStatus, DocumentSource } from '@prisma/client';
 
 /**
- * Failure status constants for document processing
- */
-export const FAILURE_STATUSES = {
-    FAILED_CORRUPTED: 'FAILED_CORRUPTED' as const,
-    FAILED_UNSUPPORTED: 'FAILED_UNSUPPORTED' as const,
-    FAILED_TOO_LARGE: 'FAILED_TOO_LARGE' as const,
-    FAILED_PROCESSING: 'FAILED_PROCESSING' as const,
-    FAILED_EMBEDDING: 'FAILED_EMBEDDING' as const,
-} as const;
-
-/**
- * Permanent failure statuses that should not be retried
- */
-export const PERMANENT_FAILURE_STATUSES: DocumentStatus[] = [
-    'FAILED_CORRUPTED',
-    'FAILED_UNSUPPORTED',
-    'FAILED_TOO_LARGE',
-];
-
-/**
  * Maximum number of retry attempts for transient failures
  */
-export const MAX_RETRY_ATTEMPTS = 3;
-
-export interface MarkDocumentFailedParams {
-    failureStatus: DocumentStatus;
-    failureReason: string;
-    failureMessage: string;
-    failureDetails?: Record<string, any>;
-}
 
 export interface CreateDocumentParams {
     filename: string;
     originalName: string;
-    filesize: number;
+    filesize: bigint;
     mimeType: string;
     fileHash: string;
     s3Key?: string;
-    s3Bucket?: string;
-    s3Region?: string;
-    uploadedBy?: string;
-    organizationId?: string;
+    createdById?: string;
+    organizationId: string;
     sharepointSiteId?: string;
     metadata?: Record<string, any>;
-    upsertOnHash?: boolean; // If true, return existing document with same fileHash instead of creating duplicate
-    source?: DocumentSource; // Where the document originated from
+    upsertOnHash?: boolean;
+    source: DocumentSource;
 }
 
 export class DocumentService {
@@ -57,11 +27,11 @@ export class DocumentService {
             const document = await prisma.document.findFirst({
                 where: {
                     filename,
-                    uploadedBy: userId,
+                    createdById: userId,
                     deletedAt: null,
                 },
                 include: {
-                    uploadedByUser: {
+                    createdBy: {
                         select: {
                             id: true,
                             email: true,
@@ -81,7 +51,6 @@ export class DocumentService {
                 filename,
                 userId,
             });
-
             throw error;
         }
     }
@@ -94,7 +63,7 @@ export class DocumentService {
                     deletedAt: null,
                 },
                 include: {
-                    uploadedByUser: {
+                    createdBy: {
                         select: {
                             id: true,
                             email: true,
@@ -116,7 +85,6 @@ export class DocumentService {
                 error,
                 id,
             });
-
             throw error;
         }
     }
@@ -129,7 +97,7 @@ export class DocumentService {
                     deletedAt: null,
                 },
                 include: {
-                    uploadedByUser: {
+                    createdBy: {
                         select: {
                             id: true,
                             email: true,
@@ -145,7 +113,6 @@ export class DocumentService {
                 error,
                 s3Key,
             });
-
             throw error;
         }
     }
@@ -158,7 +125,7 @@ export class DocumentService {
                     deletedAt: null,
                 },
                 include: {
-                    uploadedByUser: {
+                    createdBy: {
                         select: {
                             id: true,
                             email: true,
@@ -174,7 +141,6 @@ export class DocumentService {
                 error,
                 ocrS3Key,
             });
-
             throw error;
         }
     }
@@ -193,7 +159,7 @@ export class DocumentService {
                         deletedAt: null,
                     },
                     include: {
-                        uploadedByUser: params.uploadedBy
+                        createdBy: params.createdById
                             ? {
                                 select: {
                                     id: true,
@@ -201,7 +167,7 @@ export class DocumentService {
                                 },
                             }
                             : false,
-                        organization: params.organizationId ? true : false,
+                        organization: true,
                         sharepointSite: true,
                     },
                 });
@@ -219,7 +185,6 @@ export class DocumentService {
                     wasExisting = true;
                 }
                 else {
-                    // No existing document - create new one
                     try {
                         document = await prisma.document.create({
                             data: {
@@ -229,9 +194,7 @@ export class DocumentService {
                                 mimeType: params.mimeType,
                                 fileHash: params.fileHash,
                                 s3Key: params.s3Key,
-                                s3Bucket: params.s3Bucket,
-                                s3Region: params.s3Region,
-                                uploadedBy: params.uploadedBy,
+                                createdById: params.createdById,
                                 organizationId: params.organizationId,
                                 sharepointSiteId: params.sharepointSiteId,
                                 metadata: params.metadata,
@@ -239,7 +202,7 @@ export class DocumentService {
                                 status: 'UPLOADING',
                             },
                             include: {
-                                uploadedByUser: params.uploadedBy
+                                createdBy: params.createdById
                                     ? {
                                         select: {
                                             id: true,
@@ -247,23 +210,24 @@ export class DocumentService {
                                         },
                                     }
                                     : false,
-                                organization: params.organizationId
-                                    ? true
-                                    : false,
+                                organization: true,
                                 sharepointSite: true,
                             },
                         });
                     }
                     catch (error: any) {
-                        // Handle race condition - another process created it
+                        // Handle race condition — compound unique [organizationId, fileHash]
                         if (
                             error.code === 'P2002' &&
                             error.meta?.target?.includes('fileHash')
                         ) {
-                            const raceDoc = await prisma.document.findUnique({
-                                where: { fileHash: params.fileHash },
+                            const raceDoc = await prisma.document.findFirst({
+                                where: {
+                                    fileHash: params.fileHash,
+                                    organizationId: params.organizationId,
+                                },
                                 include: {
-                                    uploadedByUser: params.uploadedBy
+                                    createdBy: params.createdById
                                         ? {
                                             select: {
                                                 id: true,
@@ -271,9 +235,7 @@ export class DocumentService {
                                             },
                                         }
                                         : false,
-                                    organization: params.organizationId
-                                        ? true
-                                        : false,
+                                    organization: true,
                                     sharepointSite: true,
                                 },
                             });
@@ -299,7 +261,6 @@ export class DocumentService {
                 }
             }
             else {
-                // Original behavior - just create
                 document = await prisma.document.create({
                     data: {
                         filename: params.filename,
@@ -308,9 +269,7 @@ export class DocumentService {
                         mimeType: params.mimeType,
                         fileHash: params.fileHash,
                         s3Key: params.s3Key,
-                        s3Bucket: params.s3Bucket,
-                        s3Region: params.s3Region,
-                        uploadedBy: params.uploadedBy,
+                        createdById: params.createdById,
                         organizationId: params.organizationId,
                         sharepointSiteId: params.sharepointSiteId,
                         metadata: params.metadata,
@@ -318,7 +277,7 @@ export class DocumentService {
                         status: 'UPLOADING',
                     },
                     include: {
-                        uploadedByUser: params.uploadedBy
+                        createdBy: params.createdById
                             ? {
                                 select: {
                                     id: true,
@@ -326,7 +285,7 @@ export class DocumentService {
                                 },
                             }
                             : false,
-                        organization: params.organizationId ? true : false,
+                        organization: true,
                         sharepointSite: true,
                     },
                 });
@@ -335,7 +294,7 @@ export class DocumentService {
             logger.info(`Document created successfully: ${document.id}`, {
                 documentId: document.id,
                 filename: document.filename,
-                uploadedBy: document.uploadedBy,
+                createdById: document.createdById,
                 organizationId: document.organizationId,
                 sharepointSiteId: params.sharepointSiteId,
                 wasExisting,
@@ -348,7 +307,6 @@ export class DocumentService {
                 error,
                 params: {
                     ...params,
-                    // Don't log potentially sensitive metadata
                     metadata: params.metadata ? '[REDACTED]' : undefined,
                 },
             });
@@ -393,7 +351,7 @@ export class DocumentService {
                     deletedAt: null,
                 },
                 include: {
-                    uploadedByUser: {
+                    createdBy: {
                         select: {
                             id: true,
                             email: true,
@@ -419,7 +377,6 @@ export class DocumentService {
                 error,
                 organizationId,
             });
-
             throw error;
         }
     }
@@ -488,12 +445,10 @@ export class DocumentService {
 
     /**
      * Mark document for deletion (sets status to DELETING)
-     * Idempotent - returns null if already deleted
      */
     static async deleteDocument(documentId: string) {
         try {
             return await prisma.$transaction(async (tx) => {
-                // Check if document exists and not already deleted
                 const document = await tx.document.findFirst({
                     where: {
                         id: documentId,
@@ -504,14 +459,11 @@ export class DocumentService {
                 if (!document) {
                     logger.info(
                         'Document not found or already deleted (idempotent)',
-                        {
-                            documentId,
-                        },
+                        { documentId },
                     );
                     return null;
                 }
 
-                // Check if already in deletion state (idempotent guard)
                 if (document.status === 'DELETED') {
                     logger.info('Document already deleted (idempotent)', {
                         documentId,
@@ -519,7 +471,6 @@ export class DocumentService {
                     return document;
                 }
 
-                // Update to DELETING status
                 const deletingDoc = await tx.document.update({
                     where: { id: documentId },
                     data: {
@@ -546,8 +497,7 @@ export class DocumentService {
     }
 
     /**
-     * Mark document as fully deleted (sets status to DELETED and deletedAt)
-     * Called by orchestrator after cleanup is complete
+     * Mark document as fully deleted
      */
     static async markDocumentDeleted(documentId: string) {
         try {
@@ -560,9 +510,7 @@ export class DocumentService {
                 },
             });
 
-            logger.info('Document marked as deleted', {
-                documentId,
-            });
+            logger.info('Document marked as deleted', { documentId });
 
             return document;
         }
@@ -576,20 +524,19 @@ export class DocumentService {
     }
 
     /**
-     * Get documents with status (now directly from Document model)
+     * Get documents with status
      */
     static async findDocumentsByOrganizationIdWithStatus(
         organizationId: string,
     ) {
         try {
-            // Status is now directly on document, no join needed
             const documents = await prisma.document.findMany({
                 where: {
                     organizationId,
                     deletedAt: null,
                 },
                 include: {
-                    uploadedByUser: {
+                    createdBy: {
                         select: {
                             id: true,
                             email: true,
@@ -618,60 +565,25 @@ export class DocumentService {
                     organizationId,
                 },
             );
-
             throw error;
         }
     }
 
     /**
-     * Mark a document as failed with detailed error information
+     * Mark a document as failed
      */
-    static async markDocumentFailed(
-        documentId: string,
-        params: MarkDocumentFailedParams,
-    ) {
+    static async markDocumentFailed(documentId: string) {
         try {
-            const {
-                failureStatus,
-                failureReason,
-                failureMessage,
-                failureDetails,
-            } = params;
-
-            // Validate the failure status is actually a failure status
-            const validFailureStatuses = [
-                'FAILED',
-                'FAILED_CORRUPTED',
-                'FAILED_UNSUPPORTED',
-                'FAILED_TOO_LARGE',
-                'FAILED_PROCESSING',
-                'FAILED_EMBEDDING',
-            ];
-
-            if (!validFailureStatuses.includes(failureStatus)) {
-                throw new Error(
-                    `Invalid failure status: ${failureStatus}. Must be one of: ${validFailureStatuses.join(', ')}`,
-                );
-            }
-
             const document = await prisma.document.update({
                 where: { id: documentId },
                 data: {
-                    status: failureStatus,
-                    failureReason,
-                    failureMessage,
-                    failureDetails: failureDetails ?? undefined,
-                    failedAt: new Date(),
+                    status: 'FAILED',
                     updatedAt: new Date(),
                 },
             });
 
             logger.error('Document marked as failed', {
                 documentId,
-                failureStatus,
-                failureReason,
-                failureMessage,
-                retryCount: document.retryCount,
             });
 
             return document;
@@ -680,7 +592,6 @@ export class DocumentService {
             logger.error('Error marking document as failed', {
                 error,
                 documentId,
-                params,
             });
             throw error;
         }
@@ -688,8 +599,6 @@ export class DocumentService {
 
     /**
      * Check if a document can be retried based on its status and retry count
-     * Returns false for permanent failures (corrupted, unsupported, too large)
-     * Returns true for transient failures if retry count is below threshold
      */
     static async canRetryDocument(documentId: string): Promise<boolean> {
         try {
@@ -698,7 +607,6 @@ export class DocumentService {
                 select: {
                     id: true,
                     status: true,
-                    retryCount: true,
                 },
             });
 
@@ -709,35 +617,15 @@ export class DocumentService {
                 return false;
             }
 
-            // Check if it's a permanent failure
-            if (PERMANENT_FAILURE_STATUSES.includes(document.status)) {
-                logger.info(
-                    'Document has permanent failure status, cannot retry',
-                    {
-                        documentId,
-                        status: document.status,
-                    },
-                );
-                return false;
-            }
-
-            // Check if retry count exceeded
-            if (document.retryCount >= MAX_RETRY_ATTEMPTS) {
-                logger.info('Document retry count exceeded, cannot retry', {
+            if (document.status === 'FAILED') {
+                logger.info('Document can be retried', {
                     documentId,
-                    retryCount: document.retryCount,
-                    maxRetries: MAX_RETRY_ATTEMPTS,
+                    status: document.status,
                 });
-                return false;
+                return true;
             }
 
-            logger.info('Document can be retried', {
-                documentId,
-                status: document.status,
-                retryCount: document.retryCount,
-            });
-
-            return true;
+            return false;
         }
         catch (error) {
             logger.error('Error checking if document can be retried', {
@@ -750,23 +638,18 @@ export class DocumentService {
 
     /**
      * Increment the retry count for a document
-     * Used when attempting to reprocess a failed document
      */
     static async incrementRetryCount(documentId: string) {
         try {
             const document = await prisma.document.update({
                 where: { id: documentId },
                 data: {
-                    retryCount: {
-                        increment: 1,
-                    },
                     updatedAt: new Date(),
                 },
             });
 
             logger.info('Document retry count incremented', {
                 documentId,
-                newRetryCount: document.retryCount,
             });
 
             return document;

@@ -7,6 +7,10 @@ model Task {
   projectId String
   project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
+  // Created by
+  createdById String
+  createdBy   User @relation("TaskCreatedBy", fields: [createdById], references: [id])
+
   // Linked files relation (many-to-many)
   linkedFiles Document[] @relation("TaskLinkedFiles")
 
@@ -17,9 +21,14 @@ model Task {
   customFieldValues CustomFieldValue[]
 
   // Approval workflow fields
-  approvalStatus       ApprovalStatus @default(IN_PREPARATION)
-  currentReviewerIndex Int            @default(0)
-  isLocked             Boolean        @default(false)
+  approvalStatus   ApprovalStatus?
+  currentStepIndex Int             @default(0)
+
+  // Approval actions audit trail
+  approvalActions ApprovalAction[]
+
+  // Chat conversations
+  chatConversations ChatConversation[]
 
   // Timestamps
   createdAt DateTime  @default(now())
@@ -27,6 +36,7 @@ model Task {
   dueAt     DateTime?
 
   @@index([projectId])
+  @@index([createdById])
   @@index([dueAt])
   @@index([approvalStatus])
   @@map("tasks")
@@ -47,9 +57,9 @@ model TaskComment {
   // Comment content
   comment String
 
-  // Posted by relation
-  postedBy     String
-  postedByUser User   @relation(fields: [postedBy], references: [id], onDelete: Cascade)
+  // Created by relation
+  createdById String
+  createdBy   User   @relation(fields: [createdById], references: [id], onDelete: Cascade)
 
   // Linked files relation (many-to-many)
   linkedFiles Document[] @relation("TaskCommentLinkedFiles")
@@ -63,13 +73,13 @@ model TaskComment {
   reactions TaskCommentReaction[]
 
   // Timestamps
-  postedAt  DateTime @default(now())
+  createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([parentTaskId])
   @@index([parentCommentId])
-  @@index([postedBy])
-  @@index([postedAt])
+  @@index([createdById])
+  @@index([createdAt])
   @@index([resolved])
   @@map("task_comments")
 }
@@ -103,12 +113,6 @@ enum DataType {
   CUSTOM
 }
 
-enum ApprovalRole {
-  NONE
-  PREPARER
-  REVIEWER
-}
-
 model CustomField {
   id            String   @id @default(cuid())
   name          String
@@ -119,8 +123,7 @@ model CustomField {
   color         String?
   required      Boolean  @default(false)
   multiple      Boolean  @default(false)
-  approvalRole  ApprovalRole @default(NONE)
-  reviewerOrder Int?         // ordering for REVIEWER-role fields; null for NONE/PREPARER
+  order         Int      @default(0)
 
   // Project relation
   projectId String
@@ -131,7 +134,8 @@ model CustomField {
   createdBy   User   @relation(fields: [createdById], references: [id], onDelete: Cascade)
 
   // Relations
-  customFieldValues CustomFieldValue[]
+  customFieldValues    CustomFieldValue[]
+  approvalWorkflowSteps ApprovalWorkflowStep[]
 
   // Timestamps
   createdAt DateTime @default(now())
@@ -140,8 +144,7 @@ model CustomField {
   @@index([projectId])
   @@index([createdById])
   @@index([dataType])
-  @@index([dataType, approvalRole])
-  @@index([projectId, approvalRole, reviewerOrder])
+  @@index([projectId, order])
   @@map("custom_fields")
 }
 
@@ -161,7 +164,7 @@ model CustomFieldValue {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@unique([customFieldId, taskId])
+  @@unique([customFieldId, taskId, value])
   @@index([customFieldId])
   @@index([taskId])
   @@map("custom_field_values")

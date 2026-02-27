@@ -5,7 +5,7 @@ import { AccessLinkController } from '@/controllers/access-link.controller';
 import {
     requireUserAuth,
     loadAuthContext,
-    requirePermission,
+    requireOrgAdmin,
 } from '@/middleware';
 import { asyncHandler } from '@/utils/asyncHandler';
 
@@ -25,10 +25,6 @@ router.get(
     '/:id',
     requireUserAuth,
     loadAuthContext,
-    requirePermission('ORG_VIEW', {
-        resourceIdParam: 'id',
-        resourceType: 'organization',
-    }),
     asyncHandler(OrganizationController.getOrganization),
 );
 
@@ -37,10 +33,7 @@ router.patch(
     '/:id',
     requireUserAuth,
     loadAuthContext,
-    requirePermission('ORG_EDIT', {
-        resourceIdParam: 'id',
-        resourceType: 'organization',
-    }),
+    requireOrgAdmin(),
     asyncHandler(OrganizationController.renameOrganization),
 );
 
@@ -49,10 +42,7 @@ router.delete(
     '/:id',
     requireUserAuth,
     loadAuthContext,
-    requirePermission('ORG_DELETE', {
-        resourceIdParam: 'id',
-        resourceType: 'organization',
-    }),
+    requireOrgAdmin(),
     asyncHandler(OrganizationController.deleteOrganization),
 );
 
@@ -61,10 +51,7 @@ router.get(
     '/:id/members',
     requireUserAuth,
     loadAuthContext,
-    requirePermission('ORG_MANAGE_MEMBERS', {
-        resourceIdParam: 'id',
-        resourceType: 'organization',
-    }),
+    requireOrgAdmin(),
     asyncHandler(OrganizationController.getMembers),
 );
 
@@ -73,10 +60,7 @@ router.delete(
     '/:id/users/:userId',
     requireUserAuth,
     loadAuthContext,
-    requirePermission('ORG_MANAGE_MEMBERS', {
-        resourceIdParam: 'id',
-        resourceType: 'organization',
-    }),
+    requireOrgAdmin(),
     asyncHandler(OrganizationController.removeUser),
 );
 
@@ -85,10 +69,7 @@ router.patch(
     '/:id/users/:userId/role',
     requireUserAuth,
     loadAuthContext,
-    requirePermission('ORG_MANAGE_MEMBERS', {
-        resourceIdParam: 'id',
-        resourceType: 'organization',
-    }),
+    requireOrgAdmin(),
     asyncHandler(OrganizationController.updateMemberRole),
 );
 
@@ -97,10 +78,7 @@ router.post(
     '/:organizationId/access-links/member',
     requireUserAuth,
     loadAuthContext,
-    requirePermission('ORG_MANAGE_MEMBERS', {
-        resourceIdParam: 'organizationId',
-        resourceType: 'organization',
-    }),
+    requireOrgAdmin(),
     asyncHandler(AccessLinkController.createMemberAccessLink),
 );
 
@@ -108,10 +86,7 @@ router.delete(
     '/:organizationId/access-links/:linkId',
     requireUserAuth,
     loadAuthContext,
-    requirePermission('ORG_MANAGE_MEMBERS', {
-        resourceIdParam: 'organizationId',
-        resourceType: 'organization',
-    }),
+    requireOrgAdmin(),
     asyncHandler(AccessLinkController.archiveMemberAccessLink),
 );
 

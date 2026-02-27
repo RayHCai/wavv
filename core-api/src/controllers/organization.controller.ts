@@ -330,12 +330,21 @@ export class OrganizationController {
             }
 
             const { id, userId } = req.params;
-            const { roleId } = req.body;
+            const { role } = req.body;
 
-            if (!id || !userId || !roleId) {
+            if (!id || !userId || !role) {
                 return ResponseUtil.error(
                     res,
-                    'Organization ID, User ID, and Role ID are required',
+                    'Organization ID, User ID, and role are required',
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
+
+            if (role !== 'ADMIN' && role !== 'MEMBER') {
+                return ResponseUtil.error(
+                    res,
+                    'Role must be ADMIN or MEMBER',
                     400,
                     'VALIDATION_ERROR',
                 );
@@ -344,7 +353,7 @@ export class OrganizationController {
             const result = await OrganizationService.updateMemberRole(
                 id,
                 userId,
-                roleId,
+                role,
             );
 
             return ResponseUtil.success(res, result);

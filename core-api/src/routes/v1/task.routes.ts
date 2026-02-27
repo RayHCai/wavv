@@ -1,9 +1,13 @@
 import { Router } from 'express';
-import { TaskController } from '../../controllers/task.controller';
-import { ApprovalController } from '../../controllers/approval.controller';
-import { requireUserAuth, loadAuthContext } from '../../middleware/auth';
-import { requirePermission } from '../../middleware/permissions';
-import { asyncHandler } from '../../utils/asyncHandler';
+import { TaskController } from '@/controllers/task.controller';
+import { ApprovalController } from '@/controllers/approval.controller';
+import { ActionController } from '@/controllers/action.controller';
+import {
+    requireUserAuth,
+    loadAuthContext,
+    requireProjectAccess,
+} from '@/middleware';
+import { asyncHandler } from '@/utils/asyncHandler';
 
 const router = Router();
 
@@ -12,10 +16,7 @@ router.get(
     '/:projectId/tasks',
     requireUserAuth,
     loadAuthContext,
-    requirePermission('TASK_VIEW', {
-        resourceIdParam: 'projectId',
-        resourceType: 'project',
-    }),
+    requireProjectAccess('guest', 'projectId'),
     asyncHandler(TaskController.getTasksByProject),
 );
 
@@ -23,10 +24,7 @@ router.post(
     '/:projectId/tasks',
     requireUserAuth,
     loadAuthContext,
-    requirePermission('TASK_CREATE', {
-        resourceIdParam: 'projectId',
-        resourceType: 'project',
-    }),
+    requireProjectAccess('member', 'projectId'),
     asyncHandler(TaskController.createTask),
 );
 
@@ -35,10 +33,7 @@ router.post(
     '/:projectId/tasks/:id/submit',
     requireUserAuth,
     loadAuthContext,
-    requirePermission('TASK_EDIT', {
-        resourceIdParam: 'projectId',
-        resourceType: 'project',
-    }),
+    requireProjectAccess('member', 'projectId'),
     asyncHandler(ApprovalController.submitTask),
 );
 
@@ -46,10 +41,7 @@ router.post(
     '/:projectId/tasks/:id/reject',
     requireUserAuth,
     loadAuthContext,
-    requirePermission('TASK_EDIT', {
-        resourceIdParam: 'projectId',
-        resourceType: 'project',
-    }),
+    requireProjectAccess('member', 'projectId'),
     asyncHandler(ApprovalController.rejectTask),
 );
 
@@ -57,10 +49,7 @@ router.post(
     '/:projectId/tasks/:id/reopen',
     requireUserAuth,
     loadAuthContext,
-    requirePermission('TASK_EDIT', {
-        resourceIdParam: 'projectId',
-        resourceType: 'project',
-    }),
+    requireProjectAccess('member', 'projectId'),
     asyncHandler(ApprovalController.reopenTask),
 );
 
@@ -70,10 +59,7 @@ router.post(
     '/:projectId/tasks/:id/copy',
     requireUserAuth,
     loadAuthContext,
-    requirePermission('TASK_CREATE', {
-        resourceIdParam: 'projectId',
-        resourceType: 'project',
-    }),
+    requireProjectAccess('member', 'projectId'),
     asyncHandler(TaskController.copyTask),
 );
 
@@ -82,11 +68,17 @@ router.patch(
     '/:projectId/tasks/:id/due-date',
     requireUserAuth,
     loadAuthContext,
-    requirePermission('TASK_EDIT', {
-        resourceIdParam: 'projectId',
-        resourceType: 'project',
-    }),
+    requireProjectAccess('member', 'projectId'),
     asyncHandler(TaskController.changeDueDate),
+);
+
+// Action history
+router.get(
+    '/:projectId/tasks/:taskId/actions',
+    requireUserAuth,
+    loadAuthContext,
+    requireProjectAccess('guest', 'projectId'),
+    asyncHandler(ActionController.getTaskActions),
 );
 
 // File operations
@@ -94,10 +86,7 @@ router.post(
     '/:projectId/tasks/:id/files',
     requireUserAuth,
     loadAuthContext,
-    requirePermission('TASK_EDIT', {
-        resourceIdParam: 'projectId',
-        resourceType: 'project',
-    }),
+    requireProjectAccess('member', 'projectId'),
     asyncHandler(TaskController.attachFile),
 );
 
@@ -105,10 +94,7 @@ router.delete(
     '/:projectId/tasks/:id/files/:documentId',
     requireUserAuth,
     loadAuthContext,
-    requirePermission('TASK_EDIT', {
-        resourceIdParam: 'projectId',
-        resourceType: 'project',
-    }),
+    requireProjectAccess('member', 'projectId'),
     asyncHandler(TaskController.removeFile),
 );
 
@@ -117,10 +103,7 @@ router.get(
     '/:projectId/tasks/:id',
     requireUserAuth,
     loadAuthContext,
-    requirePermission('TASK_VIEW', {
-        resourceIdParam: 'projectId',
-        resourceType: 'project',
-    }),
+    requireProjectAccess('guest', 'projectId'),
     asyncHandler(TaskController.getTask),
 );
 
@@ -128,10 +111,7 @@ router.patch(
     '/:projectId/tasks/:id',
     requireUserAuth,
     loadAuthContext,
-    requirePermission('TASK_EDIT', {
-        resourceIdParam: 'projectId',
-        resourceType: 'project',
-    }),
+    requireProjectAccess('member', 'projectId'),
     asyncHandler(TaskController.updateTask),
 );
 
@@ -139,10 +119,7 @@ router.delete(
     '/:projectId/tasks/:id',
     requireUserAuth,
     loadAuthContext,
-    requirePermission('TASK_DELETE', {
-        resourceIdParam: 'projectId',
-        resourceType: 'project',
-    }),
+    requireProjectAccess('full', 'projectId'),
     asyncHandler(TaskController.deleteTask),
 );
 

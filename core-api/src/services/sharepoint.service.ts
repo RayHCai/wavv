@@ -339,7 +339,7 @@ export class SharePointService {
                             // Create parent service job for this SharePoint site
                             const result =
                                 await ServiceJobService.createServiceJob({
-                                    taskName: `SharePoint Site Ingestion: ${site.siteName}`,
+                                    jobName: `SharePoint Site Ingestion: ${site.siteName}`,
                                     description: `Ingesting documents from SharePoint site: ${site.siteName} (${site.webUrl})`,
                                     triggeredBy: 'system',
                                     organizationId,

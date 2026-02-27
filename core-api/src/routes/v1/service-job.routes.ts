@@ -4,7 +4,7 @@ import { ServiceJobController } from '@/controllers/service-job.controller';
 import {
     requireUserAuth,
     loadAuthContext,
-    requirePermission,
+    requireOrgAdmin,
     requireServiceAuth,
 } from '@/middleware';
 import { asyncHandler } from '@/utils/asyncHandler';
@@ -20,15 +20,12 @@ router.post(
 );
 
 // Get all jobs for an organization (nested with parents first and then a sub-list of children)
-// Requires ORG_EDIT permission
+// Requires org admin
 router.get(
     '/organizations/:organizationId/jobs',
     requireUserAuth,
     loadAuthContext,
-    requirePermission('ORG_EDIT', {
-        resourceIdParam: 'organizationId',
-        resourceType: 'organization',
-    }),
+    requireOrgAdmin(),
     asyncHandler(ServiceJobController.getJobsByOrganization),
 );
 

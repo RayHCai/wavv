@@ -1,10 +1,10 @@
-import { prisma } from '../lib/prisma';
-import { logger } from '../utils/logger';
+import { prisma } from '@/lib/prisma';
+import { logger } from '@/utils/logger';
 
 export class DashboardService {
     /**
      * Get tasks that are actionable by the user:
-     * - Tasks IN_PREPARATION in projects where the user is a member or owner
+     * - Tasks IN_PREPARATION in projects where the user is a member
      * - Tasks IN_REVIEW where the user is the current active reviewer
      */
     static async getMyTasks(userId: string) {
@@ -16,10 +16,9 @@ export class DashboardService {
                         {
                             approvalStatus: 'IN_PREPARATION',
                             project: {
-                                OR: [
-                                    { owners: { some: { id: userId } } },
-                                    { members: { some: { id: userId } } },
-                                ],
+                                memberships: {
+                                    some: { userId },
+                                },
                             },
                         },
                         // Tasks under review where the user is a reviewer in the project
@@ -27,7 +26,7 @@ export class DashboardService {
                         {
                             approvalStatus: 'IN_REVIEW',
                             project: {
-                                approvalWorkflowSteps: {
+                                memberships: {
                                     some: { userId },
                                 },
                             },
@@ -46,26 +45,16 @@ export class DashboardService {
                                     name: true,
                                 },
                             },
-                            owners: {
-                                select: {
-                                    id: true,
-                                    firstName: true,
-                                    lastName: true,
-                                    email: true,
-                                },
-                            },
-                            members: {
-                                select: {
-                                    id: true,
-                                    firstName: true,
-                                    lastName: true,
-                                    email: true,
-                                },
-                            },
-                            approvalWorkflowSteps: {
-                                select: {
-                                    order: true,
-                                    userId: true,
+                            memberships: {
+                                include: {
+                                    user: {
+                                        select: {
+                                            id: true,
+                                            firstName: true,
+                                            lastName: true,
+                                            email: true,
+                                        },
+                                    },
                                 },
                             },
                         },
@@ -82,19 +71,7 @@ export class DashboardService {
                 },
             });
 
-            // For IN_REVIEW tasks, only keep those where the user is the *active* reviewer
-            // (step.order === currentReviewerIndex - 1)
-            return tasks.filter((task) => {
-                if (task.approvalStatus === 'IN_PREPARATION') return true;
-                if (task.approvalStatus === 'IN_REVIEW') {
-                    return task.project.approvalWorkflowSteps.some(
-                        (s) =>
-                            s.userId === userId &&
-                            s.order === task.currentReviewerIndex - 1,
-                    );
-                }
-                return false;
-            });
+            return tasks;
         }
         catch (error) {
             logger.error('Error fetching my tasks', { error, userId });
@@ -107,25 +84,21 @@ export class DashboardService {
      */
     static async getRecentItems(userId: string, limit: number = 10) {
         try {
-            // Fetch recent workspaces
             const workspaces = await prisma.workspace.findMany({
                 where: {
-                    OR: [
-                        { owners: { some: { id: userId } } },
-                        { members: { some: { id: userId } } },
-                    ],
+                    memberships: {
+                        some: { userId },
+                    },
                 },
                 orderBy: { updatedAt: 'desc' },
                 take: limit,
             });
 
-            // Fetch recent projects
             const projects = await prisma.project.findMany({
                 where: {
-                    OR: [
-                        { owners: { some: { id: userId } } },
-                        { members: { some: { id: userId } } },
-                    ],
+                    memberships: {
+                        some: { userId },
+                    },
                 },
                 include: {
                     workspace: { select: { id: true, name: true } },
@@ -134,14 +107,12 @@ export class DashboardService {
                 take: limit,
             });
 
-            // Fetch recent tasks
             const tasks = await prisma.task.findMany({
                 where: {
                     project: {
-                        OR: [
-                            { owners: { some: { id: userId } } },
-                            { members: { some: { id: userId } } },
-                        ],
+                        memberships: {
+                            some: { userId },
+                        },
                     },
                 },
                 include: {
@@ -155,7 +126,6 @@ export class DashboardService {
                 take: limit,
             });
 
-            // Combine and sort
             const items = [
                 ...workspaces.map(
                     (w: {
@@ -174,7 +144,7 @@ export class DashboardService {
                         workspaceId: w.id,
                         status: null,
                         updatedAt: w.updatedAt,
-                        icon: 'layers', // Frontend handles icons based on type, but passing helper if needed
+                        icon: 'layers',
                     }),
                 ),
                 ...projects.map(
@@ -245,10 +215,9 @@ export class DashboardService {
         try {
             const whereClause: any = {
                 project: {
-                    OR: [
-                        { owners: { some: { id: userId } } },
-                        { members: { some: { id: userId } } },
-                    ],
+                    memberships: {
+                        some: { userId },
+                    },
                 },
             };
 
@@ -258,8 +227,6 @@ export class DashboardService {
                 if (endDate) whereClause.dueAt.lte = new Date(endDate);
             }
             else {
-                // If no date range, maybe just return tasks with due date?
-                // Frontend seems to optionalize it.
                 whereClause.dueAt = { not: null };
             }
 
@@ -298,10 +265,9 @@ export class DashboardService {
         try {
             const projectFilter = {
                 project: {
-                    OR: [
-                        { owners: { some: { id: userId } } },
-                        { members: { some: { id: userId } } },
-                    ],
+                    memberships: {
+                        some: { userId },
+                    },
                 },
             };
 

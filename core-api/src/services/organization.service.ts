@@ -1,6 +1,6 @@
-import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/utils/logger';
+import { OrganizationRole } from '@prisma/client';
 
 export interface CreateOrganizationParams {
     name: string;
@@ -11,60 +11,52 @@ export interface UpdateOrganizationParams {
     name: string;
 }
 
+function generateSlug(name: string): string {
+    return (
+        name
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-|-$/g, '')
+            .substring(0, 60) +
+        '-' +
+        Date.now().toString(36)
+    );
+}
+
 export class OrganizationService {
     /**
-     * Create a new organization and link the user to it
+     * Create a new organization and set the user as ADMIN
      */
     static async createOrganization(params: CreateOrganizationParams) {
         try {
-            // Find the OrganizationAdmin role
-            const organizationAdminRole = await prisma.role.findFirst({
-                where: { name: 'Organization Admin' },
+            const organization = await prisma.$transaction(async (tx) => {
+                const newOrg = await tx.organization.create({
+                    data: {
+                        name: params.name,
+                        slug: generateSlug(params.name),
+                    },
+                    include: {
+                        users: true,
+                    },
+                });
+
+                // Set the creating user's organization and role
+                await tx.user.update({
+                    where: { id: params.userId },
+                    data: {
+                        organizationId: newOrg.id,
+                        organizationRole: OrganizationRole.ADMIN,
+                    },
+                });
+
+                return newOrg;
             });
 
-            if (!organizationAdminRole) {
-                throw new Error(
-                    'Organization Admin role not found. Please run the seed script.',
-                );
-            }
-
-            // Create organization, connect user, and assign OrganizationAdmin role in a transaction
-            const organization = await prisma.$transaction(
-                async (tx: Prisma.TransactionClient) => {
-                    // Create the organization and connect the user
-                    const newOrg = await tx.organization.create({
-                        data: {
-                            name: params.name,
-                            users: {
-                                connect: { id: params.userId },
-                            },
-                        },
-                        include: {
-                            users: true,
-                        },
-                    });
-
-                    // Create role assignment for the creating user
-                    await tx.roleAssignment.create({
-                        data: {
-                            roleId: organizationAdminRole.id,
-                            userId: params.userId,
-                            organizationId: newOrg.id,
-                        },
-                    });
-
-                    return newOrg;
-                },
-            );
-
-            logger.info(
-                'Created new organization with OrganizationAdmin role assignment',
-                {
-                    organizationId: organization.id,
-                    organizationName: params.name,
-                    userId: params.userId,
-                },
-            );
+            logger.info('Created new organization', {
+                organizationId: organization.id,
+                organizationName: params.name,
+                userId: params.userId,
+            });
 
             return organization;
         }
@@ -87,13 +79,13 @@ export class OrganizationService {
                 where: { id: organizationId },
                 include: {
                     users: {
-                        where: { active: true },
+                        where: { deletedAt: null },
                         select: {
                             id: true,
                             email: true,
                             firstName: true,
                             lastName: true,
-                            active: true,
+                            organizationRole: true,
                             createdAt: true,
                         },
                     },
@@ -132,7 +124,7 @@ export class OrganizationService {
                 },
                 include: {
                     users: {
-                        where: { active: true },
+                        where: { deletedAt: null },
                     },
                 },
             });
@@ -155,17 +147,16 @@ export class OrganizationService {
     }
 
     /**
-     * Delete an organization - marks all users in the organization as inactive
+     * Delete an organization — soft-delete all users
      */
     static async deleteOrganization(organizationId: string) {
         try {
-            // Mark all users in the organization as inactive
             await prisma.user.updateMany({
                 where: { organizationId },
-                data: { active: false },
+                data: { deletedAt: new Date() },
             });
 
-            logger.info('Deleted organization (marked all users as inactive)', {
+            logger.info('Deleted organization (soft-deleted all users)', {
                 organizationId,
             });
 
@@ -188,27 +179,15 @@ export class OrganizationService {
             const members = await prisma.user.findMany({
                 where: {
                     organizationId,
-                    active: true,
+                    deletedAt: null,
                 },
                 select: {
                     id: true,
                     email: true,
                     firstName: true,
                     lastName: true,
-                    active: true,
+                    organizationRole: true,
                     createdAt: true,
-                    roleAssignments: {
-                        where: {
-                            organizationId,
-                        },
-                        include: {
-                            role: {
-                                include: {
-                                    permissions: true,
-                                },
-                            },
-                        },
-                    },
                 },
             });
 
@@ -224,18 +203,18 @@ export class OrganizationService {
     }
 
     /**
-     * Remove a user from an organization - marks the user as inactive
+     * Remove a user from an organization — soft-delete
      */
     static async removeUserFromOrganization(
         organizationId: string,
         userId: string,
     ) {
         try {
-            // Verify the user belongs to this organization
             const user = await prisma.user.findFirst({
                 where: {
                     id: userId,
                     organizationId,
+                    deletedAt: null,
                 },
             });
 
@@ -245,10 +224,9 @@ export class OrganizationService {
                 );
             }
 
-            // Mark user as inactive
             const updatedUser = await prisma.user.update({
                 where: { id: userId },
-                data: { active: false },
+                data: { deletedAt: new Date() },
             });
 
             logger.info('Removed user from organization', {
@@ -269,20 +247,19 @@ export class OrganizationService {
     }
 
     /**
-     * Update a member's role in an organization
+     * Update a member's organization role (ADMIN or MEMBER)
      */
     static async updateMemberRole(
         organizationId: string,
         userId: string,
-        roleId: string,
+        role: OrganizationRole,
     ) {
         try {
-            // Verify the user belongs to this organization
             const user = await prisma.user.findFirst({
                 where: {
                     id: userId,
                     organizationId,
-                    active: true,
+                    deletedAt: null,
                 },
             });
 
@@ -292,70 +269,32 @@ export class OrganizationService {
                 );
             }
 
-            // Verify the role exists and is an organization-level role
-            const role = await prisma.role.findUnique({
-                where: { id: roleId },
-                include: {
-                    permissions: true,
-                },
-            });
-
-            if (!role) {
-                throw new Error('Role not found');
-            }
-
-            // Check if it's an organization-level role
-            const hasOrgPermissions = role.permissions.some((p) =>
-                [
-                    'ORG_VIEW',
-                    'ORG_EDIT',
-                    'ORG_DELETE',
-                    'ORG_MANAGE_MEMBERS',
-                ].includes(p.key),
-            );
-
-            if (!hasOrgPermissions) {
-                throw new Error('Role must be an organization-level role');
-            }
-
-            // Delete existing organization-level role assignments for this user
-            await prisma.roleAssignment.deleteMany({
-                where: {
-                    userId,
-                    organizationId,
-                },
-            });
-
-            // Create new role assignment
-            const roleAssignment = await prisma.roleAssignment.create({
-                data: {
-                    roleId,
-                    userId,
-                    organizationId,
-                },
-                include: {
-                    role: {
-                        include: {
-                            permissions: true,
-                        },
-                    },
+            const updatedUser = await prisma.user.update({
+                where: { id: userId },
+                data: { organizationRole: role },
+                select: {
+                    id: true,
+                    email: true,
+                    firstName: true,
+                    lastName: true,
+                    organizationRole: true,
                 },
             });
 
             logger.info('Updated member role', {
                 organizationId,
                 userId,
-                roleId,
+                role,
             });
 
-            return roleAssignment;
+            return updatedUser;
         }
         catch (error) {
             logger.error('Error updating member role', {
                 error,
                 organizationId,
                 userId,
-                roleId,
+                role,
             });
             throw error;
         }

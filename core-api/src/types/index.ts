@@ -1,4 +1,5 @@
 import { Request } from 'express';
+import { OrganizationRole, MembershipRole } from '@prisma/client';
 
 export interface ApiResponse<T = any> {
     success: boolean;
@@ -39,25 +40,38 @@ export interface ServiceAuthRequest extends AuthRequest {
 }
 
 /**
- * AuthContext contains pre-loaded permissions and user data
- * Populated by loadAuthContext middleware to avoid repeated DB queries
+ * Access level for permission waterfall checks
+ */
+export type AccessLevel = 'full' | 'member' | 'guest' | 'none';
+
+/**
+ * AuthContext contains pre-loaded user role and membership data.
+ * Populated by loadAuthContext middleware to avoid repeated DB queries.
+ *
+ * Permission waterfall:
+ * 1. Org admin → full access (except other users' personal workspace projects)
+ * 2. WorkspaceMembership (OWNER/MEMBER) for project's workspace → access
+ * 3. ProjectMembership (OWNER/MEMBER) directly → access
+ * 4. WorkspaceMembership or ProjectMembership with GUEST → view-only
+ * 5. Otherwise → denied
  */
 export interface AuthContext {
     userId: string; // Database user ID
     clerkUserId: string; // Clerk user ID
-    permissions: PermissionMap;
-    projectToOrganization: Record<string, string>; // Maps projectId -> organizationId for permission cascading
+    organizationId: string; // User's organization
+    organizationRole: OrganizationRole; // ADMIN or MEMBER
+
+    // Workspace memberships: workspaceId -> MembershipRole
+    workspaceMemberships: Record<string, MembershipRole>;
+    // Project memberships: projectId -> MembershipRole
+    projectMemberships: Record<string, MembershipRole>;
+    // Map projectId -> workspaceId (for cascading workspace access to projects)
+    projectToWorkspace: Record<string, string | null>;
 }
 
-/**
- * Permission mapping structure
- * Maps resource IDs to their permission keys
- */
-export interface PermissionMap {
-    // Organization-level permissions: organizationId -> permission keys
-    organizations: Record<string, string[]>;
-    // Project-level permissions: projectId -> permission keys
-    projects: Record<string, string[]>;
+export interface ActorContext {
+    userId: string;
+    organizationId: string;
 }
 
 export enum ErrorCode {

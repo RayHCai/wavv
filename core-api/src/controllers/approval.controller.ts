@@ -86,9 +86,8 @@ export class ApprovalController {
      * Set (replace) the approval workflow steps for a project
      * PUT /projects/:projectId/approval-workflow
      *
-     * Body: { steps: Array<{ userId: string }> }
-     * Steps are ordered by their position in the array (index 0 = first reviewer).
-     * Pass an empty array to configure a 0-reviewer workflow.
+     * Body: { steps: Array<{ type: WorkflowStepType, customFieldId: string, order: number }> }
+     * Pass an empty array to configure a 0-step workflow.
      */
     static async setWorkflow(req: ServiceAuthRequest, res: Response) {
         if (!req.clerkUserId) {
@@ -136,13 +135,29 @@ export class ApprovalController {
                 );
             }
 
-            // Validate each step has a userId
+            // Validate each step has required fields
             for (let i = 0; i < steps.length; i++) {
                 const s = steps[i];
-                if (!s.userId || typeof s.userId !== 'string') {
+                if (!s.type || typeof s.type !== 'string') {
                     return ResponseUtil.error(
                         res,
-                        `Step ${i}: userId is required and must be a string`,
+                        `Step ${i}: type is required and must be a string`,
+                        400,
+                        'VALIDATION_ERROR',
+                    );
+                }
+                if (!s.customFieldId || typeof s.customFieldId !== 'string') {
+                    return ResponseUtil.error(
+                        res,
+                        `Step ${i}: customFieldId is required and must be a string`,
+                        400,
+                        'VALIDATION_ERROR',
+                    );
+                }
+                if (s.order === undefined || typeof s.order !== 'number') {
+                    return ResponseUtil.error(
+                        res,
+                        `Step ${i}: order is required and must be a number`,
                         400,
                         'VALIDATION_ERROR',
                     );
@@ -151,7 +166,10 @@ export class ApprovalController {
 
             const result = await ApprovalService.setWorkflow(
                 projectId,
-                steps as Array<{ userId: string }>,
+                steps.map((s: any) => ({
+                    ...s,
+                    type: s.type as import('@prisma/client').WorkflowStepType,
+                })),
             );
             return ResponseUtil.success(res, result);
         }
@@ -248,7 +266,7 @@ export class ApprovalController {
             }
 
             // At review stage: only the specific reviewer can submit
-            if (task.currentReviewerIndex > 0) {
+            if (task.currentStepIndex > 0) {
                 const currentReviewer =
                     await ApprovalService.getCurrentReviewer(id);
                 if (!currentReviewer || currentReviewer.userId !== user.id) {
@@ -261,7 +279,7 @@ export class ApprovalController {
                 }
             }
 
-            const updatedTask = await ApprovalService.submitTask(id);
+            const updatedTask = await ApprovalService.submitTask(id, user.id);
 
             // Notifications
             try {
@@ -275,42 +293,22 @@ export class ApprovalController {
                     const project =
                         await ProjectService.getProjectById(projectId);
                     if (project) {
-                        const allUsers = [
-                            ...project.owners,
-                            ...project.members,
-                        ];
+                        const memberships = (project as any).memberships ?? [];
                         const recipients = [
-                            ...new Set(allUsers.map((u) => u.clerkId)),
+                            ...new Set(
+                                memberships
+                                    .map((m: any) => m.user?.clerkId)
+                                    .filter(Boolean),
+                            ),
                         ].filter((cid) => cid !== req.clerkUserId);
                         if (recipients.length > 0) {
                             triggerNotification(
                                 'task-completed',
                                 actor,
-                                recipients,
+                                recipients as string[],
                                 taskData,
                             );
                         }
-                    }
-                }
-                else {
-                    // Notify only the next reviewer — derived from approvalChain
-                    const chain = (updatedTask as any).approvalChain ?? [];
-                    const reviewerChain = chain
-                        .filter((e: any) => e.role === 'REVIEWER')
-                        .sort(
-                            (a: any, b: any) =>
-                                (a.reviewerOrder ?? 0) - (b.reviewerOrder ?? 0),
-                        );
-                    const nextEntry =
-                        reviewerChain[updatedTask.currentReviewerIndex - 1];
-                    const nextClerkId = nextEntry?.user?.clerkId;
-                    if (nextClerkId && nextClerkId !== req.clerkUserId) {
-                        triggerNotification(
-                            'task-submitted',
-                            actor,
-                            [nextClerkId],
-                            taskData,
-                        );
                     }
                 }
             }
@@ -409,7 +407,7 @@ export class ApprovalController {
                 );
             }
 
-            const updatedTask = await ApprovalService.rejectTask(id);
+            const updatedTask = await ApprovalService.rejectTask(id, user.id);
 
             // Notifications
             try {
@@ -423,42 +421,22 @@ export class ApprovalController {
                     const project =
                         await ProjectService.getProjectById(projectId);
                     if (project) {
-                        const allUsers = [
-                            ...project.owners,
-                            ...project.members,
-                        ];
+                        const memberships = (project as any).memberships ?? [];
                         const recipients = [
-                            ...new Set(allUsers.map((u) => u.clerkId)),
+                            ...new Set(
+                                memberships
+                                    .map((m: any) => m.user?.clerkId)
+                                    .filter(Boolean),
+                            ),
                         ].filter((cid) => cid !== req.clerkUserId);
                         if (recipients.length > 0) {
                             triggerNotification(
                                 'task-rejected',
                                 actor,
-                                recipients,
+                                recipients as string[],
                                 taskData,
                             );
                         }
-                    }
-                }
-                else {
-                    // Returned to the previous reviewer — derived from approvalChain
-                    const chain = (updatedTask as any).approvalChain ?? [];
-                    const reviewerChain = chain
-                        .filter((e: any) => e.role === 'REVIEWER')
-                        .sort(
-                            (a: any, b: any) =>
-                                (a.reviewerOrder ?? 0) - (b.reviewerOrder ?? 0),
-                        );
-                    const prevEntry =
-                        reviewerChain[updatedTask.currentReviewerIndex - 1];
-                    const prevClerkId = prevEntry?.user?.clerkId;
-                    if (prevClerkId && prevClerkId !== req.clerkUserId) {
-                        triggerNotification(
-                            'task-rejected',
-                            actor,
-                            [prevClerkId],
-                            taskData,
-                        );
                     }
                 }
             }
@@ -556,7 +534,7 @@ export class ApprovalController {
                 );
             }
 
-            const updatedTask = await ApprovalService.reopenTask(id);
+            const updatedTask = await ApprovalService.reopenTask(id, user.id);
 
             // Notifications — notify all project members that the task was reopened
             try {
@@ -564,15 +542,19 @@ export class ApprovalController {
                 if (project) {
                     const actorName =
                         `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim();
-                    const allUsers = [...project.owners, ...project.members];
+                    const memberships = (project as any).memberships ?? [];
                     const recipients = [
-                        ...new Set(allUsers.map((u) => u.clerkId)),
+                        ...new Set(
+                            memberships
+                                .map((m: any) => m.user?.clerkId)
+                                .filter(Boolean),
+                        ),
                     ].filter((cid) => cid !== req.clerkUserId);
                     if (recipients.length > 0) {
                         triggerNotification(
                             'task-reopened',
                             { id: req.clerkUserId, name: actorName },
-                            recipients,
+                            recipients as string[],
                             { taskName: updatedTask.name },
                         );
                     }
@@ -598,6 +580,52 @@ export class ApprovalController {
             return ResponseUtil.error(
                 res,
                 `Failed to reopen task: ${errorMessage}`,
+                500,
+                'INTERNAL_SERVER_ERROR',
+            );
+        }
+    }
+
+    /**
+     * Get available approval actions for a task
+     * GET /projects/:projectId/tasks/:id/approval-actions
+     */
+    static async getApprovalActions(req: ServiceAuthRequest, res: Response) {
+        if (!req.clerkUserId) {
+            return ResponseUtil.error(
+                res,
+                'User not authenticated',
+                401,
+                'UNAUTHORIZED',
+            );
+        }
+
+        const { id } = req.params;
+
+        try {
+            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            if (!user) {
+                return ResponseUtil.error(
+                    res,
+                    'User not found',
+                    404,
+                    'NOT_FOUND',
+                );
+            }
+
+            const actions = await ApprovalService.getApprovalActions(id);
+            return ResponseUtil.success(res, actions);
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            logger.error('Failed to get approval actions', {
+                error: errorMessage,
+                taskId: id,
+            });
+            return ResponseUtil.error(
+                res,
+                `Failed to get approval actions: ${errorMessage}`,
                 500,
                 'INTERNAL_SERVER_ERROR',
             );

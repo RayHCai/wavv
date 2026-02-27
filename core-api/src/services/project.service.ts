@@ -1,15 +1,22 @@
-import { Prisma } from '@prisma/client';
-import { prisma } from '../lib/prisma';
-import { logger } from '../utils/logger';
+import { Prisma, MembershipRole } from '@prisma/client';
+import { prisma } from '@/lib/prisma';
+import { logger } from '@/utils/logger';
 import { TaskService } from './task.service';
+import { ActionService } from './action.service';
+import {
+    computeChanges,
+    computeCreateChanges,
+    computeDeleteChanges,
+} from '@/utils/action-helpers';
+import { ActorContext } from '@/types';
 
 export interface CreateProjectParams {
     name: string;
     description?: string;
     workspaceId?: string;
-    ownerId: string; // User ID who is creating the project
+    ownerId: string;
     dueDate?: Date;
-    organizationId: string; // Organization ID
+    organizationId: string;
 }
 
 export interface UpdateProjectParams {
@@ -19,56 +26,77 @@ export interface UpdateProjectParams {
     order?: number;
 }
 
+const MEMBERSHIP_USER_SELECT = {
+    id: true,
+    clerkId: true,
+    email: true,
+    firstName: true,
+    lastName: true,
+};
+
+const MEMBERSHIP_INCLUDE = {
+    memberships: {
+        include: {
+            user: {
+                select: MEMBERSHIP_USER_SELECT,
+            },
+        },
+    },
+};
+
+const PROJECT_INCLUDE = {
+    workspace: {
+        select: {
+            id: true,
+            name: true,
+            description: true,
+        },
+    },
+    ...MEMBERSHIP_INCLUDE,
+};
+
 export class ProjectService {
     /**
      * Create a new project
      */
     static async createProject(params: CreateProjectParams) {
         try {
-            // Find the ProjectAdmin role
-            const projectAdminRole = await prisma.role.findFirst({
-                where: { name: 'Project Admin' },
-            });
-
-            if (!projectAdminRole) {
-                throw new Error(
-                    'Project Admin role not found. Please run the seed script.',
-                );
-            }
-
-            // Create project, connect user, and assign ProjectAdmin role in a transaction
             const project = await prisma.$transaction(
                 async (tx: Prisma.TransactionClient) => {
                     let workspaceId = params.workspaceId;
 
-                    // If no workspace is provided, find or create "My Workspace"
+                    // If no workspace is provided, find or create personal workspace
                     if (!workspaceId) {
-                        const defaultWorkspace = await tx.workspace.findFirst({
+                        const personalWorkspace = await tx.workspace.findFirst({
                             where: {
-                                name: 'My Workspace',
+                                isPersonal: true,
                                 organizationId: params.organizationId,
-                                owners: {
-                                    some: { id: params.ownerId },
+                                memberships: {
+                                    some: {
+                                        userId: params.ownerId,
+                                        role: MembershipRole.OWNER,
+                                    },
                                 },
                             },
                         });
 
-                        if (defaultWorkspace) {
-                            workspaceId = defaultWorkspace.id;
+                        if (personalWorkspace) {
+                            workspaceId = personalWorkspace.id;
                         }
                         else {
-                            // Create My Workspace
                             const newWorkspace = await tx.workspace.create({
                                 data: {
                                     name: 'My Workspace',
-                                    description: 'Default workspace',
+                                    description: 'Personal workspace',
+                                    isPersonal: true,
                                     organizationId: params.organizationId,
-                                    owners: {
-                                        connect: { id: params.ownerId },
-                                    },
-                                    members: {
-                                        connect: { id: params.ownerId },
-                                    },
+                                },
+                            });
+                            await tx.workspaceMembership.create({
+                                data: {
+                                    userId: params.ownerId,
+                                    workspaceId: newWorkspace.id,
+                                    role: MembershipRole.OWNER,
                                 },
                             });
                             workspaceId = newWorkspace.id;
@@ -77,12 +105,7 @@ export class ProjectService {
 
                     // Find the highest order for projects in the target workspace
                     const highestOrderProject = await tx.project.findFirst({
-                        where: workspaceId
-                            ? { workspaceId }
-                            : {
-                                organizationId: params.organizationId,
-                                workspaceId: null,
-                            },
+                        where: { workspaceId },
                         orderBy: { order: 'desc' },
                         select: { order: true },
                     });
@@ -91,78 +114,61 @@ export class ProjectService {
                         ? highestOrderProject.order + 1
                         : 0;
 
-                    // Create the project and connect the owner
+                    // Create the project
                     const newProject = await tx.project.create({
                         data: {
                             name: params.name,
                             description: params.description,
                             order: newOrder,
-                            organization: {
-                                connect: { id: params.organizationId },
-                            },
-                            ...(workspaceId && {
-                                workspace: {
-                                    connect: { id: workspaceId },
-                                },
-                            }),
-                            owners: {
-                                connect: { id: params.ownerId },
-                            },
-                            members: {
-                                connect: { id: params.ownerId },
-                            },
-                        },
-                        include: {
-                            workspace: {
-                                select: {
-                                    id: true,
-                                    name: true,
-                                    description: true,
-                                },
-                            },
-                            owners: {
-                                select: {
-                                    id: true,
-                                    clerkId: true,
-                                    email: true,
-                                    firstName: true,
-                                    lastName: true,
-                                },
-                            },
-                            members: {
-                                select: {
-                                    id: true,
-                                    clerkId: true,
-                                    email: true,
-                                    firstName: true,
-                                    lastName: true,
-                                },
-                            },
+                            organizationId: params.organizationId,
+                            workspaceId,
+                            createdById: params.ownerId,
                         },
                     });
 
-                    // Create role assignment for the project creator
-                    await tx.roleAssignment.create({
+                    // Create OWNER membership for the creator
+                    await tx.projectMembership.create({
                         data: {
-                            roleId: projectAdminRole.id,
                             userId: params.ownerId,
                             projectId: newProject.id,
+                            role: MembershipRole.OWNER,
                         },
                     });
 
-                    return newProject;
+                    // Record action
+                    await ActionService.createAction(
+                        {
+                            type: 'CREATED',
+                            entityType: 'PROJECT',
+                            entityId: newProject.id,
+                            changes: computeCreateChanges(
+                                {
+                                    name: params.name,
+                                    description: params.description,
+                                    workspaceId,
+                                },
+                                ['name', 'description', 'workspaceId'],
+                            ),
+                            userId: params.ownerId,
+                            organizationId: params.organizationId,
+                        },
+                        tx,
+                    );
+
+                    // Re-fetch with includes
+                    return tx.project.findUnique({
+                        where: { id: newProject.id },
+                        include: PROJECT_INCLUDE,
+                    });
                 },
             );
 
-            logger.info(
-                'Created new project with ProjectAdmin role assignment',
-                {
-                    projectId: project.id,
-                    workspaceId: project.workspaceId,
-                    ownerId: params.ownerId,
-                    order: project.order,
-                },
-            );
+            logger.info('Created new project', {
+                projectId: project?.id,
+                workspaceId: project?.workspaceId,
+                ownerId: params.ownerId,
+                order: project?.order,
+            });
 
             return project;
         }
@@ -183,33 +189,7 @@ export class ProjectService {
         try {
             const project = await prisma.project.findUnique({
                 where: { id: projectId },
-                include: {
-                    workspace: {
-                        select: {
-                            id: true,
-                            name: true,
-                            description: true,
-                        },
-                    },
-                    owners: {
-                        select: {
-                            id: true,
-                            clerkId: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    members: {
-                        select: {
-                            id: true,
-                            clerkId: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                },
+                include: PROJECT_INCLUDE,
             });
 
             return project;
@@ -227,36 +207,8 @@ export class ProjectService {
         try {
             const projects = await prisma.project.findMany({
                 where: { workspaceId },
-                include: {
-                    workspace: {
-                        select: {
-                            id: true,
-                            name: true,
-                            description: true,
-                        },
-                    },
-                    owners: {
-                        select: {
-                            id: true,
-                            clerkId: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    members: {
-                        select: {
-                            id: true,
-                            clerkId: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                },
-                orderBy: {
-                    order: 'asc',
-                },
+                include: PROJECT_INCLUDE,
+                orderBy: { order: 'asc' },
             });
 
             return projects;
@@ -273,13 +225,22 @@ export class ProjectService {
     /**
      * Update a project
      */
-    static async updateProject(projectId: string, params: UpdateProjectParams) {
+    static async updateProject(
+        projectId: string,
+        params: UpdateProjectParams,
+        actor?: ActorContext,
+    ) {
         try {
             return await prisma.$transaction(
                 async (tx: Prisma.TransactionClient) => {
                     const currentProject = await tx.project.findUnique({
                         where: { id: projectId },
-                        include: {
+                        select: {
+                            name: true,
+                            description: true,
+                            order: true,
+                            workspaceId: true,
+                            organizationId: true,
                             workspace: true,
                         },
                     });
@@ -288,7 +249,6 @@ export class ProjectService {
                         throw new Error('Project not found');
                     }
 
-                    // Handle reordering if order or workspaceId changed
                     let newOrder =
                         params.order !== undefined
                             ? params.order
@@ -301,15 +261,14 @@ export class ProjectService {
                         params.order !== currentProject.order;
 
                     if (workspaceChanged || orderChanged) {
-                        // Logic for complex reordering
-                        // 1. If switching workspaces, close gap in old workspace
                         if (workspaceChanged) {
+                            // Close gap in old workspace
                             const oldWhere = currentProject.workspaceId
                                 ? { workspaceId: currentProject.workspaceId }
                                 : {
                                     organizationId:
                                           currentProject.organizationId,
-                                    workspaceId: null,
+                                    workspaceId: null as string | null,
                                 };
 
                             await tx.project.updateMany({
@@ -320,9 +279,7 @@ export class ProjectService {
                                 data: { order: { decrement: 1 } },
                             });
 
-                            // Determine new order if not provided when switching workspaces
                             if (params.order === undefined) {
-                                // Append to end of new workspace
                                 const highest = await tx.project.findFirst({
                                     where: { workspaceId: params.workspaceId },
                                     orderBy: { order: 'desc' },
@@ -331,7 +288,6 @@ export class ProjectService {
                                 newOrder = highest ? highest.order + 1 : 0;
                             }
 
-                            // Open gap in new workspace (if order provided or shifting logic needed)
                             if (params.order !== undefined) {
                                 await tx.project.updateMany({
                                     where: {
@@ -343,17 +299,15 @@ export class ProjectService {
                             }
                         }
                         else if (orderChanged) {
-                            // Same workspace, just reorder
                             const whereClause = currentProject.workspaceId
                                 ? { workspaceId: currentProject.workspaceId }
                                 : {
                                     organizationId:
                                           currentProject.organizationId,
-                                    workspaceId: null,
+                                    workspaceId: null as string | null,
                                 };
 
                             if (newOrder < currentProject.order) {
-                                // Moving up
                                 await tx.project.updateMany({
                                     where: {
                                         ...whereClause,
@@ -366,7 +320,6 @@ export class ProjectService {
                                 });
                             }
                             else {
-                                // Moving down
                                 await tx.project.updateMany({
                                     where: {
                                         ...whereClause,
@@ -389,34 +342,34 @@ export class ProjectService {
                             workspaceId: params.workspaceId,
                             order: newOrder,
                         },
-                        include: {
-                            workspace: {
-                                select: {
-                                    id: true,
-                                    name: true,
-                                    description: true,
-                                },
-                            },
-                            owners: {
-                                select: {
-                                    id: true,
-                                    clerkId: true,
-                                    email: true,
-                                    firstName: true,
-                                    lastName: true,
-                                },
-                            },
-                            members: {
-                                select: {
-                                    id: true,
-                                    clerkId: true,
-                                    email: true,
-                                    firstName: true,
-                                    lastName: true,
-                                },
-                            },
-                        },
+                        include: PROJECT_INCLUDE,
                     });
+
+                    // Record action
+                    if (actor) {
+                        const changes = computeChanges(
+                            currentProject,
+                            {
+                                name: params.name,
+                                description: params.description,
+                                workspaceId: params.workspaceId,
+                            },
+                            ['name', 'description', 'workspaceId'],
+                        );
+                        if (changes) {
+                            await ActionService.createAction(
+                                {
+                                    type: 'UPDATED',
+                                    entityType: 'PROJECT',
+                                    entityId: projectId,
+                                    changes,
+                                    userId: actor.userId,
+                                    organizationId: actor.organizationId,
+                                },
+                                tx,
+                            );
+                        }
+                    }
 
                     logger.info('Updated project', {
                         projectId,
@@ -440,15 +393,41 @@ export class ProjectService {
     /**
      * Delete a project
      */
-    static async deleteProject(projectId: string) {
+    static async deleteProject(projectId: string, actor?: ActorContext) {
         try {
             await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-                // Delete all tasks in the project first
+                const projectData = await tx.project.findUnique({
+                    where: { id: projectId },
+                    select: {
+                        name: true,
+                        description: true,
+                        workspaceId: true,
+                        organizationId: true,
+                    },
+                });
+
+                if (actor && projectData) {
+                    await ActionService.createAction(
+                        {
+                            type: 'DELETED',
+                            entityType: 'PROJECT',
+                            entityId: projectId,
+                            changes: computeDeleteChanges(projectData, [
+                                'name',
+                                'description',
+                                'workspaceId',
+                            ]),
+                            userId: actor.userId,
+                            organizationId: actor.organizationId,
+                        },
+                        tx,
+                    );
+                }
+
                 await tx.task.deleteMany({
                     where: { projectId },
                 });
 
-                // Delete the project
                 await tx.project.delete({
                     where: { id: projectId },
                 });
@@ -463,157 +442,105 @@ export class ProjectService {
     }
 
     /**
-     * Add an owner to a project
-     */
-    static async addOwner(projectId: string, userId: string) {
-        try {
-            const project = await prisma.project.update({
-                where: { id: projectId },
-                data: {
-                    owners: {
-                        connect: { id: userId },
-                    },
-                },
-                include: {
-                    workspace: {
-                        select: {
-                            id: true,
-                            name: true,
-                            description: true,
-                        },
-                    },
-                    owners: {
-                        select: {
-                            id: true,
-                            clerkId: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    members: {
-                        select: {
-                            id: true,
-                            clerkId: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                },
-            });
-
-            logger.info('Added owner to project', { projectId, userId });
-
-            return project;
-        }
-        catch (error) {
-            logger.error('Error adding owner to project', {
-                error,
-                projectId,
-                userId,
-            });
-            throw error;
-        }
-    }
-
-    /**
-     * Remove an owner from a project
-     */
-    static async removeOwner(projectId: string, userId: string) {
-        try {
-            const project = await prisma.project.update({
-                where: { id: projectId },
-                data: {
-                    owners: {
-                        disconnect: { id: userId },
-                    },
-                },
-                include: {
-                    workspace: {
-                        select: {
-                            id: true,
-                            name: true,
-                            description: true,
-                        },
-                    },
-                    owners: {
-                        select: {
-                            id: true,
-                            clerkId: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    members: {
-                        select: {
-                            id: true,
-                            clerkId: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                },
-            });
-
-            logger.info('Removed owner from project', { projectId, userId });
-
-            return project;
-        }
-        catch (error) {
-            logger.error('Error removing owner from project', {
-                error,
-                projectId,
-                userId,
-            });
-            throw error;
-        }
-    }
-
-    /**
      * Add a member to a project
      */
-    static async addMember(projectId: string, userId: string) {
+    static async addMember(
+        projectId: string,
+        userId: string,
+        role: MembershipRole = MembershipRole.MEMBER,
+        actor?: ActorContext,
+    ) {
         try {
-            const project = await prisma.project.update({
-                where: { id: projectId },
-                data: {
-                    members: {
-                        connect: { id: userId },
-                    },
-                },
-                include: {
-                    workspace: {
-                        select: {
-                            id: true,
-                            name: true,
-                            description: true,
-                        },
-                    },
-                    owners: {
-                        select: {
-                            id: true,
-                            clerkId: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    members: {
-                        select: {
-                            id: true,
-                            clerkId: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                },
-            });
+            const project = await prisma.$transaction(
+                async (tx: Prisma.TransactionClient) => {
+                    // Check if membership already exists (to detect add vs role change)
+                    const existing = await tx.projectMembership.findUnique({
+                        where: { userId_projectId: { userId, projectId } },
+                        select: { role: true },
+                    });
 
-            logger.info('Added member to project', { projectId, userId });
+                    await tx.projectMembership.upsert({
+                        where: {
+                            userId_projectId: { userId, projectId },
+                        },
+                        update: { role },
+                        create: { userId, projectId, role },
+                    });
+
+                    // Record action
+                    if (actor) {
+                        const memberUser = await tx.user.findUnique({
+                            where: { id: userId },
+                            select: {
+                                email: true,
+                                firstName: true,
+                                lastName: true,
+                            },
+                        });
+                        const memberName = memberUser
+                            ? `${memberUser.firstName ?? ''} ${memberUser.lastName ?? ''}`.trim()
+                            : '';
+
+                        if (existing && existing.role !== role) {
+                            // Role changed
+                            await ActionService.createAction(
+                                {
+                                    type: 'MEMBER_ROLE_CHANGED',
+                                    entityType: 'PROJECT',
+                                    entityId: projectId,
+                                    changes: {
+                                        member: {
+                                            from: {
+                                                userId,
+                                                role: existing.role,
+                                            },
+                                            to: { userId, role },
+                                        },
+                                    },
+                                    userId: actor.userId,
+                                    organizationId: actor.organizationId,
+                                },
+                                tx,
+                            );
+                        }
+                        else if (!existing) {
+                            // New member
+                            await ActionService.createAction(
+                                {
+                                    type: 'MEMBER_ADDED',
+                                    entityType: 'PROJECT',
+                                    entityId: projectId,
+                                    changes: {
+                                        member: {
+                                            from: null,
+                                            to: {
+                                                userId,
+                                                email: memberUser?.email,
+                                                name: memberName,
+                                                role,
+                                            },
+                                        },
+                                    },
+                                    userId: actor.userId,
+                                    organizationId: actor.organizationId,
+                                },
+                                tx,
+                            );
+                        }
+                    }
+
+                    return tx.project.findUnique({
+                        where: { id: projectId },
+                        include: PROJECT_INCLUDE,
+                    });
+                },
+            );
+
+            logger.info('Added member to project', {
+                projectId,
+                userId,
+                role,
+            });
 
             return project;
         }
@@ -630,43 +557,68 @@ export class ProjectService {
     /**
      * Remove a member from a project
      */
-    static async removeMember(projectId: string, userId: string) {
+    static async removeMember(
+        projectId: string,
+        userId: string,
+        actor?: ActorContext,
+    ) {
         try {
-            const project = await prisma.project.update({
-                where: { id: projectId },
-                data: {
-                    members: {
-                        disconnect: { id: userId },
-                    },
-                },
-                include: {
-                    workspace: {
+            const project = await prisma.$transaction(
+                async (tx: Prisma.TransactionClient) => {
+                    // Fetch existing membership before deletion
+                    const existing = await tx.projectMembership.findUnique({
+                        where: { userId_projectId: { userId, projectId } },
+                        select: { role: true },
+                    });
+
+                    const memberUser = await tx.user.findUnique({
+                        where: { id: userId },
                         select: {
-                            id: true,
-                            name: true,
-                            description: true,
-                        },
-                    },
-                    owners: {
-                        select: {
-                            id: true,
-                            clerkId: true,
                             email: true,
                             firstName: true,
                             lastName: true,
                         },
-                    },
-                    members: {
-                        select: {
-                            id: true,
-                            clerkId: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
+                    });
+
+                    await tx.projectMembership.deleteMany({
+                        where: { userId, projectId },
+                    });
+
+                    // Record action
+                    if (actor && existing) {
+                        const memberName = memberUser
+                            ? `${memberUser.firstName ?? ''} ${memberUser.lastName ?? ''}`.trim()
+                            : '';
+
+                        await ActionService.createAction(
+                            {
+                                type: 'MEMBER_REMOVED',
+                                entityType: 'PROJECT',
+                                entityId: projectId,
+                                changes: {
+                                    member: {
+                                        from: {
+                                            userId,
+                                            email: memberUser?.email,
+                                            name: memberName,
+                                            role: existing.role,
+                                        },
+                                        to: null,
+                                    },
+                                },
+                                userId: actor.userId,
+                                organizationId: actor.organizationId,
+                            },
+                            tx,
+                        );
+                    }
+
+                    return tx.project.findUnique({
+                        where: { id: projectId },
+                        include: PROJECT_INCLUDE,
+                    });
                 },
-            });
+            );
 
             logger.info('Removed member from project', { projectId, userId });
 
@@ -690,16 +642,12 @@ export class ProjectService {
         userId: string,
     ): Promise<boolean> {
         try {
-            const project = await prisma.project.findFirst({
-                where: {
-                    id: projectId,
-                    owners: {
-                        some: { id: userId },
-                    },
-                },
+            const membership = await prisma.projectMembership.findUnique({
+                where: { userId_projectId: { userId, projectId } },
+                select: { role: true },
             });
 
-            return !!project;
+            return membership?.role === MembershipRole.OWNER;
         }
         catch (error) {
             logger.error('Error checking if user is owner', {
@@ -712,23 +660,18 @@ export class ProjectService {
     }
 
     /**
-     * Check if a user is a member of a project
+     * Check if a user is a member (any role) of a project
      */
     static async isUserMember(
         projectId: string,
         userId: string,
     ): Promise<boolean> {
         try {
-            const project = await prisma.project.findFirst({
-                where: {
-                    id: projectId,
-                    members: {
-                        some: { id: userId },
-                    },
-                },
+            const membership = await prisma.projectMembership.findUnique({
+                where: { userId_projectId: { userId, projectId } },
             });
 
-            return !!project;
+            return !!membership;
         }
         catch (error) {
             logger.error('Error checking if user is member', {
@@ -747,7 +690,6 @@ export class ProjectService {
         try {
             return await prisma.$transaction(
                 async (tx: Prisma.TransactionClient) => {
-                    // Get the project with its current order, workspaceId, and organizationId
                     const project = await tx.project.findUnique({
                         where: { id: projectId },
                         select: {
@@ -763,115 +705,43 @@ export class ProjectService {
 
                     const currentOrder = project.order;
 
-                    // If the order hasn't changed, return early
                     if (currentOrder === newOrder) {
                         return await tx.project.findUnique({
                             where: { id: projectId },
-                            include: {
-                                workspace: {
-                                    select: {
-                                        id: true,
-                                        name: true,
-                                        description: true,
-                                    },
-                                },
-                                owners: {
-                                    select: {
-                                        id: true,
-                                        clerkId: true,
-                                        email: true,
-                                        firstName: true,
-                                        lastName: true,
-                                    },
-                                },
-                                members: {
-                                    select: {
-                                        id: true,
-                                        clerkId: true,
-                                        email: true,
-                                        firstName: true,
-                                        lastName: true,
-                                    },
-                                },
-                            },
+                            include: PROJECT_INCLUDE,
                         });
                     }
 
-                    // Determine the scope: same workspace or same organization (if no workspace)
                     const whereClause = project.workspaceId
                         ? { workspaceId: project.workspaceId }
                         : {
                             organizationId: project.organizationId,
-                            workspaceId: null,
+                            workspaceId: null as string | null,
                         };
 
-                    // Shift other projects in the same scope
                     if (newOrder < currentOrder) {
-                        // Moving up: increment order for items between newOrder and currentOrder
                         await tx.project.updateMany({
                             where: {
                                 ...whereClause,
-                                order: {
-                                    gte: newOrder,
-                                    lt: currentOrder,
-                                },
+                                order: { gte: newOrder, lt: currentOrder },
                             },
-                            data: {
-                                order: {
-                                    increment: 1,
-                                },
-                            },
+                            data: { order: { increment: 1 } },
                         });
                     }
                     else {
-                        // Moving down: decrement order for items between currentOrder and newOrder
                         await tx.project.updateMany({
                             where: {
                                 ...whereClause,
-                                order: {
-                                    gt: currentOrder,
-                                    lte: newOrder,
-                                },
+                                order: { gt: currentOrder, lte: newOrder },
                             },
-                            data: {
-                                order: {
-                                    decrement: 1,
-                                },
-                            },
+                            data: { order: { decrement: 1 } },
                         });
                     }
 
-                    // Update the project's order
                     const updatedProject = await tx.project.update({
                         where: { id: projectId },
                         data: { order: newOrder },
-                        include: {
-                            workspace: {
-                                select: {
-                                    id: true,
-                                    name: true,
-                                    description: true,
-                                },
-                            },
-                            owners: {
-                                select: {
-                                    id: true,
-                                    clerkId: true,
-                                    email: true,
-                                    firstName: true,
-                                    lastName: true,
-                                },
-                            },
-                            members: {
-                                select: {
-                                    id: true,
-                                    clerkId: true,
-                                    email: true,
-                                    firstName: true,
-                                    lastName: true,
-                                },
-                            },
-                        },
+                        include: PROJECT_INCLUDE,
                     });
 
                     logger.info('Reordered project', {
@@ -896,20 +766,16 @@ export class ProjectService {
 
     /**
      * Copy a project to its current workspace
-     * Copies: name (with prefix), description, customFields, roleAssignments, tasks, owners, members
+     * Copies: name (with prefix), description, customFields, memberships, tasks
      * Does NOT copy: accessLinks
      */
     static async copyProject(projectId: string) {
         try {
-            // Get the original project with all related data
             const originalProject = await prisma.project.findUnique({
                 where: { id: projectId },
                 include: {
-                    owners: {
-                        select: { id: true },
-                    },
-                    members: {
-                        select: { id: true },
+                    memberships: {
+                        select: { userId: true, role: true },
                     },
                     customFields: {
                         select: {
@@ -921,13 +787,8 @@ export class ProjectService {
                             customOptions: true,
                             color: true,
                             required: true,
+                            order: true,
                             createdById: true,
-                        },
-                    },
-                    roleAssignments: {
-                        select: {
-                            roleId: true,
-                            userId: true,
                         },
                     },
                     tasks: {
@@ -940,10 +801,8 @@ export class ProjectService {
                 return null;
             }
 
-            // Use a transaction to ensure atomicity
             const copiedProject = await prisma.$transaction(
                 async (tx: Prisma.TransactionClient) => {
-                    // Find the highest order for projects in the target workspace
                     const highestOrderProject = await tx.project.findFirst({
                         where: originalProject.workspaceId
                             ? { workspaceId: originalProject.workspaceId }
@@ -960,45 +819,30 @@ export class ProjectService {
                         ? highestOrderProject.order + 1
                         : 0;
 
-                    // Create the new project
                     const newProject = await tx.project.create({
                         data: {
                             name: `Copy of ${originalProject.name}`,
                             description: originalProject.description,
                             order: newOrder,
-                            organization: {
-                                connect: { id: originalProject.organizationId },
-                            },
-                            ...(originalProject.workspaceId && {
-                                workspace: {
-                                    connect: {
-                                        id: originalProject.workspaceId,
-                                    },
-                                },
-                            }),
-                            // Connect same owners (references, not copies)
-                            owners: {
-                                connect: originalProject.owners.map(
-                                    (owner: { id: string }) => ({
-                                        id: owner.id,
-                                    }),
-                                ),
-                            },
-                            // Connect same members (references, not copies)
-                            members: {
-                                connect: originalProject.members.map(
-                                    (member: { id: string }) => ({
-                                        id: member.id,
-                                    }),
-                                ),
-                            },
+                            organizationId: originalProject.organizationId,
+                            workspaceId: originalProject.workspaceId,
+                            createdById: originalProject.createdById,
                         },
                     });
 
-                    // Create a mapping from old custom field IDs to new custom field IDs
-                    const customFieldMapping = new Map<string, string>();
+                    // Copy memberships
+                    for (const m of originalProject.memberships) {
+                        await tx.projectMembership.create({
+                            data: {
+                                userId: m.userId,
+                                projectId: newProject.id,
+                                role: m.role,
+                            },
+                        });
+                    }
 
-                    // Copy custom fields (complete copies, new objects)
+                    // Copy custom fields
+                    const customFieldMapping = new Map<string, string>();
                     for (const cf of originalProject.customFields) {
                         const newCustomField = await tx.customField.create({
                             data: {
@@ -1009,33 +853,19 @@ export class ProjectService {
                                 customOptions: cf.customOptions,
                                 color: cf.color,
                                 required: cf.required,
-                                project: {
-                                    connect: { id: newProject.id },
-                                },
-                                createdBy: {
-                                    connect: { id: cf.createdById },
-                                },
+                                order: cf.order,
+                                projectId: newProject.id,
+                                createdById: cf.createdById,
                             },
                         });
                         customFieldMapping.set(cf.id, newCustomField.id);
-                    }
-
-                    // Copy role assignments (complete copies, new objects)
-                    for (const ra of originalProject.roleAssignments) {
-                        await tx.roleAssignment.create({
-                            data: {
-                                roleId: ra.roleId,
-                                userId: ra.userId,
-                                projectId: newProject.id,
-                            },
-                        });
                     }
 
                     return { newProject, customFieldMapping };
                 },
             );
 
-            // Copy tasks outside the transaction (TaskService has its own DB calls)
+            // Copy tasks outside the transaction
             for (const task of originalProject.tasks) {
                 await TaskService.copyTask(task.id, {
                     targetProjectId: copiedProject.newProject.id,
@@ -1043,35 +873,10 @@ export class ProjectService {
                 });
             }
 
-            // Fetch the complete copied project with all relations
             const fullCopiedProject = await prisma.project.findUnique({
                 where: { id: copiedProject.newProject.id },
                 include: {
-                    workspace: {
-                        select: {
-                            id: true,
-                            name: true,
-                            description: true,
-                        },
-                    },
-                    owners: {
-                        select: {
-                            id: true,
-                            clerkId: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                    members: {
-                        select: {
-                            id: true,
-                            clerkId: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
+                    ...PROJECT_INCLUDE,
                     customFields: {
                         select: {
                             id: true,
@@ -1095,7 +900,7 @@ export class ProjectService {
                 workspaceId: originalProject.workspaceId,
                 tasksCount: originalProject.tasks.length,
                 customFieldsCount: originalProject.customFields.length,
-                roleAssignmentsCount: originalProject.roleAssignments.length,
+                membershipsCount: originalProject.memberships.length,
             });
 
             return fullCopiedProject;

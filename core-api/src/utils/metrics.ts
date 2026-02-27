@@ -104,7 +104,7 @@ export function trackInvalidStateTransition(data: {
  */
 export function trackJobCreation(data: {
     jobId: string;
-    taskName: string;
+    jobName: string;
     documentId?: string;
     wasExisting: boolean;
     phase?: string;
@@ -112,7 +112,7 @@ export function trackJobCreation(data: {
     logger.info('metric.job_created', {
         metric_type: 'job_creation',
         job_id: data.jobId,
-        task_name: data.taskName,
+        job_name: data.jobName,
         document_id: data.documentId,
         was_existing: data.wasExisting,
         phase: data.phase,

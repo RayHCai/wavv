@@ -10,10 +10,10 @@ import { config } from '../config/env';
 
 export class ChatController {
     /**
-     * Create a new chat
+     * Create a new conversation (and optionally add a first message)
      * POST /api/v1/chats
      */
-    static async createChat(req: ServiceAuthRequest, res: Response) {
+    static async createConversation(req: ServiceAuthRequest, res: Response) {
         if (!req.clerkUserId) {
             return ResponseUtil.error(
                 res,
@@ -23,8 +23,16 @@ export class ChatController {
             );
         }
 
-        const { message, response, linkedDocumentIds, externalSearchEnabled } =
-            req.body;
+        const {
+            title,
+            message,
+            response,
+            linkedDocumentIds,
+            externalSearchEnabled,
+            taskId,
+            projectId,
+            workspaceId,
+        } = req.body;
 
         if (!message) {
             return ResponseUtil.error(
@@ -64,13 +72,22 @@ export class ChatController {
                 );
             }
 
-            const chat = await ChatService.createChat({
-                message,
-                response,
-                sentBy: user.id,
+            const conversation = await ChatService.createConversation({
+                title,
+                createdById: user.id,
                 organizationId: user.organizationId,
                 linkedDocumentIds,
-                externalSearchEnabled,
+                taskId,
+                projectId,
+                workspaceId,
+            });
+
+            // Add the first message to the conversation
+            const chatMessage = await ChatService.addMessage({
+                conversationId: conversation.id,
+                message,
+                createdById: user.id,
+                response,
             });
 
             // Publish chat message to SQS
@@ -78,41 +95,47 @@ export class ChatController {
                 await SQSService.publishMessage({
                     messageType: 'chat-message',
                     data: {
-                        chatId: chat.id,
-                        userId: chat.sentBy,
-                        message: chat.message,
+                        conversationId: conversation.id,
+                        messageId: chatMessage.id,
+                        userId: user.id,
+                        message: chatMessage.message,
                         organizationId: user.organizationId,
-                        externalSearchEnabled: chat.externalSearchEnabled,
-                        createdAt: chat.createdAt,
+                        externalSearchEnabled,
+                        createdAt: chatMessage.createdAt,
                     },
                     queueUrl: config.aws.sqs.chatMessageQueueUrl,
                 });
 
                 logger.info('Published chat message to SQS', {
-                    chatId: chat.id,
+                    conversationId: conversation.id,
+                    messageId: chatMessage.id,
                     organizationId: user.organizationId,
                 });
             }
             catch (sqsError) {
-                // Log error but don't fail the chat creation
+                // Log error but don't fail the conversation creation
                 logger.error('Failed to publish chat message to SQS', {
                     error: sqsError,
-                    chatId: chat.id,
+                    conversationId: conversation.id,
                 });
             }
 
-            return ResponseUtil.success(res, chat, 201);
+            return ResponseUtil.success(
+                res,
+                { conversation, message: chatMessage },
+                201,
+            );
         }
         catch (error) {
             const errorMessage =
                 error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to create chat', {
+            logger.error('Failed to create conversation', {
                 error: errorMessage,
                 clerkUserId: req.clerkUserId,
             });
             return ResponseUtil.error(
                 res,
-                `Failed to create chat: ${errorMessage}`,
+                `Failed to create conversation: ${errorMessage}`,
                 500,
                 'INTERNAL_SERVER_ERROR',
             );
@@ -120,13 +143,13 @@ export class ChatController {
     }
 
     /**
-     * Get a chat by ID (only the owner can view it)
+     * Get a conversation by ID (only the owner can view it)
      * GET /api/v1/chats/:id
      *
-     * If the chat has a response with citations, enriches the response
+     * If the conversation has messages with citations, enriches the response
      * with chunk details from the Worker Service.
      */
-    static async getChatById(req: ServiceAuthRequest, res: Response) {
+    static async getConversationById(req: ServiceAuthRequest, res: Response) {
         if (!req.clerkUserId) {
             return ResponseUtil.error(
                 res,
@@ -149,71 +172,74 @@ export class ChatController {
                 );
             }
 
-            const chat = await ChatService.getChatById(id);
-            if (!chat) {
+            const conversation = await ChatService.getConversationById(id);
+            if (!conversation) {
                 return ResponseUtil.error(
                     res,
-                    'Chat not found',
+                    'Conversation not found',
                     404,
                     'NOT_FOUND',
                 );
             }
 
-            // Verify the user owns this chat
-            if (chat.sentBy !== user.id) {
+            // Verify the user owns this conversation
+            if (conversation.createdById !== user.id) {
                 return ResponseUtil.error(
                     res,
-                    'You do not have permission to view this chat',
+                    'You do not have permission to view this conversation',
                     403,
                     'FORBIDDEN',
                 );
             }
 
-            // Enrich with chunk details if response contains citations
+            // Enrich with chunk details if any message response contains citations
             let sources = null;
-            if (chat.response) {
-                const citationIds = WorkerService.parseCitationIds(
-                    chat.response,
-                );
+            const messages = (conversation as any).messages ?? [];
+            for (const msg of messages) {
+                if (msg.response) {
+                    const citationIds = WorkerService.parseCitationIds(
+                        msg.response,
+                    );
 
-                if (citationIds.length > 0 && user.organizationId) {
-                    try {
-                        const chunksResponse =
-                            await WorkerService.getChunksByIds(
-                                citationIds,
-                                user.organizationId,
+                    if (citationIds.length > 0 && user.organizationId) {
+                        try {
+                            const chunksResponse =
+                                await WorkerService.getChunksByIds(
+                                    citationIds,
+                                    user.organizationId,
+                                );
+                            sources = chunksResponse.chunks;
+                        }
+                        catch (enrichError) {
+                            // Log error but don't fail the request
+                            logger.warn(
+                                'Failed to enrich conversation with chunk details',
+                                {
+                                    error: enrichError,
+                                    conversationId: id,
+                                },
                             );
-                        sources = chunksResponse.chunks;
-                    }
-                    catch (enrichError) {
-                        // Log error but don't fail the request
-                        logger.warn(
-                            'Failed to enrich chat with chunk details',
-                            {
-                                error: enrichError,
-                                chatId: id,
-                            },
-                        );
+                        }
                     }
                 }
             }
 
             return ResponseUtil.success(res, {
-                ...chat,
+                ...conversation,
                 sources,
             });
         }
         catch (error) {
             const errorMessage =
                 error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to fetch chat', {
+            logger.error('Failed to fetch conversation', {
                 error: errorMessage,
                 clerkUserId: req.clerkUserId,
-                chatId: id,
+                conversationId: id,
             });
             return ResponseUtil.error(
                 res,
-                `Failed to fetch chat: ${errorMessage}`,
+                `Failed to fetch conversation: ${errorMessage}`,
                 500,
                 'INTERNAL_SERVER_ERROR',
             );
@@ -221,10 +247,10 @@ export class ChatController {
     }
 
     /**
-     * Get all chats for the authenticated user
+     * Get all conversations for the authenticated user
      * GET /api/v1/chats
      */
-    static async getUserChats(req: ServiceAuthRequest, res: Response) {
+    static async getUserConversations(req: ServiceAuthRequest, res: Response) {
         if (!req.clerkUserId) {
             return ResponseUtil.error(
                 res,
@@ -245,20 +271,22 @@ export class ChatController {
                 );
             }
 
-            const chats = await ChatService.getChatsByUser(user.id);
+            const conversations = await ChatService.getConversationsByUser(
+                user.id,
+            );
 
-            return ResponseUtil.success(res, chats);
+            return ResponseUtil.success(res, conversations);
         }
         catch (error) {
             const errorMessage =
                 error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to fetch user chats', {
+            logger.error('Failed to fetch user conversations', {
                 error: errorMessage,
                 clerkUserId: req.clerkUserId,
             });
             return ResponseUtil.error(
                 res,
-                `Failed to fetch user chats: ${errorMessage}`,
+                `Failed to fetch user conversations: ${errorMessage}`,
                 500,
                 'INTERNAL_SERVER_ERROR',
             );
@@ -266,10 +294,10 @@ export class ChatController {
     }
 
     /**
-     * Update a chat's response (service authentication required)
+     * Update a message's response (service authentication required)
      * PATCH /api/v1/chats/:id/response
      */
-    static async updateChatResponse(req: ServiceAuthRequest, res: Response) {
+    static async updateMessageResponse(req: ServiceAuthRequest, res: Response) {
         if (!req.isServiceAuth) {
             return ResponseUtil.error(
                 res,
@@ -301,32 +329,22 @@ export class ChatController {
         }
 
         try {
-            const chat = await ChatService.getChatById(id);
-            if (!chat) {
-                return ResponseUtil.error(
-                    res,
-                    'Chat not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
-
-            const updatedChat = await ChatService.updateChatResponse(id, {
+            const updatedMessage = await ChatService.updateMessageResponse(id, {
                 response,
             });
 
-            return ResponseUtil.success(res, updatedChat);
+            return ResponseUtil.success(res, updatedMessage);
         }
         catch (error) {
             const errorMessage =
                 error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to update chat response', {
+            logger.error('Failed to update message response', {
                 error: errorMessage,
-                chatId: id,
+                messageId: id,
             });
             return ResponseUtil.error(
                 res,
-                `Failed to update chat response: ${errorMessage}`,
+                `Failed to update message response: ${errorMessage}`,
                 500,
                 'INTERNAL_SERVER_ERROR',
             );
@@ -334,10 +352,10 @@ export class ChatController {
     }
 
     /**
-     * Delete a chat (only the owner can delete it)
+     * Delete a conversation (only the owner can delete it)
      * DELETE /api/v1/chats/:id
      */
-    static async deleteChat(req: ServiceAuthRequest, res: Response) {
+    static async deleteConversation(req: ServiceAuthRequest, res: Response) {
         if (!req.clerkUserId) {
             return ResponseUtil.error(
                 res,
@@ -360,43 +378,43 @@ export class ChatController {
                 );
             }
 
-            const chat = await ChatService.getChatById(id);
-            if (!chat) {
+            const conversation = await ChatService.getConversationById(id);
+            if (!conversation) {
                 return ResponseUtil.error(
                     res,
-                    'Chat not found',
+                    'Conversation not found',
                     404,
                     'NOT_FOUND',
                 );
             }
 
-            // Verify the user owns this chat
-            if (chat.sentBy !== user.id) {
+            // Verify the user owns this conversation
+            if (conversation.createdById !== user.id) {
                 return ResponseUtil.error(
                     res,
-                    'You do not have permission to delete this chat',
+                    'You do not have permission to delete this conversation',
                     403,
                     'FORBIDDEN',
                 );
             }
 
-            await ChatService.deleteChat(id);
+            await ChatService.deleteConversation(id);
 
             return ResponseUtil.success(res, {
-                message: 'Chat deleted successfully',
+                message: 'Conversation deleted successfully',
             });
         }
         catch (error) {
             const errorMessage =
                 error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to delete chat', {
+            logger.error('Failed to delete conversation', {
                 error: errorMessage,
                 clerkUserId: req.clerkUserId,
-                chatId: id,
+                conversationId: id,
             });
             return ResponseUtil.error(
                 res,
-                `Failed to delete chat: ${errorMessage}`,
+                `Failed to delete conversation: ${errorMessage}`,
                 500,
                 'INTERNAL_SERVER_ERROR',
             );

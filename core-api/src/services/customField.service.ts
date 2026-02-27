@@ -1,6 +1,6 @@
 import { prisma } from '../lib/prisma';
 import { logger } from '../utils/logger';
-import { ApprovalRole, DataType, CustomField } from '@prisma/client';
+import { DataType, CustomField } from '@prisma/client';
 
 export interface CreateCustomFieldParams {
     name: string;
@@ -11,7 +11,7 @@ export interface CreateCustomFieldParams {
     color?: string;
     required?: boolean;
     multiple?: boolean;
-    approvalRole?: ApprovalRole;
+    order?: number;
     projectId: string;
     createdById: string;
 }
@@ -25,8 +25,7 @@ export interface UpdateCustomFieldParams {
     color?: string;
     required?: boolean;
     multiple?: boolean;
-    approvalRole?: ApprovalRole;
-    reviewerOrder?: number | null;
+    order?: number;
 }
 
 export class CustomFieldService {
@@ -35,22 +34,6 @@ export class CustomFieldService {
      */
     static async createCustomField(params: CreateCustomFieldParams) {
         try {
-            const isApprovalRoleField =
-                params.approvalRole &&
-                params.approvalRole !== ApprovalRole.NONE;
-
-            // Auto-assign reviewerOrder for REVIEWER-role fields
-            let reviewerOrder: number | null = null;
-            if (params.approvalRole === ApprovalRole.REVIEWER) {
-                const existingReviewerCount = await prisma.customField.count({
-                    where: {
-                        projectId: params.projectId,
-                        approvalRole: ApprovalRole.REVIEWER,
-                    },
-                });
-                reviewerOrder = existingReviewerCount + 1;
-            }
-
             const customField = await prisma.customField.create({
                 data: {
                     name: params.name,
@@ -60,11 +43,8 @@ export class CustomFieldService {
                     customOptions: params.customOptions ?? [],
                     color: params.color,
                     required: params.required ?? false,
-                    multiple: isApprovalRoleField
-                        ? false
-                        : (params.multiple ?? false),
-                    approvalRole: params.approvalRole ?? ApprovalRole.NONE,
-                    reviewerOrder,
+                    multiple: params.multiple ?? false,
+                    order: params.order ?? 0,
                     project: {
                         connect: { id: params.projectId },
                     },
@@ -203,21 +183,8 @@ export class CustomFieldService {
                 data.customOptions = params.customOptions;
             if (params.color !== undefined) data.color = params.color;
             if (params.required !== undefined) data.required = params.required;
-            if (params.approvalRole !== undefined) {
-                data.approvalRole = params.approvalRole;
-                // Approval-role fields must always be single-value
-                if (params.approvalRole !== ApprovalRole.NONE) {
-                    data.multiple = false;
-                }
-                else if (params.multiple !== undefined) {
-                    data.multiple = params.multiple;
-                }
-            }
-            else if (params.multiple !== undefined) {
-                data.multiple = params.multiple;
-            }
-            if (params.reviewerOrder !== undefined)
-                data.reviewerOrder = params.reviewerOrder;
+            if (params.multiple !== undefined) data.multiple = params.multiple;
+            if (params.order !== undefined) data.order = params.order;
 
             const customField = await prisma.customField.update({
                 where: { id: customFieldId },

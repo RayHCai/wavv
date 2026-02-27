@@ -3,7 +3,6 @@ import crypto from 'crypto';
 
 import { s3Service } from '@/services/s3.service';
 import { DocumentService } from '@/services/document.service';
-import { TaxLibraryDocumentService } from '@/services/tax-library-document.service';
 import { SQSService } from '@/services/sqs.service';
 import { ServiceJobService } from '@/services/service-job.service';
 import { prisma } from '@/lib/prisma';
@@ -14,7 +13,6 @@ import { ForbiddenError } from '@/utils/errors';
 
 import { config } from '@/config/env';
 import { ServiceAuthRequest } from '@/types';
-import { hasPermission } from '@/middleware/permissions';
 import { DocumentSource } from '@prisma/client';
 
 export class DocumentController {
@@ -29,10 +27,9 @@ export class DocumentController {
             mimeType,
             fileHash,
             s3Key,
-            s3Bucket,
-            s3Region,
             sharepointSiteId,
             metadata,
+            source,
         } = req.body;
 
         // Validate required fields
@@ -70,7 +67,7 @@ export class DocumentController {
                 organizationId,
             });
 
-            // Create document (SharePoint documents don't have uploadedBy user)
+            // Create document (SharePoint documents don't have createdById user)
             const result = await DocumentService.createDocument({
                 filename,
                 originalName,
@@ -78,14 +75,12 @@ export class DocumentController {
                 mimeType,
                 fileHash,
                 s3Key,
-                s3Bucket,
-                s3Region,
                 organizationId,
-                uploadedBy: undefined, // SharePoint documents have no specific uploader
+                createdById: undefined, // SharePoint documents have no specific uploader
                 sharepointSiteId: sharepointSite.id,
                 metadata,
                 upsertOnHash: req.body.upsertOnHash, // Support upsert behavior
-                source: 'SHAREPOINT_SYNC', // SharePoint document source
+                source: source || 'SHAREPOINT_SYNC', // SharePoint document source
             });
 
             logger.info('Document created via create-document endpoint', {
@@ -147,11 +142,10 @@ export class DocumentController {
         }
 
         // Check if user has permission to upload to this organization
-        const userHasPermission = hasPermission(req.authContext, 'ORG_EDIT', {
-            organizationId,
-        });
-
-        if (!userHasPermission) {
+        if (
+            !req.authContext ||
+            req.authContext.organizationId !== organizationId
+        ) {
             throw new ForbiddenError(
                 'You do not have permission to upload documents to this organization',
             );
@@ -234,52 +228,19 @@ export class DocumentController {
                     const result = await DocumentService.createDocument({
                         filename,
                         originalName: filename,
-                        filesize: 0, // Will be updated after upload
+                        filesize: BigInt(0), // Will be updated after upload
                         mimeType: 'application/octet-stream', // Will be updated after upload
                         fileHash: temporaryHash,
                         s3Key: key,
-                        s3Bucket: config.aws.s3.bucketName,
-                        s3Region: config.aws.region,
-                        uploadedBy: userId,
+                        createdById: userId,
                         organizationId,
                         source: documentSource,
                     });
 
-                    // If source is library, create TaxLibraryDocument association
-                    if (requestSource === 'library') {
-                        try {
-                            await TaxLibraryDocumentService.createTaxLibraryDocument(
-                                {
-                                    organizationId,
-                                    documentId: result.document.id,
-                                },
-                            );
-                            logger.info(
-                                'TaxLibraryDocument association created',
-                                {
-                                    documentId: result.document.id,
-                                    organizationId,
-                                },
-                            );
-                        }
-                        catch (taxLibError) {
-                            logger.error(
-                                'Failed to create TaxLibraryDocument association',
-                                {
-                                    error: taxLibError,
-                                    documentId: result.document.id,
-                                    organizationId,
-                                },
-                            );
-                            // Continue - document was created successfully
-                            // The association can be created manually if needed
-                        }
-                    }
-
                     // Create a parent job for this file
                     const parentJobResult =
                         await ServiceJobService.createServiceJob({
-                            taskName: `Document Upload: ${requestSource}`,
+                            jobName: `Document Upload: ${requestSource}`,
                             description: `Uploading ${filename} from ${requestSource} for organization`,
                             triggeredBy: userId,
                             organizationId,
@@ -588,13 +549,10 @@ export class DocumentController {
                 return;
             }
 
-            const userHasPermission = hasPermission(
-                req.authContext,
-                'ORG_VIEW',
-                { organizationId: document.organizationId },
-            );
-
-            if (!userHasPermission) {
+            if (
+                !req.authContext ||
+                req.authContext.organizationId !== document.organizationId
+            ) {
                 throw new ForbiddenError(
                     'You do not have permission to view this document',
                 );
@@ -678,13 +636,10 @@ export class DocumentController {
                 return;
             }
 
-            const userHasPermission = hasPermission(
-                req.authContext,
-                'ORG_EDIT',
-                { organizationId: document.organizationId },
-            );
-
-            if (!userHasPermission) {
+            if (
+                !req.authContext ||
+                req.authContext.organizationId !== document.organizationId
+            ) {
                 throw new ForbiddenError(
                     'You do not have permission to re-embed this document',
                 );
@@ -717,9 +672,9 @@ export class DocumentController {
             let childJob;
             try {
                 const parentResult = await ServiceJobService.createServiceJob({
-                    taskName: `Re-embed Document: ${document.filename}`,
+                    jobName: `Re-embed Document: ${document.filename}`,
                     description: `Re-embedding document ${document.filename}`,
-                    triggeredBy: req.user?.id || 'system',
+                    triggeredBy: req.authContext?.userId || 'system',
                     organizationId: document.organizationId,
                     documentId: document.id,
                     sharepointSiteId,
@@ -728,12 +683,12 @@ export class DocumentController {
 
                 // Create child job for embedding task
                 const childResult = await ServiceJobService.createServiceJob({
-                    taskName: `Embed Document: ${document.filename}`,
+                    jobName: `Embed Document: ${document.filename}`,
                     description: `Embedding document ${document.filename}`,
-                    triggeredBy: req.user?.id || 'system',
+                    triggeredBy: req.authContext?.userId || 'system',
                     organizationId: document.organizationId,
                     documentId: document.id,
-                    parentTaskId: parentJob.id,
+                    parentJobId: parentJob.id,
                     documentStatusPhase: 'EMBEDDING',
                 });
                 childJob = childResult.job;
@@ -871,13 +826,10 @@ export class DocumentController {
                 return;
             }
 
-            const userHasPermission = hasPermission(
-                req.authContext,
-                'ORG_EDIT',
-                { organizationId: document.organizationId },
-            );
-
-            if (!userHasPermission) {
+            if (
+                !req.authContext ||
+                req.authContext.organizationId !== document.organizationId
+            ) {
                 throw new ForbiddenError(
                     'You do not have permission to re-process this document',
                 );
@@ -904,9 +856,9 @@ export class DocumentController {
             let childJob;
             try {
                 const parentResult = await ServiceJobService.createServiceJob({
-                    taskName: `Re-process Document: ${document.filename}`,
+                    jobName: `Re-process Document: ${document.filename}`,
                     description: `Re-processing document ${document.filename}`,
-                    triggeredBy: req.user?.id || 'system',
+                    triggeredBy: req.authContext?.userId || 'system',
                     organizationId: document.organizationId,
                     documentId: document.id,
                 });
@@ -914,12 +866,12 @@ export class DocumentController {
 
                 // Create child job for processing task
                 const childResult = await ServiceJobService.createServiceJob({
-                    taskName: `Process Document: ${document.filename}`,
+                    jobName: `Process Document: ${document.filename}`,
                     description: `Processing document ${document.filename} with Docling`,
-                    triggeredBy: req.user?.id || 'system',
+                    triggeredBy: req.authContext?.userId || 'system',
                     organizationId: document.organizationId,
                     documentId: document.id,
-                    parentTaskId: parentJob.id,
+                    parentJobId: parentJob.id,
                     documentStatusPhase: 'PROCESSING',
                 });
                 childJob = childResult.job;
@@ -1067,13 +1019,10 @@ export class DocumentController {
                 return;
             }
 
-            const userHasPermission = hasPermission(
-                req.authContext,
-                'ORG_EDIT',
-                { organizationId: document.organizationId },
-            );
-
-            if (!userHasPermission) {
+            if (
+                !req.authContext ||
+                req.authContext.organizationId !== document.organizationId
+            ) {
                 throw new ForbiddenError(
                     'You do not have permission to delete this document',
                 );
@@ -1239,11 +1188,6 @@ export class DocumentController {
             'EMBEDDING',
             'READY',
             'FAILED',
-            'FAILED_CORRUPTED',
-            'FAILED_UNSUPPORTED',
-            'FAILED_TOO_LARGE',
-            'FAILED_PROCESSING',
-            'FAILED_EMBEDDING',
             'DELETING',
             'DELETED',
         ];
@@ -1290,43 +1234,23 @@ export class DocumentController {
         res: Response,
     ): Promise<void> {
         const { id } = req.params;
-        const { failureStatus, failureReason, failureMessage, failureDetails } =
-            req.body;
 
         if (!id) {
             ResponseUtil.error(res, 'Document ID is required', 400);
             return;
         }
 
-        if (!failureStatus || !failureReason || !failureMessage) {
-            ResponseUtil.error(
-                res,
-                'failureStatus, failureReason, and failureMessage are required',
-                400,
-            );
-            return;
-        }
-
         try {
-            const document = await DocumentService.markDocumentFailed(id, {
-                failureStatus,
-                failureReason,
-                failureMessage,
-                failureDetails,
-            });
+            const document = await DocumentService.markDocumentFailed(id);
 
             logger.info('Document marked as failed', {
                 documentId: id,
-                failureStatus,
-                failureReason,
             });
 
             ResponseUtil.success(res, {
                 message: 'Document marked as failed',
                 documentId: id,
                 status: document.status,
-                failureReason: document.failureReason,
-                failedAt: document.failedAt,
             });
         }
         catch (error) {
@@ -1387,17 +1311,15 @@ export class DocumentController {
         }
 
         try {
-            const document = await DocumentService.incrementRetryCount(id);
+            await DocumentService.incrementRetryCount(id);
 
             logger.info('Document retry count incremented', {
                 documentId: id,
-                newRetryCount: document.retryCount,
             });
 
             ResponseUtil.success(res, {
                 message: 'Retry count incremented',
                 documentId: id,
-                retryCount: document.retryCount,
             });
         }
         catch (error) {

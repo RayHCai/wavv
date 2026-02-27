@@ -1,22 +1,102 @@
 import { Response, NextFunction } from 'express';
-import { ServiceAuthRequest } from '@/types';
+import { ServiceAuthRequest, AuthContext, AccessLevel } from '@/types';
 import { ForbiddenError, UnauthorizedError } from '@/utils/errors';
 import { logger } from '@/utils/logger';
 
+const ACCESS_HIERARCHY: AccessLevel[] = ['none', 'guest', 'member', 'full'];
+
+function meetsMinLevel(actual: AccessLevel, required: AccessLevel): boolean {
+    return (
+        ACCESS_HIERARCHY.indexOf(actual) >= ACCESS_HIERARCHY.indexOf(required)
+    );
+}
+
 /**
- * Permission checking middleware factory
- * Creates middleware that checks if a user has a specific permission using AuthContext
- *
- * @param permissionKey - The permission key to check (e.g., 'TASK_VIEW', 'PROJECT_EDIT')
- * @param options - Optional configuration for permission checking
- * @returns Express middleware function
+ * Determine a user's access level for a specific project using the waterfall:
+ * 1. Org admin → full access
+ * 2. Direct ProjectMembership (OWNER → full, MEMBER → member, GUEST → guest)
+ * 3. WorkspaceMembership for the project's workspace (OWNER → full, MEMBER → member, GUEST → guest)
+ * 4. Otherwise → none
  */
-export function requirePermission(
-    permissionKey: string,
-    options?: {
-        resourceIdParam?: string; // Name of the route param that contains the resource ID (e.g., 'projectId', 'id')
-        resourceType?: 'project' | 'organization'; // Type of resource to check permissions for
-    },
+export function getProjectAccess(
+    authContext: AuthContext,
+    projectId: string,
+): AccessLevel {
+    // 1. Org admin → full access
+    if (authContext.organizationRole === 'ADMIN') return 'full';
+
+    // 2. Direct project membership
+    const projectRole = authContext.projectMemberships[projectId];
+    if (projectRole === 'OWNER') return 'full';
+    if (projectRole === 'MEMBER') return 'member';
+    if (projectRole === 'GUEST') return 'guest';
+
+    // 3. Workspace membership cascades to workspace projects
+    const workspaceId = authContext.projectToWorkspace[projectId];
+    if (workspaceId) {
+        const wsRole = authContext.workspaceMemberships[workspaceId];
+        if (wsRole === 'OWNER') return 'full';
+        if (wsRole === 'MEMBER') return 'member';
+        if (wsRole === 'GUEST') return 'guest';
+    }
+
+    return 'none';
+}
+
+/**
+ * Determine a user's access level for a specific workspace.
+ * 1. Org admin → full access
+ * 2. WorkspaceMembership (OWNER → full, MEMBER → member, GUEST → guest)
+ * 3. Otherwise → none
+ */
+export function getWorkspaceAccess(
+    authContext: AuthContext,
+    workspaceId: string,
+): AccessLevel {
+    if (authContext.organizationRole === 'ADMIN') return 'full';
+
+    const wsRole = authContext.workspaceMemberships[workspaceId];
+    if (wsRole === 'OWNER') return 'full';
+    if (wsRole === 'MEMBER') return 'member';
+    if (wsRole === 'GUEST') return 'guest';
+
+    return 'none';
+}
+
+/**
+ * Check if user has at least the given access level for a project.
+ */
+export function hasProjectAccess(
+    authContext: AuthContext | undefined,
+    projectId: string,
+    minLevel: AccessLevel = 'guest',
+): boolean {
+    if (!authContext) return false;
+    return meetsMinLevel(getProjectAccess(authContext, projectId), minLevel);
+}
+
+/**
+ * Check if user has at least the given access level for a workspace.
+ */
+export function hasWorkspaceAccess(
+    authContext: AuthContext | undefined,
+    workspaceId: string,
+    minLevel: AccessLevel = 'guest',
+): boolean {
+    if (!authContext) return false;
+    return meetsMinLevel(
+        getWorkspaceAccess(authContext, workspaceId),
+        minLevel,
+    );
+}
+
+/**
+ * Middleware: require minimum access level for a project.
+ * Reads projectId from req.params[projectIdParam].
+ */
+export function requireProjectAccess(
+    minLevel: AccessLevel,
+    projectIdParam: string = 'projectId',
 ) {
     return async (
         req: ServiceAuthRequest,
@@ -24,124 +104,48 @@ export function requirePermission(
         next: NextFunction,
     ): Promise<void> => {
         try {
-            // If service auth, bypass permission checks
             if (req.isServiceAuth) {
                 next();
                 return;
             }
 
-            // Ensure auth context is loaded
             if (!req.authContext) {
                 throw new UnauthorizedError(
                     'Auth context not loaded. Ensure loadAuthContext middleware is applied.',
                 );
             }
 
-            const { authContext } = req;
-            let hasPermission = false;
-
-            // Check if resource-specific permission check is needed
-            if (options?.resourceType && options?.resourceIdParam) {
-                const resourceId = req.params[options.resourceIdParam];
-
-                if (!resourceId) {
-                    logger.warn('Resource ID parameter not found in request', {
-                        expectedParam: options.resourceIdParam,
-                        availableParams: Object.keys(req.params),
-                    });
-                    throw new ForbiddenError(
-                        'Resource ID not found in request parameters',
-                    );
-                }
-
-                if (options.resourceType === 'project') {
-                    // Check project-level permissions
-                    const projectPermissions =
-                        authContext.permissions.projects[resourceId];
-                    if (
-                        projectPermissions &&
-                        projectPermissions.includes(permissionKey)
-                    ) {
-                        hasPermission = true;
-                    }
-
-                    // Check organization-level permissions for this project (permission cascading)
-                    if (!hasPermission) {
-                        const organizationId =
-                            authContext.projectToOrganization[resourceId];
-                        if (organizationId) {
-                            const orgPermissions =
-                                authContext.permissions.organizations[
-                                    organizationId
-                                ];
-                            if (
-                                orgPermissions &&
-                                orgPermissions.includes(permissionKey)
-                            ) {
-                                hasPermission = true;
-                                logger.debug(
-                                    'Permission granted via organization-level cascading',
-                                    {
-                                        userId: authContext.userId,
-                                        permissionKey,
-                                        projectId: resourceId,
-                                        organizationId,
-                                    },
-                                );
-                            }
-                        }
-                    }
-                }
-                else if (options.resourceType === 'organization') {
-                    // Check organization-level permissions
-                    const orgPermissions =
-                        authContext.permissions.organizations[resourceId];
-                    if (
-                        orgPermissions &&
-                        orgPermissions.includes(permissionKey)
-                    ) {
-                        hasPermission = true;
-                    }
-                }
-            }
-            else {
-                // Global permission check - check if user has this permission anywhere
-                hasPermission =
-                    Object.values(authContext.permissions.projects).some(
-                        (perms) => perms.includes(permissionKey),
-                    ) ||
-                    Object.values(authContext.permissions.organizations).some(
-                        (perms) => perms.includes(permissionKey),
-                    );
-            }
-
-            if (!hasPermission) {
-                logger.warn('Permission denied', {
-                    userId: authContext.userId,
-                    permissionKey,
-                    resourceType: options?.resourceType,
-                    resourceId: options?.resourceIdParam
-                        ? req.params[options.resourceIdParam]
-                        : undefined,
-                });
+            const projectId = req.params[projectIdParam];
+            if (!projectId) {
                 throw new ForbiddenError(
-                    `You do not have permission to perform this action. Required permission: ${permissionKey}`,
+                    `Project ID parameter '${projectIdParam}' not found in request`,
                 );
             }
 
-            logger.debug('Permission check passed', {
-                userId: authContext.userId,
-                permissionKey,
-                resourceType: options?.resourceType,
-                resourceId: options?.resourceIdParam
-                    ? req.params[options.resourceIdParam]
-                    : undefined,
+            const access = getProjectAccess(req.authContext, projectId);
+
+            if (!meetsMinLevel(access, minLevel)) {
+                logger.warn('Project access denied', {
+                    userId: req.authContext.userId,
+                    projectId,
+                    actual: access,
+                    required: minLevel,
+                });
+                throw new ForbiddenError(
+                    'You do not have permission to perform this action',
+                );
+            }
+
+            logger.debug('Project access check passed', {
+                userId: req.authContext.userId,
+                projectId,
+                access,
+                required: minLevel,
             });
 
             next();
         }
         catch (error) {
-            // Pass errors to error handler
             if (
                 error instanceof UnauthorizedError ||
                 error instanceof ForbiddenError
@@ -149,7 +153,7 @@ export function requirePermission(
                 next(error);
             }
             else {
-                logger.error('Error checking permissions', {
+                logger.error('Error checking project access', {
                     error: error instanceof Error ? error.message : error,
                 });
                 next(new ForbiddenError('Permission check failed'));
@@ -159,79 +163,113 @@ export function requirePermission(
 }
 
 /**
- * Checks if a user has a specific permission without throwing an error
- * Useful for conditional logic in controllers
- *
- * @param authContext - The auth context from the request
- * @param permissionKey - The permission key to check
- * @param options - Optional resource filtering
- * @returns boolean - True if user has the permission
+ * Middleware: require minimum access level for a workspace.
+ * Reads workspaceId from req.params[workspaceIdParam].
  */
-export function hasPermission(
-    authContext: ServiceAuthRequest['authContext'],
-    permissionKey: string,
-    options?: {
-        projectId?: string;
-        organizationId?: string;
-    },
-): boolean {
-    try {
-        if (!authContext) {
-            logger.error('Auth context not provided to hasPermission');
-            return false;
-        }
+export function requireWorkspaceAccess(
+    minLevel: AccessLevel,
+    workspaceIdParam: string = 'workspaceId',
+) {
+    return async (
+        req: ServiceAuthRequest,
+        _res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            if (req.isServiceAuth) {
+                next();
+                return;
+            }
 
-        // Check specific resource permissions
-        if (options?.projectId) {
-            const projectPermissions =
-                authContext.permissions.projects[options.projectId];
+            if (!req.authContext) {
+                throw new UnauthorizedError(
+                    'Auth context not loaded. Ensure loadAuthContext middleware is applied.',
+                );
+            }
+
+            const workspaceId = req.params[workspaceIdParam];
+            if (!workspaceId) {
+                throw new ForbiddenError(
+                    `Workspace ID parameter '${workspaceIdParam}' not found in request`,
+                );
+            }
+
+            const access = getWorkspaceAccess(req.authContext, workspaceId);
+
+            if (!meetsMinLevel(access, minLevel)) {
+                logger.warn('Workspace access denied', {
+                    userId: req.authContext.userId,
+                    workspaceId,
+                    actual: access,
+                    required: minLevel,
+                });
+                throw new ForbiddenError(
+                    'You do not have permission to perform this action',
+                );
+            }
+
+            next();
+        }
+        catch (error) {
             if (
-                projectPermissions &&
-                projectPermissions.includes(permissionKey)
+                error instanceof UnauthorizedError ||
+                error instanceof ForbiddenError
             ) {
-                return true;
+                next(error);
             }
-
-            // Check organization-level permissions for this project (permission cascading)
-            const organizationId =
-                authContext.projectToOrganization?.[options.projectId];
-            if (organizationId) {
-                const orgPermissions =
-                    authContext.permissions.organizations[organizationId];
-                if (orgPermissions && orgPermissions.includes(permissionKey)) {
-                    return true;
-                }
+            else {
+                logger.error('Error checking workspace access', {
+                    error: error instanceof Error ? error.message : error,
+                });
+                next(new ForbiddenError('Permission check failed'));
             }
         }
+    };
+}
 
-        if (options?.organizationId) {
-            const orgPermissions =
-                authContext.permissions.organizations[options.organizationId];
-            if (orgPermissions && orgPermissions.includes(permissionKey)) {
-                return true;
+/**
+ * Middleware: require the user to be an organization admin.
+ */
+export function requireOrgAdmin() {
+    return async (
+        req: ServiceAuthRequest,
+        _res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            if (req.isServiceAuth) {
+                next();
+                return;
+            }
+
+            if (!req.authContext) {
+                throw new UnauthorizedError(
+                    'Auth context not loaded. Ensure loadAuthContext middleware is applied.',
+                );
+            }
+
+            if (req.authContext.organizationRole !== 'ADMIN') {
+                logger.warn('Org admin access denied', {
+                    userId: req.authContext.userId,
+                    organizationRole: req.authContext.organizationRole,
+                });
+                throw new ForbiddenError(
+                    'This action requires organization admin access',
+                );
+            }
+
+            next();
+        }
+        catch (error) {
+            if (
+                error instanceof UnauthorizedError ||
+                error instanceof ForbiddenError
+            ) {
+                next(error);
+            }
+            else {
+                next(new ForbiddenError('Permission check failed'));
             }
         }
-
-        // If no specific resource is specified, check if user has the permission anywhere
-        if (!options?.projectId && !options?.organizationId) {
-            return (
-                Object.values(authContext.permissions.projects).some((perms) =>
-                    perms.includes(permissionKey),
-                ) ||
-                Object.values(authContext.permissions.organizations).some(
-                    (perms) => perms.includes(permissionKey),
-                )
-            );
-        }
-
-        return false;
-    }
-    catch (error) {
-        logger.error('Error checking user permission', {
-            userId: authContext?.userId,
-            permissionKey,
-            error: error instanceof Error ? error.message : error,
-        });
-        return false;
-    }
+    };
 }

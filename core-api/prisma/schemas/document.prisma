@@ -4,11 +4,6 @@ enum DocumentStatus {
   EMBEDDING
   READY
   FAILED
-  FAILED_CORRUPTED
-  FAILED_UNSUPPORTED
-  FAILED_TOO_LARGE
-  FAILED_PROCESSING
-  FAILED_EMBEDDING
   DELETING
   DELETED
 }
@@ -27,43 +22,29 @@ model Document {
   // File metadata
   filename     String
   originalName String
-  filesize     Int
+  filesize     BigInt
   mimeType     String
-  fileHash     String @unique
-
-  // TODO: Consider multi part uploads
+  fileHash     String
 
   // S3 storage information (optional - documents can be from SharePoint)
-  s3Key    String? @unique
-  s3Bucket String?
-  s3Region String?
+  s3Key String? @unique
 
-  // Document can belong to an organization OR a user
-  organizationId String?
-  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  // Organization (required)
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  uploadedBy     String?
-  uploadedByUser User?   @relation(fields: [uploadedBy], references: [id])
+  createdById String?
+  createdBy   User?   @relation(fields: [createdById], references: [id])
 
   // Optional SharePoint site relation
   sharepointSiteId String?
   sharepointSite   SelectedSharePointSite? @relation(fields: [sharepointSiteId], references: [id])
 
-  // TODO: Consider versioning of documents
-  // TODO: Consider where to higher-level metadata (tax year, etc)
-
-  // Document source - where the document originated from
-  source DocumentSource?
+  // Document source
+  source DocumentSource
 
   // Document lifecycle status
   status DocumentStatus @default(UPLOADING)
-
-  // Error handling fields
-  failureReason  String? // Short error code (e.g., "FILE_CORRUPTED", "UNSUPPORTED_FORMAT")
-  failureMessage String? // Human-readable description
-  failureDetails Json? // Full error details (stack traces, metadata)
-  failedAt       DateTime? // Timestamp when failure occurred
-  retryCount     Int       @default(0) // Number of retry attempts
 
   // S3 key for the processed OCR document (JSON file)
   ocrS3Key String?
@@ -78,30 +59,25 @@ model Document {
   linkedToComments TaskComment[] @relation("TaskCommentLinkedFiles")
 
   // Chat relations
-  linkedToChats Chat[] @relation("ChatLinkedDocuments")
+  linkedToChats ChatConversation[] @relation("ChatLinkedDocuments")
 
   // ServiceJob relations
   serviceJobs ServiceJob[]
-
-  // TaxLibraryDocument relations
-  taxLibraryDocuments TaxLibraryDocument[]
 
   // Timestamps
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
   deletedAt DateTime?
 
+  @@unique([organizationId, fileHash])
   @@index([source])
   @@index([status])
   @@index([status, organizationId])
   @@index([deletedAt])
-  @@index([uploadedBy])
+  @@index([createdById])
   @@index([organizationId])
   @@index([createdAt])
   @@index([sharepointSiteId])
-  @@index([ocrS3Key])
-  @@index([failedAt])
-  @@index([retryCount])
   @@map("documents")
 }
 
@@ -122,25 +98,4 @@ model SelectedSharePointSite {
   @@unique([organizationId, siteId])
   @@index([organizationId])
   @@map("selected_sharepoint_sites")
-}
-
-model TaxLibraryDocument {
-  id String @id @default(cuid())
-
-  // Organization relation
-  organizationId String
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-
-  // Document relation
-  documentId String
-  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
-
-  // Timestamps
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@unique([organizationId, documentId])
-  @@index([organizationId])
-  @@index([documentId])
-  @@map("tax_library_documents")
 }

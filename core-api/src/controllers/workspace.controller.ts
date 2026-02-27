@@ -62,10 +62,21 @@ export class WorkspaceController {
                 organizationId: user.organizationId,
             });
 
-            const allUsers = [...workspace.owners, ...workspace.members];
+            if (!workspace) {
+                return ResponseUtil.error(
+                    res,
+                    'Failed to create workspace',
+                    500,
+                    'INTERNAL_SERVER_ERROR',
+                );
+            }
+
+            const allUsers = (workspace.memberships ?? []).map(
+                (m: any) => m.user,
+            );
             const recipients = [
-                ...new Set(allUsers.map((u) => u.clerkId)),
-            ].filter((id) => id !== req.clerkUserId);
+                ...new Set(allUsers.map((u: any) => u.clerkId)),
+            ].filter((id) => id !== req.clerkUserId) as string[];
             if (recipients.length > 0) {
                 triggerNotification(
                     'workspace-created',
@@ -243,31 +254,35 @@ export class WorkspaceController {
         }
 
         try {
-            const workspace = await WorkspaceService.updateWorkspace(id, {
-                name,
-                description,
-                order,
-            });
+            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            if (!user) {
+                return ResponseUtil.error(
+                    res,
+                    'User not found',
+                    404,
+                    'NOT_FOUND',
+                );
+            }
+
+            const workspace = await WorkspaceService.updateWorkspace(
+                id,
+                { name, description, order },
+                { userId: user.id, organizationId: user.organizationId },
+            );
 
             if (workspace && (name || description)) {
-                const actorUser = await UserService.findUserByClerkId(
-                    req.clerkUserId,
+                const allUsers = (workspace.memberships ?? []).map(
+                    (m: any) => m.user,
                 );
-                const allUsers = [
-                    ...(workspace.owners ?? []),
-                    ...(workspace.members ?? []),
-                ];
                 const recipients = [
-                    ...new Set(
-                        allUsers.map((u: { clerkId: string }) => u.clerkId),
-                    ),
-                ].filter((id) => id !== req.clerkUserId);
+                    ...new Set(allUsers.map((u: any) => u.clerkId)),
+                ].filter((id) => id !== req.clerkUserId) as string[];
                 if (recipients.length > 0) {
                     triggerNotification(
                         'workspace-updated',
                         {
                             id: req.clerkUserId,
-                            name: `${actorUser?.firstName ?? ''} ${actorUser?.lastName ?? ''}`.trim(),
+                            name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
                         },
                         recipients,
                         { workspaceName: workspace.name },
@@ -309,7 +324,7 @@ export class WorkspaceController {
         }
 
         const { id } = req.params;
-        const { userId } = req.body;
+        const { userId, role } = req.body;
 
         if (!userId) {
             return ResponseUtil.error(
@@ -357,7 +372,15 @@ export class WorkspaceController {
                 );
             }
 
-            const workspace = await WorkspaceService.addMember(id, userId);
+            const workspace = await WorkspaceService.addMember(
+                id,
+                userId,
+                role,
+                {
+                    userId: user.id,
+                    organizationId: user.organizationId,
+                },
+            );
 
             return ResponseUtil.success(res, workspace);
         }
@@ -420,7 +443,10 @@ export class WorkspaceController {
                 );
             }
 
-            const workspace = await WorkspaceService.removeMember(id, userId);
+            const workspace = await WorkspaceService.removeMember(id, userId, {
+                userId: user.id,
+                organizationId: user.organizationId,
+            });
 
             return ResponseUtil.success(res, workspace);
         }
@@ -436,178 +462,6 @@ export class WorkspaceController {
             return ResponseUtil.error(
                 res,
                 `Failed to remove member: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
-        }
-    }
-
-    /**
-     * Add an owner to workspace
-     * POST /api/v1/workspaces/:id/owners
-     */
-    static async addOwner(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
-        const { id } = req.params;
-        const { userId } = req.body;
-
-        if (!userId) {
-            return ResponseUtil.error(
-                res,
-                'User ID is required',
-                400,
-                'VALIDATION_ERROR',
-            );
-        }
-
-        try {
-            // Get the authenticated user's database ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
-
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
-
-            // Check if user is an owner of the workspace
-            const isOwner = await WorkspaceService.isUserOwner(id, user.id);
-
-            if (!isOwner) {
-                return ResponseUtil.error(
-                    res,
-                    'Only workspace owners can add other owners',
-                    403,
-                    'FORBIDDEN',
-                );
-            }
-
-            // Verify the user to be added exists
-            const userToAdd = await UserService.getUserById(userId);
-
-            if (!userToAdd) {
-                return ResponseUtil.error(
-                    res,
-                    'User to add not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
-
-            const workspace = await WorkspaceService.addOwner(id, userId);
-
-            return ResponseUtil.success(res, workspace);
-        }
-        catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to add owner', {
-                error: errorMessage,
-                workspaceId: id,
-                userId,
-                clerkUserId: req.clerkUserId,
-            });
-            return ResponseUtil.error(
-                res,
-                `Failed to add owner: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
-        }
-    }
-
-    /**
-     * Remove an owner from workspace
-     * DELETE /api/v1/workspaces/:id/owners/:userId
-     */
-    static async removeOwner(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
-        const { id, userId } = req.params;
-
-        try {
-            // Get the authenticated user's database ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
-
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
-
-            // Check if user is an owner of the workspace
-            const isOwner = await WorkspaceService.isUserOwner(id, user.id);
-
-            if (!isOwner) {
-                return ResponseUtil.error(
-                    res,
-                    'Only workspace owners can remove other owners',
-                    403,
-                    'FORBIDDEN',
-                );
-            }
-
-            // Get the workspace to check if there will be at least one owner remaining
-            const workspace = await WorkspaceService.getWorkspaceById(id);
-
-            if (!workspace) {
-                return ResponseUtil.error(
-                    res,
-                    'Workspace not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
-
-            if (workspace.owners.length <= 1) {
-                return ResponseUtil.error(
-                    res,
-                    'Cannot remove the last owner from the workspace',
-                    400,
-                    'VALIDATION_ERROR',
-                );
-            }
-
-            const updatedWorkspace = await WorkspaceService.removeOwner(
-                id,
-                userId,
-            );
-
-            return ResponseUtil.success(res, updatedWorkspace);
-        }
-        catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to remove owner', {
-                error: errorMessage,
-                workspaceId: id,
-                userId,
-                clerkUserId: req.clerkUserId,
-            });
-            return ResponseUtil.error(
-                res,
-                `Failed to remove owner: ${errorMessage}`,
                 500,
                 'INTERNAL_SERVER_ERROR',
             );
@@ -666,13 +520,18 @@ export class WorkspaceController {
             }
 
             // Capture members before deletion for notification
-            const allUsers = [...workspace.owners, ...workspace.members];
+            const allUsers = (workspace.memberships ?? []).map(
+                (m: any) => m.user,
+            );
             const recipients = [
-                ...new Set(allUsers.map((u) => u.clerkId)),
-            ].filter((cid) => cid !== req.clerkUserId);
+                ...new Set(allUsers.map((u: any) => u.clerkId)),
+            ].filter((cid) => cid !== req.clerkUserId) as string[];
             const workspaceName = workspace.name;
 
-            await WorkspaceService.deleteWorkspace(id, user.id);
+            await WorkspaceService.deleteWorkspace(id, user.id, {
+                userId: user.id,
+                organizationId: user.organizationId,
+            });
 
             if (recipients.length > 0) {
                 triggerNotification(

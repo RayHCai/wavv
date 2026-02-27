@@ -1,5 +1,23 @@
 -- CreateEnum
-CREATE TYPE "DocumentStatus" AS ENUM ('UPLOADING', 'PROCESSING', 'EMBEDDING', 'READY', 'FAILED', 'FAILED_CORRUPTED', 'FAILED_UNSUPPORTED', 'FAILED_TOO_LARGE', 'FAILED_PROCESSING', 'FAILED_EMBEDDING', 'DELETING', 'DELETED');
+CREATE TYPE "ActionType" AS ENUM ('CREATED', 'UPDATED', 'DELETED', 'MEMBER_ADDED', 'MEMBER_REMOVED', 'MEMBER_ROLE_CHANGED');
+
+-- CreateEnum
+CREATE TYPE "ActionEntityType" AS ENUM ('TASK', 'PROJECT', 'WORKSPACE');
+
+-- CreateEnum
+CREATE TYPE "ApprovalStatus" AS ENUM ('IN_PREPARATION', 'IN_REVIEW', 'COMPLETED');
+
+-- CreateEnum
+CREATE TYPE "WorkflowStepType" AS ENUM ('PREPARER', 'REVIEWER');
+
+-- CreateEnum
+CREATE TYPE "ApprovalActionType" AS ENUM ('SUBMITTED', 'APPROVED', 'REJECTED');
+
+-- CreateEnum
+CREATE TYPE "DocumentStatus" AS ENUM ('UPLOADING', 'PROCESSING', 'EMBEDDING', 'READY', 'FAILED', 'DELETING', 'DELETED');
+
+-- CreateEnum
+CREATE TYPE "DocumentSource" AS ENUM ('SHAREPOINT_SYNC', 'TAX_LIBRARY_UPLOAD', 'USER_UPLOAD', 'CHAT_UPLOAD', 'TASK_UPLOAD');
 
 -- CreateEnum
 CREATE TYPE "ServiceJobStatus" AS ENUM ('PENDING', 'IN_PROGRESS', 'COMPLETED', 'FAILED');
@@ -11,19 +29,80 @@ CREATE TYPE "DocumentStatusPhase" AS ENUM ('UPLOADING', 'PROCESSING', 'EMBEDDING
 CREATE TYPE "DataType" AS ENUM ('STRING', 'NUMBER', 'TASK', 'USER', 'DATE', 'DOCUMENT', 'CUSTOM');
 
 -- CreateEnum
+CREATE TYPE "OrganizationRole" AS ENUM ('ADMIN', 'MEMBER');
+
+-- CreateEnum
+CREATE TYPE "MembershipRole" AS ENUM ('OWNER', 'MEMBER', 'GUEST');
+
+-- CreateEnum
 CREATE TYPE "AccessLinkType" AS ENUM ('GUEST', 'MEMBER');
 
 -- CreateTable
-CREATE TABLE "chats" (
+CREATE TABLE "actions" (
     "id" TEXT NOT NULL,
-    "message" TEXT NOT NULL,
-    "sentBy" TEXT NOT NULL,
-    "response" TEXT,
-    "externalSearchEnabled" BOOLEAN NOT NULL DEFAULT false,
+    "type" "ActionType" NOT NULL,
+    "entityType" "ActionEntityType" NOT NULL,
+    "entityId" TEXT NOT NULL,
+    "changes" JSONB NOT NULL,
+    "userId" TEXT NOT NULL,
+    "organizationId" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "actions_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "approval_workflow_steps" (
+    "id" TEXT NOT NULL,
+    "type" "WorkflowStepType" NOT NULL,
+    "order" INTEGER NOT NULL,
+    "customFieldId" TEXT NOT NULL,
+    "projectId" TEXT NOT NULL,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
-    CONSTRAINT "chats_pkey" PRIMARY KEY ("id")
+    CONSTRAINT "approval_workflow_steps_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "approval_actions" (
+    "id" TEXT NOT NULL,
+    "action" "ApprovalActionType" NOT NULL,
+    "comment" TEXT,
+    "taskId" TEXT NOT NULL,
+    "stepId" TEXT,
+    "userId" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "approval_actions_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "chat_conversations" (
+    "id" TEXT NOT NULL,
+    "title" TEXT,
+    "createdById" TEXT NOT NULL,
+    "organizationId" TEXT NOT NULL,
+    "taskId" TEXT,
+    "projectId" TEXT,
+    "workspaceId" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "chat_conversations_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "chat_messages" (
+    "id" TEXT NOT NULL,
+    "message" TEXT NOT NULL,
+    "createdById" TEXT NOT NULL,
+    "response" TEXT,
+    "externalSearchEnabled" BOOLEAN NOT NULL DEFAULT false,
+    "conversationId" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "chat_messages_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -31,22 +110,15 @@ CREATE TABLE "documents" (
     "id" TEXT NOT NULL,
     "filename" TEXT NOT NULL,
     "originalName" TEXT NOT NULL,
-    "filesize" INTEGER NOT NULL,
+    "filesize" BIGINT NOT NULL,
     "mimeType" TEXT NOT NULL,
     "fileHash" TEXT NOT NULL,
     "s3Key" TEXT,
-    "s3Bucket" TEXT,
-    "s3Region" TEXT,
-    "organizationId" TEXT,
-    "uploadedBy" TEXT,
+    "organizationId" TEXT NOT NULL,
+    "createdById" TEXT,
     "sharepointSiteId" TEXT,
+    "source" "DocumentSource" NOT NULL,
     "status" "DocumentStatus" NOT NULL DEFAULT 'UPLOADING',
-    "failureReason" TEXT,
-    "failureMessage" TEXT,
-    "failureDetails" JSONB,
-    "failedAt" TIMESTAMP(3),
-    "retryCount" INTEGER NOT NULL DEFAULT 0,
-    "version" INTEGER NOT NULL DEFAULT 1,
     "ocrS3Key" TEXT,
     "metadata" JSONB,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -85,16 +157,19 @@ CREATE TABLE "idempotency_tokens" (
 -- CreateTable
 CREATE TABLE "service_jobs" (
     "id" TEXT NOT NULL,
-    "taskName" TEXT NOT NULL,
+    "jobName" TEXT NOT NULL,
     "description" TEXT NOT NULL,
-    "resolved" BOOLEAN NOT NULL DEFAULT false,
     "status" "ServiceJobStatus" NOT NULL DEFAULT 'PENDING',
     "triggeredBy" TEXT NOT NULL,
     "documentStatusPhase" "DocumentStatusPhase",
-    "parentTaskId" TEXT,
+    "parentJobId" TEXT,
     "organizationId" TEXT NOT NULL,
     "documentId" TEXT,
     "sharepointSiteId" TEXT,
+    "failureReason" TEXT,
+    "failureMessage" TEXT,
+    "failureDetails" JSONB,
+    "failedAt" TIMESTAMP(3),
     "version" INTEGER NOT NULL DEFAULT 1,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
@@ -108,6 +183,9 @@ CREATE TABLE "tasks" (
     "name" TEXT NOT NULL,
     "description" TEXT,
     "projectId" TEXT NOT NULL,
+    "createdById" TEXT NOT NULL,
+    "approvalStatus" "ApprovalStatus",
+    "currentStepIndex" INTEGER NOT NULL DEFAULT 0,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
     "dueAt" TIMESTAMP(3),
@@ -121,10 +199,10 @@ CREATE TABLE "task_comments" (
     "parentTaskId" TEXT NOT NULL,
     "parentCommentId" TEXT,
     "comment" TEXT NOT NULL,
-    "postedBy" TEXT NOT NULL,
+    "createdById" TEXT NOT NULL,
     "resolved" BOOLEAN NOT NULL DEFAULT false,
     "resolvedById" TEXT,
-    "postedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
     CONSTRAINT "task_comments_pkey" PRIMARY KEY ("id")
@@ -151,6 +229,8 @@ CREATE TABLE "custom_fields" (
     "customOptions" TEXT[] DEFAULT ARRAY[]::TEXT[],
     "color" TEXT,
     "required" BOOLEAN NOT NULL DEFAULT false,
+    "multiple" BOOLEAN NOT NULL DEFAULT false,
+    "order" INTEGER NOT NULL DEFAULT 0,
     "projectId" TEXT NOT NULL,
     "createdById" TEXT NOT NULL,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -175,6 +255,8 @@ CREATE TABLE "custom_field_values" (
 CREATE TABLE "organizations" (
     "id" TEXT NOT NULL,
     "name" TEXT NOT NULL,
+    "slug" TEXT NOT NULL,
+    "active" BOOLEAN NOT NULL DEFAULT true,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
@@ -182,15 +264,28 @@ CREATE TABLE "organizations" (
 );
 
 -- CreateTable
+CREATE TABLE "subscriptions" (
+    "id" TEXT NOT NULL,
+    "plan" TEXT NOT NULL,
+    "status" TEXT NOT NULL,
+    "externalId" TEXT,
+    "organizationId" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "subscriptions_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
 CREATE TABLE "users" (
     "id" TEXT NOT NULL,
     "clerkId" TEXT NOT NULL,
     "email" TEXT NOT NULL,
-    "firstName" TEXT,
-    "lastName" TEXT,
-    "active" BOOLEAN NOT NULL DEFAULT true,
-    "hasCompletedOnboarding" BOOLEAN NOT NULL DEFAULT false,
-    "organizationId" TEXT,
+    "firstName" TEXT NOT NULL DEFAULT '',
+    "lastName" TEXT NOT NULL DEFAULT '',
+    "deletedAt" TIMESTAMP(3),
+    "organizationId" TEXT NOT NULL,
+    "organizationRole" "OrganizationRole" NOT NULL DEFAULT 'MEMBER',
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
@@ -198,51 +293,41 @@ CREATE TABLE "users" (
 );
 
 -- CreateTable
-CREATE TABLE "permissions" (
+CREATE TABLE "workspace_memberships" (
     "id" TEXT NOT NULL,
-    "key" TEXT NOT NULL,
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMP(3) NOT NULL,
-
-    CONSTRAINT "permissions_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
-CREATE TABLE "roles" (
-    "id" TEXT NOT NULL,
-    "name" TEXT NOT NULL,
-    "description" TEXT,
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMP(3) NOT NULL,
-    "createdById" TEXT,
-
-    CONSTRAINT "roles_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
-CREATE TABLE "role_assignments" (
-    "id" TEXT NOT NULL,
-    "roleId" TEXT NOT NULL,
+    "role" "MembershipRole" NOT NULL,
     "userId" TEXT NOT NULL,
-    "organizationId" TEXT,
-    "projectId" TEXT,
+    "workspaceId" TEXT NOT NULL,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMP(3) NOT NULL,
 
-    CONSTRAINT "role_assignments_pkey" PRIMARY KEY ("id")
+    CONSTRAINT "workspace_memberships_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "project_memberships" (
+    "id" TEXT NOT NULL,
+    "role" "MembershipRole" NOT NULL,
+    "userId" TEXT NOT NULL,
+    "projectId" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "project_memberships_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
 CREATE TABLE "access_links" (
     "id" TEXT NOT NULL,
     "type" "AccessLinkType" NOT NULL,
-    "email" TEXT,
-    "active" BOOLEAN NOT NULL DEFAULT true,
+    "email" TEXT NOT NULL,
+    "deletedAt" TIMESTAMP(3),
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "accessedAt" TIMESTAMP(3),
     "expiresAt" TIMESTAMP(3) NOT NULL,
     "createdById" TEXT NOT NULL,
+    "usedById" TEXT,
+    "organizationId" TEXT NOT NULL,
     "projectId" TEXT,
+    "workspaceId" TEXT,
 
     CONSTRAINT "access_links_pkey" PRIMARY KEY ("id")
 );
@@ -253,6 +338,7 @@ CREATE TABLE "workspaces" (
     "name" TEXT NOT NULL,
     "description" TEXT,
     "order" INTEGER NOT NULL DEFAULT 0,
+    "isPersonal" BOOLEAN NOT NULL DEFAULT false,
     "organizationId" TEXT NOT NULL,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
@@ -268,6 +354,7 @@ CREATE TABLE "projects" (
     "order" INTEGER NOT NULL DEFAULT 0,
     "organizationId" TEXT NOT NULL,
     "workspaceId" TEXT,
+    "createdById" TEXT NOT NULL,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
@@ -298,57 +385,65 @@ CREATE TABLE "_TaskCommentLinkedFiles" (
     CONSTRAINT "_TaskCommentLinkedFiles_AB_pkey" PRIMARY KEY ("A","B")
 );
 
--- CreateTable
-CREATE TABLE "_WorkspaceOwners" (
-    "A" TEXT NOT NULL,
-    "B" TEXT NOT NULL,
-
-    CONSTRAINT "_WorkspaceOwners_AB_pkey" PRIMARY KEY ("A","B")
-);
-
--- CreateTable
-CREATE TABLE "_WorkspaceMembers" (
-    "A" TEXT NOT NULL,
-    "B" TEXT NOT NULL,
-
-    CONSTRAINT "_WorkspaceMembers_AB_pkey" PRIMARY KEY ("A","B")
-);
-
--- CreateTable
-CREATE TABLE "_RolePermissions" (
-    "A" TEXT NOT NULL,
-    "B" TEXT NOT NULL,
-
-    CONSTRAINT "_RolePermissions_AB_pkey" PRIMARY KEY ("A","B")
-);
-
--- CreateTable
-CREATE TABLE "_ProjectOwners" (
-    "A" TEXT NOT NULL,
-    "B" TEXT NOT NULL,
-
-    CONSTRAINT "_ProjectOwners_AB_pkey" PRIMARY KEY ("A","B")
-);
-
--- CreateTable
-CREATE TABLE "_ProjectMembers" (
-    "A" TEXT NOT NULL,
-    "B" TEXT NOT NULL,
-
-    CONSTRAINT "_ProjectMembers_AB_pkey" PRIMARY KEY ("A","B")
-);
+-- CreateIndex
+CREATE INDEX "actions_entityType_entityId_idx" ON "actions"("entityType", "entityId");
 
 -- CreateIndex
-CREATE INDEX "chats_sentBy_idx" ON "chats"("sentBy");
+CREATE INDEX "actions_userId_idx" ON "actions"("userId");
 
 -- CreateIndex
-CREATE INDEX "chats_createdAt_idx" ON "chats"("createdAt");
+CREATE INDEX "actions_organizationId_createdAt_idx" ON "actions"("organizationId", "createdAt");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "documents_fileHash_key" ON "documents"("fileHash");
+CREATE INDEX "actions_createdAt_idx" ON "actions"("createdAt");
+
+-- CreateIndex
+CREATE INDEX "approval_workflow_steps_projectId_idx" ON "approval_workflow_steps"("projectId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "approval_workflow_steps_projectId_type_order_key" ON "approval_workflow_steps"("projectId", "type", "order");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "approval_workflow_steps_projectId_customFieldId_key" ON "approval_workflow_steps"("projectId", "customFieldId");
+
+-- CreateIndex
+CREATE INDEX "approval_actions_taskId_idx" ON "approval_actions"("taskId");
+
+-- CreateIndex
+CREATE INDEX "approval_actions_stepId_idx" ON "approval_actions"("stepId");
+
+-- CreateIndex
+CREATE INDEX "approval_actions_userId_idx" ON "approval_actions"("userId");
+
+-- CreateIndex
+CREATE INDEX "chat_conversations_createdById_idx" ON "chat_conversations"("createdById");
+
+-- CreateIndex
+CREATE INDEX "chat_conversations_organizationId_idx" ON "chat_conversations"("organizationId");
+
+-- CreateIndex
+CREATE INDEX "chat_conversations_taskId_idx" ON "chat_conversations"("taskId");
+
+-- CreateIndex
+CREATE INDEX "chat_conversations_projectId_idx" ON "chat_conversations"("projectId");
+
+-- CreateIndex
+CREATE INDEX "chat_conversations_workspaceId_idx" ON "chat_conversations"("workspaceId");
+
+-- CreateIndex
+CREATE INDEX "chat_messages_conversationId_idx" ON "chat_messages"("conversationId");
+
+-- CreateIndex
+CREATE INDEX "chat_messages_createdAt_idx" ON "chat_messages"("createdAt");
+
+-- CreateIndex
+CREATE INDEX "chat_messages_createdById_idx" ON "chat_messages"("createdById");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "documents_s3Key_key" ON "documents"("s3Key");
+
+-- CreateIndex
+CREATE INDEX "documents_source_idx" ON "documents"("source");
 
 -- CreateIndex
 CREATE INDEX "documents_status_idx" ON "documents"("status");
@@ -360,7 +455,7 @@ CREATE INDEX "documents_status_organizationId_idx" ON "documents"("status", "org
 CREATE INDEX "documents_deletedAt_idx" ON "documents"("deletedAt");
 
 -- CreateIndex
-CREATE INDEX "documents_uploadedBy_idx" ON "documents"("uploadedBy");
+CREATE INDEX "documents_createdById_idx" ON "documents"("createdById");
 
 -- CreateIndex
 CREATE INDEX "documents_organizationId_idx" ON "documents"("organizationId");
@@ -372,13 +467,7 @@ CREATE INDEX "documents_createdAt_idx" ON "documents"("createdAt");
 CREATE INDEX "documents_sharepointSiteId_idx" ON "documents"("sharepointSiteId");
 
 -- CreateIndex
-CREATE INDEX "documents_ocrS3Key_idx" ON "documents"("ocrS3Key");
-
--- CreateIndex
-CREATE INDEX "documents_failedAt_idx" ON "documents"("failedAt");
-
--- CreateIndex
-CREATE INDEX "documents_retryCount_idx" ON "documents"("retryCount");
+CREATE UNIQUE INDEX "documents_organizationId_fileHash_key" ON "documents"("organizationId", "fileHash");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "selected_sharepoint_sites_siteId_key" ON "selected_sharepoint_sites"("siteId");
@@ -402,7 +491,7 @@ CREATE INDEX "idempotency_tokens_expiresAt_idx" ON "idempotency_tokens"("expires
 CREATE INDEX "service_jobs_organizationId_idx" ON "service_jobs"("organizationId");
 
 -- CreateIndex
-CREATE INDEX "service_jobs_parentTaskId_idx" ON "service_jobs"("parentTaskId");
+CREATE INDEX "service_jobs_parentJobId_idx" ON "service_jobs"("parentJobId");
 
 -- CreateIndex
 CREATE INDEX "service_jobs_documentId_idx" ON "service_jobs"("documentId");
@@ -420,10 +509,19 @@ CREATE INDEX "service_jobs_createdAt_idx" ON "service_jobs"("createdAt");
 CREATE INDEX "service_jobs_documentStatusPhase_idx" ON "service_jobs"("documentStatusPhase");
 
 -- CreateIndex
+CREATE INDEX "service_jobs_organizationId_status_idx" ON "service_jobs"("organizationId", "status");
+
+-- CreateIndex
 CREATE INDEX "tasks_projectId_idx" ON "tasks"("projectId");
 
 -- CreateIndex
+CREATE INDEX "tasks_createdById_idx" ON "tasks"("createdById");
+
+-- CreateIndex
 CREATE INDEX "tasks_dueAt_idx" ON "tasks"("dueAt");
+
+-- CreateIndex
+CREATE INDEX "tasks_approvalStatus_idx" ON "tasks"("approvalStatus");
 
 -- CreateIndex
 CREATE INDEX "task_comments_parentTaskId_idx" ON "task_comments"("parentTaskId");
@@ -432,10 +530,10 @@ CREATE INDEX "task_comments_parentTaskId_idx" ON "task_comments"("parentTaskId")
 CREATE INDEX "task_comments_parentCommentId_idx" ON "task_comments"("parentCommentId");
 
 -- CreateIndex
-CREATE INDEX "task_comments_postedBy_idx" ON "task_comments"("postedBy");
+CREATE INDEX "task_comments_createdById_idx" ON "task_comments"("createdById");
 
 -- CreateIndex
-CREATE INDEX "task_comments_postedAt_idx" ON "task_comments"("postedAt");
+CREATE INDEX "task_comments_createdAt_idx" ON "task_comments"("createdAt");
 
 -- CreateIndex
 CREATE INDEX "task_comments_resolved_idx" ON "task_comments"("resolved");
@@ -459,13 +557,25 @@ CREATE INDEX "custom_fields_createdById_idx" ON "custom_fields"("createdById");
 CREATE INDEX "custom_fields_dataType_idx" ON "custom_fields"("dataType");
 
 -- CreateIndex
+CREATE INDEX "custom_fields_projectId_order_idx" ON "custom_fields"("projectId", "order");
+
+-- CreateIndex
 CREATE INDEX "custom_field_values_customFieldId_idx" ON "custom_field_values"("customFieldId");
 
 -- CreateIndex
 CREATE INDEX "custom_field_values_taskId_idx" ON "custom_field_values"("taskId");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "custom_field_values_customFieldId_taskId_key" ON "custom_field_values"("customFieldId", "taskId");
+CREATE UNIQUE INDEX "custom_field_values_customFieldId_taskId_value_key" ON "custom_field_values"("customFieldId", "taskId", "value");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "organizations_slug_key" ON "organizations"("slug");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "subscriptions_externalId_key" ON "subscriptions"("externalId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "subscriptions_organizationId_key" ON "subscriptions"("organizationId");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "users_clerkId_key" ON "users"("clerkId");
@@ -477,28 +587,37 @@ CREATE UNIQUE INDEX "users_email_key" ON "users"("email");
 CREATE INDEX "users_organizationId_idx" ON "users"("organizationId");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "permissions_key_key" ON "permissions"("key");
+CREATE INDEX "users_deletedAt_idx" ON "users"("deletedAt");
 
 -- CreateIndex
-CREATE INDEX "roles_createdById_idx" ON "roles"("createdById");
+CREATE INDEX "workspace_memberships_workspaceId_idx" ON "workspace_memberships"("workspaceId");
 
 -- CreateIndex
-CREATE INDEX "role_assignments_roleId_idx" ON "role_assignments"("roleId");
+CREATE INDEX "workspace_memberships_userId_idx" ON "workspace_memberships"("userId");
 
 -- CreateIndex
-CREATE INDEX "role_assignments_userId_idx" ON "role_assignments"("userId");
+CREATE UNIQUE INDEX "workspace_memberships_userId_workspaceId_key" ON "workspace_memberships"("userId", "workspaceId");
 
 -- CreateIndex
-CREATE INDEX "role_assignments_organizationId_idx" ON "role_assignments"("organizationId");
+CREATE INDEX "project_memberships_projectId_idx" ON "project_memberships"("projectId");
 
 -- CreateIndex
-CREATE INDEX "role_assignments_projectId_idx" ON "role_assignments"("projectId");
+CREATE INDEX "project_memberships_userId_idx" ON "project_memberships"("userId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "project_memberships_userId_projectId_key" ON "project_memberships"("userId", "projectId");
 
 -- CreateIndex
 CREATE INDEX "access_links_createdById_idx" ON "access_links"("createdById");
 
 -- CreateIndex
 CREATE INDEX "access_links_projectId_idx" ON "access_links"("projectId");
+
+-- CreateIndex
+CREATE INDEX "access_links_workspaceId_idx" ON "access_links"("workspaceId");
+
+-- CreateIndex
+CREATE INDEX "access_links_organizationId_idx" ON "access_links"("organizationId");
 
 -- CreateIndex
 CREATE INDEX "access_links_email_idx" ON "access_links"("email");
@@ -513,6 +632,9 @@ CREATE INDEX "projects_organizationId_idx" ON "projects"("organizationId");
 CREATE INDEX "projects_workspaceId_idx" ON "projects"("workspaceId");
 
 -- CreateIndex
+CREATE INDEX "projects_createdById_idx" ON "projects"("createdById");
+
+-- CreateIndex
 CREATE INDEX "_ChatLinkedDocuments_B_index" ON "_ChatLinkedDocuments"("B");
 
 -- CreateIndex
@@ -521,29 +643,53 @@ CREATE INDEX "_TaskLinkedFiles_B_index" ON "_TaskLinkedFiles"("B");
 -- CreateIndex
 CREATE INDEX "_TaskCommentLinkedFiles_B_index" ON "_TaskCommentLinkedFiles"("B");
 
--- CreateIndex
-CREATE INDEX "_WorkspaceOwners_B_index" ON "_WorkspaceOwners"("B");
-
--- CreateIndex
-CREATE INDEX "_WorkspaceMembers_B_index" ON "_WorkspaceMembers"("B");
-
--- CreateIndex
-CREATE INDEX "_RolePermissions_B_index" ON "_RolePermissions"("B");
-
--- CreateIndex
-CREATE INDEX "_ProjectOwners_B_index" ON "_ProjectOwners"("B");
-
--- CreateIndex
-CREATE INDEX "_ProjectMembers_B_index" ON "_ProjectMembers"("B");
+-- AddForeignKey
+ALTER TABLE "actions" ADD CONSTRAINT "actions_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "chats" ADD CONSTRAINT "chats_sentBy_fkey" FOREIGN KEY ("sentBy") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "actions" ADD CONSTRAINT "actions_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "approval_workflow_steps" ADD CONSTRAINT "approval_workflow_steps_customFieldId_fkey" FOREIGN KEY ("customFieldId") REFERENCES "custom_fields"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "approval_workflow_steps" ADD CONSTRAINT "approval_workflow_steps_projectId_fkey" FOREIGN KEY ("projectId") REFERENCES "projects"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "approval_actions" ADD CONSTRAINT "approval_actions_taskId_fkey" FOREIGN KEY ("taskId") REFERENCES "tasks"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "approval_actions" ADD CONSTRAINT "approval_actions_stepId_fkey" FOREIGN KEY ("stepId") REFERENCES "approval_workflow_steps"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "approval_actions" ADD CONSTRAINT "approval_actions_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "chat_conversations" ADD CONSTRAINT "chat_conversations_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "chat_conversations" ADD CONSTRAINT "chat_conversations_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "chat_conversations" ADD CONSTRAINT "chat_conversations_taskId_fkey" FOREIGN KEY ("taskId") REFERENCES "tasks"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "chat_conversations" ADD CONSTRAINT "chat_conversations_projectId_fkey" FOREIGN KEY ("projectId") REFERENCES "projects"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "chat_conversations" ADD CONSTRAINT "chat_conversations_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "workspaces"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "chat_messages" ADD CONSTRAINT "chat_messages_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "chat_messages" ADD CONSTRAINT "chat_messages_conversationId_fkey" FOREIGN KEY ("conversationId") REFERENCES "chat_conversations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "documents" ADD CONSTRAINT "documents_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "documents" ADD CONSTRAINT "documents_uploadedBy_fkey" FOREIGN KEY ("uploadedBy") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE "documents" ADD CONSTRAINT "documents_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "documents" ADD CONSTRAINT "documents_sharepointSiteId_fkey" FOREIGN KEY ("sharepointSiteId") REFERENCES "selected_sharepoint_sites"("id") ON DELETE SET NULL ON UPDATE CASCADE;
@@ -552,7 +698,7 @@ ALTER TABLE "documents" ADD CONSTRAINT "documents_sharepointSiteId_fkey" FOREIGN
 ALTER TABLE "selected_sharepoint_sites" ADD CONSTRAINT "selected_sharepoint_sites_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "service_jobs" ADD CONSTRAINT "service_jobs_parentTaskId_fkey" FOREIGN KEY ("parentTaskId") REFERENCES "service_jobs"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "service_jobs" ADD CONSTRAINT "service_jobs_parentJobId_fkey" FOREIGN KEY ("parentJobId") REFERENCES "service_jobs"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "service_jobs" ADD CONSTRAINT "service_jobs_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -567,13 +713,16 @@ ALTER TABLE "service_jobs" ADD CONSTRAINT "service_jobs_sharepointSiteId_fkey" F
 ALTER TABLE "tasks" ADD CONSTRAINT "tasks_projectId_fkey" FOREIGN KEY ("projectId") REFERENCES "projects"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "tasks" ADD CONSTRAINT "tasks_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "task_comments" ADD CONSTRAINT "task_comments_parentTaskId_fkey" FOREIGN KEY ("parentTaskId") REFERENCES "tasks"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "task_comments" ADD CONSTRAINT "task_comments_parentCommentId_fkey" FOREIGN KEY ("parentCommentId") REFERENCES "task_comments"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "task_comments" ADD CONSTRAINT "task_comments_postedBy_fkey" FOREIGN KEY ("postedBy") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "task_comments" ADD CONSTRAINT "task_comments_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "task_comments" ADD CONSTRAINT "task_comments_resolvedById_fkey" FOREIGN KEY ("resolvedById") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
@@ -597,28 +746,37 @@ ALTER TABLE "custom_field_values" ADD CONSTRAINT "custom_field_values_customFiel
 ALTER TABLE "custom_field_values" ADD CONSTRAINT "custom_field_values_taskId_fkey" FOREIGN KEY ("taskId") REFERENCES "tasks"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "subscriptions" ADD CONSTRAINT "subscriptions_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "users" ADD CONSTRAINT "users_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "roles" ADD CONSTRAINT "roles_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE "workspace_memberships" ADD CONSTRAINT "workspace_memberships_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "role_assignments" ADD CONSTRAINT "role_assignments_roleId_fkey" FOREIGN KEY ("roleId") REFERENCES "roles"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "workspace_memberships" ADD CONSTRAINT "workspace_memberships_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "workspaces"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "role_assignments" ADD CONSTRAINT "role_assignments_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "project_memberships" ADD CONSTRAINT "project_memberships_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "role_assignments" ADD CONSTRAINT "role_assignments_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "role_assignments" ADD CONSTRAINT "role_assignments_projectId_fkey" FOREIGN KEY ("projectId") REFERENCES "projects"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "project_memberships" ADD CONSTRAINT "project_memberships_projectId_fkey" FOREIGN KEY ("projectId") REFERENCES "projects"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "access_links" ADD CONSTRAINT "access_links_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "access_links" ADD CONSTRAINT "access_links_usedById_fkey" FOREIGN KEY ("usedById") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "access_links" ADD CONSTRAINT "access_links_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "access_links" ADD CONSTRAINT "access_links_projectId_fkey" FOREIGN KEY ("projectId") REFERENCES "projects"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "access_links" ADD CONSTRAINT "access_links_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "workspaces"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "workspaces" ADD CONSTRAINT "workspaces_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -630,7 +788,10 @@ ALTER TABLE "projects" ADD CONSTRAINT "projects_organizationId_fkey" FOREIGN KEY
 ALTER TABLE "projects" ADD CONSTRAINT "projects_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "workspaces"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "_ChatLinkedDocuments" ADD CONSTRAINT "_ChatLinkedDocuments_A_fkey" FOREIGN KEY ("A") REFERENCES "chats"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "projects" ADD CONSTRAINT "projects_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "_ChatLinkedDocuments" ADD CONSTRAINT "_ChatLinkedDocuments_A_fkey" FOREIGN KEY ("A") REFERENCES "chat_conversations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "_ChatLinkedDocuments" ADD CONSTRAINT "_ChatLinkedDocuments_B_fkey" FOREIGN KEY ("B") REFERENCES "documents"("id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -646,33 +807,3 @@ ALTER TABLE "_TaskCommentLinkedFiles" ADD CONSTRAINT "_TaskCommentLinkedFiles_A_
 
 -- AddForeignKey
 ALTER TABLE "_TaskCommentLinkedFiles" ADD CONSTRAINT "_TaskCommentLinkedFiles_B_fkey" FOREIGN KEY ("B") REFERENCES "task_comments"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "_WorkspaceOwners" ADD CONSTRAINT "_WorkspaceOwners_A_fkey" FOREIGN KEY ("A") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "_WorkspaceOwners" ADD CONSTRAINT "_WorkspaceOwners_B_fkey" FOREIGN KEY ("B") REFERENCES "workspaces"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "_WorkspaceMembers" ADD CONSTRAINT "_WorkspaceMembers_A_fkey" FOREIGN KEY ("A") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "_WorkspaceMembers" ADD CONSTRAINT "_WorkspaceMembers_B_fkey" FOREIGN KEY ("B") REFERENCES "workspaces"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "_RolePermissions" ADD CONSTRAINT "_RolePermissions_A_fkey" FOREIGN KEY ("A") REFERENCES "permissions"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "_RolePermissions" ADD CONSTRAINT "_RolePermissions_B_fkey" FOREIGN KEY ("B") REFERENCES "roles"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "_ProjectOwners" ADD CONSTRAINT "_ProjectOwners_A_fkey" FOREIGN KEY ("A") REFERENCES "projects"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "_ProjectOwners" ADD CONSTRAINT "_ProjectOwners_B_fkey" FOREIGN KEY ("B") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "_ProjectMembers" ADD CONSTRAINT "_ProjectMembers_A_fkey" FOREIGN KEY ("A") REFERENCES "projects"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "_ProjectMembers" ADD CONSTRAINT "_ProjectMembers_B_fkey" FOREIGN KEY ("B") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;

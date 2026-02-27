@@ -37,6 +37,15 @@ export class AccessLinkController {
                 );
             }
 
+            if (!email || typeof email !== 'string' || !email.includes('@')) {
+                return ResponseUtil.error(
+                    res,
+                    'Valid email is required',
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
+
             // Set expiration date to 1 week from now
             const expirationDate = new Date();
             expirationDate.setDate(expirationDate.getDate() + 7);
@@ -93,12 +102,39 @@ export class AccessLinkController {
             }
 
             const { projectId } = req.params;
-            const { email, expiresAt } = req.body;
+            const { email, expiresAt, organizationId, workspaceId } = req.body;
 
             if (!projectId) {
                 return ResponseUtil.error(
                     res,
                     'Project ID is required',
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
+
+            if (!email || typeof email !== 'string' || !email.includes('@')) {
+                return ResponseUtil.error(
+                    res,
+                    'Valid email is required',
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
+
+            if (!organizationId) {
+                return ResponseUtil.error(
+                    res,
+                    'Organization ID is required',
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
+
+            if (!workspaceId) {
+                return ResponseUtil.error(
+                    res,
+                    'Workspace ID is required',
                     400,
                     'VALIDATION_ERROR',
                 );
@@ -149,6 +185,8 @@ export class AccessLinkController {
                 expiresAt: expirationDate,
                 createdById: user.id,
                 projectId,
+                organizationId,
+                workspaceId,
             });
 
             return ResponseUtil.success(res, accessLink, 201);
@@ -373,7 +411,7 @@ export class AccessLinkController {
             // Return appropriate status code based on error message
             if (
                 errorMessage.includes('not found') ||
-                errorMessage.includes('not active') ||
+                errorMessage.includes('deleted') ||
                 errorMessage.includes('expired')
             ) {
                 return ResponseUtil.error(res, errorMessage, 404, 'NOT_FOUND');
@@ -434,7 +472,7 @@ export class AccessLinkController {
             return ResponseUtil.success(res, {
                 id: accessLink.id,
                 type: accessLink.type,
-                active: accessLink.active,
+                deletedAt: accessLink.deletedAt,
                 expiresAt: accessLink.expiresAt,
                 email: accessLink.email,
                 project: accessLink.project,

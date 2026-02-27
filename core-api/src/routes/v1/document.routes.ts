@@ -6,7 +6,6 @@ import {
     requireUserAuth,
     requireServiceAuth,
     loadAuthContext,
-    requirePermission,
 } from '@/middleware';
 
 const router = Router();
@@ -85,7 +84,7 @@ router.patch(
     asyncHandler(DocumentController.updateDocumentStatus),
 );
 
-// Re-embed a document (requires user auth and ORG_EDIT permission)
+// Re-embed a document (requires user auth and org admin)
 router.post(
     '/:id/reembed',
     requireUserAuth,
@@ -93,7 +92,7 @@ router.post(
     asyncHandler(DocumentController.reEmbedDocument),
 );
 
-// Re-process a document with Docling (requires user auth and ORG_EDIT permission)
+// Re-process a document with Docling (requires user auth and org admin)
 router.post(
     '/:id/reprocess',
     requireUserAuth,
@@ -101,7 +100,7 @@ router.post(
     asyncHandler(DocumentController.reProcessDocument),
 );
 
-// Delete a document (requires user auth and ORG_EDIT permission)
+// Delete a document (requires user auth and org admin)
 router.post(
     '/:id/delete',
     requireUserAuth,
@@ -109,19 +108,15 @@ router.post(
     asyncHandler(DocumentController.deleteDocument),
 );
 
-// Get all documents for an organization (requires user auth and ORG_VIEW permission)
+// Get all documents for an organization (requires user auth)
 router.get(
     '/organization/:organizationId',
     requireUserAuth,
     loadAuthContext,
-    requirePermission('ORG_VIEW', {
-        resourceType: 'organization',
-        resourceIdParam: 'organizationId',
-    }),
     asyncHandler(DocumentController.getOrganizationDocuments),
 );
 
-// Get a document by ID (requires user auth and ORG_VIEW permission)
+// Get a document by ID (requires user auth)
 router.get(
     '/:id',
     requireUserAuth,

@@ -3,19 +3,17 @@ model Workspace {
   name        String
   description String?
   order       Int     @default(0)
+  isPersonal  Boolean @default(false)
 
   // Organization relation
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  // Owners relation (many-to-many)
-  owners User[] @relation("WorkspaceOwners")
-
-  // Members relation (many-to-many)
-  members User[] @relation("WorkspaceMembers")
-
   // Relations
-  projects Project[]
+  memberships       WorkspaceMembership[]
+  projects          Project[]
+  accessLinks       AccessLink[]
+  chatConversations ChatConversation[]
 
   // Timestamps
   createdAt DateTime @default(now())
@@ -39,26 +37,17 @@ model Project {
   workspaceId String?
   workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
-  // Owners relation (many-to-many)
-  owners User[] @relation("ProjectOwners")
+  // Created by
+  createdById String
+  createdBy   User @relation("ProjectCreatedBy", fields: [createdById], references: [id])
 
-  // Members relation (many-to-many)
-  members User[] @relation("ProjectMembers")
-
-  // Tasks relation
-  tasks Task[]
-
-  // Custom fields relation
-  customFields CustomField[]
-
-  // Role assignments
-  roleAssignments RoleAssignment[]
-
-  // Access links
-  accessLinks AccessLink[]
-
-  // Approval workflow steps
+  // Relations
+  memberships           ProjectMembership[]
+  tasks                 Task[]
+  customFields          CustomField[]
+  accessLinks           AccessLink[]
   approvalWorkflowSteps ApprovalWorkflowStep[]
+  chatConversations     ChatConversation[]
 
   // Timestamps
   createdAt DateTime @default(now())
@@ -66,5 +55,6 @@ model Project {
 
   @@index([organizationId])
   @@index([workspaceId])
+  @@index([createdById])
   @@map("projects")
 }

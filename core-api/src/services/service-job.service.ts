@@ -39,23 +39,10 @@ function hashStringToInt64(str: string): bigint {
 // Valid document status transitions
 const VALID_TRANSITIONS: Record<DocumentStatus, DocumentStatus[]> = {
     UPLOADING: [DocumentStatus.PROCESSING, DocumentStatus.FAILED],
-    PROCESSING: [
-        DocumentStatus.EMBEDDING,
-        DocumentStatus.FAILED,
-        DocumentStatus.FAILED_PROCESSING,
-    ],
-    EMBEDDING: [
-        DocumentStatus.READY,
-        DocumentStatus.FAILED,
-        DocumentStatus.FAILED_EMBEDDING,
-    ],
+    PROCESSING: [DocumentStatus.EMBEDDING, DocumentStatus.FAILED],
+    EMBEDDING: [DocumentStatus.READY, DocumentStatus.FAILED],
     READY: [DocumentStatus.PROCESSING, DocumentStatus.EMBEDDING], // Allow re-processing and re-embedding
-    FAILED: [DocumentStatus.PROCESSING], // Allow re-processing from failed state
-    FAILED_CORRUPTED: [DocumentStatus.PROCESSING], // Allow re-processing
-    FAILED_UNSUPPORTED: [DocumentStatus.PROCESSING], // Allow re-processing
-    FAILED_TOO_LARGE: [DocumentStatus.PROCESSING], // Allow re-processing
-    FAILED_PROCESSING: [DocumentStatus.PROCESSING], // Allow retry
-    FAILED_EMBEDDING: [DocumentStatus.PROCESSING, DocumentStatus.EMBEDDING], // Allow retry processing or re-embedding
+    FAILED: [DocumentStatus.PROCESSING, DocumentStatus.EMBEDDING], // Allow retry from failed state
     DELETING: [DocumentStatus.DELETED], // Can transition to DELETED after cleanup
     DELETED: [], // Terminal state
 };
@@ -115,13 +102,13 @@ function getTargetDocumentStatus(
 }
 
 export interface CreateServiceJobParams {
-    taskName: string;
+    jobName: string;
     description: string;
     triggeredBy: string; // User ID or system identifier
     organizationId: string;
-    parentTaskId?: string;
+    parentJobId?: string;
     documentId?: string;
-    sharepointSiteId?: string; // Optional - for parent tasks
+    sharepointSiteId?: string; // Optional - for parent jobs
     documentStatusPhase?: DocumentStatusPhase; // Document status phase this job manages
 }
 
@@ -131,9 +118,12 @@ export interface CreateServiceJobResult {
 }
 
 export interface UpdateServiceJobParams {
-    resolved?: boolean;
     status?: ServiceJobStatus;
     documentId?: string;
+    failureReason?: string;
+    failureMessage?: string;
+    failureDetails?: Record<string, unknown>;
+    failedAt?: Date;
 }
 
 export class ServiceJobService {
@@ -152,10 +142,10 @@ export class ServiceJobService {
                 async (tx) => {
                     // For document-related jobs, use advisory lock to prevent race conditions
                     if (params.documentId) {
-                        // Create a deterministic lock key from documentId + phase/taskName
+                        // Create a deterministic lock key from documentId + phase/jobName
                         const lockKey = params.documentStatusPhase
                             ? `${params.documentId}:${params.documentStatusPhase}`
-                            : `${params.documentId}:${params.taskName}`;
+                            : `${params.documentId}:${params.jobName}`;
                         const lockId = hashStringToInt64(lockKey);
 
                         logger.debug(
@@ -176,7 +166,7 @@ export class ServiceJobService {
                         const existingJob = await tx.serviceJob.findFirst({
                             where: {
                                 documentId: params.documentId,
-                                taskName: params.taskName,
+                                jobName: params.jobName,
                                 status: {
                                     in: [
                                         ServiceJobStatus.PENDING,
@@ -197,10 +187,10 @@ export class ServiceJobService {
                                         filename: true,
                                     },
                                 },
-                                parentTask: {
+                                parentJob: {
                                     select: {
                                         id: true,
-                                        taskName: true,
+                                        jobName: true,
                                     },
                                 },
                             },
@@ -212,7 +202,7 @@ export class ServiceJobService {
                                 {
                                     existingJobId: existingJob.id,
                                     documentId: params.documentId,
-                                    taskName: params.taskName,
+                                    jobName: params.jobName,
                                     status: existingJob.status,
                                     documentStatusPhase:
                                         params.documentStatusPhase,
@@ -222,7 +212,7 @@ export class ServiceJobService {
                             // Track duplicate job attempt (idempotency working)
                             trackJobCreation({
                                 jobId: existingJob.id,
-                                taskName: params.taskName,
+                                jobName: params.jobName,
                                 documentId: params.documentId,
                                 wasExisting: true,
                                 phase: params.documentStatusPhase || undefined,
@@ -238,12 +228,12 @@ export class ServiceJobService {
                     // No existing active job found - create new one
                     const newJob = await tx.serviceJob.create({
                         data: {
-                            taskName: params.taskName,
+                            jobName: params.jobName,
                             description: params.description,
                             triggeredBy: params.triggeredBy,
                             organizationId: params.organizationId,
-                            ...(params.parentTaskId && {
-                                parentTaskId: params.parentTaskId,
+                            ...(params.parentJobId && {
+                                parentJobId: params.parentJobId,
                             }),
                             ...(params.documentId && {
                                 documentId: params.documentId,
@@ -268,10 +258,10 @@ export class ServiceJobService {
                                     filename: true,
                                 },
                             },
-                            parentTask: {
+                            parentJob: {
                                 select: {
                                     id: true,
-                                    taskName: true,
+                                    jobName: true,
                                 },
                             },
                         },
@@ -279,9 +269,9 @@ export class ServiceJobService {
 
                     logger.info('Created new service job', {
                         serviceJobId: newJob.id,
-                        taskName: newJob.taskName,
+                        jobName: newJob.jobName,
                         organizationId: params.organizationId,
-                        parentTaskId: params.parentTaskId,
+                        parentJobId: params.parentJobId,
                         documentId: params.documentId,
                         documentStatusPhase: params.documentStatusPhase,
                     });
@@ -289,7 +279,7 @@ export class ServiceJobService {
                     // Track job creation
                     trackJobCreation({
                         jobId: newJob.id,
-                        taskName: newJob.taskName,
+                        jobName: newJob.jobName,
                         documentId: params.documentId,
                         wasExisting: false,
                         phase: params.documentStatusPhase || undefined,
@@ -337,10 +327,10 @@ export class ServiceJobService {
                             filename: true,
                         },
                     },
-                    parentTask: {
+                    parentJob: {
                         select: {
                             id: true,
-                            taskName: true,
+                            jobName: true,
                         },
                     },
                     sharepointSite: {
@@ -350,12 +340,11 @@ export class ServiceJobService {
                             webUrl: true,
                         },
                     },
-                    childTasks: {
+                    childJobs: {
                         select: {
                             id: true,
-                            taskName: true,
+                            jobName: true,
                             status: true,
-                            resolved: true,
                         },
                     },
                 },
@@ -378,7 +367,7 @@ export class ServiceJobService {
             const parentJobs = await prisma.serviceJob.findMany({
                 where: {
                     organizationId,
-                    parentTaskId: null,
+                    parentJobId: null,
                 },
                 include: {
                     organization: {
@@ -387,7 +376,7 @@ export class ServiceJobService {
                             name: true,
                         },
                     },
-                    childTasks: {
+                    childJobs: {
                         include: {
                             document: {
                                 select: {
@@ -408,7 +397,7 @@ export class ServiceJobService {
 
             // Compute derived status for parent jobs based on children
             const jobsWithComputedStatus = parentJobs.map((job) => {
-                const computedStatus = this.computeParentStatus(job.childTasks);
+                const computedStatus = this.computeParentStatus(job.childJobs);
                 return {
                     ...job,
                     computedStatus,
@@ -439,23 +428,26 @@ export class ServiceJobService {
         params: UpdateServiceJobParams,
     ) {
         try {
-            // Automatically set resolved=true when status is COMPLETED
-            const resolved =
-                params.status === ServiceJobStatus.COMPLETED
-                    ? true
-                    : params.resolved;
-
             const serviceJob = await prisma.serviceJob.update({
                 where: { id: serviceJobId },
                 data: {
-                    ...(resolved !== undefined && {
-                        resolved: resolved,
-                    }),
                     ...(params.status && {
                         status: params.status,
                     }),
                     ...(params.documentId && {
-                        documentId: params.documentId,
+                        document: { connect: { id: params.documentId } },
+                    }),
+                    ...(params.failureReason && {
+                        failureReason: params.failureReason,
+                    }),
+                    ...(params.failureMessage && {
+                        failureMessage: params.failureMessage,
+                    }),
+                    ...(params.failureDetails && {
+                        failureDetails: params.failureDetails as any,
+                    }),
+                    ...(params.failedAt && {
+                        failedAt: params.failedAt,
                     }),
                 },
                 include: {
@@ -471,10 +463,10 @@ export class ServiceJobService {
                             filename: true,
                         },
                     },
-                    parentTask: {
+                    parentJob: {
                         select: {
                             id: true,
-                            taskName: true,
+                            jobName: true,
                         },
                     },
                     sharepointSite: {
@@ -553,7 +545,7 @@ export class ServiceJobService {
         try {
             // Fetch all children of the parent
             const children = await prisma.serviceJob.findMany({
-                where: { parentTaskId: parentJobId },
+                where: { parentJobId: parentJobId },
                 select: { status: true },
             });
 
@@ -571,19 +563,11 @@ export class ServiceJobService {
 
             const updateData: {
                 status: ServiceJobStatus;
-                resolved?: boolean;
                 version: { increment: number };
             } = {
                 status: computedStatus,
                 version: { increment: 1 },
             };
-
-            if (
-                computedStatus === ServiceJobStatus.COMPLETED ||
-                computedStatus === ServiceJobStatus.FAILED
-            ) {
-                updateData.resolved = true;
-            }
 
             await prisma.serviceJob.updateMany({
                 where: {
@@ -650,18 +634,17 @@ export class ServiceJobService {
                         name: true,
                     },
                 },
-                parentTask: {
+                parentJob: {
                     select: {
                         id: true,
-                        taskName: true,
+                        jobName: true,
                     },
                 },
-                childTasks: {
+                childJobs: {
                     select: {
                         id: true,
-                        taskName: true,
+                        jobName: true,
                         status: true,
-                        resolved: true,
                         createdAt: true,
                     },
                     orderBy: {
@@ -674,7 +657,7 @@ export class ServiceJobService {
             const parentJobs = await prisma.serviceJob.findMany({
                 where: {
                     documentId,
-                    parentTaskId: null,
+                    parentJobId: null,
                 },
                 include: jobInclude,
                 orderBy: {
@@ -687,7 +670,7 @@ export class ServiceJobService {
                 const childJobs = await prisma.serviceJob.findMany({
                     where: {
                         documentId,
-                        parentTaskId: { not: null },
+                        parentJobId: { not: null },
                     },
                     include: jobInclude,
                     orderBy: {
@@ -731,7 +714,7 @@ export class ServiceJobService {
             const parentJob = await prisma.serviceJob.findFirst({
                 where: {
                     sharepointSiteId,
-                    parentTaskId: null,
+                    parentJobId: null,
                 },
                 include: {
                     organization: {
@@ -747,12 +730,11 @@ export class ServiceJobService {
                             webUrl: true,
                         },
                     },
-                    childTasks: {
+                    childJobs: {
                         select: {
                             id: true,
-                            taskName: true,
+                            jobName: true,
                             status: true,
-                            resolved: true,
                         },
                         orderBy: {
                             createdAt: 'desc',
@@ -784,7 +766,7 @@ export class ServiceJobService {
 
     /**
      * Get parent job by document ID
-     * Finds the parent job directly by documentId (where parentTaskId is null)
+     * Finds the parent job directly by documentId (where parentJobId is null)
      */
     static async getParentJobByDocumentId(documentId: string) {
         try {
@@ -792,7 +774,7 @@ export class ServiceJobService {
             const parentJob = await prisma.serviceJob.findFirst({
                 where: {
                     documentId,
-                    parentTaskId: null, // Is a parent (no parent of its own)
+                    parentJobId: null, // Is a parent (no parent of its own)
                 },
                 include: {
                     organization: {
@@ -808,12 +790,11 @@ export class ServiceJobService {
                             webUrl: true,
                         },
                     },
-                    childTasks: {
+                    childJobs: {
                         select: {
                             id: true,
-                            taskName: true,
+                            jobName: true,
                             status: true,
-                            resolved: true,
                         },
                         orderBy: {
                             createdAt: 'desc',
@@ -856,6 +837,12 @@ export class ServiceJobService {
     static async updateJobStatus(
         serviceJobId: string,
         status: ServiceJobStatus,
+        failureInfo?: {
+            failureReason?: string;
+            failureMessage?: string;
+            failureDetails?: Record<string, unknown>;
+            failedAt?: Date;
+        },
     ) {
         try {
             const maxRetries = 5;
@@ -918,17 +905,24 @@ export class ServiceJobService {
                     // Use transaction to update both job and document atomically
                     const updatedJob = await prisma.$transaction(async (tx) => {
                         // Update job with version check
-                        const updateData: {
-                            status: ServiceJobStatus;
-                            resolved?: boolean;
-                            version: { increment: number };
-                        } = {
+                        const updateData: Record<string, any> = {
                             status,
                             version: { increment: 1 },
                         };
 
-                        if (status === ServiceJobStatus.COMPLETED) {
-                            updateData.resolved = true;
+                        // Include failure tracking fields when job fails
+                        if (status === ServiceJobStatus.FAILED && failureInfo) {
+                            if (failureInfo.failureReason)
+                                updateData.failureReason =
+                                    failureInfo.failureReason;
+                            if (failureInfo.failureMessage)
+                                updateData.failureMessage =
+                                    failureInfo.failureMessage;
+                            if (failureInfo.failureDetails)
+                                updateData.failureDetails =
+                                    failureInfo.failureDetails;
+                            updateData.failedAt =
+                                failureInfo.failedAt ?? new Date();
                         }
 
                         const updatedJobResult = await tx.serviceJob.updateMany(
@@ -1029,8 +1023,8 @@ export class ServiceJobService {
                     });
 
                     // After child job transaction succeeds, sync parent job status
-                    if (job.parentTaskId) {
-                        await this.syncParentJobStatus(job.parentTaskId);
+                    if (job.parentJobId) {
+                        await this.syncParentJobStatus(job.parentJobId);
                     }
 
                     return updatedJob;
@@ -1161,16 +1155,11 @@ export class ServiceJobService {
                     await prisma.$transaction(async (tx) => {
                         const updateData: {
                             status: ServiceJobStatus;
-                            resolved?: boolean;
                             version: { increment: number };
                         } = {
                             status,
                             version: { increment: 1 },
                         };
-
-                        if (status === ServiceJobStatus.COMPLETED) {
-                            updateData.resolved = true;
-                        }
 
                         // Update each job with version check
                         for (const op of updateOperations) {
@@ -1508,7 +1497,7 @@ export class ServiceJobService {
             const candidateJobs = await prisma.serviceJob.findMany({
                 where: {
                     organizationId,
-                    parentTaskId: null, // Only parent jobs
+                    parentJobId: null, // Only parent jobs
                     status: {
                         in: [
                             ServiceJobStatus.PENDING,
@@ -1517,7 +1506,7 @@ export class ServiceJobService {
                     },
                 },
                 include: {
-                    childTasks: {
+                    childJobs: {
                         select: {
                             id: true,
                             status: true,
@@ -1538,10 +1527,10 @@ export class ServiceJobService {
 
             // Filter out parent jobs whose children indicate they're actually done
             const activeJobs = candidateJobs.filter((job) => {
-                if (job.childTasks.length === 0) {
+                if (job.childJobs.length === 0) {
                     return true; // No children yet, still active
                 }
-                const computedStatus = this.computeParentStatus(job.childTasks);
+                const computedStatus = this.computeParentStatus(job.childJobs);
                 return (
                     computedStatus !== ServiceJobStatus.COMPLETED &&
                     computedStatus !== ServiceJobStatus.FAILED

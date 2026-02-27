@@ -1,11 +1,15 @@
-import { prisma } from '../lib/prisma';
-import { logger } from '../utils/logger';
-import { ApprovalRole, ApprovalStatus } from '@prisma/client';
+import { prisma } from '@/lib/prisma';
+import { logger } from '@/utils/logger';
+import {
+    ApprovalStatus,
+    ApprovalActionType,
+    WorkflowStepType,
+} from '@prisma/client';
 
 export interface ApprovalChainEntry {
     role: 'PREPARER' | 'REVIEWER';
     customFieldId: string;
-    reviewerOrder: number | null; // null for PREPARER
+    stepOrder: number;
     user: {
         id: string;
         firstName: string | null;
@@ -16,30 +20,34 @@ export interface ApprovalChainEntry {
 }
 
 /**
- * Fetch the sorted list of REVIEWER custom fields for a project (by reviewerOrder ASC).
- * Only includes fields that have a non-empty value on the given task.
+ * Fetch the sorted list of REVIEWER workflow steps for a project.
+ * For each step, resolve the user from the task's custom field value.
  */
-async function getFilledReviewerFields(taskId: string, projectId: string) {
-    const reviewerFields = await prisma.customField.findMany({
+async function getFilledReviewerSteps(taskId: string, projectId: string) {
+    const steps = await prisma.approvalWorkflowStep.findMany({
         where: {
             projectId,
-            dataType: 'USER',
-            approvalRole: ApprovalRole.REVIEWER,
+            type: WorkflowStepType.REVIEWER,
         },
         include: {
-            customFieldValues: { where: { taskId } },
+            customField: {
+                include: {
+                    customFieldValues: { where: { taskId } },
+                },
+            },
         },
-        orderBy: { reviewerOrder: 'asc' },
+        orderBy: { order: 'asc' },
     });
 
-    return reviewerFields.filter((f) => f.customFieldValues[0]?.value?.trim());
+    return steps.filter((s) =>
+        s.customField.customFieldValues[0]?.value?.trim(),
+    );
 }
 
 export class ApprovalService {
     /**
      * Compute the ordered approval chain for a specific task.
-     * Reads the project's USER custom fields with approvalRole != NONE,
-     * ordered as: PREPARER (if set) → REVIEWER fields sorted by reviewerOrder.
+     * Reads the project's ApprovalWorkflowSteps (PREPARER first, then REVIEWERs by order).
      * For each entry, resolves the user from the task's custom field value.
      */
     static async computeApprovalChain(
@@ -54,27 +62,28 @@ export class ApprovalService {
         const chain: ApprovalChainEntry[] = [];
 
         // 1. PREPARER entry (at most one per project)
-        const preparerField = await prisma.customField.findFirst({
+        const preparerStep = await prisma.approvalWorkflowStep.findFirst({
             where: {
                 projectId: task.projectId,
-                dataType: 'USER',
-                approvalRole: ApprovalRole.PREPARER,
+                type: WorkflowStepType.PREPARER,
             },
-        });
-        if (preparerField) {
-            const cfv = await prisma.customFieldValue.findUnique({
-                where: {
-                    customFieldId_taskId: {
-                        customFieldId: preparerField.id,
-                        taskId,
+            include: {
+                customField: {
+                    include: {
+                        customFieldValues: { where: { taskId } },
                     },
                 },
-            });
+            },
+        });
+
+        if (preparerStep) {
+            const cfValue =
+                preparerStep.customField.customFieldValues[0]?.value?.trim();
             let user: ApprovalChainEntry['user'] = null;
-            if (cfv?.value?.trim()) {
+            if (cfValue) {
                 user =
                     (await prisma.user.findUnique({
-                        where: { id: cfv.value },
+                        where: { id: cfValue },
                         select: {
                             id: true,
                             firstName: true,
@@ -86,32 +95,36 @@ export class ApprovalService {
             }
             chain.push({
                 role: 'PREPARER',
-                customFieldId: preparerField.id,
-                reviewerOrder: null,
+                customFieldId: preparerStep.customFieldId,
+                stepOrder: preparerStep.order,
                 user,
             });
         }
 
-        // 2. REVIEWER entries sorted by reviewerOrder ASC
-        const reviewerFields = await prisma.customField.findMany({
+        // 2. REVIEWER entries sorted by order ASC
+        const reviewerSteps = await prisma.approvalWorkflowStep.findMany({
             where: {
                 projectId: task.projectId,
-                dataType: 'USER',
-                approvalRole: ApprovalRole.REVIEWER,
+                type: WorkflowStepType.REVIEWER,
             },
-            orderBy: { reviewerOrder: 'asc' },
-        });
-        for (const field of reviewerFields) {
-            const cfv = await prisma.customFieldValue.findUnique({
-                where: {
-                    customFieldId_taskId: { customFieldId: field.id, taskId },
+            include: {
+                customField: {
+                    include: {
+                        customFieldValues: { where: { taskId } },
+                    },
                 },
-            });
+            },
+            orderBy: { order: 'asc' },
+        });
+
+        for (const step of reviewerSteps) {
+            const cfValue =
+                step.customField.customFieldValues[0]?.value?.trim();
             let user: ApprovalChainEntry['user'] = null;
-            if (cfv?.value?.trim()) {
+            if (cfValue) {
                 user =
                     (await prisma.user.findUnique({
-                        where: { id: cfv.value },
+                        where: { id: cfValue },
                         select: {
                             id: true,
                             firstName: true,
@@ -123,8 +136,8 @@ export class ApprovalService {
             }
             chain.push({
                 role: 'REVIEWER',
-                customFieldId: field.id,
-                reviewerOrder: field.reviewerOrder,
+                customFieldId: step.customFieldId,
+                stepOrder: step.order,
                 user,
             });
         }
@@ -133,20 +146,17 @@ export class ApprovalService {
     }
 
     /**
-     * Get the approval workflow steps for a project (ordered by step).
-     * @deprecated Project-level workflow replaced by per-task column-driven approval.
+     * Get the approval workflow steps for a project
      */
     static async getWorkflow(projectId: string) {
         return prisma.approvalWorkflowStep.findMany({
             where: { projectId },
             include: {
-                user: {
+                customField: {
                     select: {
                         id: true,
-                        firstName: true,
-                        lastName: true,
-                        email: true,
-                        clerkId: true,
+                        name: true,
+                        dataType: true,
                     },
                 },
             },
@@ -156,33 +166,37 @@ export class ApprovalService {
 
     /**
      * Replace all approval workflow steps for a project.
-     * @deprecated Project-level workflow replaced by per-task column-driven approval.
      */
     static async setWorkflow(
         projectId: string,
-        steps: Array<{ userId: string }>,
+        steps: Array<{
+            type: WorkflowStepType;
+            customFieldId: string;
+            order: number;
+        }>,
     ) {
         return prisma.$transaction(async (tx) => {
-            await tx.approvalWorkflowStep.deleteMany({ where: { projectId } });
+            await tx.approvalWorkflowStep.deleteMany({
+                where: { projectId },
+            });
             if (steps.length > 0) {
                 await tx.approvalWorkflowStep.createMany({
-                    data: steps.map((s, i) => ({
+                    data: steps.map((s) => ({
                         projectId,
-                        userId: s.userId,
-                        order: i,
+                        type: s.type,
+                        customFieldId: s.customFieldId,
+                        order: s.order,
                     })),
                 });
             }
             return tx.approvalWorkflowStep.findMany({
                 where: { projectId },
                 include: {
-                    user: {
+                    customField: {
                         select: {
                             id: true,
-                            firstName: true,
-                            lastName: true,
-                            email: true,
-                            clerkId: true,
+                            name: true,
+                            dataType: true,
                         },
                     },
                 },
@@ -193,45 +207,46 @@ export class ApprovalService {
 
     /**
      * Submit/advance a task through the approval workflow.
-     *
-     * totalSteps = number of REVIEWER fields that have a non-empty value on this task,
-     *              sorted by reviewerOrder. (0..N, unlimited)
-     *
-     * currentReviewerIndex:
-     *   0 → IN_PREPARATION (any member can submit)
-     *   1 → reviewer at sorted position 0 is active
-     *   2 → reviewer at sorted position 1 is active
-     *   ...
-     *   N+1 → COMPLETED
      */
-    static async submitTask(taskId: string) {
+    static async submitTask(taskId: string, actorId: string) {
         const task = await prisma.task.findUnique({ where: { id: taskId } });
         if (!task) throw new Error('Task not found');
         if (task.approvalStatus === ApprovalStatus.COMPLETED) {
             throw new Error('Task is already completed');
         }
 
-        // Count filled reviewer slots for this specific task
-        const filledReviewers = await getFilledReviewerFields(
+        const filledReviewers = await getFilledReviewerSteps(
             taskId,
             task.projectId,
         );
         const totalSteps = filledReviewers.length;
 
-        const newIndex = task.currentReviewerIndex + 1;
+        const newIndex = task.currentStepIndex + 1;
         const newStatus =
             newIndex > totalSteps
                 ? ApprovalStatus.COMPLETED
                 : ApprovalStatus.IN_REVIEW;
 
-        const updated = await prisma.task.update({
-            where: { id: taskId },
-            data: {
-                currentReviewerIndex: newIndex,
-                approvalStatus: newStatus,
-                isLocked: true,
-            },
-            include: ApprovalService.taskInclude,
+        const updated = await prisma.$transaction(async (tx) => {
+            const updatedTask = await tx.task.update({
+                where: { id: taskId },
+                data: {
+                    currentStepIndex: newIndex,
+                    approvalStatus: newStatus,
+                },
+                include: ApprovalService.taskInclude,
+            });
+
+            await tx.approvalAction.create({
+                data: {
+                    taskId,
+                    userId: actorId,
+                    stepId: null,
+                    action: ApprovalActionType.SUBMITTED,
+                },
+            });
+
+            return updatedTask;
         });
 
         const approvalChain =
@@ -242,109 +257,126 @@ export class ApprovalService {
             newIndex,
             newStatus,
             totalSteps,
+            actorId,
         });
 
         return { ...updated, approvalChain };
     }
 
     /**
-     * Reject/return a task to the previous reviewer level.
+     * Reject a task — resets to step 0 (IN_PREPARATION).
      */
-    static async rejectTask(taskId: string) {
+    static async rejectTask(taskId: string, actorId: string) {
         const task = await prisma.task.findUnique({ where: { id: taskId } });
         if (!task) throw new Error('Task not found');
         if (task.approvalStatus === ApprovalStatus.IN_PREPARATION) {
             throw new Error('Cannot reject a task that is in preparation');
         }
 
-        const newIndex = Math.max(0, task.currentReviewerIndex - 1);
-        const newStatus =
-            newIndex === 0
-                ? ApprovalStatus.IN_PREPARATION
-                : ApprovalStatus.IN_REVIEW;
+        const updated = await prisma.$transaction(async (tx) => {
+            const updatedTask = await tx.task.update({
+                where: { id: taskId },
+                data: {
+                    currentStepIndex: 0,
+                    approvalStatus: ApprovalStatus.IN_PREPARATION,
+                },
+                include: ApprovalService.taskInclude,
+            });
 
-        const updated = await prisma.task.update({
-            where: { id: taskId },
-            data: {
-                currentReviewerIndex: newIndex,
-                approvalStatus: newStatus,
-                isLocked: false,
-            },
-            include: ApprovalService.taskInclude,
+            await tx.approvalAction.create({
+                data: {
+                    taskId,
+                    userId: actorId,
+                    stepId: null,
+                    action: ApprovalActionType.REJECTED,
+                },
+            });
+
+            return updatedTask;
         });
 
         const approvalChain =
             await ApprovalService.computeApprovalChain(taskId);
 
-        logger.info('Task rejected', { taskId, newIndex, newStatus });
+        logger.info('Task rejected', { taskId, actorId });
 
         return { ...updated, approvalChain };
     }
 
     /**
-     * Reopen a completed task (project owners only). Resets to IN_PREPARATION.
+     * Reopen a completed task. Resets to IN_PREPARATION.
      */
-    static async reopenTask(taskId: string) {
+    static async reopenTask(taskId: string, actorId: string) {
         const task = await prisma.task.findUnique({ where: { id: taskId } });
         if (!task) throw new Error('Task not found');
         if (task.approvalStatus !== ApprovalStatus.COMPLETED) {
             throw new Error('Can only reopen completed tasks');
         }
 
-        const updated = await prisma.task.update({
-            where: { id: taskId },
-            data: {
-                currentReviewerIndex: 0,
-                approvalStatus: ApprovalStatus.IN_PREPARATION,
-                isLocked: false,
-            },
-            include: ApprovalService.taskInclude,
+        const updated = await prisma.$transaction(async (tx) => {
+            const updatedTask = await tx.task.update({
+                where: { id: taskId },
+                data: {
+                    currentStepIndex: 0,
+                    approvalStatus: ApprovalStatus.IN_PREPARATION,
+                },
+                include: ApprovalService.taskInclude,
+            });
+
+            await tx.approvalAction.create({
+                data: {
+                    taskId,
+                    userId: actorId,
+                    stepId: null,
+                    action: ApprovalActionType.SUBMITTED,
+                },
+            });
+
+            return updatedTask;
         });
 
         const approvalChain =
             await ApprovalService.computeApprovalChain(taskId);
 
-        logger.info('Task reopened', { taskId });
+        logger.info('Task reopened', { taskId, actorId });
 
         return { ...updated, approvalChain };
     }
 
     /**
      * Get the reviewer user at the task's current review level.
-     * Returns null when index is 0 (IN_PREPARATION).
-     *
-     * currentReviewerIndex N means the reviewer at sorted position N-1 (0-indexed).
      */
     static async getCurrentReviewer(taskId: string) {
         const task = await prisma.task.findUnique({
             where: { id: taskId },
-            select: { currentReviewerIndex: true, projectId: true },
+            select: { currentStepIndex: true, projectId: true },
         });
-        if (!task || task.currentReviewerIndex === 0) return null;
+        if (!task || task.currentStepIndex === 0) return null;
 
-        // Get all REVIEWER fields for this project sorted by reviewerOrder
-        const reviewerFields = await prisma.customField.findMany({
+        const reviewerSteps = await prisma.approvalWorkflowStep.findMany({
             where: {
                 projectId: task.projectId,
-                dataType: 'USER',
-                approvalRole: ApprovalRole.REVIEWER,
+                type: WorkflowStepType.REVIEWER,
             },
-            orderBy: { reviewerOrder: 'asc' },
+            include: {
+                customField: {
+                    include: {
+                        customFieldValues: { where: { taskId } },
+                    },
+                },
+            },
+            orderBy: { order: 'asc' },
         });
 
-        // The current reviewer is at position currentReviewerIndex - 1 in the sorted list
-        const targetField = reviewerFields[task.currentReviewerIndex - 1];
-        if (!targetField) return null;
+        const targetStep = reviewerSteps[task.currentStepIndex - 1];
+        if (!targetStep) return null;
 
-        const cfv = await prisma.customFieldValue.findUnique({
-            where: {
-                customFieldId_taskId: { customFieldId: targetField.id, taskId },
-            },
-        });
-        if (!cfv?.value?.trim()) return null;
+        const cfValue =
+            targetStep.customField.customFieldValues[0]?.value?.trim();
+        if (!cfValue) return null;
 
         const user = await prisma.user.findUnique({
-            where: { id: cfv.value },
+            where: { id: cfValue },
             select: {
                 id: true,
                 firstName: true,
@@ -355,6 +387,26 @@ export class ApprovalService {
         });
 
         return user ? { userId: user.id, user } : null;
+    }
+
+    /**
+     * Get approval actions (audit trail) for a task
+     */
+    static async getApprovalActions(taskId: string) {
+        return prisma.approvalAction.findMany({
+            where: { taskId },
+            include: {
+                user: {
+                    select: {
+                        id: true,
+                        firstName: true,
+                        lastName: true,
+                        email: true,
+                    },
+                },
+            },
+            orderBy: { createdAt: 'asc' },
+        });
     }
 
     static readonly taskInclude = {
@@ -378,8 +430,7 @@ export class ApprovalService {
                         name: true,
                         dataType: true,
                         required: true,
-                        approvalRole: true,
-                        reviewerOrder: true,
+                        order: true,
                         customOptions: true,
                     },
                 },

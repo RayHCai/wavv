@@ -189,8 +189,6 @@ export class InternalController {
                         mimeType: req.body.mimeType,
                         fileHash: req.body.fileHash,
                         s3Key: req.body.s3Key,
-                        s3Bucket: req.body.s3Bucket,
-                        s3Region: req.body.s3Region,
                         sharepointSiteId: req.body.sharepointSiteId,
                         metadata: req.body.metadata,
                         organizationId: req.body.organizationId,
@@ -202,12 +200,12 @@ export class InternalController {
                 // 2. Create job linked to document
                 const job = await tx.serviceJob.create({
                     data: {
-                        taskName: req.body.taskName,
+                        jobName: req.body.jobName,
                         description: req.body.description,
                         status: req.body.jobStatus || 'PENDING',
                         triggeredBy: 'system',
                         organizationId: document.organizationId!,
-                        parentTaskId: req.body.parentJobId,
+                        parentJobId: req.body.parentJobId,
                         documentId: document.id,
                         documentStatusPhase: 'UPLOADING',
                     },

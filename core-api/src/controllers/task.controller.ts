@@ -129,12 +129,15 @@ export class TaskController {
                 projectId,
                 dueAt: dueAt ? new Date(dueAt) : undefined,
                 customFields,
+                createdById: user.id,
             });
 
-            const allUsers = [...project.owners, ...project.members];
+            const allUsers = ((project as any).memberships ?? []).map(
+                (m: any) => m.user,
+            );
             const recipients = [
-                ...new Set(allUsers.map((u: { clerkId: string }) => u.clerkId)),
-            ].filter((id) => id !== req.clerkUserId);
+                ...new Set(allUsers.map((u: any) => u.clerkId)),
+            ].filter((id) => id !== req.clerkUserId) as string[];
             if (recipients.length > 0) {
                 triggerNotification(
                     'task-created',
@@ -392,35 +395,32 @@ export class TaskController {
                 );
             }
 
-            // Prevent editing locked tasks
-            if (existingTask.isLocked) {
-                return ResponseUtil.error(
-                    res,
-                    'Task is locked for review and cannot be edited',
-                    403,
-                    'FORBIDDEN',
-                );
-            }
-
-            const task = await TaskService.updateTask(id, {
-                name,
-                description,
-                dueAt: dueAt
-                    ? new Date(dueAt)
-                    : dueAt === null
-                        ? null
-                        : undefined,
-            });
+            const task = await TaskService.updateTask(
+                id,
+                {
+                    name,
+                    description,
+                    dueAt: dueAt
+                        ? new Date(dueAt)
+                        : dueAt === null
+                            ? null
+                            : undefined,
+                },
+                {
+                    userId: user.id,
+                    organizationId: user.organizationId,
+                },
+            );
 
             if (name || description) {
                 const proj = await ProjectService.getProjectById(projectId);
                 if (proj) {
-                    const allUsers = [...proj.owners, ...proj.members];
+                    const allUsers = ((proj as any).memberships ?? []).map(
+                        (m: any) => m.user,
+                    );
                     const recipients = [
-                        ...new Set(
-                            allUsers.map((u: { clerkId: string }) => u.clerkId),
-                        ),
-                    ].filter((id) => id !== req.clerkUserId);
+                        ...new Set(allUsers.map((u: any) => u.clerkId)),
+                    ].filter((id) => id !== req.clerkUserId) as string[];
                     if (recipients.length > 0) {
                         triggerNotification(
                             'task-updated',
@@ -518,15 +518,18 @@ export class TaskController {
             const taskName = existingTask.name;
             const proj = await ProjectService.getProjectById(projectId);
 
-            await TaskService.deleteTask(id);
+            await TaskService.deleteTask(id, {
+                userId: user.id,
+                organizationId: user.organizationId,
+            });
 
             if (proj) {
-                const allUsers = [...proj.owners, ...proj.members];
+                const allUsers = ((proj as any).memberships ?? []).map(
+                    (m: any) => m.user,
+                );
                 const recipients = [
-                    ...new Set(
-                        allUsers.map((u: { clerkId: string }) => u.clerkId),
-                    ),
-                ].filter((id) => id !== req.clerkUserId);
+                    ...new Set(allUsers.map((u: any) => u.clerkId)),
+                ].filter((id) => id !== req.clerkUserId) as string[];
                 if (recipients.length > 0) {
                     triggerNotification(
                         'task-deleted',

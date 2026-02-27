@@ -1,17 +1,32 @@
-import { prisma } from '../lib/prisma';
-import { logger } from '../utils/logger';
+import { prisma } from '@/lib/prisma';
+import { logger } from '@/utils/logger';
 
 export interface CreateTaskCommentParams {
     comment: string;
     parentTaskId: string;
     parentCommentId?: string;
-    postedBy: string;
+    createdById: string;
     linkedFileIds?: string[];
 }
 
 export interface UpdateTaskCommentParams {
     comment: string;
 }
+
+const COMMENT_USER_SELECT = {
+    id: true,
+    email: true,
+    firstName: true,
+    lastName: true,
+};
+
+const LINKED_FILES_SELECT = {
+    id: true,
+    filename: true,
+    originalName: true,
+    filesize: true,
+    mimeType: true,
+};
 
 export class TaskCommentService {
     /**
@@ -25,8 +40,8 @@ export class TaskCommentService {
                     parentTask: {
                         connect: { id: params.parentTaskId },
                     },
-                    postedByUser: {
-                        connect: { id: params.postedBy },
+                    createdBy: {
+                        connect: { id: params.createdById },
                     },
                     ...(params.parentCommentId && {
                         parentComment: {
@@ -43,22 +58,11 @@ export class TaskCommentService {
                     }),
                 },
                 include: {
-                    postedByUser: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
+                    createdBy: {
+                        select: COMMENT_USER_SELECT,
                     },
                     linkedFiles: {
-                        select: {
-                            id: true,
-                            filename: true,
-                            originalName: true,
-                            filesize: true,
-                            mimeType: true,
-                        },
+                        select: LINKED_FILES_SELECT,
                     },
                     parentComment: {
                         select: {
@@ -73,7 +77,7 @@ export class TaskCommentService {
                 commentId: comment.id,
                 taskId: params.parentTaskId,
                 parentCommentId: params.parentCommentId,
-                postedBy: params.postedBy,
+                createdById: params.createdById,
             });
 
             return comment;
@@ -95,13 +99,8 @@ export class TaskCommentService {
             const comment = await prisma.taskComment.findUnique({
                 where: { id: commentId },
                 include: {
-                    postedByUser: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
+                    createdBy: {
+                        select: COMMENT_USER_SELECT,
                     },
                     resolvedBy: {
                         select: {
@@ -122,13 +121,7 @@ export class TaskCommentService {
                         },
                     },
                     linkedFiles: {
-                        select: {
-                            id: true,
-                            filename: true,
-                            originalName: true,
-                            filesize: true,
-                            mimeType: true,
-                        },
+                        select: LINKED_FILES_SELECT,
                     },
                     parentComment: {
                         select: {
@@ -138,13 +131,8 @@ export class TaskCommentService {
                     },
                     replies: {
                         include: {
-                            postedByUser: {
-                                select: {
-                                    id: true,
-                                    email: true,
-                                    firstName: true,
-                                    lastName: true,
-                                },
+                            createdBy: {
+                                select: COMMENT_USER_SELECT,
                             },
                             resolvedBy: {
                                 select: {
@@ -165,17 +153,11 @@ export class TaskCommentService {
                                 },
                             },
                             linkedFiles: {
-                                select: {
-                                    id: true,
-                                    filename: true,
-                                    originalName: true,
-                                    filesize: true,
-                                    mimeType: true,
-                                },
+                                select: LINKED_FILES_SELECT,
                             },
                         },
                         orderBy: {
-                            postedAt: 'asc',
+                            createdAt: 'asc',
                         },
                     },
                 },
@@ -194,19 +176,13 @@ export class TaskCommentService {
      */
     static async getCommentsByTask(taskId: string) {
         try {
-            // Fetch all comments for the task
             const allComments = await prisma.taskComment.findMany({
                 where: {
                     parentTaskId: taskId,
                 },
                 include: {
-                    postedByUser: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
+                    createdBy: {
+                        select: COMMENT_USER_SELECT,
                     },
                     resolvedBy: {
                         select: {
@@ -227,17 +203,11 @@ export class TaskCommentService {
                         },
                     },
                     linkedFiles: {
-                        select: {
-                            id: true,
-                            filename: true,
-                            originalName: true,
-                            filesize: true,
-                            mimeType: true,
-                        },
+                        select: LINKED_FILES_SELECT,
                     },
                 },
                 orderBy: {
-                    postedAt: 'asc', // Sort by oldest first to maintain thread order
+                    createdAt: 'asc',
                 },
             });
 
@@ -266,11 +236,11 @@ export class TaskCommentService {
                 },
             );
 
-            // Sort root comments by newest first (default for UI)
+            // Sort root comments by newest first
             rootComments.sort(
                 (a, b) =>
-                    new Date(b.postedAt).getTime() -
-                    new Date(a.postedAt).getTime(),
+                    new Date(b.createdAt).getTime() -
+                    new Date(a.createdAt).getTime(),
             );
 
             return rootComments;
@@ -295,22 +265,11 @@ export class TaskCommentService {
                     comment: params.comment,
                 },
                 include: {
-                    postedByUser: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
+                    createdBy: {
+                        select: COMMENT_USER_SELECT,
                     },
                     linkedFiles: {
-                        select: {
-                            id: true,
-                            filename: true,
-                            originalName: true,
-                            filesize: true,
-                            mimeType: true,
-                        },
+                        select: LINKED_FILES_SELECT,
                     },
                     parentComment: {
                         select: {
@@ -320,26 +279,15 @@ export class TaskCommentService {
                     },
                     replies: {
                         include: {
-                            postedByUser: {
-                                select: {
-                                    id: true,
-                                    email: true,
-                                    firstName: true,
-                                    lastName: true,
-                                },
+                            createdBy: {
+                                select: COMMENT_USER_SELECT,
                             },
                             linkedFiles: {
-                                select: {
-                                    id: true,
-                                    filename: true,
-                                    originalName: true,
-                                    filesize: true,
-                                    mimeType: true,
-                                },
+                                select: LINKED_FILES_SELECT,
                             },
                         },
                         orderBy: {
-                            postedAt: 'asc',
+                            createdAt: 'asc',
                         },
                     },
                 },
@@ -364,7 +312,6 @@ export class TaskCommentService {
      */
     static async deleteComment(commentId: string) {
         try {
-            // The cascade delete will handle replies automatically due to onDelete: Cascade in schema
             await prisma.taskComment.delete({
                 where: { id: commentId },
             });
@@ -393,22 +340,11 @@ export class TaskCommentService {
                     resolvedById: resolved ? userId : null,
                 },
                 include: {
-                    postedByUser: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
+                    createdBy: {
+                        select: COMMENT_USER_SELECT,
                     },
                     linkedFiles: {
-                        select: {
-                            id: true,
-                            filename: true,
-                            originalName: true,
-                            filesize: true,
-                            mimeType: true,
-                        },
+                        select: LINKED_FILES_SELECT,
                     },
                     parentComment: {
                         select: {
@@ -418,26 +354,15 @@ export class TaskCommentService {
                     },
                     replies: {
                         include: {
-                            postedByUser: {
-                                select: {
-                                    id: true,
-                                    email: true,
-                                    firstName: true,
-                                    lastName: true,
-                                },
+                            createdBy: {
+                                select: COMMENT_USER_SELECT,
                             },
                             linkedFiles: {
-                                select: {
-                                    id: true,
-                                    filename: true,
-                                    originalName: true,
-                                    filesize: true,
-                                    mimeType: true,
-                                },
+                                select: LINKED_FILES_SELECT,
                             },
                         },
                         orderBy: {
-                            postedAt: 'asc',
+                            createdAt: 'asc',
                         },
                     },
                 },
@@ -470,22 +395,11 @@ export class TaskCommentService {
                     },
                 },
                 include: {
-                    postedByUser: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
+                    createdBy: {
+                        select: COMMENT_USER_SELECT,
                     },
                     linkedFiles: {
-                        select: {
-                            id: true,
-                            filename: true,
-                            originalName: true,
-                            filesize: true,
-                            mimeType: true,
-                        },
+                        select: LINKED_FILES_SELECT,
                     },
                     parentComment: {
                         select: {
@@ -495,26 +409,15 @@ export class TaskCommentService {
                     },
                     replies: {
                         include: {
-                            postedByUser: {
-                                select: {
-                                    id: true,
-                                    email: true,
-                                    firstName: true,
-                                    lastName: true,
-                                },
+                            createdBy: {
+                                select: COMMENT_USER_SELECT,
                             },
                             linkedFiles: {
-                                select: {
-                                    id: true,
-                                    filename: true,
-                                    originalName: true,
-                                    filesize: true,
-                                    mimeType: true,
-                                },
+                                select: LINKED_FILES_SELECT,
                             },
                         },
                         orderBy: {
-                            postedAt: 'asc',
+                            createdAt: 'asc',
                         },
                     },
                 },
@@ -547,22 +450,11 @@ export class TaskCommentService {
                     },
                 },
                 include: {
-                    postedByUser: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
+                    createdBy: {
+                        select: COMMENT_USER_SELECT,
                     },
                     linkedFiles: {
-                        select: {
-                            id: true,
-                            filename: true,
-                            originalName: true,
-                            filesize: true,
-                            mimeType: true,
-                        },
+                        select: LINKED_FILES_SELECT,
                     },
                     parentComment: {
                         select: {
@@ -572,26 +464,15 @@ export class TaskCommentService {
                     },
                     replies: {
                         include: {
-                            postedByUser: {
-                                select: {
-                                    id: true,
-                                    email: true,
-                                    firstName: true,
-                                    lastName: true,
-                                },
+                            createdBy: {
+                                select: COMMENT_USER_SELECT,
                             },
                             linkedFiles: {
-                                select: {
-                                    id: true,
-                                    filename: true,
-                                    originalName: true,
-                                    filesize: true,
-                                    mimeType: true,
-                                },
+                                select: LINKED_FILES_SELECT,
                             },
                         },
                         orderBy: {
-                            postedAt: 'asc',
+                            createdAt: 'asc',
                         },
                     },
                 },
@@ -623,7 +504,6 @@ export class TaskCommentService {
         emoji: string,
     ) {
         try {
-            // Check if reaction exists
             const existingReaction =
                 await prisma.taskCommentReaction.findUnique({
                     where: {
@@ -636,7 +516,6 @@ export class TaskCommentService {
                 });
 
             if (existingReaction) {
-                // Remove reaction
                 await prisma.taskCommentReaction.delete({
                     where: { id: existingReaction.id },
                 });
@@ -644,7 +523,6 @@ export class TaskCommentService {
                 return { action: 'removed' };
             }
             else {
-                // Add reaction
                 await prisma.taskCommentReaction.create({
                     data: {
                         commentId,
