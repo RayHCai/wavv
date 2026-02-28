@@ -43,7 +43,7 @@ export class WorkerService {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
-                    'X-Service-Secret': config.auth.serviceSecret,
+                    'X-Service-Secret': config.auth.workerServiceSecret,
                 },
                 body: JSON.stringify({
                     chunk_ids: chunkIds,

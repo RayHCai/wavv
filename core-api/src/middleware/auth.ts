@@ -37,7 +37,7 @@ export async function authMiddleware(
         }
 
         // Check if this is a service-to-service authentication
-        if (token === config.auth.serviceSecret) {
+        if (token === config.auth.coreApiServiceSecret) {
             logger.debug('Service-to-service authentication successful');
             req.isServiceAuth = true;
             next();

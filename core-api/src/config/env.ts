@@ -42,7 +42,8 @@ interface EnvConfig {
     AWS_SQS_REEMBED_QUEUE_URL: string;
     AWS_SQS_REPROCESS_QUEUE_URL: string;
     AWS_SQS_DELETION_QUEUE_URL: string;
-    SERVICE_SECRET: string;
+    CORE_API_SERVICE_SECRET: string;
+    WORKER_SERVICE_SECRET: string;
     CLERK_SECRET_KEY: string;
     AZURE_CLIENT_ID: string;
     AZURE_CLIENT_SECRET: string;
@@ -65,7 +66,8 @@ function parseEnv(): EnvConfig {
         'AWS_SQS_REEMBED_QUEUE_URL',
         'AWS_SQS_REPROCESS_QUEUE_URL',
         'AWS_SQS_DELETION_QUEUE_URL',
-        'SERVICE_SECRET',
+        'CORE_API_SERVICE_SECRET',
+        'WORKER_SERVICE_SECRET',
         'CLERK_SECRET_KEY',
         'AZURE_CLIENT_ID',
         'AZURE_CLIENT_SECRET',
@@ -120,7 +122,8 @@ function parseEnv(): EnvConfig {
         AWS_SQS_REEMBED_QUEUE_URL: process.env.AWS_SQS_REEMBED_QUEUE_URL!,
         AWS_SQS_REPROCESS_QUEUE_URL: process.env.AWS_SQS_REPROCESS_QUEUE_URL!,
         AWS_SQS_DELETION_QUEUE_URL: process.env.AWS_SQS_DELETION_QUEUE_URL!,
-        SERVICE_SECRET: process.env.SERVICE_SECRET!,
+        CORE_API_SERVICE_SECRET: process.env.CORE_API_SERVICE_SECRET!,
+        WORKER_SERVICE_SECRET: process.env.WORKER_SERVICE_SECRET!,
         CLERK_SECRET_KEY: process.env.CLERK_SECRET_KEY!,
         AZURE_CLIENT_ID: process.env.AZURE_CLIENT_ID!,
         AZURE_CLIENT_SECRET: process.env.AZURE_CLIENT_SECRET!,
@@ -165,7 +168,8 @@ export const config = {
         },
     },
     auth: {
-        serviceSecret: env.SERVICE_SECRET,
+        coreApiServiceSecret: env.CORE_API_SERVICE_SECRET,
+        workerServiceSecret: env.WORKER_SERVICE_SECRET,
         clerkSecretKey: env.CLERK_SECRET_KEY,
     },
     azure: {
