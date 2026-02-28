@@ -125,6 +125,12 @@ export class UserController {
             return ResponseUtil.success(res, user);
         }
         catch (error: any) {
+            console.error(
+                '[completeOnboarding] Error:',
+                error?.message,
+                error?.code,
+                error?.meta,
+            );
             if (error.message === 'User not found') {
                 return ResponseUtil.error(
                     res,
@@ -136,7 +142,8 @@ export class UserController {
 
             return ResponseUtil.error(
                 res,
-                'An error occurred while completing onboarding',
+                error?.message ||
+                    'An error occurred while completing onboarding',
                 500,
                 'INTERNAL_SERVER_ERROR',
             );

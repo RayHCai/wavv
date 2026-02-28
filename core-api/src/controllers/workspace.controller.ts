@@ -7,6 +7,17 @@ import { ServiceAuthRequest } from '@/types';
 import { logger } from '@/utils/logger';
 import { triggerNotification } from '@/lib/knock';
 
+function formatWorkspace(workspace: any) {
+    const { memberships, ...rest } = workspace;
+    const owners = (memberships ?? [])
+        .filter((m: any) => m.role === 'OWNER')
+        .map((m: any) => m.user);
+    const members = (memberships ?? [])
+        .filter((m: any) => m.role !== 'OWNER')
+        .map((m: any) => m.user);
+    return { ...rest, owners, members };
+}
+
 export class WorkspaceController {
     /**
      * Create a new workspace
@@ -89,7 +100,7 @@ export class WorkspaceController {
                 );
             }
 
-            return ResponseUtil.success(res, workspace, 201);
+            return ResponseUtil.success(res, formatWorkspace(workspace), 201);
         }
         catch (error) {
             const errorMessage =
@@ -159,7 +170,7 @@ export class WorkspaceController {
                 );
             }
 
-            return ResponseUtil.success(res, workspace);
+            return ResponseUtil.success(res, formatWorkspace(workspace));
         }
         catch (error) {
             const errorMessage =
@@ -209,7 +220,7 @@ export class WorkspaceController {
                 user.id,
             );
 
-            return ResponseUtil.success(res, workspaces);
+            return ResponseUtil.success(res, workspaces.map(formatWorkspace));
         }
         catch (error) {
             const errorMessage =
@@ -290,7 +301,7 @@ export class WorkspaceController {
                 }
             }
 
-            return ResponseUtil.success(res, workspace);
+            return ResponseUtil.success(res, formatWorkspace(workspace));
         }
         catch (error) {
             const errorMessage =
@@ -382,7 +393,7 @@ export class WorkspaceController {
                 },
             );
 
-            return ResponseUtil.success(res, workspace);
+            return ResponseUtil.success(res, formatWorkspace(workspace));
         }
         catch (error) {
             const errorMessage =
@@ -448,7 +459,7 @@ export class WorkspaceController {
                 organizationId: user.organizationId,
             });
 
-            return ResponseUtil.success(res, workspace);
+            return ResponseUtil.success(res, formatWorkspace(workspace));
         }
         catch (error) {
             const errorMessage =
@@ -623,7 +634,7 @@ export class WorkspaceController {
                 order,
             );
 
-            return ResponseUtil.success(res, workspace);
+            return ResponseUtil.success(res, formatWorkspace(workspace));
         }
         catch (error) {
             const errorMessage =

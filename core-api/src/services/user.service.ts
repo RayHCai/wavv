@@ -75,8 +75,12 @@ export class UserService {
             // Idempotency: if the user was already created (e.g. retry after
             // a partial failure or a double-submit), return the existing data
             // instead of failing with a unique-constraint error.
-            const existingUser = await prisma.user.findUnique({
-                where: { clerkId: params.clerkId },
+            // Also match by email to handle cases where a user record exists with
+            // this email but a different clerkId (e.g. re-auth via a different OAuth flow).
+            const existingUser = await prisma.user.findFirst({
+                where: {
+                    OR: [{ clerkId: params.clerkId }, { email: params.email }],
+                },
                 include: { organization: true },
             });
 
@@ -89,9 +93,17 @@ export class UserService {
                     },
                 );
 
+                // Sync the clerkId if it changed (e.g. re-authenticated via a different OAuth provider)
+                if (existingUser.clerkId !== params.clerkId) {
+                    await prisma.user.update({
+                        where: { id: existingUser.id },
+                        data: { clerkId: params.clerkId },
+                    });
+                }
+
                 return {
                     organization: existingUser.organization,
-                    user: existingUser,
+                    user: { ...existingUser, clerkId: params.clerkId },
                     workspace: null,
                 };
             }

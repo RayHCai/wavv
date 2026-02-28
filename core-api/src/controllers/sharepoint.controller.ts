@@ -4,6 +4,7 @@ import { SharePointService } from '@/services/sharepoint.service';
 import { UserService } from '@/services/user.service';
 import { ResponseUtil } from '@/utils/response';
 import { ServiceAuthRequest } from '@/types';
+import { logger } from '@/utils/logger';
 
 export class SharePointController {
     /**
@@ -118,14 +119,21 @@ export class SharePointController {
 
             // TODO: Need to trigger deletion for removed sites
 
-            // Trigger ingestion for the newly selected sites
-            await SharePointService.ingestOrganizationSharePoint(
+            // Trigger ingestion for the newly selected sites (fire-and-forget)
+            // A failure here (e.g. SQS credentials not configured) should not
+            // prevent the user from completing onboarding.
+            SharePointService.ingestOrganizationSharePoint(
                 user.organizationId,
                 {
                     clerkId: req.clerkUserId,
                     userId: user.id,
                 },
-            );
+            ).catch((err) => {
+                logger.error('Failed to trigger SharePoint ingestion', {
+                    organizationId: user.organizationId,
+                    error: err instanceof Error ? err.message : err,
+                });
+            });
 
             return ResponseUtil.success(res, { selectedSites: savedSites });
         }
