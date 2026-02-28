@@ -472,7 +472,7 @@ export class AccessLinkController {
             return ResponseUtil.success(res, {
                 id: accessLink.id,
                 type: accessLink.type,
-                deletedAt: accessLink.deletedAt,
+                active: accessLink.deletedAt === null,
                 expiresAt: accessLink.expiresAt,
                 email: accessLink.email,
                 project: accessLink.project,
