@@ -11,6 +11,12 @@ export interface UpdateOrganizationParams {
     name: string;
 }
 
+export interface UpdateOrganizationDetailsParams {
+    industry?: string;
+    size?: string;
+    description?: string;
+}
+
 function generateSlug(name: string): string {
     return (
         name
@@ -102,6 +108,36 @@ export class OrganizationService {
         }
         catch (error) {
             logger.error('Error getting organization by ID', {
+                error,
+                organizationId,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Update organization details (industry, size, description)
+     */
+    static async updateOrganizationDetails(
+        organizationId: string,
+        params: UpdateOrganizationDetailsParams,
+    ) {
+        try {
+            const organization = await prisma.organization.update({
+                where: { id: organizationId },
+                data: {
+                    industry: params.industry,
+                    size: params.size,
+                    description: params.description,
+                },
+            });
+
+            logger.info('Updated organization details', { organizationId });
+
+            return organization;
+        }
+        catch (error) {
+            logger.error('Error updating organization details', {
                 error,
                 organizationId,
             });

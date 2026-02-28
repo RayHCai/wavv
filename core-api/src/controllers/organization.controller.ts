@@ -116,6 +116,54 @@ export class OrganizationController {
     }
 
     /**
+     * Update organization details (industry, size, description)
+     * PATCH /api/v1/organizations/:id/details
+     */
+    static async updateDetails(req: ServiceAuthRequest, res: Response) {
+        try {
+            if (!req.clerkUserId) {
+                return ResponseUtil.error(
+                    res,
+                    'User not authenticated',
+                    401,
+                    'UNAUTHORIZED',
+                );
+            }
+
+            const { id } = req.params;
+            const { industry, size, description } = req.body;
+
+            if (!id) {
+                return ResponseUtil.error(
+                    res,
+                    'Organization ID is required',
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
+
+            const organization =
+                await OrganizationService.updateOrganizationDetails(id, {
+                    industry,
+                    size,
+                    description,
+                });
+
+            return ResponseUtil.success(res, organization);
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            return ResponseUtil.error(
+                res,
+                `Failed to update organization details: ${errorMessage}`,
+                500,
+                'INTERNAL_ERROR',
+            );
+        }
+    }
+
+    /**
      * Rename an organization
      * PATCH /api/v1/organizations/:id
      */

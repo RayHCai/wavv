@@ -37,6 +37,15 @@ router.patch(
     asyncHandler(OrganizationController.renameOrganization),
 );
 
+// Update organization details (industry, size, description)
+router.patch(
+    '/:id/details',
+    requireUserAuth,
+    loadAuthContext,
+    requireOrgAdmin(),
+    asyncHandler(OrganizationController.updateDetails),
+);
+
 // Delete an organization (marks all users as inactive)
 router.delete(
     '/:id',
