@@ -13,6 +13,8 @@ export interface PublishMessageParams<T = any> {
     delaySeconds?: number; // Optional delay in seconds (0-900)
     messageAttributes?: Record<string, string>; // Optional message attributes
     queueUrl?: string; // Optional custom queue URL (defaults to SQS_SHAREPOINT_SYNC_QUEUE_URL)
+    messageGroupId?: string; // Required for FIFO queues
+    messageDeduplicationId?: string; // Required for FIFO queues without content-based deduplication
 }
 
 export interface BatchMessageResult<T = any> {
@@ -37,6 +39,8 @@ export class SQSService {
         delaySeconds = 0,
         messageAttributes = {},
         queueUrl,
+        messageGroupId,
+        messageDeduplicationId,
     }: PublishMessageParams<T>): Promise<string> {
         try {
             // Use provided queue URL or default to SQS_SHAREPOINT_SYNC_QUEUE_URL
@@ -69,6 +73,8 @@ export class SQSService {
                 MessageBody: messageBody,
                 DelaySeconds: delaySeconds,
                 MessageAttributes: formattedAttributes,
+                MessageGroupId: messageGroupId,
+                MessageDeduplicationId: messageDeduplicationId,
             });
 
             const response = await sqsClient.send(command);
@@ -170,6 +176,9 @@ export class SQSService {
                                 MessageBody: messageBody,
                                 DelaySeconds: msg.delaySeconds || 0,
                                 MessageAttributes: formattedAttributes,
+                                MessageGroupId: msg.messageGroupId,
+                                MessageDeduplicationId:
+                                    msg.messageDeduplicationId,
                             };
                         },
                     );

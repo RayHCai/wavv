@@ -360,6 +360,7 @@ export class SharePointService {
                             // Return message with parent job ID
                             return {
                                 messageType: 'ingest-begin' as const,
+                                messageGroupId: organizationId,
                                 data: {
                                     siteId: site.siteId, // Microsoft SharePoint site ID (for Graph API)
                                     selectedSharePointSiteId: site.id, // Database UUID (for S3 path)
@@ -386,6 +387,7 @@ export class SharePointService {
                             // Return message without parent job ID (backwards compatible)
                             return {
                                 messageType: 'ingest-begin' as const,
+                                messageGroupId: organizationId,
                                 data: {
                                     siteId: site.siteId,
                                     selectedSharePointSiteId: site.id,
