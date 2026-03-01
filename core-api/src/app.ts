@@ -88,6 +88,11 @@ export function createApp(): Application {
     });
     app.use('/api/', limiter);
 
+    // Handle BigInt serialization (Prisma returns BigInt for fields like filesize)
+    app.set('json replacer', (_key: string, value: unknown) =>
+        typeof value === 'bigint' ? Number(value) : value,
+    );
+
     // Body parsing middleware
     app.use(express.json());
     app.use(express.urlencoded({ extended: true }));
