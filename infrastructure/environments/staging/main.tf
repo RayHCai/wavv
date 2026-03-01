@@ -178,6 +178,8 @@ module "gpu_worker" {
   vpc_id             = module.vpc.vpc_id
   s3_bucket_arns     = [module.storage.uploads_bucket_arn]
   log_retention_days = var.staging_log_retention_days
+
+  cicd_iam_usernames = ["deploy-staging"]
 }
 
 # =============================================================================

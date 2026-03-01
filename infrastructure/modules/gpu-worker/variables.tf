@@ -51,3 +51,9 @@ variable "log_retention_days" {
   type        = number
   default     = 7
 }
+
+variable "cicd_iam_usernames" {
+  description = "IAM usernames (not ARNs) allowed to push Docker images to the ECR repository (e.g. CI/CD deploy users)"
+  type        = list(string)
+  default     = []
+}

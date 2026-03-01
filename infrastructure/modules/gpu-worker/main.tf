@@ -84,6 +84,34 @@ resource "aws_ecr_lifecycle_policy" "gpu_worker" {
   })
 }
 
+# ECR push permissions for CI/CD IAM users (e.g. deploy-staging)
+resource "aws_ecr_repository_policy" "gpu_worker_cicd_push" {
+  count      = length(var.cicd_iam_usernames) > 0 ? 1 : 0
+  repository = aws_ecr_repository.gpu_worker.name
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "AllowCICDPush"
+        Effect = "Allow"
+        Principal = {
+          AWS = [for u in var.cicd_iam_usernames : "arn:aws:iam::${data.aws_caller_identity.current.account_id}:user/${u}"]
+        }
+        Action = [
+          "ecr:BatchCheckLayerAvailability",
+          "ecr:InitiateLayerUpload",
+          "ecr:UploadLayerPart",
+          "ecr:CompleteLayerUpload",
+          "ecr:PutImage",
+          "ecr:BatchGetImage",
+          "ecr:GetDownloadUrlForLayer"
+        ]
+      }
+    ]
+  })
+}
+
 # -----------------------------------------------------------------------------
 # Security Group — Egress-only (GPU worker initiates all connections)
 # -----------------------------------------------------------------------------
@@ -241,6 +269,7 @@ resource "aws_iam_role_policy" "cloudwatch_logs" {
         Effect = "Allow"
         Action = [
           "logs:CreateLogStream",
+          "logs:DescribeLogStreams",
           "logs:PutLogEvents"
         ]
         Resource = "${aws_cloudwatch_log_group.gpu_worker.arn}:*"
@@ -283,6 +312,7 @@ resource "aws_spot_instance_request" "gpu_worker" {
   vpc_security_group_ids      = [aws_security_group.gpu_worker.id]
   iam_instance_profile        = aws_iam_instance_profile.gpu_worker.name
   associate_public_ip_address = true
+  monitoring                  = true
 
   # Spot configuration
   spot_type                      = "persistent"
@@ -316,6 +346,7 @@ resource "aws_spot_instance_request" "gpu_worker" {
     ecr_repo_url         = aws_ecr_repository.gpu_worker.repository_url
     secrets_manager_arn  = aws_secretsmanager_secret.gpu_worker.arn
     log_group            = aws_cloudwatch_log_group.gpu_worker.name
+    log_retention_days   = var.log_retention_days
     idle_timeout_minutes = var.idle_timeout_minutes
   })
 
@@ -333,6 +364,14 @@ resource "aws_ssm_parameter" "ecr_url" {
   tags = {
     Name = "gpu-worker-${var.environment}-ecr-url"
   }
+}
+
+# Tag the actual EC2 instance (spot request tags don't propagate to the instance)
+# Required so the ec2-stop-self IAM condition (ec2:ResourceTag/Name) matches
+resource "aws_ec2_tag" "gpu_worker_name" {
+  resource_id = aws_spot_instance_request.gpu_worker.spot_instance_id
+  key         = "Name"
+  value       = "gpu-worker-${var.environment}"
 }
 
 resource "aws_ssm_parameter" "instance_id" {

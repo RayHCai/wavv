@@ -11,6 +11,7 @@ ENVIRONMENT="${environment}"
 ECR_REPO_URL="${ecr_repo_url}"
 SECRETS_ARN="${secrets_manager_arn}"
 LOG_GROUP="${log_group}"
+LOG_RETENTION_DAYS="${log_retention_days}"
 IDLE_TIMEOUT_MINUTES="${idle_timeout_minutes}"
 
 # -----------------------------------------------------------------------------
@@ -152,7 +153,7 @@ IDLE_THRESHOLD="__IDLE_TIMEOUT__"
 # Persist IDLE_COUNT across restarts so a transient crash does not reset the counter
 IDLE_COUNT_FILE="/tmp/idle_monitor_count"
 IDLE_COUNT=$(cat "$IDLE_COUNT_FILE" 2>/dev/null | tr -cd '0-9' || true)
-IDLE_COUNT="${IDLE_COUNT:-0}"
+IDLE_COUNT="$${IDLE_COUNT:-0}"
 
 # Fetch Redis connection from secrets
 SECRETS=$(aws secretsmanager get-secret-value \
@@ -165,13 +166,18 @@ SECRETS=$(aws secretsmanager get-secret-value \
 REDIS_HOST=$(echo "$SECRETS" | jq -r '.REDIS_HOST_URL // .REDIS_HOST // .CELERY_BROKER_URL // empty')
 
 # Parse Redis URL to extract host, port, password
-# Handles: redis://:password@host:port/db or redis://host:port/db or just host
+# Handles: redis://user:password@host:port/db  (Railway, Upstash, etc.)
+#          redis://:password@host:port/db       (no username)
+#          redis://host:port/db                 (no auth)
+#          plain hostname
 REDIS_CLI_ARGS=""
 if echo "$REDIS_HOST" | grep -q "://"; then
   PARSED_HOST=$(echo "$REDIS_HOST" | sed -E 's|rediss?://([^@]*@)?([^:/]+).*|\2|')
   PARSED_PORT=$(echo "$REDIS_HOST" | sed -E 's|.*:([0-9]+)(/.*)?$|\1|')
-  PARSED_PASS=$(echo "$REDIS_HOST" | sed -E 's|rediss?://(:([^@]+))?@.*|\2|')
   [ -z "$PARSED_PORT" ] || [ "$PARSED_PORT" = "$REDIS_HOST" ] && PARSED_PORT="6379"
+  # Extract password: strip scheme + optional "user:" prefix, take everything up to @
+  # Works for redis://:pass@host  AND  redis://user:pass@host
+  PARSED_PASS=$(echo "$REDIS_HOST" | sed -E 's|rediss?://([^:@]*:)?([^@]*)@.*|\2|')
   REDIS_CLI_ARGS="-h $PARSED_HOST -p $PARSED_PORT"
   [ -n "$PARSED_PASS" ] && [ "$PARSED_PASS" != "$REDIS_HOST" ] && REDIS_CLI_ARGS="$REDIS_CLI_ARGS -a $PARSED_PASS --no-auth-warning"
   # Use TLS if rediss://
@@ -187,18 +193,21 @@ while true; do
   # --raw ensures plain integer output regardless of redis-cli version / terminal mode.
   # If redis-cli fails for any reason (no connection, bad auth, missing binary),
   # fall back to -1 so the idle counter stays at zero rather than crashing.
-  QUEUE_LEN=$(redis-cli --raw $REDIS_CLI_ARGS LLEN gpu 2>/dev/null || echo "-1")
+  REDIS_CMD=$(command -v redis6-cli 2>/dev/null || command -v redis-cli 2>/dev/null || echo "redis-cli")
+  QUEUE_LEN=$($REDIS_CMD --raw $REDIS_CLI_ARGS LLEN gpu 2>/dev/null || echo "-1")
 
   # Ensure we have a clean integer (strip any stray whitespace or type prefixes)
   QUEUE_LEN=$(echo "$QUEUE_LEN" | tr -cd '0-9\-' | head -c 20)
-  QUEUE_LEN="${QUEUE_LEN:-"-1"}"
+  QUEUE_LEN="$${QUEUE_LEN:-"-1"}"
 
   # Check GPU utilization
   GPU_UTIL=$(nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>/dev/null || echo "0")
   GPU_UTIL=$(echo "$GPU_UTIL" | tr -cd '0-9' | head -c 10)
-  GPU_UTIL="${GPU_UTIL:-0}"
+  GPU_UTIL="$${GPU_UTIL:-0}"
 
-  if [ "$QUEUE_LEN" -eq 0 ] && [ "$GPU_UTIL" -le 5 ]; then
+  if [ "$QUEUE_LEN" -eq -1 ]; then
+    echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') WARN: redis-cli failed to connect (queue check skipped, idle counter not incrementing)"
+  elif [ "$QUEUE_LEN" -eq 0 ] && [ "$GPU_UTIL" -le 5 ]; then
     IDLE_COUNT=$((IDLE_COUNT + 1))
     echo "$IDLE_COUNT" > "$IDLE_COUNT_FILE"
     echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') Idle: $IDLE_COUNT/$IDLE_THRESHOLD (queue=$QUEUE_LEN, gpu=$GPU_UTIL%)"
@@ -236,6 +245,43 @@ sed -i "s|__AWS_REGION__|$AWS_REGION|g" /opt/idle-monitor.sh
 sed -i "s|__SECRETS_ARN__|$SECRETS_ARN|g" /opt/idle-monitor.sh
 sed -i "s|__IDLE_TIMEOUT__|$IDLE_TIMEOUT_MINUTES|g" /opt/idle-monitor.sh
 chmod +x /opt/idle-monitor.sh
+
+# -----------------------------------------------------------------------------
+# Configure and start CloudWatch Agent to ship local log files
+# -----------------------------------------------------------------------------
+
+mkdir -p /opt/aws/amazon-cloudwatch-agent/etc
+
+cat > /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json << EOF
+{
+  "logs": {
+    "logs_collected": {
+      "files": {
+        "collect_list": [
+          {
+            "file_path": "/var/log/gpu-worker.log",
+            "log_group_name": "$LOG_GROUP",
+            "log_stream_name": "{instance_id}/gpu-worker-bootstrap",
+            "retention_in_days": $LOG_RETENTION_DAYS
+          },
+          {
+            "file_path": "/var/log/idle-monitor.log",
+            "log_group_name": "$LOG_GROUP",
+            "log_stream_name": "{instance_id}/idle-monitor",
+            "retention_in_days": $LOG_RETENTION_DAYS
+          }
+        ]
+      }
+    }
+  }
+}
+EOF
+
+/opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl \
+  -a fetch-config \
+  -m ec2 \
+  -c file:/opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json \
+  -s
 
 # -----------------------------------------------------------------------------
 # Systemd service: GPU Worker (runs on every boot)
