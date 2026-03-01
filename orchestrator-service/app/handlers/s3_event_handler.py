@@ -1,5 +1,6 @@
 import asyncio
 from typing import Any, Dict, Optional
+from urllib.parse import unquote_plus
 
 import redis.asyncio as redis
 import structlog
@@ -274,6 +275,11 @@ class S3EventHandler:
         # S3 sends one record per message in practice; process the first
         record = s3_event.Records[0]
         event_name = record.event_name  # e.g., "ObjectCreated:Put"
+
+        # S3 direct notifications URL-encode the object key (e.g. %2C for commas,
+        # + for spaces). Decode it so it matches the raw key stored in the database
+        # by the uploading service.
+        record.s3.object.key = unquote_plus(record.s3.object.key)
 
         logger.info(
             'direct_s3_notification_received',
