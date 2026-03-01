@@ -4,7 +4,7 @@ on:
   push:
     branches:
       - main
-      - staging
+      - development
     paths-ignore:
       - '**.md'
       - '.github/workflows/lint.yml'
