@@ -17,10 +17,11 @@ IDLE_TIMEOUT_MINUTES="${idle_timeout_minutes}"
 # Install dependencies
 # -----------------------------------------------------------------------------
 
-yum install -y jq amazon-cloudwatch-agent
+dnf install -y jq amazon-cloudwatch-agent
 
 # Install redis-cli for idle monitor queue checks
-amazon-linux-extras install redis6 -y || yum install -y redis
+# amazon-linux-extras is AL2 only; AL2023 uses dnf with the redis6 package
+dnf install -y redis6 2>/dev/null || yum install -y redis6 2>/dev/null || yum install -y redis 2>/dev/null || true
 
 # Ensure Docker is running and enabled
 systemctl enable docker
@@ -138,7 +139,8 @@ chmod +x /opt/gpu-worker-start.sh
 
 cat > /opt/idle-monitor.sh << 'IDLE_SCRIPT'
 #!/bin/bash
-set -euo pipefail
+# No set -e: we want the loop to keep running even if individual commands fail
+set -uo pipefail
 
 exec >> /var/log/idle-monitor.log 2>&1
 echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') Idle monitor started (timeout: __IDLE_TIMEOUT__ min)"
@@ -146,7 +148,11 @@ echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') Idle monitor started (timeout: __IDLE_TIM
 AWS_REGION="__AWS_REGION__"
 SECRETS_ARN="__SECRETS_ARN__"
 IDLE_THRESHOLD="__IDLE_TIMEOUT__"
-IDLE_COUNT=0
+
+# Persist IDLE_COUNT across restarts so a transient crash does not reset the counter
+IDLE_COUNT_FILE="/tmp/idle_monitor_count"
+IDLE_COUNT=$(cat "$IDLE_COUNT_FILE" 2>/dev/null | tr -cd '0-9' || true)
+IDLE_COUNT="${IDLE_COUNT:-0}"
 
 # Fetch Redis connection from secrets
 SECRETS=$(aws secretsmanager get-secret-value \
@@ -155,7 +161,8 @@ SECRETS=$(aws secretsmanager get-secret-value \
   --query 'SecretString' \
   --output text)
 
-REDIS_HOST=$(echo "$SECRETS" | jq -r '.REDIS_HOST_URL // .REDIS_HOST // empty')
+# Fall back to CELERY_BROKER_URL so the monitor works regardless of which key is populated
+REDIS_HOST=$(echo "$SECRETS" | jq -r '.REDIS_HOST_URL // .REDIS_HOST // .CELERY_BROKER_URL // empty')
 
 # Parse Redis URL to extract host, port, password
 # Handles: redis://:password@host:port/db or redis://host:port/db or just host
@@ -177,20 +184,30 @@ fi
 sleep 120
 
 while true; do
-  # Check pending tasks in the gpu queue
-  QUEUE_LEN=$(redis-cli $REDIS_CLI_ARGS LLEN gpu 2>/dev/null || echo "-1")
+  # --raw ensures plain integer output regardless of redis-cli version / terminal mode.
+  # If redis-cli fails for any reason (no connection, bad auth, missing binary),
+  # fall back to -1 so the idle counter stays at zero rather than crashing.
+  QUEUE_LEN=$(redis-cli --raw $REDIS_CLI_ARGS LLEN gpu 2>/dev/null || echo "-1")
+
+  # Ensure we have a clean integer (strip any stray whitespace or type prefixes)
+  QUEUE_LEN=$(echo "$QUEUE_LEN" | tr -cd '0-9\-' | head -c 20)
+  QUEUE_LEN="${QUEUE_LEN:-"-1"}"
 
   # Check GPU utilization
   GPU_UTIL=$(nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>/dev/null || echo "0")
+  GPU_UTIL=$(echo "$GPU_UTIL" | tr -cd '0-9' | head -c 10)
+  GPU_UTIL="${GPU_UTIL:-0}"
 
   if [ "$QUEUE_LEN" -eq 0 ] && [ "$GPU_UTIL" -le 5 ]; then
     IDLE_COUNT=$((IDLE_COUNT + 1))
+    echo "$IDLE_COUNT" > "$IDLE_COUNT_FILE"
     echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') Idle: $IDLE_COUNT/$IDLE_THRESHOLD (queue=$QUEUE_LEN, gpu=$GPU_UTIL%)"
   else
     if [ "$IDLE_COUNT" -gt 0 ]; then
       echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') Activity detected, resetting idle counter (queue=$QUEUE_LEN, gpu=$GPU_UTIL%)"
     fi
     IDLE_COUNT=0
+    echo "0" > "$IDLE_COUNT_FILE"
   fi
 
   if [ "$IDLE_COUNT" -ge "$IDLE_THRESHOLD" ]; then

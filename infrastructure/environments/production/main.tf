@@ -86,7 +86,10 @@ module "queues" {
 module "storage" {
   source = "../../modules/storage"
 
-  upload_bucket_name = var.s3_upload_bucket
+  upload_bucket_name      = var.s3_upload_bucket
+  enable_s3_notifications = true
+  s3_events_queue_arn     = module.queues.s3_events_queue_arn
+  s3_events_queue_url     = module.queues.s3_events_queue_url
 }
 
 # =============================================================================

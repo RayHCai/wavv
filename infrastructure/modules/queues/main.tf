@@ -21,10 +21,8 @@
 # =============================================================================
 
 resource "aws_sqs_queue" "s3_events_dlq" {
-  name                        = "s3-event-${var.environment}-dlq.fifo"
-  fifo_queue                  = true
-  content_based_deduplication = true
-  message_retention_seconds   = var.dlq_retention_seconds
+  name                      = "s3-event-${var.environment}-dlq"
+  message_retention_seconds = var.dlq_retention_seconds
 
   tags = { Name = "s3-event-${var.environment}-dlq" }
 }
@@ -79,14 +77,10 @@ resource "aws_sqs_queue" "deletion_dlq" {
 # =============================================================================
 
 resource "aws_sqs_queue" "s3_events" {
-  name                        = "s3-event-${var.environment}.fifo"
-  fifo_queue                  = true
-  content_based_deduplication = true
-  fifo_throughput_limit       = "perMessageGroupId"
-  deduplication_scope         = "messageGroup"
-  visibility_timeout_seconds  = var.default_visibility_timeout
-  message_retention_seconds   = var.default_retention_seconds
-  receive_wait_time_seconds   = var.receive_wait_time_seconds
+  name                       = "s3-event-${var.environment}"
+  visibility_timeout_seconds = var.default_visibility_timeout
+  message_retention_seconds  = var.default_retention_seconds
+  receive_wait_time_seconds  = var.receive_wait_time_seconds
 
   redrive_policy = jsonencode({
     deadLetterTargetArn = aws_sqs_queue.s3_events_dlq.arn

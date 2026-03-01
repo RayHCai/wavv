@@ -3,8 +3,13 @@
 # =============================================================================
 
 output "s3_events_queue_url" {
-  description = "URL of the S3 events FIFO queue"
+  description = "URL of the S3 events queue"
   value       = aws_sqs_queue.s3_events.url
+}
+
+output "s3_events_queue_arn" {
+  description = "ARN of the S3 events queue"
+  value       = aws_sqs_queue.s3_events.arn
 }
 
 output "sharepoint_sync_queue_url" {
