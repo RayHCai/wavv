@@ -8,7 +8,7 @@ from cachetools import TTLCache
 from app.core.config import settings
 from app.core.exceptions import CoreAPIError, WorkerServiceError
 from app.handlers.protocol import ProcessingResult
-from app.schemas.message import EventBridgeEvent, EventBridgeS3Detail
+from app.schemas.message import EventBridgeEvent, EventBridgeS3Detail, S3Event
 from app.services.core_api_client import CoreAPIClient
 from app.services.worker_service_client import WorkerServiceClient
 
@@ -232,6 +232,10 @@ class S3EventHandler:
         Raises:
             ValueError: For invalid EventBridge event schema
         """
+        # Detect event format: direct S3 notification vs EventBridge-wrapped
+        if 'Records' in message_body:
+            return await self._handle_direct_s3_notification(message_body)
+
         # Parse EventBridge event wrapping S3 event
         eventbridge_event = EventBridgeEvent(**message_body)
 
@@ -247,6 +251,77 @@ class S3EventHandler:
 
         # Process S3 event
         return await self._handle_s3_event(s3_event, eventbridge_event.detail_type)
+
+    async def _handle_direct_s3_notification(
+        self, message_body: Dict[str, Any]
+    ) -> ProcessingResult:
+        """
+        Handle direct S3 event notification (non-EventBridge format).
+
+        Direct S3 notifications have a 'Records' array rather than the EventBridge
+        envelope. This occurs when an S3 bucket sends notifications directly to SQS
+        (e.g., triggered by SharePoint sync uploads).
+        """
+        s3_event = S3Event(**message_body)
+
+        if not s3_event.Records:
+            return ProcessingResult(
+                success=False,
+                message_type='s3_event',
+                error='Direct S3 notification contained no records',
+            )
+
+        # S3 sends one record per message in practice; process the first
+        record = s3_event.Records[0]
+        event_name = record.event_name  # e.g., "ObjectCreated:Put"
+
+        logger.info(
+            'direct_s3_notification_received',
+            event_name=event_name,
+            bucket=record.s3.bucket.name,
+            key=record.s3.object.key,
+        )
+
+        # Map S3 eventName to EventBridge detail-type
+        if event_name.startswith('ObjectCreated'):
+            detail_type = 'Object Created'
+        elif event_name.startswith('ObjectRemoved'):
+            detail_type = 'Object Deleted'
+        else:
+            detail_type = event_name
+
+        reason = event_name.split(':')[1] if ':' in event_name else event_name
+
+        # Build EventBridgeS3Detail from available S3 record fields.
+        # request_id / requester / source_ip_address are unused by downstream handlers
+        # but are required by the schema; extract what we can from the record.
+        request_id = (
+            record.response_elements.get('x-amz-request-id', '')
+            if record.response_elements
+            else ''
+        )
+        requester = (
+            record.user_identity.get('principalId', '') if record.user_identity else ''
+        )
+        source_ip = (
+            record.request_parameters.get('sourceIPAddress', '')
+            if record.request_parameters
+            else ''
+        )
+
+        detail = EventBridgeS3Detail.model_validate(
+            {
+                'version': '0',
+                'bucket': record.s3.bucket,
+                'object': record.s3.object,
+                'request-id': request_id,
+                'requester': requester,
+                'source-ip-address': source_ip,
+                'reason': reason,
+            }
+        )
+
+        return await self._handle_s3_event(detail, detail_type)
 
     async def _handle_s3_event(
         self, event: EventBridgeS3Detail, detail_type: str
