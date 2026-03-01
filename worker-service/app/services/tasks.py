@@ -1325,8 +1325,9 @@ def process_document_task(  # noqa: PLR0911, PLR0912
     temp_file_path = None
 
     try:
-        # Step 1: Download the document
-        temp_file_path = asyncio.run(download_document(document_url, document_key))
+        # Step 1: Download the document via fresh signed URL (avoids pre-signed URL expiry/issues)
+        download_url = asyncio.run(_get_signed_download_url(document_key))
+        temp_file_path = asyncio.run(download_document(download_url, document_key))
         logger.info('document_downloaded', document_key=document_key)
         _heartbeat_job(child_job_id)
 
@@ -1689,8 +1690,9 @@ def embed_document_task(
         )
         _heartbeat_job(child_job_id)
 
-        # Step 2: Download document
-        file_path = asyncio.run(download_document(document_url, document_key))
+        # Step 2: Download document via fresh signed URL (avoids pre-signed URL expiry/issues)
+        download_url = asyncio.run(_get_signed_download_url(document_key))
+        file_path = asyncio.run(download_document(download_url, document_key))
         _heartbeat_job(child_job_id)
 
         try:
