@@ -144,12 +144,15 @@ export class InternalController {
     static async createDocumentWithJob(req: Request, res: Response) {
         try {
             const result = await prisma.$transaction(async (tx) => {
-                // Check if document with the same fileHash already exists (inside transaction for atomicity)
-                if (req.body.fileHash) {
+                // Check if document with the same fileHash AND s3Key already exists (inside transaction for atomicity)
+                // s3Key must also match to handle the case where the same file content exists at different paths
+                // (e.g. same file synced from two different SelectedSharePointSite connections)
+                if (req.body.fileHash && req.body.s3Key) {
                     const existingDocument = await tx.document.findFirst({
                         where: {
                             fileHash: req.body.fileHash,
                             organizationId: req.body.organizationId,
+                            s3Key: req.body.s3Key,
                         },
                         include: {
                             serviceJobs: {
@@ -165,11 +168,12 @@ export class InternalController {
                         const existingJob = existingDocument.serviceJobs[0];
 
                         logger.info(
-                            'Document with fileHash already exists, returning existing resources',
+                            'Document with fileHash and s3Key already exists, returning existing resources',
                             {
                                 documentId: existingDocument.id,
                                 jobId: existingJob?.id,
                                 fileHash: req.body.fileHash,
+                                s3Key: req.body.s3Key,
                             },
                         );
 
