@@ -677,6 +677,7 @@ def _handle_http_error(
         document_key=document_key,
         status_code=e.response.status_code,
         error=str(e),
+        response_body=e.response.text,
         task_id=task_request_id,
     )
     return None  # Signal to retry
