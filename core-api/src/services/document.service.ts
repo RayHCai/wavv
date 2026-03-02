@@ -343,6 +343,50 @@ export class DocumentService {
         }
     }
 
+    static async findTaxLibraryDocumentsByOrganizationId(
+        organizationId: string,
+    ) {
+        try {
+            const documents = await prisma.document.findMany({
+                where: {
+                    organizationId,
+                    source: DocumentSource.TAX_LIBRARY_UPLOAD,
+                    deletedAt: null,
+                },
+                include: {
+                    createdBy: {
+                        select: {
+                            id: true,
+                            email: true,
+                        },
+                    },
+                    sharepointSite: {
+                        select: {
+                            id: true,
+                            siteId: true,
+                            siteName: true,
+                        },
+                    },
+                },
+                orderBy: {
+                    createdAt: 'desc',
+                },
+            });
+
+            return documents;
+        }
+        catch (error) {
+            logger.error(
+                'Error finding tax library documents by organization ID',
+                {
+                    error,
+                    organizationId,
+                },
+            );
+            throw error;
+        }
+    }
+
     static async findDocumentsByOrganizationId(organizationId: string) {
         try {
             const documents = await prisma.document.findMany({

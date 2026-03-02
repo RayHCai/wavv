@@ -16,6 +16,7 @@ import accessLinkRoutes from './access-link.routes';
 import dashboardRoutes from './dashboard.routes';
 import serviceJobRoutes from './service-job.routes';
 import signupRequestRoutes from './signup-request.routes';
+import taxLibraryDocumentRoutes from './tax-library-document.routes';
 
 const router = Router();
 
@@ -36,6 +37,7 @@ router.use('/access-links', accessLinkRoutes);
 router.use('/dashboard', dashboardRoutes);
 router.use('/jobs', serviceJobRoutes);
 router.use('/signup-requests', signupRequestRoutes);
+router.use('/tax-library-documents', taxLibraryDocumentRoutes);
 
 // Internal service routes (require SERVICE_SECRET authentication)
 router.use('/internal/auth', internalAuthRoutes);
