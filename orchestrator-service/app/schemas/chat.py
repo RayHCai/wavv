@@ -12,7 +12,12 @@ class ChatMessage(BaseModel):
     Published to SQS when a user sends a chat message.
     """
 
-    chat_id: str = Field(..., alias='chatId', description='Unique chat message ID')
+    message_id: str = Field(
+        ..., alias='messageId', description='Unique chat message ID'
+    )
+    conversation_id: str = Field(
+        ..., alias='conversationId', description='Conversation ID'
+    )
     user_id: str = Field(
         ..., alias='userId', description='User ID who sent the message'
     )

@@ -52,7 +52,8 @@ class ChatMessageHandler:
 
         logger.info(
             'processing_chat_message',
-            chat_id=chat_message.chat_id,
+            message_id=chat_message.message_id,
+            conversation_id=chat_message.conversation_id,
             user_id=chat_message.user_id,
             organization_id=chat_message.organization_id,
             message_preview=chat_message.message[:MESSAGE_PREVIEW_LENGTH] + '...'
@@ -64,7 +65,8 @@ class ChatMessageHandler:
             # Send chat message to worker service
             logger.info(
                 'sending_chat_message_to_worker',
-                chat_id=chat_message.chat_id,
+                message_id=chat_message.message_id,
+                conversation_id=chat_message.conversation_id,
                 user_id=chat_message.user_id,
                 organization_id=chat_message.organization_id,
                 message_length=len(chat_message.message),
@@ -73,7 +75,8 @@ class ChatMessageHandler:
 
             # Prepare the request payload
             payload = {
-                'chat_id': chat_message.chat_id,
+                'message_id': chat_message.message_id,
+                'conversation_id': chat_message.conversation_id,
                 'user_id': chat_message.user_id,
                 'message': chat_message.message,
                 'organization_id': chat_message.organization_id,
@@ -86,7 +89,8 @@ class ChatMessageHandler:
 
             logger.info(
                 'chat_message_sent_to_worker',
-                chat_id=chat_message.chat_id,
+                message_id=chat_message.message_id,
+                conversation_id=chat_message.conversation_id,
                 user_id=chat_message.user_id,
                 response=response,
             )
@@ -96,7 +100,8 @@ class ChatMessageHandler:
                 success=True,
                 message_type='chat_message',
                 details={
-                    'chat_id': chat_message.chat_id,
+                    'message_id': chat_message.message_id,
+                    'conversation_id': chat_message.conversation_id,
                     'user_id': chat_message.user_id,
                     'organization_id': chat_message.organization_id,
                     'worker_response': response,
@@ -107,7 +112,8 @@ class ChatMessageHandler:
             # Unknown error - retry
             logger.exception(
                 'chat_message_handler_error',
-                chat_id=chat_message.chat_id,
+                message_id=chat_message.message_id,
+                conversation_id=chat_message.conversation_id,
                 user_id=chat_message.user_id,
                 error=str(e),
             )
