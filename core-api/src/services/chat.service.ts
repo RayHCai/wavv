@@ -227,6 +227,31 @@ export class ChatService {
     }
 
     /**
+     * Get ordered messages for a conversation (for service-to-service history fetch)
+     */
+    static async getConversationMessages(conversationId: string) {
+        try {
+            return await prisma.chatMessage.findMany({
+                where: { conversationId },
+                orderBy: { createdAt: 'asc' },
+                select: {
+                    id: true,
+                    message: true,
+                    response: true,
+                    createdAt: true,
+                },
+            });
+        }
+        catch (error) {
+            logger.error('Error fetching conversation messages', {
+                error,
+                conversationId,
+            });
+            throw error;
+        }
+    }
+
+    /**
      * Delete a conversation and all its messages
      */
     static async deleteConversation(conversationId: string) {

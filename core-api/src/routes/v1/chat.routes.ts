@@ -29,6 +29,20 @@ router.delete(
     asyncHandler(ChatController.deleteConversation),
 );
 
+// Add message to existing conversation (user authentication required)
+router.post(
+    '/:id/messages',
+    requireUserAuth,
+    asyncHandler(ChatController.addMessageToConversation),
+);
+
+// Get conversation history for worker service (service authentication required)
+router.get(
+    '/:id/history',
+    requireServiceAuth,
+    asyncHandler(ChatController.getConversationHistory),
+);
+
 // Response update operation (service authentication required)
 router.patch(
     '/:id/response',

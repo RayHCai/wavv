@@ -353,6 +353,163 @@ export class ChatController {
     }
 
     /**
+     * Add a message to an existing conversation
+     * POST /api/v1/chats/:id/messages
+     */
+    static async addMessageToConversation(
+        req: ServiceAuthRequest,
+        res: Response,
+    ) {
+        if (!req.clerkUserId) {
+            return ResponseUtil.error(
+                res,
+                'User not authenticated',
+                401,
+                'UNAUTHORIZED',
+            );
+        }
+
+        const { id } = req.params;
+        const { message, externalSearchEnabled } = req.body;
+
+        if (!message) {
+            return ResponseUtil.error(
+                res,
+                'Message is required',
+                400,
+                'VALIDATION_ERROR',
+            );
+        }
+
+        if (typeof externalSearchEnabled !== 'boolean') {
+            return ResponseUtil.error(
+                res,
+                'externalSearchEnabled is required and must be a boolean',
+                400,
+                'VALIDATION_ERROR',
+            );
+        }
+
+        try {
+            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            if (!user) {
+                return ResponseUtil.error(
+                    res,
+                    'User not found',
+                    404,
+                    'NOT_FOUND',
+                );
+            }
+
+            const conversation = await ChatService.getConversationById(id);
+            if (!conversation) {
+                return ResponseUtil.error(
+                    res,
+                    'Conversation not found',
+                    404,
+                    'NOT_FOUND',
+                );
+            }
+
+            if (conversation.createdById !== user.id) {
+                return ResponseUtil.error(
+                    res,
+                    'You do not have permission to add messages to this conversation',
+                    403,
+                    'FORBIDDEN',
+                );
+            }
+
+            const chatMessage = await ChatService.addMessage({
+                conversationId: id,
+                message,
+                createdById: user.id,
+            });
+
+            // Publish chat message to SQS
+            try {
+                await SQSService.publishMessage({
+                    messageType: 'chat-message',
+                    data: {
+                        conversationId: id,
+                        messageId: chatMessage.id,
+                        userId: user.id,
+                        message: chatMessage.message,
+                        organizationId: user.organizationId,
+                        externalSearchEnabled,
+                        createdAt: chatMessage.createdAt,
+                    },
+                    queueUrl: config.aws.sqs.chatMessageQueueUrl,
+                    messageGroupId: id,
+                });
+            }
+            catch (sqsError) {
+                logger.error('Failed to publish chat message to SQS', {
+                    error: sqsError,
+                    conversationId: id,
+                    messageId: chatMessage.id,
+                });
+            }
+
+            return ResponseUtil.success(res, chatMessage, 201);
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            logger.error('Failed to add message to conversation', {
+                error: errorMessage,
+                clerkUserId: req.clerkUserId,
+                conversationId: id,
+            });
+            return ResponseUtil.error(
+                res,
+                `Failed to add message: ${errorMessage}`,
+                500,
+                'INTERNAL_SERVER_ERROR',
+            );
+        }
+    }
+
+    /**
+     * Get conversation message history (service authentication required)
+     * GET /api/v1/chats/:id/history
+     */
+    static async getConversationHistory(
+        req: ServiceAuthRequest,
+        res: Response,
+    ) {
+        if (!req.isServiceAuth) {
+            return ResponseUtil.error(
+                res,
+                'Service authentication required',
+                401,
+                'UNAUTHORIZED',
+            );
+        }
+
+        const { id } = req.params;
+
+        try {
+            const messages = await ChatService.getConversationMessages(id);
+            return ResponseUtil.success(res, { messages });
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            logger.error('Failed to fetch conversation history', {
+                error: errorMessage,
+                conversationId: id,
+            });
+            return ResponseUtil.error(
+                res,
+                `Failed to fetch conversation history: ${errorMessage}`,
+                500,
+                'INTERNAL_SERVER_ERROR',
+            );
+        }
+    }
+
+    /**
      * Delete a conversation (only the owner can delete it)
      * DELETE /api/v1/chats/:id
      */
