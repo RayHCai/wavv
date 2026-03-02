@@ -842,14 +842,16 @@ async def _generate_gpt4o_response(
 
 async def _generate_claude_sonnet_response(
     system_prompt: str,
-    user_prompt: str,
+    messages: list[dict[str, str]],
 ) -> str:
     """
     Generate a response using Anthropic Claude Sonnet.
 
     Args:
         system_prompt: System instructions for the model
-        user_prompt: User message with context and query
+        messages: Multi-turn message list (role/content dicts).  The final
+                  entry must have role='user' and contain the current query
+                  with retrieved document context.
 
     Returns:
         LLM-generated response text
@@ -861,7 +863,10 @@ async def _generate_claude_sonnet_response(
         msg = 'ANTHROPIC_API_KEY not configured'
         raise ValueError(msg)
 
-    logger.info('generating_claude_sonnet_response')
+    logger.info(
+        'generating_claude_sonnet_response',
+        num_turns=len(messages),
+    )
 
     client = anthropic.AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY)
 
@@ -869,9 +874,7 @@ async def _generate_claude_sonnet_response(
         model='claude-sonnet-4-20250514',
         max_tokens=1000,
         system=system_prompt,
-        messages=[
-            {'role': 'user', 'content': user_prompt},
-        ],
+        messages=messages,
     )
 
     return response.content[0].text if response.content else ''
@@ -881,17 +884,20 @@ async def _generate_llm_response(
     query: str,
     context: str,
     external_search_enabled: bool = False,
+    conversation_history: list[dict[str, str]] | None = None,
 ) -> str:
     """
     Steps 8-9: Construct LLM prompt and generate response.
 
-    Constructs a prompt with system instructions, context, and user query.
-    Generates response using Claude Sonnet.
+    Constructs a multi-turn message list from prior conversation history plus
+    the current query (with retrieved document context), then calls Claude Sonnet.
 
     Args:
-        query: User query text
+        query: Current user query text
         context: Assembled context window with source metadata
         external_search_enabled: Whether to allow external tax knowledge
+        conversation_history: Prior completed turns as list of
+            {'message': str, 'response': str} dicts, oldest first.
 
     Returns:
         LLM-generated response text
@@ -900,22 +906,31 @@ async def _generate_llm_response(
         'generating_llm_response',
         query=query[:100],
         external_search_enabled=external_search_enabled,
+        history_turns=len(conversation_history) if conversation_history else 0,
     )
 
-    # Build prompts based on external search flag
     system_prompt = build_system_prompt(
         include_external_research=external_search_enabled
     )
-    user_prompt = build_user_prompt(
+
+    # Build multi-turn messages: prior turns use raw messages/responses;
+    # the current turn includes the retrieved document context.
+    messages: list[dict[str, str]] = []
+
+    for turn in conversation_history or []:
+        messages.append({'role': 'user', 'content': turn['message']})
+        messages.append({'role': 'assistant', 'content': turn['response']})
+
+    current_user_prompt = build_user_prompt(
         query=query,
         document_context=context,
         include_external_research=external_search_enabled,
     )
+    messages.append({'role': 'user', 'content': current_user_prompt})
 
-    # Generate response with Claude Sonnet
     llm_response = await _generate_claude_sonnet_response(
         system_prompt=system_prompt,
-        user_prompt=user_prompt,
+        messages=messages,
     )
 
     logger.info(
@@ -991,17 +1006,74 @@ async def _parse_and_format_response(
     }
 
 
+async def _fetch_conversation_history(
+    conversation_id: str,
+) -> list[dict[str, Any]]:
+    """
+    Fetch prior completed messages from the conversation for multi-turn context.
+
+    Calls GET /api/v1/chats/:id/history (service auth) and returns only
+    messages that have a non-null response, ordered by createdAt ascending.
+
+    Args:
+        conversation_id: The conversation to fetch history for
+
+    Returns:
+        List of dicts with 'message' and 'response' keys (completed turns only)
+    """
+    if not settings.CORE_API_BASE_URL:
+        logger.warning(
+            'core_api_base_url_not_configured_for_history',
+            conversation_id=conversation_id,
+        )
+        return []
+
+    logger.info('fetching_conversation_history', conversation_id=conversation_id)
+
+    try:
+        core_api_client = CoreAPIClient()
+        endpoint = f'api/v1/chats/{conversation_id}/history'
+        result = await core_api_client.make_request(endpoint=endpoint, method='GET')
+
+        all_messages = result.get('data', {}).get('messages', [])
+
+        # Only include turns where the AI has already responded
+        completed = [
+            {'message': m['message'], 'response': m['response']}
+            for m in all_messages
+            if m.get('response') is not None
+        ]
+
+        logger.info(
+            'conversation_history_fetched',
+            conversation_id=conversation_id,
+            total_messages=len(all_messages),
+            completed_turns=len(completed),
+        )
+
+    except Exception as e:
+        # Non-fatal: proceed without history if the call fails
+        logger.warning(
+            'failed_to_fetch_conversation_history',
+            conversation_id=conversation_id,
+            error=str(e),
+        )
+        return []
+    else:
+        return completed
+
+
 async def _send_response_to_core_api(
-    chat_id: str,
+    message_id: str,
     response: str,
 ) -> None:
     """
     Step 11: Send the AI-generated response to the core API.
 
-    Sends a PATCH request to update the chat with the AI response.
+    Sends a PATCH request to update the chat message with the AI response.
 
     Args:
-        chat_id: Unique chat identifier
+        message_id: Unique chat message ID
         response: AI-generated response text
 
     Raises:
@@ -1009,14 +1081,14 @@ async def _send_response_to_core_api(
         Exception: If the request fails
     """
     if not settings.CORE_API_BASE_URL:
-        logger.warning('core_api_base_url_not_configured', chat_id=chat_id)
+        logger.warning('core_api_base_url_not_configured', message_id=message_id)
         return
 
-    logger.info('sending_response_to_core_api', chat_id=chat_id)
+    logger.info('sending_response_to_core_api', message_id=message_id)
 
     core_api_client = CoreAPIClient()
 
-    endpoint = f'api/v1/chats/{chat_id}/response'
+    endpoint = f'api/v1/chats/{message_id}/response'
     payload = {
         'response': response,
     }
@@ -1029,7 +1101,7 @@ async def _send_response_to_core_api(
 
     logger.info(
         'response_sent_to_core_api',
-        chat_id=chat_id,
+        message_id=message_id,
     )
 
 
@@ -1166,25 +1238,25 @@ async def get_chunks_by_ids(
 
 
 async def _send_response_with_error_handling(
-    chat_id: str,
+    message_id: str,
     response: str,
 ) -> None:
     """Send response to core API with error handling."""
     try:
         await _send_response_to_core_api(
-            chat_id=chat_id,
+            message_id=message_id,
             response=response,
         )
     except Exception as e:
         logger.exception(
             'failed_to_send_response_to_core_api',
-            chat_id=chat_id,
+            message_id=message_id,
             error=str(e),
         )
 
 
 async def _create_early_return_response(
-    chat_id: str,
+    message_id: str,
     user_id: str,
     answer: str,
     success: bool = True,
@@ -1192,11 +1264,11 @@ async def _create_early_return_response(
     metadata: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Create and send an early return response."""
-    await _send_response_with_error_handling(chat_id=chat_id, response=answer)
+    await _send_response_with_error_handling(message_id=message_id, response=answer)
 
     result = {
         'success': success,
-        'chat_id': chat_id,
+        'message_id': message_id,
         'user_id': user_id,
         'answer': answer,
         'sources': [],
@@ -1211,7 +1283,8 @@ async def _create_early_return_response(
 
 
 async def process_chat(
-    chat_id: str,
+    message_id: str,
+    conversation_id: str,
     user_id: str,
     message: str,
     organization_id: str,
@@ -1222,19 +1295,21 @@ async def process_chat(
     Process a chat message asynchronously using RAG pipeline.
 
     Implements a complete retrieval-augmented generation (RAG) pipeline:
-    1. Query analysis and parameter detection
-    2. Query embedding with caching
-    3. Hybrid search (vector + BM25)
-    4. Re-ranking with cross-encoder
-    5. Parent context expansion (small-to-big retrieval)
-    6. Context window assembly with token tracking
-    7. LLM prompt construction
-    8. Response generation
-    9. Citation parsing and formatting
-    10. Send response to core API
+    1. Fetch prior conversation history for multi-turn context
+    2. Query analysis and parameter detection
+    3. Query embedding with caching
+    4. Hybrid search (vector + BM25)
+    5. Re-ranking with cross-encoder
+    6. Parent context expansion (small-to-big retrieval)
+    7. Context window assembly with token tracking
+    8. LLM prompt construction (multi-turn)
+    9. Response generation
+    10. Citation parsing and formatting
+    11. Send response to core API
 
     Args:
-        chat_id: Unique chat identifier
+        message_id: Unique chat message ID (used to PATCH the response)
+        conversation_id: Conversation ID (used to fetch prior history)
         user_id: User identifier
         message: Chat message content (user query)
         organization_id: Organization ID (used as tenant)
@@ -1246,7 +1321,8 @@ async def process_chat(
     """
     logger.info(
         'processing_chat',
-        chat_id=chat_id,
+        message_id=message_id,
+        conversation_id=conversation_id,
         user_id=user_id,
         message=message,
         organization_id=organization_id,
@@ -1257,14 +1333,17 @@ async def process_chat(
     try:
         # Step 1: Validate inputs
         if not organization_id:
-            logger.warning('no_organization_id_provided', chat_id=chat_id)
+            logger.warning('no_organization_id_provided', message_id=message_id)
             return await _create_early_return_response(
-                chat_id=chat_id,
+                message_id=message_id,
                 user_id=user_id,
                 answer='I need an organization ID to search documents.',
                 success=False,
                 error='No organization ID provided for search',
             )
+
+        # Step 1b: Fetch prior conversation history for multi-turn context
+        conversation_history = await _fetch_conversation_history(conversation_id)
 
         # Step 2: Analyze query to determine search parameters
         search_params = _analyze_query(message)
@@ -1283,9 +1362,9 @@ async def process_chat(
 
         # Check if we found any candidates
         if not candidates:
-            logger.warning('no_candidates_found', chat_id=chat_id)
+            logger.warning('no_candidates_found', message_id=message_id)
             return await _create_early_return_response(
-                chat_id=chat_id,
+                message_id=message_id,
                 user_id=user_id,
                 answer="I couldn't find any relevant information in your documents to answer this question.",
                 metadata={
@@ -1310,9 +1389,9 @@ async def process_chat(
 
         # Check if we have any parent contexts
         if not parent_contexts:
-            logger.warning('no_parent_contexts_found', chat_id=chat_id)
+            logger.warning('no_parent_contexts_found', message_id=message_id)
             return await _create_early_return_response(
-                chat_id=chat_id,
+                message_id=message_id,
                 user_id=user_id,
                 answer="I found some relevant chunks but couldn't retrieve their full context. Please try rephrasing your question.",
                 metadata={
@@ -1328,11 +1407,12 @@ async def process_chat(
             max_tokens=MAX_CONTEXT_TOKENS,
         )
 
-        # Step 8-9: Generate LLM response
+        # Steps 8-9: Generate LLM response (multi-turn)
         llm_response = await _generate_llm_response(
             query=message,
             context=context,
             external_search_enabled=external_search_enabled,
+            conversation_history=conversation_history,
         )
 
         # Step 10: Parse and format response with citations
@@ -1343,23 +1423,26 @@ async def process_chat(
 
         # Step 11: Send response to core API
         await _send_response_with_error_handling(
-            chat_id=chat_id,
+            message_id=message_id,
             response=formatted_response['answer'],
         )
 
         logger.info(
             'chat_processed_successfully',
-            chat_id=chat_id,
+            message_id=message_id,
+            conversation_id=conversation_id,
             user_id=user_id,
             num_candidates=len(candidates),
             num_reranked=len(reranked_candidates),
             num_parent_contexts=len(parent_contexts),
             num_sources=len(formatted_response['sources']),
+            history_turns=len(conversation_history),
         )
 
         return {
             'success': True,
-            'chat_id': chat_id,
+            'message_id': message_id,
+            'conversation_id': conversation_id,
             'user_id': user_id,
             'message': message,
             'answer': formatted_response['answer'],
@@ -1370,6 +1453,7 @@ async def process_chat(
                 'num_parent_contexts': len(parent_contexts),
                 'num_sources': len(formatted_response['sources']),
                 'num_citations': formatted_response['num_citations'],
+                'history_turns': len(conversation_history),
                 'search_params': {
                     'alpha': search_params.alpha,
                     'filters': search_params.filters,
@@ -1382,7 +1466,8 @@ async def process_chat(
     except Exception as e:
         logger.exception(
             'chat_processing_failed',
-            chat_id=chat_id,
+            message_id=message_id,
+            conversation_id=conversation_id,
             user_id=user_id,
             error=str(e),
         )
@@ -1391,13 +1476,14 @@ async def process_chat(
 
         # Send error response to core API
         await _send_response_with_error_handling(
-            chat_id=chat_id,
+            message_id=message_id,
             response=answer,
         )
 
         return {
             'success': False,
-            'chat_id': chat_id,
+            'message_id': message_id,
+            'conversation_id': conversation_id,
             'user_id': user_id,
             'error': str(e),
             'answer': answer,

@@ -230,14 +230,16 @@ async def submit_chat_task(
     """
     logger.info(
         'submitting_chat_task',
-        chat_id=request.chat_id,
+        message_id=request.message_id,
+        conversation_id=request.conversation_id,
         user_id=request.user_id,
         message=request.message,
     )
 
     result = process_chat_task.apply_async(
         kwargs={
-            'chat_id': request.chat_id,
+            'message_id': request.message_id,
+            'conversation_id': request.conversation_id,
             'user_id': request.user_id,
             'message': request.message,
             'organization_id': request.organization_id,
@@ -249,11 +251,12 @@ async def submit_chat_task(
     logger.info(
         'chat_task_submitted',
         task_id=result.id,
-        chat_id=request.chat_id,
+        message_id=request.message_id,
+        conversation_id=request.conversation_id,
     )
 
     return TaskSubmissionResponse(
         task_id=result.id,
         status=TaskStatus.PENDING,
-        message=f'Chat processing task submitted for chat {request.chat_id}',
+        message=f'Chat processing task submitted for message {request.message_id}',
     )

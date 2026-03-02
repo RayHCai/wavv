@@ -103,7 +103,8 @@ class DocumentEmbedRequest(BaseModel):
 class ChatRequest(BaseModel):
     """Request schema for chat processing tasks."""
 
-    chat_id: str = Field(..., description='Unique chat identifier')
+    message_id: str = Field(..., description='Unique chat message ID')
+    conversation_id: str = Field(..., description='Conversation ID')
     user_id: str = Field(..., description='User identifier')
     message: str = Field(..., description='Chat message content')
     organization_id: str = Field(..., description='Organization ID (used as tenant)')

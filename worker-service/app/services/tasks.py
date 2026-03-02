@@ -2721,7 +2721,8 @@ def process_document_chord_error_handler(
 )
 def process_chat_task(
     self,
-    chat_id: str,
+    message_id: str,
+    conversation_id: str,
     user_id: str,
     message: str,
     organization_id: str,
@@ -2731,11 +2732,10 @@ def process_chat_task(
     """
     Process a chat message asynchronously.
 
-    This is a shell implementation that logs the request and returns success.
-
     Args:
         self: Task instance (auto-injected when bind=True)
-        chat_id: Unique chat identifier
+        message_id: Unique chat message ID
+        conversation_id: Conversation ID (for fetching history)
         user_id: User identifier
         message: Chat message content
         organization_id: Organization ID (used as tenant)
@@ -2747,7 +2747,8 @@ def process_chat_task(
     """
     logger.info(
         'processing_chat_task',
-        chat_id=chat_id,
+        message_id=message_id,
+        conversation_id=conversation_id,
         user_id=user_id,
         message=message,
         organization_id=organization_id,
@@ -2759,7 +2760,8 @@ def process_chat_task(
     try:
         result = asyncio.run(
             process_chat(
-                chat_id=chat_id,
+                message_id=message_id,
+                conversation_id=conversation_id,
                 user_id=user_id,
                 message=message,
                 organization_id=organization_id,
@@ -2771,7 +2773,8 @@ def process_chat_task(
     except Exception as e:
         logger.exception(
             'chat_processing_error',
-            chat_id=chat_id,
+            message_id=message_id,
+            conversation_id=conversation_id,
             error=str(e),
             task_id=self.request.id,
         )
@@ -2779,13 +2782,15 @@ def process_chat_task(
     else:
         logger.info(
             'chat_processed_successfully',
-            chat_id=chat_id,
+            message_id=message_id,
+            conversation_id=conversation_id,
             task_id=self.request.id,
         )
 
         return {
             'success': True,
-            'chat_id': chat_id,
+            'message_id': message_id,
+            'conversation_id': conversation_id,
             'user_id': user_id,
             'message': 'Chat processed successfully',
             'result': result,
