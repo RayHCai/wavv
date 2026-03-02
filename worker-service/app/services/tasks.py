@@ -591,6 +591,18 @@ def _handle_http_error(
             failure_message='Document not found or URL expired (404)',
             failure_details={'status_code': 404, 'document_key': document_key},
         )
+    elif e.response.status_code == HTTPStatus.FORBIDDEN:
+        _update_child_job_status_sync(
+            child_job_id,
+            'FAILED',
+            failure_reason='ACCESS_DENIED',
+            failure_message='Access denied to document (403) — check S3/IAM permissions',
+            failure_details={
+                'status_code': 403,
+                'error': str(e),
+                'document_key': document_key,
+            },
+        )
     else:
         _update_child_job_status_sync(
             child_job_id,
@@ -633,6 +645,38 @@ def _handle_http_error(
             'success': False,
             'document_key': document_key,
             'error': 'Document not found or URL expired (404)',
+            'permanent_failure': True,
+        }
+
+    # Handle 403 as permanent failure — retrying won't fix an IAM/permissions issue
+    if e.response.status_code == HTTPStatus.FORBIDDEN:
+        logger.exception(
+            'document_access_denied_permanent_failure',
+            document_key=document_key,
+            status_code=e.response.status_code,
+            task_id=task_request_id,
+            error=str(e),
+        )
+
+        if document_id:
+            asyncio.run(
+                _mark_document_failed(
+                    document_id=document_id,
+                    failure_status='FAILED_UNSUPPORTED',
+                    failure_reason='ACCESS_DENIED',
+                    failure_message='Access denied to document (403) — check S3/IAM permissions',
+                    failure_details={
+                        'status_code': e.response.status_code,
+                        'error': str(e),
+                        'document_key': document_key,
+                    },
+                )
+            )
+
+        return {
+            'success': False,
+            'document_key': document_key,
+            'error': 'Access denied to document (403) — check S3/IAM permissions',
             'permanent_failure': True,
         }
 
