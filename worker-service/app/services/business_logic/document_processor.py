@@ -632,6 +632,82 @@ def repair_pdf(file_path: str, timeout: int = 120) -> str:
     return repaired_path
 
 
+def repair_pdf_with_ghostscript(file_path: str, timeout: int = 180) -> str:
+    """Re-render a PDF through Ghostscript to fix semantic corruption qpdf cannot repair.
+
+    qpdf fixes structural issues (xref tables, object numbering) but preserves content
+    objects verbatim — including null values in font dictionaries that cause
+    docling-parse to throw [json.exception.type_error.302].  Ghostscript re-interprets
+    the entire document and re-encodes it, substituting broken font references so the
+    output is a clean, standards-compliant PDF.
+
+    Should only be called after a qpdf repair has already been attempted and failed
+    with the same json.exception.type_error.
+
+    Args:
+        file_path: Path to the (already qpdf-repaired) PDF file
+        timeout: Timeout in seconds for the Ghostscript process (default 180)
+
+    Returns:
+        Path to the Ghostscript-rendered PDF file
+
+    Raises:
+        RuntimeError: If Ghostscript rendering fails
+    """
+    logger.info('repairing_pdf_with_ghostscript', file_path=file_path, timeout=timeout)
+
+    file_path_obj = Path(file_path)
+    gs_path = str(file_path_obj.with_stem(f'{file_path_obj.stem}_gs'))
+
+    try:
+        result = subprocess.run(
+            [
+                'gs',
+                '-dBATCH',
+                '-dNOPAUSE',
+                '-dQUIET',
+                '-sDEVICE=pdfwrite',
+                '-dCompatibilityLevel=1.7',
+                f'-sOutputFile={gs_path}',
+                file_path,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as e:
+        logger.exception(
+            'ghostscript_repair_timeout', file_path=file_path, timeout=timeout
+        )
+        msg = f'Ghostscript repair timed out after {timeout} seconds for {file_path}'
+        raise RuntimeError(msg) from e
+    except Exception as e:
+        logger.exception(
+            'unexpected_error_during_ghostscript_repair', file_path=file_path
+        )
+        msg = f'Ghostscript repair failed: {e}'
+        raise RuntimeError(msg) from e
+
+    if result.returncode != 0:
+        logger.error(
+            'ghostscript_repair_failed',
+            file_path=file_path,
+            returncode=result.returncode,
+            stdout=result.stdout,
+            stderr=result.stderr,
+        )
+        msg = f'Ghostscript repair failed (exit {result.returncode}): {result.stderr}'
+        raise RuntimeError(msg)
+
+    if not Path(gs_path).exists():
+        msg = f'Ghostscript succeeded but output file not found: {gs_path}'
+        raise RuntimeError(msg)
+
+    logger.info('ghostscript_repair_complete', gs_path=gs_path)
+    return gs_path
+
+
 def convert_xls_to_xlsx(xls_path: str) -> str:
     """Convert legacy .xls file to modern .xlsx format using LibreOffice.
 
@@ -831,6 +907,7 @@ def _convert_document_with_docling(
     """
     converter = _get_converter()
     new_repaired_path = None
+    gs_repaired_path = None
 
     try:
         try:
@@ -848,10 +925,28 @@ def _convert_document_with_docling(
                     error=str(e),
                 )
 
-                # Repair PDF and retry
+                # Stage 1: qpdf structural repair
                 new_repaired_path = repair_pdf(processing_path)
-                result = converter.convert(new_repaired_path)
-                logger.info('pdf_processed_successfully_after_repair')
+                try:
+                    result = converter.convert(new_repaired_path)
+                    logger.info('pdf_processed_successfully_after_repair')
+                except RuntimeError as e2:
+                    # Stage 2: qpdf didn't fix the semantic null — try Ghostscript re-render
+                    if 'json.exception.type_error' in str(e2):
+                        logger.warning(
+                            'docling_json_error_after_qpdf_attempting_ghostscript',
+                            file_path=new_repaired_path,
+                            error=str(e2),
+                        )
+                        gs_repaired_path = repair_pdf_with_ghostscript(
+                            new_repaired_path
+                        )
+                        result = converter.convert(gs_repaired_path)
+                        logger.info(
+                            'pdf_processed_successfully_after_ghostscript_repair'
+                        )
+                    else:
+                        raise
             else:
                 raise
 
@@ -868,8 +963,9 @@ def _convert_document_with_docling(
 
         return docling_output
     finally:
-        # Clean up repaired PDF created during error recovery
+        # Clean up repaired PDFs created during error recovery
         cleanup_temp_file(new_repaired_path, 'error_recovery_repaired_pdf')
+        cleanup_temp_file(gs_repaired_path, 'error_recovery_gs_repaired_pdf')
 
 
 def process_with_docling(file_path: str) -> dict[str, Any]:
