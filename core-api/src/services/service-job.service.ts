@@ -223,9 +223,60 @@ export class ServiceJobService {
                                 wasExisting: true,
                             };
                         }
+
+                        // Also block on recently completed jobs for the same
+                        // phase. A fast job can finish before the next S3
+                        // re-delivery, leaving no active job to catch —
+                        // returning wasExisting prevents a duplicate dispatch.
+                        if (params.documentStatusPhase) {
+                            const recentThreshold = new Date(
+                                Date.now() - 30 * 60 * 1000,
+                            ); // 30 min window
+
+                            const recentCompletedJob =
+                                await tx.serviceJob.findFirst({
+                                    where: {
+                                        documentId: params.documentId,
+                                        documentStatusPhase:
+                                            params.documentStatusPhase,
+                                        status: ServiceJobStatus.COMPLETED,
+                                        updatedAt: {
+                                            gte: recentThreshold,
+                                        },
+                                    },
+                                    orderBy: { updatedAt: 'desc' },
+                                    select: { id: true, status: true },
+                                });
+
+                            if (recentCompletedJob) {
+                                logger.info(
+                                    'Recently completed job found - returning to prevent duplicate',
+                                    {
+                                        existingJobId: recentCompletedJob.id,
+                                        documentId: params.documentId,
+                                        documentStatusPhase:
+                                            params.documentStatusPhase,
+                                    },
+                                );
+
+                                trackJobCreation({
+                                    jobId: recentCompletedJob.id,
+                                    jobName: params.jobName,
+                                    documentId: params.documentId,
+                                    wasExisting: true,
+                                    phase:
+                                        params.documentStatusPhase || undefined,
+                                });
+
+                                return {
+                                    job: recentCompletedJob,
+                                    wasExisting: true,
+                                };
+                            }
+                        }
                     }
 
-                    // No existing active job found - create new one
+                    // No existing active or recently completed job — create new one
                     const newJob = await tx.serviceJob.create({
                         data: {
                             jobName: params.jobName,
@@ -1380,7 +1431,48 @@ export class ServiceJobService {
                 },
             });
 
-            const hasActiveJob = activeJob !== null;
+            let hasActiveJob = activeJob !== null;
+
+            // If no active job exists, also check whether the document has
+            // already progressed past this phase. A fast job can complete
+            // before the next SQS re-delivery arrives, leaving no
+            // PENDING/IN_PROGRESS job to block duplicates — the document
+            // status is the authoritative record in that case.
+            if (!hasActiveJob) {
+                const phasesAlreadyPassed: Partial<
+                    Record<DocumentStatusPhase, DocumentStatus[]>
+                > = {
+                    [DocumentStatusPhase.PROCESSING]: [
+                        DocumentStatus.PROCESSING,
+                        DocumentStatus.EMBEDDING,
+                        DocumentStatus.READY,
+                    ],
+                    [DocumentStatusPhase.EMBEDDING]: [
+                        DocumentStatus.EMBEDDING,
+                        DocumentStatus.READY,
+                    ],
+                };
+
+                const thresholds = phasesAlreadyPassed[phase];
+                if (thresholds) {
+                    const doc = await prisma.document.findUnique({
+                        where: { id: documentId },
+                        select: { status: true },
+                    });
+
+                    if (doc && thresholds.includes(doc.status)) {
+                        logger.info(
+                            'Document already past phase, blocking new job',
+                            {
+                                documentId,
+                                phase,
+                                documentStatus: doc.status,
+                            },
+                        );
+                        hasActiveJob = true;
+                    }
+                }
+            }
 
             logger.debug('Checked for active job for document phase', {
                 documentId,

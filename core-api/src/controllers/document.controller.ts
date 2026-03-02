@@ -442,6 +442,38 @@ export class DocumentController {
                 return;
             }
 
+            // If the document has already progressed past UPLOADING, signal
+            // the orchestrator to skip GPU dispatch. FAILED documents are
+            // excluded so the reprocess flow can still re-dispatch them.
+            const PAST_UPLOAD_STATUSES = [
+                'PROCESSING',
+                'EMBEDDING',
+                'READY',
+            ] as const;
+            const alreadyProcessed = (
+                PAST_UPLOAD_STATUSES as readonly string[]
+            ).includes(document.status);
+
+            if (alreadyProcessed) {
+                logger.info(
+                    'Document already past upload phase, skipping GPU dispatch',
+                    {
+                        s3Key,
+                        documentId: document.id,
+                        status: document.status,
+                    },
+                );
+                ResponseUtil.success(res, {
+                    signedS3Url: null,
+                    expiresIn: expiresIn || 3600,
+                    documentId: document.id,
+                    organizationId: document.organizationId,
+                    status: document.status,
+                    alreadyProcessed: true,
+                });
+                return;
+            }
+
             // Generate pre-signed download URL
             const downloadUrl = await s3Service.getSignedDownloadUrl({
                 key: s3Key,
@@ -453,6 +485,8 @@ export class DocumentController {
                 expiresIn: expiresIn || 3600,
                 documentId: document.id,
                 organizationId: document.organizationId,
+                status: document.status,
+                alreadyProcessed: false,
             });
         }
         catch (error) {
