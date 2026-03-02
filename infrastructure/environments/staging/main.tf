@@ -197,6 +197,40 @@ module "gpu_scaler" {
 }
 
 # =============================================================================
+# Core API IAM Permissions
+# Grants core-api-staging the S3 access it needs to generate valid presigned
+# URLs for the tax bucket. The IAM user is managed by core-api's own infra;
+# we only attach the policy here.
+# =============================================================================
+
+resource "aws_iam_user_policy" "core_api_tax_bucket" {
+  name = "core-api-staging-tax-bucket-access"
+  user = var.core_api_iam_username
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "TaxBucketAccess"
+        Effect = "Allow"
+        Action = [
+          "s3:GetObject",
+          "s3:PutObject",
+          "s3:DeleteObject",
+        ]
+        Resource = "arn:aws:s3:::${var.core_api_tax_bucket}/*"
+      },
+      {
+        Sid      = "TaxBucketList"
+        Effect   = "Allow"
+        Action   = "s3:ListBucket"
+        Resource = "arn:aws:s3:::${var.core_api_tax_bucket}"
+      },
+    ]
+  })
+}
+
+# =============================================================================
 # Monitoring
 # =============================================================================
 
