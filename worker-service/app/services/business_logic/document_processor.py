@@ -632,7 +632,7 @@ def repair_pdf(file_path: str, timeout: int = 120) -> str:
     return repaired_path
 
 
-def repair_pdf_with_ghostscript(file_path: str, timeout: int = 180) -> str:
+def repair_pdf_with_ghostscript(file_path: str) -> str:
     """Re-render a PDF through Ghostscript to fix semantic corruption qpdf cannot repair.
 
     qpdf fixes structural issues (xref tables, object numbering) but preserves content
@@ -644,9 +644,10 @@ def repair_pdf_with_ghostscript(file_path: str, timeout: int = 180) -> str:
     Should only be called after a qpdf repair has already been attempted and failed
     with the same json.exception.type_error.
 
+    Timeout scales with file size: 60s base + 10s per MB, capped at 600s.
+
     Args:
         file_path: Path to the (already qpdf-repaired) PDF file
-        timeout: Timeout in seconds for the Ghostscript process (default 180)
 
     Returns:
         Path to the Ghostscript-rendered PDF file
@@ -654,7 +655,14 @@ def repair_pdf_with_ghostscript(file_path: str, timeout: int = 180) -> str:
     Raises:
         RuntimeError: If Ghostscript rendering fails
     """
-    logger.info('repairing_pdf_with_ghostscript', file_path=file_path, timeout=timeout)
+    file_size_mb = Path(file_path).stat().st_size / (1024 * 1024)
+    timeout = min(60 + int(file_size_mb * 10), 600)
+    logger.info(
+        'repairing_pdf_with_ghostscript',
+        file_path=file_path,
+        file_size_mb=round(file_size_mb, 2),
+        timeout=timeout,
+    )
 
     file_path_obj = Path(file_path)
     gs_path = str(file_path_obj.with_stem(f'{file_path_obj.stem}_gs'))

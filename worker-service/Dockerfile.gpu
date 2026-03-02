@@ -30,6 +30,7 @@ RUN apt-get update && apt-get install -y \
     libreoffice-writer \
     libreoffice-core \
     qpdf \
+    ghostscript \
     && rm -rf /var/lib/apt/lists/*
 
 # Make python3.10 the default
