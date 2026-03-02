@@ -729,6 +729,7 @@ export class DocumentController {
                         resume: !!resume,
                     },
                     queueUrl: config.aws.sqs.reembedQueueUrl,
+                    messageGroupId: document.id,
                 });
 
                 logger.info('Re-embed document request published to SQS', {
@@ -910,6 +911,7 @@ export class DocumentController {
                         filename: document.filename,
                     },
                     queueUrl: config.aws.sqs.reprocessQueueUrl,
+                    messageGroupId: document.id,
                 });
 
                 logger.info('Re-process document request published to SQS', {
