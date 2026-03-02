@@ -9,6 +9,17 @@ import { ResponseUtil } from '../utils/response';
 import { logger } from '../utils/logger';
 import { triggerNotification } from '../lib/knock';
 
+function formatProject(project: any) {
+    const { memberships = [], ...rest } = project;
+    return {
+        ...rest,
+        owners: memberships
+            .filter((m: any) => m.role === 'OWNER')
+            .map((m: any) => m.user),
+        members: memberships.map((m: any) => m.user),
+    };
+}
+
 export class ProjectController {
     /**
      * Create a new project
@@ -124,7 +135,7 @@ export class ProjectController {
                 );
             }
 
-            return ResponseUtil.success(res, project, 201);
+            return ResponseUtil.success(res, formatProject(project), 201);
         }
         catch (error) {
             const errorMessage =
@@ -196,7 +207,7 @@ export class ProjectController {
                 );
             }
 
-            return ResponseUtil.success(res, project);
+            return ResponseUtil.success(res, formatProject(project));
         }
         catch (error) {
             const errorMessage =
@@ -251,7 +262,7 @@ export class ProjectController {
             const projects =
                 await ProjectService.getProjectsByWorkspace(workspaceId);
 
-            return ResponseUtil.success(res, projects);
+            return ResponseUtil.success(res, projects.map(formatProject));
         }
         catch (error) {
             const errorMessage =
