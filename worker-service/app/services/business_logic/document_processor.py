@@ -18,6 +18,9 @@ from app.services.core_api_client import CoreAPIClient
 
 logger = structlog.get_logger()
 
+# qpdf exit code 3 means "succeeded with warnings" — output is valid but had repairable issues
+QPDF_EXIT_WARNINGS = 3
+
 
 def validate_result(result: dict[str, Any]) -> None:
     """Validate core API response and raise if unsuccessful."""
@@ -50,36 +53,38 @@ def validate_pdf(file_path: str) -> tuple[bool, str]:
             ['qpdf', '--check', file_path],
             capture_output=True,
             text=True,
-            timeout=60,  # 1 minute timeout
-            check=True,
+            timeout=60,
+            check=False,  # 1 minute timeout
         )
     except subprocess.TimeoutExpired:
         error_msg = f'PDF validation timed out after 60 seconds for {file_path}'
         logger.warning('pdf_validation_timeout', file_path=file_path)
         return False, error_msg
 
-    except subprocess.CalledProcessError as e:
-        error_msg = f'PDF validation failed: {e.stderr}'
-        logger.warning(
-            'pdf_validation_failed',
-            file_path=file_path,
-            returncode=e.returncode,
-            stdout=e.stdout,
-            stderr=e.stderr,
-        )
-        return False, error_msg
-
     except Exception as e:
         error_msg = f'Unexpected error during PDF validation: {e}'
         logger.warning('unexpected_error_during_pdf_validation', file_path=file_path)
         return False, error_msg
-    else:
-        logger.info(
-            'pdf_validation_passed',
+
+    # qpdf exit 3 = succeeded with warnings (structurally repairable, still valid)
+    if result.returncode not in (0, QPDF_EXIT_WARNINGS):
+        error_msg = f'PDF validation failed: {result.stderr}'
+        logger.warning(
+            'pdf_validation_failed',
             file_path=file_path,
+            returncode=result.returncode,
             stdout=result.stdout,
+            stderr=result.stderr,
         )
-        return True, ''
+        return False, error_msg
+
+    if result.returncode == QPDF_EXIT_WARNINGS:
+        logger.warning(
+            'pdf_validation_warnings', file_path=file_path, stderr=result.stderr
+        )
+
+    logger.info('pdf_validation_passed', file_path=file_path, stdout=result.stdout)
+    return True, ''
 
 
 def get_pdf_page_count(file_path: str) -> int:
@@ -102,25 +107,30 @@ def get_pdf_page_count(file_path: str) -> int:
             capture_output=True,
             text=True,
             timeout=30,
-            check=True,
+            check=False,
         )
-        page_count = int(result.stdout.strip())
-        logger.info('pdf_page_count', file_path=file_path, page_count=page_count)
-
     except subprocess.TimeoutExpired as e:
         msg = f'Page count timed out after 30 seconds for {file_path}'
         raise RuntimeError(msg) from e
 
-    except subprocess.CalledProcessError as e:
-        msg = f'Failed to get page count: {e.stderr}'
-        raise RuntimeError(msg) from e
+    # qpdf exit 3 = succeeded with warnings
+    if result.returncode not in (0, QPDF_EXIT_WARNINGS):
+        msg = f'Failed to get page count: {result.stderr}'
+        raise RuntimeError(msg)
 
+    if result.returncode == QPDF_EXIT_WARNINGS:
+        logger.warning(
+            'qpdf_page_count_warnings', file_path=file_path, stderr=result.stderr
+        )
+
+    try:
+        page_count = int(result.stdout.strip())
     except ValueError as e:
         msg = f'Invalid page count output: {result.stdout}'
         raise RuntimeError(msg) from e
 
-    else:
-        return page_count
+    logger.info('pdf_page_count', file_path=file_path, page_count=page_count)
+    return page_count
 
 
 def split_pdf_batch(
@@ -155,7 +165,7 @@ def split_pdf_batch(
     )
 
     try:
-        subprocess.run(
+        result = subprocess.run(
             [
                 'qpdf',
                 file_path,
@@ -168,25 +178,31 @@ def split_pdf_batch(
             capture_output=True,
             text=True,
             timeout=timeout,
-            check=True,
+            check=False,
         )
-
-        logger.info(
-            'pdf_batch_split_complete',
-            output_path=output_path,
-            pages=f'{start_page}-{end_page}',
-        )
-
     except subprocess.TimeoutExpired as e:
         msg = f'PDF split timed out after {timeout} seconds for pages {start_page}-{end_page}'
         raise RuntimeError(msg) from e
 
-    except subprocess.CalledProcessError as e:
-        msg = f'PDF split failed: {e.stderr}'
-        raise RuntimeError(msg) from e
+    # qpdf exit 3 = succeeded with warnings
+    if result.returncode not in (0, QPDF_EXIT_WARNINGS):
+        msg = f'PDF split failed: {result.stderr}'
+        raise RuntimeError(msg)
 
-    else:
-        return output_path
+    if result.returncode == QPDF_EXIT_WARNINGS:
+        logger.warning(
+            'qpdf_split_warnings',
+            output_path=output_path,
+            pages=f'{start_page}-{end_page}',
+            stderr=result.stderr,
+        )
+
+    logger.info(
+        'pdf_batch_split_complete',
+        output_path=output_path,
+        pages=f'{start_page}-{end_page}',
+    )
+    return output_path
 
 
 def split_pdf_all_batches(
@@ -574,35 +590,38 @@ def repair_pdf(file_path: str, timeout: int = 120) -> str:
             capture_output=True,
             text=True,
             timeout=timeout,
-            check=True,
+            check=False,
         )
-
-        logger.info(
-            'qpdf_repair_complete',
-            repaired_path=repaired_path,
-            stdout=result.stdout,
-        )
-
     except subprocess.TimeoutExpired as e:
         logger.exception('qpdf_repair_timeout', file_path=file_path, timeout=timeout)
         msg = f'qpdf repair timed out after {timeout} seconds for {file_path}'
-        raise RuntimeError(msg) from e
-
-    except subprocess.CalledProcessError as e:
-        logger.exception(
-            'qpdf_repair_failed',
-            file_path=file_path,
-            returncode=e.returncode,
-            stdout=e.stdout,
-            stderr=e.stderr,
-        )
-        msg = f'qpdf repair failed: {e.stderr}'
         raise RuntimeError(msg) from e
 
     except Exception as e:
         logger.exception('unexpected_error_during_pdf_repair', file_path=file_path)
         msg = f'PDF repair failed: {e}'
         raise RuntimeError(msg) from e
+
+    # qpdf exit 3 = succeeded with warnings (e.g. object count mismatch, broken xrefs)
+    if result.returncode not in (0, QPDF_EXIT_WARNINGS):
+        logger.error(
+            'qpdf_repair_failed',
+            file_path=file_path,
+            returncode=result.returncode,
+            stdout=result.stdout,
+            stderr=result.stderr,
+        )
+        msg = f'qpdf repair failed: {result.stderr}'
+        raise RuntimeError(msg)
+
+    if result.returncode == QPDF_EXIT_WARNINGS:
+        logger.warning(
+            'qpdf_repair_warnings', repaired_path=repaired_path, stderr=result.stderr
+        )
+
+    logger.info(
+        'qpdf_repair_complete', repaired_path=repaired_path, stdout=result.stdout
+    )
 
     # Verify the output file was created
     if not Path(repaired_path).exists():
