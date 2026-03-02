@@ -2,6 +2,7 @@ import { Router } from 'express';
 
 import { ServiceJobController } from '@/controllers/service-job.controller';
 import {
+    authMiddleware,
     requireUserAuth,
     loadAuthContext,
     requireOrgAdmin,
@@ -46,10 +47,10 @@ router.get(
 );
 
 // Get all jobs for a document
-// Requires user authentication
+// Accepts both user and service authentication
 router.get(
     '/by-document/:documentId',
-    requireUserAuth,
+    authMiddleware,
     asyncHandler(ServiceJobController.getJobsByDocument),
 );
 

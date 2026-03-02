@@ -104,6 +104,7 @@ export class ChatController {
                         createdAt: chatMessage.createdAt,
                     },
                     queueUrl: config.aws.sqs.chatMessageQueueUrl,
+                    messageGroupId: conversation.id,
                 });
 
                 logger.info('Published chat message to SQS', {
