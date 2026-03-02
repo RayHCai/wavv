@@ -107,8 +107,12 @@ class S3EventHandler:
         """
         Generate stable idempotency key from S3 event details.
 
-        Uses version-id if available (for versioned buckets), else uses ETag.
-        This ensures the same file upload generates the same key.
+        For processed/ files, uses only bucket+key (ETag-agnostic) so that
+        multiple GPU runs writing to the same path only trigger one embed job,
+        regardless of whether Docling output is deterministic.
+
+        For all other files, uses version-id if available (for versioned
+        buckets), else ETag.
 
         Args:
             bucket: S3 bucket name
@@ -118,6 +122,11 @@ class S3EventHandler:
         Returns:
             Idempotency key string
         """
+        # For processed files, omit ETag — multiple GPU uploads to the same
+        # path are treated as one event (guards against non-deterministic output)
+        if key.startswith('processed/'):
+            return f's3_event:{bucket}:{key}'
+
         # Use version-id if available (for versioned buckets), else use ETag
         version_id = event.object.version_id or event.object.e_tag
         return f's3_event:{bucket}:{key}:{version_id}'
