@@ -76,7 +76,7 @@ class Settings(BaseSettings):
     LOG_FORMAT: str = 'json'  # json or console
 
     # Batch PDF Processing
-    PDF_BATCH_SIZE: int = 25  # Pages per batch
+    PDF_BATCH_SIZE: int = 100  # Pages per batch
     PDF_LARGE_THRESHOLD: int = 100  # Trigger batching above this page count
 
     # Monitoring

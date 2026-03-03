@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import pikepdf
 import structlog
 
 from app.core.exceptions import CoreAPIError
@@ -208,21 +209,20 @@ def split_pdf_batch(
 def split_pdf_all_batches(
     file_path: str,
     batch_ranges: list[tuple[int, int]],
-    timeout: int = 120,
+    timeout: int = 120,  # noqa: ARG001 — kept for API compatibility
 ) -> list[str]:
-    """Split a PDF into all batch files in a single sequential pass.
+    """Split a PDF into all batch files using pikepdf.
 
-    Splits the entire PDF upfront so that batch workers don't need to
-    each open and parse the (potentially very large) source PDF
-    concurrently.  Each batch is split with its own qpdf call, but
-    sequentially — avoiding the I/O and memory contention that occurs
-    when many workers split from the same file in parallel.
+    Opens the source PDF once and extracts each page range without
+    re-reading the file for every batch, which is significantly faster
+    than spawning a qpdf subprocess per batch.
 
     Args:
         file_path: Path to the source PDF
         batch_ranges: List of (start_page, end_page) tuples (1-indexed,
             inclusive) as returned by ``calculate_batch_ranges``
-        timeout: Timeout in seconds for each qpdf split (default 120)
+        timeout: Unused — kept for API compatibility with the former
+            qpdf-subprocess implementation
 
     Returns:
         List of output file paths, one per batch (same order as
@@ -234,20 +234,35 @@ def split_pdf_all_batches(
     source = Path(file_path)
     output_paths: list[str] = []
 
-    for idx, (start_page, end_page) in enumerate(batch_ranges):
-        output_path = str(source.with_stem(f'{source.stem}_chord_batch_{idx}'))
+    try:
+        with pikepdf.open(file_path) as pdf:
+            for idx, (start_page, end_page) in enumerate(batch_ranges):
+                output_path = str(source.with_stem(f'{source.stem}_chord_batch_{idx}'))
 
-        try:
-            split_pdf_batch(
-                file_path, start_page, end_page, output_path, timeout=timeout
-            )
-        except RuntimeError:
-            # Clean up any batch files already created before this one failed
-            for path in output_paths:
-                cleanup_temp_file(path, 'batch_split_cleanup_after_error')
-            raise
+                logger.info(
+                    'splitting_pdf_batch',
+                    file_path=file_path,
+                    start_page=start_page,
+                    end_page=end_page,
+                    output_path=output_path,
+                )
 
-        output_paths.append(output_path)
+                batch = pikepdf.Pdf.new()
+                batch.pages.extend(pdf.pages[start_page - 1 : end_page])
+                batch.save(output_path)
+
+                logger.info(
+                    'pdf_batch_split_complete',
+                    output_path=output_path,
+                    pages=f'{start_page}-{end_page}',
+                )
+                output_paths.append(output_path)
+
+    except Exception as exc:
+        for path in output_paths:
+            cleanup_temp_file(path, 'batch_split_cleanup_after_error')
+        msg = f'PDF split failed: {exc}'
+        raise RuntimeError(msg) from exc
 
     logger.info(
         'all_pdf_batches_split',
