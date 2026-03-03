@@ -117,6 +117,22 @@ variable "s3_upload_bucket" {
 }
 
 # =============================================================================
+# Core API IAM
+# =============================================================================
+
+variable "core_api_iam_username" {
+  description = "IAM username for the core-api service (must already exist)"
+  type        = string
+  default     = "core-api-production"
+}
+
+variable "core_api_tax_bucket" {
+  description = "S3 bucket name for tax documents (managed by core-api infra)"
+  type        = string
+  default     = "wavv-tax-bucket-production"
+}
+
+# =============================================================================
 # Logging
 # =============================================================================
 

@@ -160,7 +160,7 @@ module "orchestrator" {
   secret_variables = [
     { name = "CORE_API_SERVICE_SECRET", valueFrom = "${var.orchestrator_secrets_manager_arn}:CORE_API_SERVICE_SECRET::" },
     { name = "WORKER_SERVICE_SECRET", valueFrom = "${var.orchestrator_secrets_manager_arn}:WORKER_SERVICE_SECRET::" },
-    { name = "REDIS_HOST", valueFrom = "${var.orchestrator_secrets_manager_arn}:REDIS_HOST_URL::" },
+    { name = "REDIS_URL", valueFrom = "${var.orchestrator_secrets_manager_arn}:REDIS_HOST_URL::" },
   ]
 }
 
@@ -194,6 +194,24 @@ module "gpu_scaler" {
   gpu_instance_id     = module.gpu_worker.instance_id
   secrets_manager_arn = module.gpu_worker.secrets_manager_arn
   log_retention_days  = var.staging_log_retention_days
+}
+
+# =============================================================================
+# Tax Bucket CORS Configuration
+# Allows browser-based presigned URL uploads from frontend origins.
+# Wildcard origin is safe here — the presigned URL itself provides auth.
+# =============================================================================
+
+resource "aws_s3_bucket_cors_configuration" "tax_bucket" {
+  bucket = var.core_api_tax_bucket
+
+  cors_rule {
+    allowed_headers = ["*"]
+    allowed_methods = ["GET", "PUT", "POST", "DELETE", "HEAD"]
+    allowed_origins = ["*"]
+    expose_headers  = ["ETag"]
+    max_age_seconds = 3000
+  }
 }
 
 # =============================================================================
