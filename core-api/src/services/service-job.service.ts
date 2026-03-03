@@ -1434,23 +1434,31 @@ export class ServiceJobService {
             let hasActiveJob = activeJob !== null;
 
             // If no active job exists, also check whether the document has
-            // already progressed past this phase. A fast job can complete
+            // already advanced past this phase. A fast job can complete
             // before the next SQS re-delivery arrives, leaving no
             // PENDING/IN_PROGRESS job to block duplicates — the document
             // status is the authoritative record in that case.
+            //
+            // Only the statuses that indicate the phase is *done* are listed
+            // here (i.e. the document moved to the next phase or finished).
+            // In-flight statuses (PROCESSING for the PROCESSING phase,
+            // EMBEDDING for the EMBEDDING phase) are intentionally excluded:
+            // - If a job is actually running, the active-job query above
+            //   already catches it.
+            // - Including in-flight statuses would incorrectly block the
+            //   *first* S3 event when it arrives after the previous phase's
+            //   job marked itself COMPLETED (e.g. doc = EMBEDDING before any
+            //   EMBEDDING job has been created), causing embeddings to be
+            //   silently skipped.
             if (!hasActiveJob) {
                 const phasesAlreadyPassed: Partial<
                     Record<DocumentStatusPhase, DocumentStatus[]>
                 > = {
                     [DocumentStatusPhase.PROCESSING]: [
-                        DocumentStatus.PROCESSING,
                         DocumentStatus.EMBEDDING,
                         DocumentStatus.READY,
                     ],
-                    [DocumentStatusPhase.EMBEDDING]: [
-                        DocumentStatus.EMBEDDING,
-                        DocumentStatus.READY,
-                    ],
+                    [DocumentStatusPhase.EMBEDDING]: [DocumentStatus.READY],
                 };
 
                 const thresholds = phasesAlreadyPassed[phase];
@@ -1495,16 +1503,18 @@ export class ServiceJobService {
     }
 
     /**
-     * Find and fail stale IN_PROGRESS jobs for a document in a specific phase.
-     * A job is considered stale if its updatedAt is older than
+     * Find and fail stale PENDING or IN_PROGRESS jobs for a document in a
+     * specific phase. A job is considered stale if its updatedAt is older than
      * STALE_JOB_THRESHOLD_MS (default: 2 hours).
      *
-     * This prevents stuck jobs (e.g., from lost Celery chord callbacks when
-     * Redis drops chord state) from permanently blocking new work for a document.
-     *
-     * Embed batch tasks send heartbeats after each batch completes, keeping
-     * updatedAt fresh for legitimately progressing jobs. Only truly stuck jobs
-     * will have a stale updatedAt, making the 2-hour threshold reliable.
+     * Covers two failure modes:
+     * 1. PENDING jobs whose orchestrator worker-HTTP call failed — the job was
+     *    created but never submitted to Celery. These will remain PENDING
+     *    forever unless cleaned up here.
+     * 2. IN_PROGRESS jobs whose Celery chord callback was lost (e.g. Redis
+     *    restart dropped chord state). Embed batch heartbeats keep updatedAt
+     *    fresh for legitimately running jobs, so only truly stuck jobs exceed
+     *    the threshold.
      */
     private static async failStaleJobsForPhase(
         documentId: string,
@@ -1519,13 +1529,19 @@ export class ServiceJobService {
                 where: {
                     documentId,
                     documentStatusPhase: phase,
-                    status: ServiceJobStatus.IN_PROGRESS,
+                    status: {
+                        in: [
+                            ServiceJobStatus.PENDING,
+                            ServiceJobStatus.IN_PROGRESS,
+                        ],
+                    },
                     updatedAt: {
                         lt: staleThreshold,
                     },
                 },
                 select: {
                     id: true,
+                    status: true,
                     updatedAt: true,
                 },
             });
@@ -1534,13 +1550,17 @@ export class ServiceJobService {
                 return;
             }
 
-            logger.warn('Detected stale IN_PROGRESS jobs - marking as FAILED', {
-                documentId,
-                phase,
-                staleJobCount: staleJobs.length,
-                staleJobIds: staleJobs.map((j) => j.id),
-                thresholdMs: this.STALE_JOB_THRESHOLD_MS,
-            });
+            logger.warn(
+                'Detected stale PENDING/IN_PROGRESS jobs - marking as FAILED',
+                {
+                    documentId,
+                    phase,
+                    staleJobCount: staleJobs.length,
+                    staleJobIds: staleJobs.map((j) => j.id),
+                    staleJobStatuses: staleJobs.map((j) => j.status),
+                    thresholdMs: this.STALE_JOB_THRESHOLD_MS,
+                },
+            );
 
             // Fail each stale job
             for (const staleJob of staleJobs) {
