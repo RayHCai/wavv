@@ -969,6 +969,7 @@ async def _parse_and_format_response(
     for parent_context in parent_contexts:
         for chunk in parent_context.child_chunks:
             chunk_metadata_map[chunk.chunk_id] = {
+                'document_id': chunk.document_id,
                 'doc_type': chunk.doc_type,
                 'tax_year': chunk.tax_year,
                 'page_number': chunk.page_number,
@@ -985,6 +986,7 @@ async def _parse_and_format_response(
             metadata = chunk_metadata_map[chunk_id]
             source_entry = {
                 'chunk_id': chunk_id,
+                'document_id': metadata['document_id'],
                 'doc_type': metadata['doc_type'],
                 'tax_year': metadata['tax_year'],
                 'page_number': metadata['page_number'],
