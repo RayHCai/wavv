@@ -74,7 +74,11 @@ type DocumentStatusTransitionMap = {
 const DOCUMENT_STATUS_TRANSITIONS: DocumentStatusTransitionMap = {
     UPLOADING: {
         [ServiceJobStatus.IN_PROGRESS]: DocumentStatus.UPLOADING,
-        [ServiceJobStatus.COMPLETED]: DocumentStatus.PROCESSING,
+        // COMPLETED intentionally omitted: the PROCESSING child job's
+        // IN_PROGRESS handles the UPLOADING → PROCESSING transition.
+        // This prevents a race where marking the upload job COMPLETED
+        // advances the doc to PROCESSING before the S3 event handler
+        // can create the processing child job.
         [ServiceJobStatus.FAILED]: DocumentStatus.FAILED,
     },
     PROCESSING: {
@@ -816,46 +820,68 @@ export class ServiceJobService {
     }
 
     /**
-     * Get parent job by document ID
-     * Finds the parent job directly by documentId (where parentJobId is null)
+     * Get parent job by document ID.
+     * Prefers a root parent (parentJobId: null) for re-process/re-embed flows.
+     * Falls back to the oldest job for the document (e.g. the SharePoint upload
+     * job created by create-with-job, which has a non-null parentJobId).
      */
     static async getParentJobByDocumentId(documentId: string) {
+        const jobInclude = {
+            organization: {
+                select: {
+                    id: true,
+                    name: true,
+                },
+            },
+            sharepointSite: {
+                select: {
+                    id: true,
+                    siteName: true,
+                    webUrl: true,
+                },
+            },
+            childJobs: {
+                select: {
+                    id: true,
+                    jobName: true,
+                    status: true,
+                },
+                orderBy: {
+                    createdAt: 'desc' as const,
+                },
+            },
+        };
+
         try {
-            // Find parent job directly by documentId
-            const parentJob = await prisma.serviceJob.findFirst({
+            // 1. Prefer a root parent job (parentJobId: null).
+            //    Re-process / re-embed flows create new root parents, so the
+            //    most recent one is the currently-active operation.
+            let parentJob = await prisma.serviceJob.findFirst({
                 where: {
                     documentId,
-                    parentJobId: null, // Is a parent (no parent of its own)
+                    parentJobId: null,
                 },
-                include: {
-                    organization: {
-                        select: {
-                            id: true,
-                            name: true,
-                        },
-                    },
-                    sharepointSite: {
-                        select: {
-                            id: true,
-                            siteName: true,
-                            webUrl: true,
-                        },
-                    },
-                    childJobs: {
-                        select: {
-                            id: true,
-                            jobName: true,
-                            status: true,
-                        },
-                        orderBy: {
-                            createdAt: 'desc',
-                        },
-                    },
-                },
+                include: jobInclude,
                 orderBy: {
                     createdAt: 'desc',
                 },
             });
+
+            // 2. Fallback: for SharePoint uploads the first job is created by
+            //    create-with-job with a non-null parentJobId (linked to the
+            //    sync parent). Return the oldest job for the document so
+            //    processing / embedding child jobs can be attached to it.
+            if (!parentJob) {
+                parentJob = await prisma.serviceJob.findFirst({
+                    where: {
+                        documentId,
+                    },
+                    include: jobInclude,
+                    orderBy: {
+                        createdAt: 'asc',
+                    },
+                });
+            }
 
             if (parentJob) {
                 logger.info('Found parent job by document ID', {
