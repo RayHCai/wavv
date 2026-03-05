@@ -769,7 +769,11 @@ class SharePointSyncService:
                             size=file_meta.size,
                             file_hash=file_hash,
                         )
-                        await self._safe_update_job_status(job_id, 'COMPLETED')
+                        # Don't mark upload job as COMPLETED here.
+                        # The S3 event handler will process the file and
+                        # manage job status through the processing pipeline.
+                        # Marking it COMPLETED prematurely causes Core API
+                        # to return alreadyProcessed=true, skipping OCR/embedding.
                     else:
                         await self._safe_update_job_status(
                             job_id, 'FAILED', 'S3 upload failed'
