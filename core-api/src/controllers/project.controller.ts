@@ -483,6 +483,72 @@ export class ProjectController {
     }
 
     /**
+     * Archive a project (soft-delete)
+     * PATCH /api/v1/projects/:id/archive
+     */
+    static async archiveProject(req: ServiceAuthRequest, res: Response) {
+        if (!req.clerkUserId) {
+            return ResponseUtil.error(
+                res,
+                'User not authenticated',
+                401,
+                'UNAUTHORIZED',
+            );
+        }
+
+        const { id } = req.params;
+
+        try {
+            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            if (!user) {
+                return ResponseUtil.error(
+                    res,
+                    'User not found',
+                    404,
+                    'NOT_FOUND',
+                );
+            }
+
+            const existingProject = await ProjectService.getProjectById(id);
+            if (!existingProject) {
+                return ResponseUtil.error(
+                    res,
+                    'Project not found',
+                    404,
+                    'NOT_FOUND',
+                );
+            }
+
+            const isOwner = await ProjectService.isUserOwner(id, user.id);
+            if (!isOwner) {
+                return ResponseUtil.error(
+                    res,
+                    'Only project owners can archive the project',
+                    403,
+                    'FORBIDDEN',
+                );
+            }
+
+            const project = await ProjectService.archiveProject(id);
+            return ResponseUtil.success(res, project);
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            logger.error('Failed to archive project', {
+                error: errorMessage,
+                projectId: id,
+            });
+            return ResponseUtil.error(
+                res,
+                `Failed to archive project: ${errorMessage}`,
+                500,
+                'INTERNAL_SERVER_ERROR',
+            );
+        }
+    }
+
+    /**
      * Add a member to a project
      * POST /api/v1/projects/:id/members
      */

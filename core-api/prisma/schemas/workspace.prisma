@@ -28,6 +28,7 @@ model Project {
   name        String
   description String?
   order       Int     @default(0)
+  isArchived  Boolean @default(false)
 
   // Organization relation
   organizationId String
@@ -44,6 +45,7 @@ model Project {
   // Relations
   memberships           ProjectMembership[]
   tasks                 Task[]
+  sections              Section[]
   customFields          CustomField[]
   accessLinks           AccessLink[]
   approvalWorkflowSteps ApprovalWorkflowStep[]

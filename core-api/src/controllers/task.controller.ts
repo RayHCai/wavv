@@ -24,7 +24,7 @@ export class TaskController {
             );
         }
 
-        const { name, description, dueAt, customFields } = req.body;
+        const { name, description, dueAt, customFields, sectionId } = req.body;
         const { projectId } = req.params;
 
         if (!name) {
@@ -129,6 +129,7 @@ export class TaskController {
                 projectId,
                 dueAt: dueAt ? new Date(dueAt) : undefined,
                 customFields,
+                sectionId,
                 createdById: user.id,
             });
 
@@ -559,6 +560,60 @@ export class TaskController {
             return ResponseUtil.error(
                 res,
                 `Failed to delete task: ${errorMessage}`,
+                500,
+                'INTERNAL_SERVER_ERROR',
+            );
+        }
+    }
+
+    /**
+     * Bulk reorder tasks
+     * PATCH /api/v1/projects/:projectId/tasks/reorder
+     */
+    static async reorderTasks(req: ServiceAuthRequest, res: Response) {
+        if (!req.clerkUserId) {
+            return ResponseUtil.error(
+                res,
+                'User not authenticated',
+                401,
+                'UNAUTHORIZED',
+            );
+        }
+
+        const { projectId } = req.params;
+        const { orders } = req.body;
+
+        if (
+            !Array.isArray(orders) ||
+            orders.some(
+                (o: any) =>
+                    typeof o.id !== 'string' || typeof o.order !== 'number',
+            )
+        ) {
+            return ResponseUtil.error(
+                res,
+                'orders must be an array of { id, order }',
+                400,
+                'VALIDATION_ERROR',
+            );
+        }
+
+        try {
+            await TaskService.reorderTasks(orders);
+            return ResponseUtil.success(res, {
+                message: 'Tasks reordered successfully',
+            });
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            logger.error('Failed to reorder tasks', {
+                error: errorMessage,
+                projectId,
+            });
+            return ResponseUtil.error(
+                res,
+                `Failed to reorder tasks: ${errorMessage}`,
                 500,
                 'INTERNAL_SERVER_ERROR',
             );

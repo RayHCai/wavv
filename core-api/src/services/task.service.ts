@@ -16,6 +16,7 @@ export interface CreateTaskParams {
     createdById: string;
     dueAt?: Date;
     customFields?: Record<string, string>;
+    sectionId?: string;
 }
 
 export interface UpdateTaskParams {
@@ -33,6 +34,12 @@ const TASK_INCLUDE = {
         select: {
             id: true,
             description: true,
+        },
+    },
+    section: {
+        select: {
+            id: true,
+            name: true,
         },
     },
     linkedFiles: {
@@ -78,6 +85,9 @@ export class TaskService {
                         createdBy: {
                             connect: { id: params.createdById },
                         },
+                        ...(params.sectionId && {
+                            section: { connect: { id: params.sectionId } },
+                        }),
                     };
 
                     if (
@@ -177,9 +187,7 @@ export class TaskService {
             const tasks = await prisma.task.findMany({
                 where: { projectId },
                 include: TASK_INCLUDE,
-                orderBy: {
-                    createdAt: 'desc',
-                },
+                orderBy: [{ order: 'asc' }, { createdAt: 'asc' }],
             });
 
             return tasks;
@@ -189,6 +197,24 @@ export class TaskService {
                 error,
                 projectId,
             });
+            throw error;
+        }
+    }
+
+    /**
+     * Bulk reorder tasks within a project
+     */
+    static async reorderTasks(orders: Array<{ id: string; order: number }>) {
+        try {
+            await prisma.$transaction(
+                orders.map(({ id, order }) =>
+                    prisma.task.update({ where: { id }, data: { order } }),
+                ),
+            );
+            logger.info('Reordered tasks', { count: orders.length });
+        }
+        catch (error) {
+            logger.error('Error reordering tasks', { error });
             throw error;
         }
     }

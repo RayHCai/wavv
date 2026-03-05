@@ -53,6 +53,15 @@ router.post(
     asyncHandler(ApprovalController.reopenTask),
 );
 
+// Bulk reorder tasks
+router.patch(
+    '/:projectId/tasks/reorder',
+    requireUserAuth,
+    loadAuthContext,
+    requireProjectAccess('member', 'projectId'),
+    asyncHandler(TaskController.reorderTasks),
+);
+
 // Specific routes MUST come before general /:id routes
 // Copy task operation
 router.post(

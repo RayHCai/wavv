@@ -206,7 +206,7 @@ export class ProjectService {
     static async getProjectsByWorkspace(workspaceId: string) {
         try {
             const projects = await prisma.project.findMany({
-                where: { workspaceId },
+                where: { workspaceId, isArchived: false },
                 include: PROJECT_INCLUDE,
                 orderBy: { order: 'asc' },
             });
@@ -437,6 +437,26 @@ export class ProjectService {
         }
         catch (error) {
             logger.error('Error deleting project', { error, projectId });
+            throw error;
+        }
+    }
+
+    /**
+     * Archive (soft-delete) a project
+     */
+    static async archiveProject(projectId: string) {
+        try {
+            const project = await prisma.project.update({
+                where: { id: projectId },
+                data: { isArchived: true },
+                include: PROJECT_INCLUDE,
+            });
+
+            logger.info('Archived project', { projectId });
+            return project;
+        }
+        catch (error) {
+            logger.error('Error archiving project', { error, projectId });
             throw error;
         }
     }

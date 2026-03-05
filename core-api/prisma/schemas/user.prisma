@@ -84,6 +84,7 @@ model User {
   usedAccessLinks        AccessLink[]           @relation("AccessLinkUsedBy")
   createdProjects        Project[]              @relation("ProjectCreatedBy")
   createdTasks           Task[]                 @relation("TaskCreatedBy")
+  createdSections        Section[]              @relation("SectionCreatedBy")
   approvalActions        ApprovalAction[]
   actions                Action[]
 

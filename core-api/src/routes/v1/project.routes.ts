@@ -160,6 +160,15 @@ router.put(
     asyncHandler(ApprovalController.setWorkflow),
 );
 
+// Archive project
+router.patch(
+    '/:id/archive',
+    requireUserAuth,
+    loadAuthContext,
+    requireProjectAccess('full', 'id'),
+    asyncHandler(ProjectController.archiveProject),
+);
+
 // Reorder project
 router.patch(
     '/:id/reorder',
