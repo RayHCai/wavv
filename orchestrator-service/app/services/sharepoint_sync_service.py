@@ -33,6 +33,9 @@ HTTP_OK = 200
 HTTP_UNAUTHORIZED = 401
 HTTP_NOT_FOUND = 404
 
+# Retry configuration
+MAX_TOKEN_RETRIES = 3
+
 
 def _raise_token_expired_error() -> None:
     """Raise a TokenExpiredError for expired or invalid tokens."""
@@ -134,14 +137,13 @@ class SharePointSyncService:
 
             # 3. Upload files to S3 with retry logic for token expiry
             uploaded = 0
-            remaining_files = files
-            max_retries = 3
+            skipped = 0
             retry_count = 0
 
-            while retry_count < max_retries:
+            while retry_count < MAX_TOKEN_RETRIES:
                 try:
-                    uploaded_batch = await self._upload_files_to_s3(
-                        remaining_files,
+                    uploaded_batch, skipped_batch = await self._upload_files_to_s3(
+                        files,
                         user_id,
                         access_token,
                         site_id,
@@ -149,10 +151,11 @@ class SharePointSyncService:
                         parent_job_id,
                     )
                     uploaded += uploaded_batch
+                    skipped += skipped_batch
                     break  # Success, exit retry loop
                 except TokenExpiredError:
                     retry_count += 1
-                    if retry_count >= max_retries:
+                    if retry_count >= MAX_TOKEN_RETRIES:
                         logger.exception(
                             'sharepoint_token_expired_max_retries',
                             user_id=user_id,
@@ -169,6 +172,7 @@ class SharePointSyncService:
                     # Continue with retry using updated token
 
             result.files_uploaded = uploaded
+            result.files_skipped = skipped
 
             result.success = True
             result.sync_duration_seconds = time.time() - start_time
@@ -178,6 +182,7 @@ class SharePointSyncService:
                 user_id=user_id,
                 files_processed=result.files_processed,
                 files_uploaded=result.files_uploaded,
+                files_skipped=result.files_skipped,
                 duration_seconds=result.sync_duration_seconds,
             )
 
@@ -657,9 +662,12 @@ class SharePointSyncService:
         _site_id: str,
         selected_sharepoint_site_id: str,
         parent_job_id: Optional[str] = None,
-    ) -> int:
+    ) -> Tuple[int, int]:
         """
         Upload files to S3 with streaming to avoid memory issues.
+
+        Skips files whose ``lastModifiedDateTime`` has not changed since the
+        previous sync (compared via S3 custom metadata).
 
         Args:
             files: List of file metadata
@@ -670,9 +678,10 @@ class SharePointSyncService:
             parent_job_id: Optional parent ServiceJob ID for tracking
 
         Returns:
-            Number of successfully uploaded files
+            Tuple of (uploaded_count, skipped_count)
         """
         uploaded_count = 0
+        skipped_count = 0
         headers = {'Authorization': f'Bearer {access_token}'}
 
         # Create S3 session if needed
@@ -685,7 +694,7 @@ class SharePointSyncService:
                 'cannot_upload_files_no_organization_id',
                 selected_sharepoint_site_id=selected_sharepoint_site_id,
             )
-            return 0
+            return 0, 0
 
         session = self.http_session or aiohttp.ClientSession()
         should_close_http = self.http_session is None
@@ -694,14 +703,30 @@ class SharePointSyncService:
             for file_meta in files:
                 job_id = None
                 try:
+                    # Define S3 key (needed for both skip check and upload)
+                    s3_key = (
+                        f'sharepoint/{selected_sharepoint_site_id}/{file_meta.path}'
+                    )
+
+                    # Check if the file is unchanged since last sync
+                    last_modified_iso = (
+                        file_meta.last_modified.isoformat()
+                        if file_meta.last_modified
+                        else None
+                    )
+                    if await self._is_file_unchanged(s3_key, last_modified_iso):
+                        skipped_count += 1
+                        logger.info(
+                            'file_unchanged_skipping',
+                            file_name=file_meta.name,
+                            s3_key=s3_key,
+                            last_modified=last_modified_iso,
+                        )
+                        continue
+
                     # Download file from SharePoint
                     file_content, file_hash = await self._download_file_from_sharepoint(
                         session, file_meta, headers
-                    )
-
-                    # Define S3 key
-                    s3_key = (
-                        f'sharepoint/{selected_sharepoint_site_id}/{file_meta.path}'
                     )
 
                     # Create document and job BEFORE uploading to S3
@@ -724,8 +749,16 @@ class SharePointSyncService:
                         )
                         continue
 
-                    # Upload to S3
-                    success = await self._upload_to_s3(file_content, s3_key)
+                    # Upload to S3 with lastModified metadata for future skip checks
+                    s3_metadata = (
+                        {'sharepoint_last_modified': last_modified_iso}
+                        if last_modified_iso
+                        else None
+                    )
+
+                    success = await self._upload_to_s3(
+                        file_content, s3_key, metadata=s3_metadata
+                    )
 
                     if success:
                         uploaded_count += 1
@@ -759,7 +792,7 @@ class SharePointSyncService:
                     await self._safe_update_job_status(job_id, 'FAILED', str(e))
                     # Continue with next file
 
-            return uploaded_count
+            return uploaded_count, skipped_count
 
         finally:
             if should_close_http:
@@ -903,6 +936,9 @@ class SharePointSyncService:
                     'metadata': {
                         'source': 'sharepoint',
                         'uploadedAt': time.time(),
+                        'lastModifiedDateTime': file_meta.last_modified.isoformat()
+                        if file_meta.last_modified
+                        else None,
                     },
                     # Job data
                     'parentJobId': parent_job_id,
@@ -1005,13 +1041,55 @@ class SharePointSyncService:
             # Don't fail the upload if status update fails
             raise
 
-    async def _upload_to_s3(self, file_content: bytes, s3_key: str) -> bool:
+    async def _is_file_unchanged(
+        self,
+        s3_key: str,
+        last_modified: Optional[str],
+    ) -> bool:
+        """
+        Check if a file already exists in S3 with the same lastModifiedDateTime.
+
+        Does a HEAD request on S3 and compares the stored
+        ``sharepoint_last_modified`` custom metadata with the current value
+        from the SharePoint Graph API.
+
+        Args:
+            s3_key: S3 object key
+            last_modified: ISO-formatted lastModifiedDateTime from SharePoint
+
+        Returns:
+            True if the file exists and is unchanged, False otherwise
+        """
+        if not last_modified or self.s3_session is None:
+            return False
+
+        try:
+            async with self.s3_session.client('s3') as s3:
+                response = await s3.head_object(
+                    Bucket=settings.S3_UPLOAD_BUCKET,
+                    Key=s3_key,
+                )
+                stored_last_modified = response.get('Metadata', {}).get(
+                    'sharepoint_last_modified'
+                )
+                return stored_last_modified == last_modified
+        except Exception:
+            # Object doesn't exist or other error — treat as changed
+            return False
+
+    async def _upload_to_s3(
+        self,
+        file_content: bytes,
+        s3_key: str,
+        metadata: Optional[Dict[str, str]] = None,
+    ) -> bool:
         """
         Upload file content to S3.
 
         Args:
             file_content: File bytes
             s3_key: S3 object key
+            metadata: Optional custom metadata to store with the object
 
         Returns:
             True if successful, False otherwise
@@ -1021,12 +1099,16 @@ class SharePointSyncService:
             return False
 
         try:
+            put_kwargs: Dict[str, Any] = {
+                'Bucket': settings.S3_UPLOAD_BUCKET,
+                'Key': s3_key,
+                'Body': file_content,
+            }
+            if metadata:
+                put_kwargs['Metadata'] = metadata
+
             async with self.s3_session.client('s3') as s3:
-                await s3.put_object(
-                    Bucket=settings.S3_UPLOAD_BUCKET,
-                    Key=s3_key,
-                    Body=file_content,
-                )
+                await s3.put_object(**put_kwargs)
         except Exception as e:
             logger.exception(
                 's3_upload_error',
@@ -1036,66 +1118,3 @@ class SharePointSyncService:
             return False
         else:
             return True
-
-    async def _create_document_in_core_api(
-        self,
-        filename: str,
-        original_name: str,
-        filesize: int,
-        mime_type: str,
-        file_hash: str,
-        sharepoint_site_id: str,
-        s3_key: str,
-        s3_bucket: str,
-    ) -> dict:
-        """
-        Create a document record in the Core API.
-
-        Args:
-            filename: Filename (from S3 key)
-            original_name: Original filename from SharePoint
-            filesize: File size in bytes
-            mime_type: MIME type of the file
-            file_hash: SHA256 hash of file content
-            sharepoint_site_id: SharePoint site ID
-            s3_key: S3 object key
-            s3_bucket: S3 bucket name
-
-        Returns:
-            Response from Core API
-
-        Raises:
-            Exception: If request fails
-        """
-        payload = {
-            'filename': filename,
-            'originalName': original_name,
-            'filesize': filesize,
-            'mimeType': mime_type,
-            'fileHash': file_hash,
-            's3Key': s3_key,
-            's3Bucket': s3_bucket,
-            's3Region': settings.AWS_REGION,
-            'sharepointSiteId': sharepoint_site_id,
-            'success': True,
-            'metadata': {
-                'source': 'sharepoint',
-                'uploadedAt': time.time(),
-            },
-            'upsertOnHash': True,  # Enable idempotent document creation
-        }
-
-        logger.info(
-            'creating_document_with_idempotency',
-            filename=filename,
-            original_name=original_name,
-            filesize=filesize,
-            mime_type=mime_type,
-            file_hash=file_hash[:16],  # Log only first 16 chars
-            sharepoint_site_id=sharepoint_site_id,
-        )
-
-        return await self.core_api_client.post(
-            endpoint='/api/v1/documents/create-document',
-            data=payload,
-        )

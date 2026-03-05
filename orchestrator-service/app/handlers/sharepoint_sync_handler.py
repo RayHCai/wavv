@@ -87,6 +87,7 @@ class SharePointSyncHandler:
                     user_id=user_id,
                     files_processed=result.files_processed,
                     files_uploaded=result.files_uploaded,
+                    files_skipped=result.files_skipped,
                     duration=result.sync_duration_seconds,
                 )
                 return ProcessingResult(
@@ -96,6 +97,7 @@ class SharePointSyncHandler:
                         'user_id': result.user_id,
                         'files_processed': result.files_processed,
                         'files_uploaded': result.files_uploaded,
+                        'files_skipped': result.files_skipped,
                         'duration_seconds': result.sync_duration_seconds,
                     },
                 )

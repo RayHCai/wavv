@@ -187,6 +187,7 @@ class SyncResult(BaseModel):
     connection_id: str
     files_processed: int = 0
     files_uploaded: int = 0
+    files_skipped: int = 0
     errors: List[str] = []
     sync_duration_seconds: Optional[float] = None
 
