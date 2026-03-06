@@ -241,6 +241,7 @@ async def submit_chat_task(
             'message_id': request.message_id,
             'conversation_id': request.conversation_id,
             'user_id': request.user_id,
+            'agent_task_id': request.agent_task_id,
             'message': request.message,
             'organization_id': request.organization_id,
             'created_at': request.created_at,

@@ -1259,11 +1259,12 @@ async def _send_response_with_error_handling(
 
 async def _create_early_return_response(
     message_id: str,
-    user_id: str,
+    user_id: str | None,
     answer: str,
     success: bool = True,
     error: str | None = None,
     metadata: dict[str, Any] | None = None,
+    agent_task_id: str | None = None,
 ) -> dict[str, Any]:
     """Create and send an early return response."""
     await _send_response_with_error_handling(message_id=message_id, response=answer)
@@ -1272,6 +1273,7 @@ async def _create_early_return_response(
         'success': success,
         'message_id': message_id,
         'user_id': user_id,
+        'agent_task_id': agent_task_id,
         'answer': answer,
         'sources': [],
     }
@@ -1287,11 +1289,12 @@ async def _create_early_return_response(
 async def process_chat(
     message_id: str,
     conversation_id: str,
-    user_id: str,
+    user_id: str | None,
     message: str,
     organization_id: str,
     created_at: str,
     external_search_enabled: bool = False,
+    agent_task_id: str | None = None,
 ) -> dict[str, Any]:
     """
     Process a chat message asynchronously using RAG pipeline.
@@ -1312,11 +1315,12 @@ async def process_chat(
     Args:
         message_id: Unique chat message ID (used to PATCH the response)
         conversation_id: Conversation ID (used to fetch prior history)
-        user_id: User identifier
+        user_id: User identifier (None for agent-initiated chats)
         message: Chat message content (user query)
         organization_id: Organization ID (used as tenant)
         created_at: Message creation timestamp (ISO format)
         external_search_enabled: Whether to use external sources to supplement response
+        agent_task_id: Agent task ID (set for agent-initiated chats)
 
     Returns:
         Chat processing result dictionary with answer and sources
@@ -1326,6 +1330,7 @@ async def process_chat(
         message_id=message_id,
         conversation_id=conversation_id,
         user_id=user_id,
+        agent_task_id=agent_task_id,
         message=message,
         organization_id=organization_id,
         created_at=created_at,
@@ -1342,6 +1347,7 @@ async def process_chat(
                 answer='I need an organization ID to search documents.',
                 success=False,
                 error='No organization ID provided for search',
+                agent_task_id=agent_task_id,
             )
 
         # Step 1b: Fetch prior conversation history for multi-turn context
@@ -1374,6 +1380,7 @@ async def process_chat(
                     'num_reranked': 0,
                     'num_sources': 0,
                 },
+                agent_task_id=agent_task_id,
             )
 
         # Step 5: Re-rank candidates with cross-encoder
@@ -1401,6 +1408,7 @@ async def process_chat(
                     'num_reranked': len(reranked_candidates),
                     'num_sources': 0,
                 },
+                agent_task_id=agent_task_id,
             )
 
         # Step 7: Assemble context window with token tracking
@@ -1434,6 +1442,7 @@ async def process_chat(
             message_id=message_id,
             conversation_id=conversation_id,
             user_id=user_id,
+            agent_task_id=agent_task_id,
             num_candidates=len(candidates),
             num_reranked=len(reranked_candidates),
             num_parent_contexts=len(parent_contexts),
@@ -1446,6 +1455,7 @@ async def process_chat(
             'message_id': message_id,
             'conversation_id': conversation_id,
             'user_id': user_id,
+            'agent_task_id': agent_task_id,
             'message': message,
             'answer': formatted_response['answer'],
             'sources': formatted_response['sources'],
@@ -1471,6 +1481,7 @@ async def process_chat(
             message_id=message_id,
             conversation_id=conversation_id,
             user_id=user_id,
+            agent_task_id=agent_task_id,
             error=str(e),
         )
 
@@ -1487,6 +1498,7 @@ async def process_chat(
             'message_id': message_id,
             'conversation_id': conversation_id,
             'user_id': user_id,
+            'agent_task_id': agent_task_id,
             'error': str(e),
             'answer': answer,
             'sources': [],

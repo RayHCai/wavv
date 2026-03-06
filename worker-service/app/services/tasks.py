@@ -2723,11 +2723,12 @@ def process_chat_task(
     self,
     message_id: str,
     conversation_id: str,
-    user_id: str,
+    user_id: str | None,
     message: str,
     organization_id: str,
     created_at: str,
     external_search_enabled: bool = False,
+    agent_task_id: str | None = None,
 ) -> dict[str, Any]:
     """
     Process a chat message asynchronously.
@@ -2736,11 +2737,12 @@ def process_chat_task(
         self: Task instance (auto-injected when bind=True)
         message_id: Unique chat message ID
         conversation_id: Conversation ID (for fetching history)
-        user_id: User identifier
+        user_id: User identifier (None for agent-initiated chats)
         message: Chat message content
         organization_id: Organization ID (used as tenant)
         created_at: Message creation timestamp (ISO format)
         external_search_enabled: Whether to use external sources to supplement response
+        agent_task_id: Agent task ID (set for agent-initiated chats)
 
     Returns:
         Chat processing result dictionary
@@ -2750,6 +2752,7 @@ def process_chat_task(
         message_id=message_id,
         conversation_id=conversation_id,
         user_id=user_id,
+        agent_task_id=agent_task_id,
         message=message,
         organization_id=organization_id,
         created_at=created_at,
@@ -2763,6 +2766,7 @@ def process_chat_task(
                 message_id=message_id,
                 conversation_id=conversation_id,
                 user_id=user_id,
+                agent_task_id=agent_task_id,
                 message=message,
                 organization_id=organization_id,
                 created_at=created_at,
@@ -2792,6 +2796,7 @@ def process_chat_task(
             'message_id': message_id,
             'conversation_id': conversation_id,
             'user_id': user_id,
+            'agent_task_id': agent_task_id,
             'message': 'Chat processed successfully',
             'result': result,
         }
