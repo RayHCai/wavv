@@ -449,7 +449,7 @@ def chunk_docling_document(  # noqa: PLR0915
             if item['type'] == 'text':
                 section_text_parts.append(item['content'])
             elif item['type'] == 'table':
-                section_text_parts.append(f"[Table: {item['content']}]")
+                section_text_parts.append(f'[Table: {item["content"]}]')
 
         section_full_text = '\n\n'.join(section_text_parts)
 
@@ -576,9 +576,7 @@ async def embed_chunk(chunk: DocumentChunk) -> list[float]:
 
     # Validate chunk has non-empty content
     if not chunk.content or not chunk.content.strip():
-        msg = (
-            f'Chunk {chunk.chunk_id} has empty content. ' f'Cannot embed empty strings.'
-        )
+        msg = f'Chunk {chunk.chunk_id} has empty content. Cannot embed empty strings.'
         raise ValueError(msg)
 
     # Check API key

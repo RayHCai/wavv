@@ -1,4 +1,5 @@
 """Schemas for the orchestrator service."""
+
 from app.schemas.message import (
     DocumentProcessingRequest,
     TaskStatus,

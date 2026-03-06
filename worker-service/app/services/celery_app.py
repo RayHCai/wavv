@@ -1,6 +1,7 @@
 """
 Celery application configuration.
 """
+
 import warnings
 
 from celery import Celery

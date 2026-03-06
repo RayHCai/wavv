@@ -1,6 +1,7 @@
 """
 Document management endpoints for vector deletion.
 """
+
 import structlog
 import weaviate
 from fastapi import APIRouter, HTTPException, status

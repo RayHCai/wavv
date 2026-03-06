@@ -1,6 +1,7 @@
 """
 Logging middleware for request/response logging.
 """
+
 import time
 import uuid
 from collections.abc import Callable

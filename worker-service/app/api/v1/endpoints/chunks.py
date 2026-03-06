@@ -1,6 +1,7 @@
 """
 Chunks retrieval endpoint for fetching chunk details by ID.
 """
+
 import structlog
 from fastapi import APIRouter, status
 

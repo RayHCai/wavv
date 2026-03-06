@@ -1,6 +1,7 @@
 """
 Core configuration settings for the orchestrator service.
 """
+
 import json
 
 from dotenv import dotenv_values

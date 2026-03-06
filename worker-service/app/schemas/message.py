@@ -1,14 +1,15 @@
 """
 Pydantic schemas for task submissions and results.
 """
+
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 from pydantic import BaseModel, Field
 
 
-class TaskStatus(str, Enum):
+class TaskStatus(StrEnum):
     """Celery task status enumeration."""
 
     PENDING = 'PENDING'

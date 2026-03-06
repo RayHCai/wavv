@@ -1,6 +1,7 @@
 """
 Error handling middleware and exception handlers.
 """
+
 import structlog
 from fastapi import HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError

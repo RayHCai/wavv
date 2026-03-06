@@ -53,7 +53,7 @@ class CoreAPIClient:
         Raises:
             httpx.HTTPError: If request fails
         """
-        url = f"{self.base_url.rstrip('/')}/{endpoint.lstrip('/')}"
+        url = f'{self.base_url.rstrip("/")}/{endpoint.lstrip("/")}'
 
         logger.info(
             'api_one_request',

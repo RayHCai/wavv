@@ -1286,7 +1286,7 @@ def _check_large_pdf_for_chord(
     max_retries=3,
     default_retry_delay=60,
 )
-def process_document_task(  # noqa: PLR0911, PLR0912
+def process_document_task(  # noqa: PLR0911
     self,
     document_key: str,
     document_url: str,

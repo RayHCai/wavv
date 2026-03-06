@@ -1,7 +1,8 @@
 """
 Health check and monitoring endpoints.
 """
-from datetime import datetime, timezone
+
+from datetime import UTC, datetime
 
 from fastapi import APIRouter
 
@@ -20,7 +21,7 @@ async def health_check() -> dict:
     """
     return {
         'status': 'healthy',
-        'timestamp': datetime.now(tz=timezone.utc).isoformat(),
+        'timestamp': datetime.now(tz=UTC).isoformat(),
         'service': settings.PROJECT_NAME,
         'version': settings.VERSION,
         'environment': settings.ENVIRONMENT,
@@ -47,7 +48,7 @@ async def readiness_check() -> dict:
 
     return {
         'status': 'ready',
-        'timestamp': datetime.now(tz=timezone.utc).isoformat(),
+        'timestamp': datetime.now(tz=UTC).isoformat(),
         'service': settings.PROJECT_NAME,
         'version': settings.VERSION,
         'checks': {
@@ -66,5 +67,5 @@ async def liveness_check() -> dict:
     """
     return {
         'status': 'alive',
-        'timestamp': datetime.now(tz=timezone.utc).isoformat(),
+        'timestamp': datetime.now(tz=UTC).isoformat(),
     }
