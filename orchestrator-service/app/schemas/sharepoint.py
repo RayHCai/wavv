@@ -1,8 +1,8 @@
 """
 Pydantic schemas for SharePoint sync messages and Microsoft Graph API responses.
 """
+
 from datetime import datetime
-from typing import List, Optional
 
 from pydantic import BaseModel, Field
 
@@ -32,7 +32,7 @@ class SharePointSyncMessage(BaseModel):
         alias='selectedSharePointSiteId',
         description='Database UUID of SelectedSharePointSite record (for S3 path)',
     )
-    parent_job_id: Optional[str] = Field(
+    parent_job_id: str | None = Field(
         None,
         alias='parentJobId',
         description='Parent ServiceJob ID for tracking ingestion progress',
@@ -78,15 +78,15 @@ class AccessTokenResponse(BaseModel):
     access_token: str
     token_type: str
     expires_in: int
-    scope: Optional[str] = None
-    refresh_token: Optional[str] = None
+    scope: str | None = None
+    refresh_token: str | None = None
 
 
 class DriveItemIdentity(BaseModel):
     """Identity of a user or application."""
 
-    id: Optional[str] = None
-    display_name: Optional[str] = Field(None, alias='displayName')
+    id: str | None = None
+    display_name: str | None = Field(None, alias='displayName')
 
     class Config:
         populate_by_name = True
@@ -95,9 +95,9 @@ class DriveItemIdentity(BaseModel):
 class DriveItemUser(BaseModel):
     """User information for drive items."""
 
-    email: Optional[str] = None
-    id: Optional[str] = None
-    display_name: Optional[str] = Field(None, alias='displayName')
+    email: str | None = None
+    id: str | None = None
+    display_name: str | None = Field(None, alias='displayName')
 
     class Config:
         populate_by_name = True
@@ -106,7 +106,7 @@ class DriveItemUser(BaseModel):
 class DriveItemCreatedBy(BaseModel):
     """Created by information."""
 
-    user: Optional[DriveItemUser] = None
+    user: DriveItemUser | None = None
 
     class Config:
         populate_by_name = True
@@ -115,8 +115,8 @@ class DriveItemCreatedBy(BaseModel):
 class DriveItemFile(BaseModel):
     """File-specific information."""
 
-    mime_type: Optional[str] = Field(None, alias='mimeType')
-    hashes: Optional[dict] = None
+    mime_type: str | None = Field(None, alias='mimeType')
+    hashes: dict | None = None
 
     class Config:
         populate_by_name = True
@@ -125,7 +125,7 @@ class DriveItemFile(BaseModel):
 class DriveItemFolder(BaseModel):
     """Folder-specific information."""
 
-    child_count: Optional[int] = Field(None, alias='childCount')
+    child_count: int | None = Field(None, alias='childCount')
 
     class Config:
         populate_by_name = True
@@ -139,21 +139,19 @@ class DriveItem(BaseModel):
 
     id: str
     name: str
-    created_date_time: Optional[datetime] = Field(None, alias='createdDateTime')
-    last_modified_date_time: Optional[datetime] = Field(
-        None, alias='lastModifiedDateTime'
-    )
-    size: Optional[int] = None
-    web_url: Optional[str] = Field(None, alias='webUrl')
-    created_by: Optional[DriveItemCreatedBy] = Field(None, alias='createdBy')
-    last_modified_by: Optional[DriveItemCreatedBy] = Field(None, alias='lastModifiedBy')
+    created_date_time: datetime | None = Field(None, alias='createdDateTime')
+    last_modified_date_time: datetime | None = Field(None, alias='lastModifiedDateTime')
+    size: int | None = None
+    web_url: str | None = Field(None, alias='webUrl')
+    created_by: DriveItemCreatedBy | None = Field(None, alias='createdBy')
+    last_modified_by: DriveItemCreatedBy | None = Field(None, alias='lastModifiedBy')
 
     # File or folder specific
-    file: Optional[DriveItemFile] = None
-    folder: Optional[DriveItemFolder] = None
+    file: DriveItemFile | None = None
+    folder: DriveItemFolder | None = None
 
     # Download URL (only for files)
-    download_url: Optional[str] = Field(None, alias='@microsoft.graph.downloadUrl')
+    download_url: str | None = Field(None, alias='@microsoft.graph.downloadUrl')
 
     class Config:
         populate_by_name = True
@@ -172,8 +170,8 @@ class DriveItem(BaseModel):
 class DriveItemsResponse(BaseModel):
     """Response from Microsoft Graph API list drive items endpoint."""
 
-    value: List[DriveItem]
-    next_link: Optional[str] = Field(None, alias='@odata.nextLink')
+    value: list[DriveItem]
+    next_link: str | None = Field(None, alias='@odata.nextLink')
 
     class Config:
         populate_by_name = True
@@ -188,8 +186,8 @@ class SyncResult(BaseModel):
     files_processed: int = 0
     files_uploaded: int = 0
     files_skipped: int = 0
-    errors: List[str] = []
-    sync_duration_seconds: Optional[float] = None
+    errors: list[str] = []
+    sync_duration_seconds: float | None = None
 
 
 class FileMetadata(BaseModel):
@@ -199,10 +197,10 @@ class FileMetadata(BaseModel):
     name: str
     path: str
     size: int
-    mime_type: Optional[str] = None
+    mime_type: str | None = None
     download_url: str
-    last_modified: Optional[datetime] = None
-    site_id: Optional[str] = Field(default=None, description='SharePoint site ID')
-    file_hash: Optional[str] = Field(
+    last_modified: datetime | None = None
+    site_id: str | None = Field(default=None, description='SharePoint site ID')
+    file_hash: str | None = Field(
         default=None, description='SHA256 hash of file content'
     )

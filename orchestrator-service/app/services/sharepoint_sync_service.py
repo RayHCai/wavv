@@ -7,9 +7,10 @@ Handles the full sync flow:
 3. Upload files to S3
 4. Retry token fetch if token becomes invalid
 """
+
 import json
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import aioboto3
 import aiohttp
@@ -65,7 +66,7 @@ class SharePointSyncService:
     Uses dependency injection for testability.
     """
 
-    def __init__(self, http_session: Optional[aiohttp.ClientSession] = None):
+    def __init__(self, http_session: aiohttp.ClientSession | None = None):
         """
         Initialize SharePoint sync service.
 
@@ -81,7 +82,7 @@ class SharePointSyncService:
         user_id: str,
         site_id: str,
         selected_sharepoint_site_id: str,
-        parent_job_id: Optional[str] = None,
+        parent_job_id: str | None = None,
     ) -> SyncResult:
         """
         Sync SharePoint files for a user from a specific site.
@@ -319,7 +320,7 @@ class SharePointSyncService:
             msg = f'Token fetch error ({exception_type}): {error_str}'
             raise TokenFetchError(msg) from e
 
-    async def _list_all_sites(self, access_token: str) -> List[dict]:
+    async def _list_all_sites(self, access_token: str) -> list[dict]:
         """
         List all SharePoint sites the user has access to.
 
@@ -379,7 +380,7 @@ class SharePointSyncService:
             msg = f'Error listing sites: {e!s}'
             raise MicrosoftAPIError(msg) from e
 
-    async def _list_site_drives(self, access_token: str, site_id: str) -> List[dict]:
+    async def _list_site_drives(self, access_token: str, site_id: str) -> list[dict]:
         """
         List all document libraries (drives) for a specific site.
 
@@ -441,6 +442,35 @@ class SharePointSyncService:
             # Return empty list to continue with other sites
             return []
 
+    async def _handle_drive_items_error(
+        self,
+        response: aiohttp.ClientResponse,
+        drive_id: str,
+        folder_path: str,
+    ) -> None:
+        """Handle non-OK response from drive items API.
+
+        Raises:
+            TokenExpiredError: If response status is 401.
+        """
+        if response.status == HTTP_UNAUTHORIZED:
+            msg = 'Access token expired or invalid'
+            raise TokenExpiredError(msg)
+        if response.status == HTTP_NOT_FOUND:
+            logger.warning(
+                'folder_not_found',
+                drive_id=drive_id,
+                folder_path=folder_path,
+            )
+            return
+        error_data = await response.json()
+        logger.error(
+            'fetch_drive_items_failed',
+            status=response.status,
+            drive_id=drive_id,
+            error=error_data,
+        )
+
     async def _fetch_files_from_drive_recursive(
         self,
         access_token: str,
@@ -449,7 +479,7 @@ class SharePointSyncService:
         folder_path: str = 'root',
         current_path: str = '',
         max_files: int = 1000,
-    ) -> List[FileMetadata]:
+    ) -> list[FileMetadata]:
         """
         Recursively fetch all files from a drive/folder.
 
@@ -473,7 +503,7 @@ class SharePointSyncService:
             'Content-Type': 'application/json',
         }
 
-        files: List[FileMetadata] = []
+        files: list[FileMetadata] = []
         folders_to_process = []
 
         try:
@@ -481,70 +511,53 @@ class SharePointSyncService:
             should_close = self.http_session is None
 
             try:
-                next_link: Optional[str] = endpoint
+                next_link: str | None = endpoint
                 while next_link and len(files) < max_files:
                     async with session.get(next_link, headers=headers) as response:
-                        if response.status == HTTP_OK:
-                            data = await response.json()
-                            drive_response = DriveItemsResponse(**data)
+                        if response.status != HTTP_OK:
+                            await self._handle_drive_items_error(
+                                response,
+                                drive_id,
+                                folder_path,
+                            )
+                            return files
 
-                            for item in drive_response.value:
-                                item_path = (
-                                    f'{current_path}/{item.name}'
-                                    if current_path
-                                    else item.name
+                        data = await response.json()
+                        drive_response = DriveItemsResponse(**data)
+
+                        for item in drive_response.value:
+                            item_path = (
+                                f'{current_path}/{item.name}'
+                                if current_path
+                                else item.name
+                            )
+
+                            # If it's a file, add it to the list
+                            if item.is_file and item.download_url:
+                                files.append(
+                                    FileMetadata(
+                                        item_id=item.id,
+                                        name=item.name,
+                                        path=item_path,
+                                        size=item.size or 0,
+                                        mime_type=(
+                                            item.file.mime_type if item.file else None
+                                        ),
+                                        download_url=item.download_url,
+                                        last_modified=item.last_modified_date_time,
+                                        site_id=site_id,
+                                        file_hash=None,
+                                    )
                                 )
 
-                                # If it's a file, add it to the list
-                                if item.is_file and item.download_url:
-                                    files.append(
-                                        FileMetadata(
-                                            item_id=item.id,
-                                            name=item.name,
-                                            path=item_path,
-                                            size=item.size or 0,
-                                            mime_type=(
-                                                item.file.mime_type
-                                                if item.file
-                                                else None
-                                            ),
-                                            download_url=item.download_url,
-                                            last_modified=item.last_modified_date_time,
-                                            site_id=site_id,
-                                            file_hash=None,
-                                        )
-                                    )
+                                if len(files) >= max_files:
+                                    break
 
-                                    if len(files) >= max_files:
-                                        break
+                            # If it's a folder, add to folders to process
+                            elif item.is_folder:
+                                folders_to_process.append((item.id, item_path))
 
-                                # If it's a folder, add to folders to process
-                                elif item.is_folder:
-                                    folders_to_process.append((item.id, item_path))
-
-                            next_link = drive_response.next_link
-
-                        elif response.status == HTTP_UNAUTHORIZED:
-                            msg = 'Access token expired or invalid'
-                            raise TokenExpiredError(msg)
-                        elif response.status == HTTP_NOT_FOUND:
-                            # Folder not found, skip
-                            logger.warning(
-                                'folder_not_found',
-                                drive_id=drive_id,
-                                folder_path=folder_path,
-                            )
-                            return files
-                        else:
-                            error_data = await response.json()
-                            logger.error(
-                                'fetch_drive_items_failed',
-                                status=response.status,
-                                drive_id=drive_id,
-                                error=error_data,
-                            )
-                            # Return what we have so far
-                            return files
+                        next_link = drive_response.next_link
 
                 # Recursively process subfolders
                 for folder_id, folder_path_str in folders_to_process:
@@ -581,7 +594,7 @@ class SharePointSyncService:
 
     async def _fetch_sharepoint_files(
         self, access_token: str, site_id: str, max_files: int = 1000
-    ) -> List[FileMetadata]:
+    ) -> list[FileMetadata]:
         """
         Fetch files from a specific SharePoint site using Microsoft Graph API.
 
@@ -597,7 +610,7 @@ class SharePointSyncService:
             MicrosoftAPIError: If API call fails
             TokenExpiredError: If access token is expired
         """
-        files: List[FileMetadata] = []
+        files: list[FileMetadata] = []
 
         try:
             # Fetch files from the specific site
@@ -656,13 +669,13 @@ class SharePointSyncService:
 
     async def _upload_files_to_s3(
         self,
-        files: List[FileMetadata],
+        files: list[FileMetadata],
         _user_id: str,
         access_token: str,
         _site_id: str,
         selected_sharepoint_site_id: str,
-        parent_job_id: Optional[str] = None,
-    ) -> Tuple[int, int]:
+        parent_job_id: str | None = None,
+    ) -> tuple[int, int]:
         """
         Upload files to S3 with streaming to avoid memory issues.
 
@@ -815,7 +828,7 @@ class SharePointSyncService:
         session: aiohttp.ClientSession,
         file_meta: FileMetadata,
         headers: dict,
-    ) -> Tuple[bytes, str]:
+    ) -> tuple[bytes, str]:
         """
         Download a file from SharePoint.
 
@@ -854,7 +867,7 @@ class SharePointSyncService:
 
     async def _get_organization_id(
         self, selected_sharepoint_site_id: str
-    ) -> Optional[str]:
+    ) -> str | None:
         """
         Get organization ID for a SharePoint site.
 
@@ -901,8 +914,8 @@ class SharePointSyncService:
         file_hash: str,
         selected_sharepoint_site_id: str,
         organization_id: str,
-        parent_job_id: Optional[str],
-    ) -> Optional[str]:
+        parent_job_id: str | None,
+    ) -> str | None:
         """
         Create document and pending upload job atomically BEFORE uploading to S3.
         Uses the atomic Core API endpoint to ensure both are created together.
@@ -927,7 +940,7 @@ class SharePointSyncService:
                 endpoint='/api/v1/internal/documents/create-with-job',
                 data={
                     # Document data
-                    'filename': s3_key.split('/')[-1],
+                    'filename': s3_key.rsplit('/', maxsplit=1)[-1],
                     'originalName': file_meta.name,
                     'filesize': file_meta.size,
                     'mimeType': file_meta.mime_type or 'application/octet-stream',
@@ -980,9 +993,9 @@ class SharePointSyncService:
 
     async def _safe_update_job_status(
         self,
-        job_id: Optional[str],
+        job_id: str | None,
         status: str,
-        error_message: Optional[str] = None,
+        error_message: str | None = None,
     ) -> None:
         """
         Safely update job status, handling errors gracefully.
@@ -1008,7 +1021,7 @@ class SharePointSyncService:
         self,
         job_id: str,
         status: str,
-        error_message: Optional[str] = None,
+        error_message: str | None = None,
     ) -> None:
         """
         Update job status in Core API.
@@ -1019,7 +1032,7 @@ class SharePointSyncService:
             error_message: Optional error message for failed jobs
         """
         try:
-            payload: Dict[str, Any] = {'status': status}
+            payload: dict[str, Any] = {'status': status}
             if status == 'FAILED' and error_message:
                 payload['failureReason'] = 'SHAREPOINT_UPLOAD_ERROR'
                 payload['failureMessage'] = error_message
@@ -1049,7 +1062,7 @@ class SharePointSyncService:
     async def _is_file_unchanged(
         self,
         s3_key: str,
-        last_modified: Optional[str],
+        last_modified: str | None,
     ) -> bool:
         """
         Check if a file already exists in S3 with the same lastModifiedDateTime.
@@ -1086,7 +1099,7 @@ class SharePointSyncService:
         self,
         file_content: bytes,
         s3_key: str,
-        metadata: Optional[Dict[str, str]] = None,
+        metadata: dict[str, str] | None = None,
     ) -> bool:
         """
         Upload file content to S3.
@@ -1104,7 +1117,7 @@ class SharePointSyncService:
             return False
 
         try:
-            put_kwargs: Dict[str, Any] = {
+            put_kwargs: dict[str, Any] = {
                 'Bucket': settings.S3_UPLOAD_BUCKET,
                 'Key': s3_key,
                 'Body': file_content,

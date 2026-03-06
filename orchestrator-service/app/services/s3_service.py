@@ -3,7 +3,6 @@ S3 service for file operations.
 
 Handles S3 operations like deleting files after processing.
 """
-from typing import List, Optional
 
 import aioboto3
 import structlog
@@ -63,7 +62,7 @@ class S3Service:
             )
             return True
 
-    async def delete_files(self, bucket: str, keys: List[str]) -> dict:
+    async def delete_files(self, bucket: str, keys: list[str]) -> dict:
         """
         Delete multiple files from S3 in batch.
 
@@ -146,7 +145,7 @@ class S3Service:
         else:
             return True
 
-    async def get_file_metadata(self, bucket: str, key: str) -> Optional[dict]:
+    async def get_file_metadata(self, bucket: str, key: str) -> dict | None:
         """
         Get metadata for an S3 file.
 

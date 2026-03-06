@@ -1,7 +1,7 @@
 repos:
     # Ruff linter - replaces black, flake8, isort
     - repo: https://github.com/astral-sh/ruff-pre-commit
-      rev: v0.1.15
+      rev: v0.15.0
       hooks:
           # Run the linter
           - id: ruff
@@ -13,7 +13,7 @@ repos:
 
     # Additional useful hooks
     - repo: https://github.com/pre-commit/pre-commit-hooks
-      rev: v4.5.0
+      rev: v5.0.0
       hooks:
           # Prevent committing large files
           - id: check-added-large-files
@@ -36,7 +36,7 @@ repos:
 
     # Type checking with mypy
     - repo: https://github.com/pre-commit/mirrors-mypy
-      rev: v1.8.0
+      rev: v1.15.0
       hooks:
           - id: mypy
             additional_dependencies:

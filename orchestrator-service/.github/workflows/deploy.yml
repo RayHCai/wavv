@@ -38,11 +38,11 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.8'
+          python-version: '3.12'
           cache: 'pip'
 
       - name: Install Ruff
-        run: pip install ruff==0.1.15
+        run: pip install ruff==0.15.0
 
       - name: Run Ruff linter
         run: ruff check . --output-format=github

@@ -2,9 +2,10 @@
 Generic SQS consumer service for receiving and processing messages.
 Can be used with any message handler that implements MessageHandlerProtocol.
 """
+
 import asyncio
 import json
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import aioboto3
 import structlog
@@ -23,9 +24,9 @@ class SQSConsumer:
         queue_url: str,
         message_handler: MessageHandlerProtocol,
         consumer_name: str = 'sqs_consumer',
-        max_messages: Optional[int] = None,
-        wait_time: Optional[int] = None,
-        visibility_timeout: Optional[int] = None,
+        max_messages: int | None = None,
+        wait_time: int | None = None,
+        visibility_timeout: int | None = None,
     ):
         """
         Initialize SQS consumer.
@@ -60,7 +61,7 @@ class SQSConsumer:
             )
         return self.session.client('sqs')
 
-    async def receive_messages(self) -> List[Dict[str, Any]]:
+    async def receive_messages(self) -> list[dict[str, Any]]:
         """
         Receive messages from SQS queue.
 
@@ -121,7 +122,7 @@ class SQSConsumer:
                 logger.info('sqs_message_deleted', consumer=self.consumer_name)
                 return True
 
-    async def process_message(self, message: Dict[str, Any]) -> bool:
+    async def process_message(self, message: dict[str, Any]) -> bool:
         """
         Process a single SQS message by delegating to the message handler.
 

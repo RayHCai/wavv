@@ -1,6 +1,7 @@
 """
 Handler for document re-process events received via SQS.
 """
+
 from __future__ import annotations
 
 from typing import Any

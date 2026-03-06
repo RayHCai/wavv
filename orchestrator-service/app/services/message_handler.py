@@ -1,4 +1,4 @@
-from typing import Any, Dict
+from typing import Any
 
 import structlog
 
@@ -106,7 +106,7 @@ class MessageHandler:
         key: str,
         size: int,
         _event: EventBridgeS3Detail,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         Handle S3 ObjectCreated event (e.g., PutObject, CompleteMultipartUpload).
 
@@ -163,7 +163,7 @@ class MessageHandler:
 
     async def _handle_object_removed(
         self, bucket: str, key: str, _event: EventBridgeS3Detail
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         Handle S3 ObjectRemoved event (e.g., DeleteObject).
 

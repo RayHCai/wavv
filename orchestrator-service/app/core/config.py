@@ -1,7 +1,6 @@
 """
 Core configuration settings for the orchestrator service.
 """
-from typing import Optional
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -25,7 +24,7 @@ class Settings(BaseSettings):
 
     # AWS Configuration
     AWS_REGION: str = 'us-east-2'
-    AWS_ENDPOINT_URL: Optional[str] = None  # For LocalStack in development
+    AWS_ENDPOINT_URL: str | None = None  # For LocalStack in development
 
     # SQS Configuration (S3 Events)
     S3_EVENTS_QUEUE_URL: str = ''
@@ -56,11 +55,11 @@ class Settings(BaseSettings):
 
     # External API Configuration
     CORE_API_BASE_URL: str = ''
-    CORE_API_SERVICE_SECRET: Optional[str] = None
+    CORE_API_SERVICE_SECRET: str | None = None
     CORE_API_TIMEOUT: int = 30
 
     WORKER_SERVICE_BASE_URL: str = ''
-    WORKER_SERVICE_SECRET: Optional[str] = None
+    WORKER_SERVICE_SECRET: str | None = None
     WORKER_SERVICE_TIMEOUT: int = 30
 
     # S3 Upload Configuration
@@ -74,10 +73,8 @@ class Settings(BaseSettings):
     ENABLE_METRICS: bool = True
 
     # Redis Configuration (for distributed locking and caching)
-    REDIS_URL: Optional[
-        str
-    ] = None  # Full Redis URL (e.g., redis://user:pass@host:port)
-    REDIS_HOST: Optional[str] = None  # Fallback: hostname only
+    REDIS_URL: str | None = None  # Full Redis URL (e.g., redis://user:pass@host:port)
+    REDIS_HOST: str | None = None  # Fallback: hostname only
     REDIS_PORT: int = 6379
     REDIS_DB: int = 1  # Use DB 1 for orchestrator (worker-service uses DB 0 for Celery)
 

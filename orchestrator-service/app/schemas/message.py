@@ -2,7 +2,8 @@
 Pydantic schemas for EventBridge events containing S3 payloads.
 All S3 events are received via EventBridge -> SQS flow.
 """
-from typing import Any, Dict, List, Optional
+
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -11,8 +12,8 @@ class S3BucketInfo(BaseModel):
     """S3 bucket information."""
 
     name: str
-    owner_identity: Optional[Dict[str, str]] = Field(None, alias='ownerIdentity')
-    arn: Optional[str] = None
+    owner_identity: dict[str, str] | None = Field(None, alias='ownerIdentity')
+    arn: str | None = None
 
     class Config:
         populate_by_name = True
@@ -22,10 +23,10 @@ class S3ObjectInfo(BaseModel):
     """S3 object information."""
 
     key: str
-    size: Optional[int] = None
-    e_tag: Optional[str] = Field(None, alias='eTag')
-    version_id: Optional[str] = Field(None, alias='versionId')
-    sequencer: Optional[str] = None
+    size: int | None = None
+    e_tag: str | None = Field(None, alias='eTag')
+    version_id: str | None = Field(None, alias='versionId')
+    sequencer: str | None = None
 
     class Config:
         populate_by_name = True
@@ -35,7 +36,7 @@ class S3Info(BaseModel):
     """S3 event details."""
 
     s3_schema_version: str = Field(..., alias='s3SchemaVersion')
-    configuration_id: Optional[str] = Field(None, alias='configurationId')
+    configuration_id: str | None = Field(None, alias='configurationId')
     bucket: S3BucketInfo
     object: S3ObjectInfo
 
@@ -51,11 +52,9 @@ class S3EventRecord(BaseModel):
     aws_region: str = Field(..., alias='awsRegion')
     event_time: str = Field(..., alias='eventTime')
     event_name: str = Field(..., alias='eventName')
-    user_identity: Optional[Dict[str, Any]] = Field(None, alias='userIdentity')
-    request_parameters: Optional[Dict[str, Any]] = Field(
-        None, alias='requestParameters'
-    )
-    response_elements: Optional[Dict[str, Any]] = Field(None, alias='responseElements')
+    user_identity: dict[str, Any] | None = Field(None, alias='userIdentity')
+    request_parameters: dict[str, Any] | None = Field(None, alias='requestParameters')
+    response_elements: dict[str, Any] | None = Field(None, alias='responseElements')
     s3: S3Info
 
     class Config:
@@ -68,7 +67,7 @@ class S3Event(BaseModel):
     This is the payload nested within EventBridge events (in the 'detail' field).
     """
 
-    Records: List[S3EventRecord] = Field(..., description='List of S3 event records')
+    Records: list[S3EventRecord] = Field(..., description='List of S3 event records')
 
 
 class S3ProcessingResult(BaseModel):
@@ -78,8 +77,8 @@ class S3ProcessingResult(BaseModel):
     event_name: str
     bucket: str
     key: str
-    result: Optional[Dict[str, Any]] = None
-    error: Optional[str] = None
+    result: dict[str, Any] | None = None
+    error: str | None = None
 
 
 class EventBridgeS3Detail(BaseModel):
@@ -125,7 +124,7 @@ class EventBridgeEvent(BaseModel):
     account: str = Field(..., description='AWS account ID')
     time: str = Field(..., description='Event timestamp')
     region: str = Field(..., description='AWS region')
-    resources: List[str] = Field(..., description='List of resource ARNs')
+    resources: list[str] = Field(..., description='List of resource ARNs')
     detail: EventBridgeS3Detail = Field(..., description='The actual S3 event payload')
 
     class Config:

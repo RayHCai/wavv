@@ -1,7 +1,6 @@
 """
 Pydantic schemas for document re-process events from SQS.
 """
-from typing import Optional
 
 from pydantic import BaseModel, Field
 
@@ -25,18 +24,18 @@ class ReprocessDocumentMessage(BaseModel):
     )
 
     # Job tracking fields (optional for backward compatibility)
-    parent_job_id: Optional[str] = Field(
+    parent_job_id: str | None = Field(
         None, alias='parentJobId', description='Parent ServiceJob ID'
     )
-    child_job_id: Optional[str] = Field(
+    child_job_id: str | None = Field(
         None, alias='childJobId', description='Child ServiceJob ID'
     )
 
     # Document metadata (optional for backward compatibility)
-    organization_id: Optional[str] = Field(
+    organization_id: str | None = Field(
         None, alias='organizationId', description='Organization ID'
     )
-    filename: Optional[str] = Field(None, description='Document filename')
+    filename: str | None = Field(None, description='Document filename')
 
     class Config:
         populate_by_name = True

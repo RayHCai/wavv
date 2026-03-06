@@ -1,11 +1,11 @@
 """
 Main FastAPI application entry point.
 """
+
 import asyncio
 import contextlib
 import logging
 from contextlib import asynccontextmanager
-from typing import Optional
 
 import structlog
 from fastapi import FastAPI
@@ -84,8 +84,8 @@ def _initialize_consumer(
 
 
 async def _shutdown_consumer(
-    consumer: Optional[SQSConsumer],
-    polling_task: Optional[asyncio.Task],
+    consumer: SQSConsumer | None,
+    polling_task: asyncio.Task | None,
 ) -> None:
     """
     Shutdown an SQS consumer and cancel its polling task.

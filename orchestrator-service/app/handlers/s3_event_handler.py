@@ -1,5 +1,5 @@
 import asyncio
-from typing import Any, Dict, Optional
+from typing import Any
 from urllib.parse import unquote_plus
 
 import redis.asyncio as redis
@@ -54,7 +54,7 @@ class S3EventHandler:
         self._core_api_semaphore = asyncio.Semaphore(10)
 
         # Redis client for distributed event deduplication
-        self._redis_client: Optional[redis.Redis] = None
+        self._redis_client: redis.Redis | None = None
         self._init_redis_client()
 
     def _init_redis_client(self) -> None:
@@ -188,7 +188,7 @@ class S3EventHandler:
             return True  # Fail open - allow processing
 
     async def _mark_event_completed(
-        self, idempotency_key: str, _result: Dict[str, Any]
+        self, idempotency_key: str, _result: dict[str, Any]
     ) -> None:
         """
         Mark event as successfully completed.
@@ -229,7 +229,7 @@ class S3EventHandler:
                 error=str(e),
             )
 
-    async def handle_message(self, message_body: Dict[str, Any]) -> ProcessingResult:
+    async def handle_message(self, message_body: dict[str, Any]) -> ProcessingResult:
         """
         Process EventBridge message containing S3 event.
 
@@ -263,7 +263,7 @@ class S3EventHandler:
         return await self._handle_s3_event(s3_event, eventbridge_event.detail_type)
 
     async def _handle_direct_s3_notification(
-        self, message_body: Dict[str, Any]
+        self, message_body: dict[str, Any]
     ) -> ProcessingResult:
         """
         Handle direct S3 event notification (non-EventBridge format).
@@ -420,7 +420,7 @@ class S3EventHandler:
 
     async def _check_idempotency(
         self, bucket: str, key: str, size: int, idempotency_key: str
-    ) -> Optional[Dict[str, Any]]:
+    ) -> dict[str, Any] | None:
         """
         Check if event was already processed or is being processed.
 
@@ -462,8 +462,8 @@ class S3EventHandler:
         return None
 
     async def _handle_object_created(
-        self, bucket: str, key: str, size: Optional[int], _event: EventBridgeS3Detail
-    ) -> Dict[str, Any]:
+        self, bucket: str, key: str, size: int | None, _event: EventBridgeS3Detail
+    ) -> dict[str, Any]:
         """
         Handle S3 ObjectCreated event with idempotency.
 
@@ -606,8 +606,8 @@ class S3EventHandler:
             return result
 
     async def _get_core_api_response(
-        self, key: str, file_source: Dict[str, Any]
-    ) -> Dict[str, Any]:
+        self, key: str, file_source: dict[str, Any]
+    ) -> dict[str, Any]:
         """
         Get appropriate Core API response based on file source type.
         Uses request throttling to prevent overwhelming Core API.
@@ -655,12 +655,12 @@ class S3EventHandler:
 
     def _check_already_processed(
         self,
-        core_api_response: Dict[str, Any],
+        core_api_response: dict[str, Any],
         bucket: str,
         key: str,
         size: int,
-        file_source: Dict[str, Any],
-    ) -> Optional[Dict[str, Any]]:
+        file_source: dict[str, Any],
+    ) -> dict[str, Any] | None:
         """
         Check if document is already processed or has unknown source.
 
@@ -708,11 +708,11 @@ class S3EventHandler:
 
     async def _create_processing_child_job(
         self,
-        document_id: Optional[str],
-        organization_id: Optional[str],
+        document_id: str | None,
+        organization_id: str | None,
         key: str,
-        _file_source: Optional[Dict[str, Any]] = None,
-    ) -> Optional[dict]:
+        _file_source: dict[str, Any] | None = None,
+    ) -> dict | None:
         """
         Create child job for document processing if possible.
 
@@ -733,7 +733,7 @@ class S3EventHandler:
             return None
 
         try:
-            filename = key.split('/')[-1]
+            filename = key.rsplit('/', maxsplit=1)[-1]
             child_job = await self._create_child_job_for_processing(
                 parent_job_id=parent_job_id,
                 document_id=document_id,
@@ -777,12 +777,12 @@ class S3EventHandler:
         self,
         s3_url: str,
         key: str,
-        file_source: Dict[str, Any],
-        document_id: Optional[str],
-        child_job_id: Optional[str],
+        file_source: dict[str, Any],
+        document_id: str | None,
+        child_job_id: str | None,
         bucket: str,
         size: int,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         Submit document to worker service for processing.
 
@@ -920,7 +920,7 @@ class S3EventHandler:
 
     async def _handle_processed_file(
         self, bucket: str, key: str, size: int
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         Handle files that are in a PROCESSED folder.
         This is a separate logic branch for processed files.
@@ -986,7 +986,7 @@ class S3EventHandler:
             }
 
         # Extract filename from S3 key
-        filename = key.split('/')[-1]
+        filename = key.rsplit('/', maxsplit=1)[-1]
 
         # Retrieve parent job and create child job for embedding
         parent_job_id = None
@@ -1093,7 +1093,7 @@ class S3EventHandler:
             'message': 'Processed file sent for embedding',
         }
 
-    def _determine_file_source(self, key: str) -> Dict[str, Any]:
+    def _determine_file_source(self, key: str) -> dict[str, Any]:
         """
         Determine the source of the file based on S3 key pattern.
 
@@ -1156,7 +1156,7 @@ class S3EventHandler:
 
     async def _handle_object_removed(
         self, bucket: str, key: str, _event: EventBridgeS3Detail
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         Handle S3 ObjectRemoved event.
 
@@ -1187,7 +1187,7 @@ class S3EventHandler:
             'message': 'Object removed event processed successfully',
         }
 
-    async def _get_parent_job_by_document_id(self, document_id: str) -> Optional[str]:
+    async def _get_parent_job_by_document_id(self, document_id: str) -> str | None:
         """
         Retrieve parent job ID from Core API using document ID.
         Uses Redis distributed cache with 30-second TTL to prevent staleness.
@@ -1275,7 +1275,7 @@ class S3EventHandler:
 
     async def _get_parent_job_by_sharepoint_site_id(
         self, sharepoint_site_id: str
-    ) -> Optional[str]:
+    ) -> str | None:
         """
         Retrieve parent job ID from Core API using SharePoint site ID.
         Uses Redis distributed cache with 30-second TTL to prevent staleness.

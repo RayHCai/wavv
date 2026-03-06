@@ -1,4 +1,4 @@
-from typing import Any, Dict, Optional, Protocol
+from typing import Any, Protocol
 
 from pydantic import BaseModel
 
@@ -8,8 +8,8 @@ class ProcessingResult(BaseModel):
 
     success: bool
     message_type: str
-    error: Optional[str] = None
-    details: Optional[Dict[str, Any]] = None
+    error: str | None = None
+    details: dict[str, Any] | None = None
 
 
 class MessageHandlerProtocol(Protocol):
@@ -21,7 +21,7 @@ class MessageHandlerProtocol(Protocol):
     while maintaining compatibility with the SQSConsumer.
     """
 
-    async def handle_message(self, message_body: Dict[str, Any]) -> ProcessingResult:
+    async def handle_message(self, message_body: dict[str, Any]) -> ProcessingResult:
         """
         Process a message from the SQS queue.
 

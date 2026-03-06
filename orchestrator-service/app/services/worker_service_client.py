@@ -1,8 +1,9 @@
 """
 Client service for external API Two.
 """
+
 from contextlib import suppress
-from typing import Any, Dict, Optional
+from typing import Any
 
 import httpx
 import structlog
@@ -22,7 +23,7 @@ class WorkerServiceClient:
         self.api_key = settings.WORKER_SERVICE_SECRET
         self.timeout = settings.WORKER_SERVICE_TIMEOUT
 
-    def _get_headers(self) -> Dict[str, str]:
+    def _get_headers(self) -> dict[str, str]:
         """
         Get headers for API requests.
 
@@ -41,9 +42,9 @@ class WorkerServiceClient:
         self,
         endpoint: str,
         method: str = 'POST',
-        data: Optional[Dict[str, Any]] = None,
-        params: Optional[Dict[str, str]] = None,
-    ) -> Dict[str, Any]:
+        data: dict[str, Any] | None = None,
+        params: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
         """
         Make a request to API Two.
 
@@ -59,7 +60,7 @@ class WorkerServiceClient:
         Raises:
             WorkerServiceError: If request fails
         """
-        url = f"{self.base_url.rstrip('/')}/{endpoint.lstrip('/')}"
+        url = f'{self.base_url.rstrip("/")}/{endpoint.lstrip("/")}'
 
         logger.info(
             'worker_service_request',
@@ -118,9 +119,9 @@ class WorkerServiceClient:
     async def post(
         self,
         endpoint: str,
-        data: Dict[str, Any],
-        params: Optional[Dict[str, str]] = None,
-    ) -> Dict[str, Any]:
+        data: dict[str, Any],
+        params: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
         """
         Make a POST request to API Two.
 
@@ -135,8 +136,8 @@ class WorkerServiceClient:
         return await self.make_request(endpoint, 'POST', data, params)
 
     async def get(
-        self, endpoint: str, params: Optional[Dict[str, str]] = None
-    ) -> Dict[str, Any]:
+        self, endpoint: str, params: dict[str, str] | None = None
+    ) -> dict[str, Any]:
         """
         Make a GET request to API Two.
 
@@ -152,9 +153,9 @@ class WorkerServiceClient:
     async def put(
         self,
         endpoint: str,
-        data: Dict[str, Any],
-        params: Optional[Dict[str, str]] = None,
-    ) -> Dict[str, Any]:
+        data: dict[str, Any],
+        params: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
         """
         Make a PUT request to API Two.
 
@@ -169,8 +170,8 @@ class WorkerServiceClient:
         return await self.make_request(endpoint, 'PUT', data, params)
 
     async def delete(
-        self, endpoint: str, params: Optional[Dict[str, str]] = None
-    ) -> Dict[str, Any]:
+        self, endpoint: str, params: dict[str, str] | None = None
+    ) -> dict[str, Any]:
         """
         Make a DELETE request to API Two.
 
