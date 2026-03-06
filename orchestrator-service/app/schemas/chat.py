@@ -1,6 +1,8 @@
 """
 Pydantic schemas for chat message events from SQS.
 """
+from __future__ import annotations
+
 from datetime import datetime
 
 from pydantic import BaseModel, Field
@@ -9,7 +11,7 @@ from pydantic import BaseModel, Field
 class ChatMessage(BaseModel):
     """
     Message schema for chat message events.
-    Published to SQS when a user sends a chat message.
+    Published to SQS when a user or agent sends a chat message.
     """
 
     message_id: str = Field(
@@ -18,8 +20,15 @@ class ChatMessage(BaseModel):
     conversation_id: str = Field(
         ..., alias='conversationId', description='Conversation ID'
     )
-    user_id: str = Field(
-        ..., alias='userId', description='User ID who sent the message'
+    user_id: str | None = Field(
+        None,
+        alias='userId',
+        description='User ID who sent the message (None for agent-initiated chats)',
+    )
+    agent_task_id: str | None = Field(
+        None,
+        alias='agentTaskId',
+        description='Agent task ID (set for agent-initiated chats)',
     )
     message: str = Field(..., description='Chat message content')
     organization_id: str = Field(
