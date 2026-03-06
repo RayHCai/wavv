@@ -18,6 +18,7 @@ import dashboardRoutes from './dashboard.routes';
 import serviceJobRoutes from './service-job.routes';
 import signupRequestRoutes from './signup-request.routes';
 import taxLibraryDocumentRoutes from './tax-library-document.routes';
+import agentTaskRoutes from './agent-task.routes';
 
 const router = Router();
 
@@ -36,6 +37,7 @@ router.use('/projects', taskCommentRoutes);
 router.use('/projects', sectionRoutes);
 router.use('/chats', chatRoutes);
 router.use('/access-links', accessLinkRoutes);
+router.use('/agent-tasks', agentTaskRoutes);
 router.use('/dashboard', dashboardRoutes);
 router.use('/jobs', serviceJobRoutes);
 router.use('/signup-requests', signupRequestRoutes);

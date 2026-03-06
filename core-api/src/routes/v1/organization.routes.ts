@@ -3,7 +3,8 @@ import { Router } from 'express';
 import { OrganizationController } from '@/controllers/organization.controller';
 import { AccessLinkController } from '@/controllers/access-link.controller';
 import {
-    requireUserAuth,
+    authenticate,
+    requireAuth,
     loadAuthContext,
     requireOrgAdmin,
 } from '@/middleware';
@@ -16,14 +17,16 @@ const router = Router();
 // Create a new organization
 router.post(
     '/',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     asyncHandler(OrganizationController.createOrganization),
 );
 
 // Get an organization by ID
 router.get(
     '/:id',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     asyncHandler(OrganizationController.getOrganization),
 );
@@ -31,7 +34,8 @@ router.get(
 // Rename an organization
 router.patch(
     '/:id',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireOrgAdmin(),
     asyncHandler(OrganizationController.renameOrganization),
@@ -40,7 +44,8 @@ router.patch(
 // Update organization details (industry, size, description)
 router.patch(
     '/:id/details',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireOrgAdmin(),
     asyncHandler(OrganizationController.updateDetails),
@@ -49,7 +54,8 @@ router.patch(
 // Delete an organization (marks all users as inactive)
 router.delete(
     '/:id',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireOrgAdmin(),
     asyncHandler(OrganizationController.deleteOrganization),
@@ -58,7 +64,8 @@ router.delete(
 // Get all members of an organization
 router.get(
     '/:id/members',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireOrgAdmin(),
     asyncHandler(OrganizationController.getMembers),
@@ -67,7 +74,8 @@ router.get(
 // Remove a user from an organization (marks user as inactive)
 router.delete(
     '/:id/users/:userId',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireOrgAdmin(),
     asyncHandler(OrganizationController.removeUser),
@@ -76,7 +84,8 @@ router.delete(
 // Update a member's role in the organization
 router.patch(
     '/:id/users/:userId/role',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireOrgAdmin(),
     asyncHandler(OrganizationController.updateMemberRole),
@@ -85,7 +94,8 @@ router.patch(
 // Member access link management
 router.post(
     '/:organizationId/access-links/member',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireOrgAdmin(),
     asyncHandler(AccessLinkController.createMemberAccessLink),
@@ -93,7 +103,8 @@ router.post(
 
 router.delete(
     '/:organizationId/access-links/:linkId',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireOrgAdmin(),
     asyncHandler(AccessLinkController.archiveMemberAccessLink),

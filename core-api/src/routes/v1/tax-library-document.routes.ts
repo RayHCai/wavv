@@ -3,20 +3,22 @@ import { Router } from 'express';
 import { TaxLibraryDocumentController } from '@/controllers/tax-library-document.controller';
 import { DocumentController } from '@/controllers/document.controller';
 import { asyncHandler } from '@/utils/asyncHandler';
-import { requireUserAuth, loadAuthContext } from '@/middleware';
+import { authenticate, requireAuth, loadAuthContext } from '@/middleware';
 
 const router = Router();
 
 router.get(
     '/organization/:organizationId',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     asyncHandler(TaxLibraryDocumentController.getOrganizationDocuments),
 );
 
 router.delete(
     '/:id',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     asyncHandler(DocumentController.deleteDocument),
 );

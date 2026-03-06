@@ -3,7 +3,8 @@ import { logger } from '@/utils/logger';
 
 export interface CreateConversationParams {
     title?: string;
-    createdById: string;
+    createdById?: string;
+    agentTaskId?: string;
     organizationId: string;
     taskId?: string;
     projectId?: string;
@@ -14,7 +15,8 @@ export interface CreateConversationParams {
 export interface AddMessageParams {
     conversationId: string;
     message: string;
-    createdById: string;
+    createdById?: string;
+    agentTaskId?: string;
     response?: string;
 }
 
@@ -66,6 +68,7 @@ export class ChatService {
                 data: {
                     title: params.title,
                     createdById: params.createdById,
+                    agentTaskId: params.agentTaskId,
                     organizationId: params.organizationId,
                     taskId: params.taskId,
                     projectId: params.projectId,
@@ -85,6 +88,7 @@ export class ChatService {
             logger.info('Created new conversation', {
                 conversationId: conversation.id,
                 createdById: params.createdById,
+                agentTaskId: params.agentTaskId,
                 organizationId: params.organizationId,
             });
 
@@ -109,6 +113,7 @@ export class ChatService {
                     message: params.message,
                     response: params.response,
                     createdById: params.createdById,
+                    agentTaskId: params.agentTaskId,
                     conversationId: params.conversationId,
                 },
                 include: {
@@ -141,12 +146,20 @@ export class ChatService {
     }
 
     /**
-     * Get a conversation by ID (with messages)
+     * Get a conversation by ID (with messages), optionally scoped to an organization.
+     * When organizationId is provided, only returns the conversation if it belongs
+     * to that organization — preventing cross-org data access.
      */
-    static async getConversationById(conversationId: string) {
+    static async getConversationById(
+        conversationId: string,
+        organizationId?: string,
+    ) {
         try {
-            const conversation = await prisma.chatConversation.findUnique({
-                where: { id: conversationId },
+            const conversation = await prisma.chatConversation.findFirst({
+                where: {
+                    id: conversationId,
+                    ...(organizationId && { organizationId }),
+                },
                 include: CONVERSATION_INCLUDE,
             });
 

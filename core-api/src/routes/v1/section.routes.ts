@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { SectionController } from '@/controllers/section.controller';
 import {
-    requireUserAuth,
+    authenticate,
+    requireAuth,
     loadAuthContext,
     requireProjectAccess,
 } from '@/middleware';
@@ -11,7 +12,8 @@ const router = Router();
 
 router.get(
     '/:projectId/sections',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireProjectAccess('guest', 'projectId'),
     asyncHandler(SectionController.getSections),
@@ -19,7 +21,8 @@ router.get(
 
 router.post(
     '/:projectId/sections',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireProjectAccess('member', 'projectId'),
     asyncHandler(SectionController.createSection),
@@ -27,7 +30,8 @@ router.post(
 
 router.patch(
     '/:projectId/sections/:sectionId',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireProjectAccess('member', 'projectId'),
     asyncHandler(SectionController.updateSection),
@@ -35,7 +39,8 @@ router.patch(
 
 router.delete(
     '/:projectId/sections/:sectionId',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireProjectAccess('member', 'projectId'),
     asyncHandler(SectionController.deleteSection),

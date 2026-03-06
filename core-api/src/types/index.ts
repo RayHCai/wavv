@@ -1,5 +1,5 @@
 import { Request } from 'express';
-import { OrganizationRole, MembershipRole } from '@prisma/client';
+import { OrganizationRole, MembershipRole, AgentTask } from '@prisma/client';
 
 export interface ApiResponse<T = any> {
     success: boolean;
@@ -36,7 +36,9 @@ export interface AuthRequest extends Request {
 
 export interface ServiceAuthRequest extends AuthRequest {
     isServiceAuth?: boolean;
+    isAgentAuth?: boolean;
     authContext?: AuthContext;
+    agentTask?: AgentTask;
 }
 
 /**

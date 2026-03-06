@@ -1,7 +1,6 @@
 import { Response } from 'express';
 import { ServiceAuthRequest } from '../types';
 import { ChatService } from '../services/chat.service';
-import { UserService } from '../services/user.service';
 import { WorkerService } from '../services/worker.service';
 import { ResponseUtil } from '../utils/response';
 import { logger } from '../utils/logger';
@@ -14,14 +13,18 @@ export class ChatController {
      * POST /api/v1/chats
      */
     static async createConversation(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
+        if (!req.authContext) {
             return ResponseUtil.error(
                 res,
-                'User not authenticated',
+                'Auth context required',
                 401,
                 'UNAUTHORIZED',
             );
         }
+
+        const { organizationId, userId } = req.authContext;
+        const agentTaskId = req.isAgentAuth ? req.agentTask?.id : undefined;
+        const createdById = req.isAgentAuth ? undefined : userId;
 
         const {
             title,
@@ -53,29 +56,11 @@ export class ChatController {
         }
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
-
-            if (!user.organizationId) {
-                return ResponseUtil.error(
-                    res,
-                    'User must belong to an organization',
-                    400,
-                    'VALIDATION_ERROR',
-                );
-            }
-
             const conversation = await ChatService.createConversation({
                 title,
-                createdById: user.id,
-                organizationId: user.organizationId,
+                createdById,
+                agentTaskId,
+                organizationId,
                 linkedDocumentIds,
                 taskId,
                 projectId,
@@ -86,7 +71,8 @@ export class ChatController {
             const chatMessage = await ChatService.addMessage({
                 conversationId: conversation.id,
                 message,
-                createdById: user.id,
+                createdById,
+                agentTaskId,
                 response,
             });
 
@@ -97,9 +83,10 @@ export class ChatController {
                     data: {
                         conversationId: conversation.id,
                         messageId: chatMessage.id,
-                        userId: user.id,
+                        userId: createdById,
+                        agentTaskId,
                         message: chatMessage.message,
-                        organizationId: user.organizationId,
+                        organizationId,
                         externalSearchEnabled,
                         createdAt: chatMessage.createdAt,
                     },
@@ -110,7 +97,7 @@ export class ChatController {
                 logger.info('Published chat message to SQS', {
                     conversationId: conversation.id,
                     messageId: chatMessage.id,
-                    organizationId: user.organizationId,
+                    organizationId,
                 });
             }
             catch (sqsError) {
@@ -132,7 +119,8 @@ export class ChatController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to create conversation', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
+                createdById,
+                agentTaskId,
             });
             return ResponseUtil.error(
                 res,
@@ -144,36 +132,31 @@ export class ChatController {
     }
 
     /**
-     * Get a conversation by ID (only the owner can view it)
+     * Get a conversation by ID (owner or same-org agent can view)
      * GET /api/v1/chats/:id
      *
      * If the conversation has messages with citations, enriches the response
      * with chunk details from the Worker Service.
      */
     static async getConversationById(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
+        const { id } = req.params;
+
+        if (!req.authContext) {
             return ResponseUtil.error(
                 res,
-                'User not authenticated',
+                'Auth context required',
                 401,
                 'UNAUTHORIZED',
             );
         }
 
-        const { id } = req.params;
+        const { organizationId, userId } = req.authContext;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
-
-            const conversation = await ChatService.getConversationById(id);
+            const conversation = await ChatService.getConversationById(
+                id,
+                organizationId,
+            );
             if (!conversation) {
                 return ResponseUtil.error(
                     res,
@@ -183,8 +166,8 @@ export class ChatController {
                 );
             }
 
-            // Verify the user owns this conversation
-            if (conversation.createdById !== user.id) {
+            // User auth: verify the user owns this conversation
+            if (!req.isAgentAuth && conversation.createdById !== userId) {
                 return ResponseUtil.error(
                     res,
                     'You do not have permission to view this conversation',
@@ -202,12 +185,12 @@ export class ChatController {
                         msg.response,
                     );
 
-                    if (citationIds.length > 0 && user.organizationId) {
+                    if (citationIds.length > 0 && organizationId) {
                         try {
                             const chunksResponse =
                                 await WorkerService.getChunksByIds(
                                     citationIds,
-                                    user.organizationId,
+                                    organizationId,
                                 );
                             sources = chunksResponse.chunks;
                         }
@@ -235,7 +218,6 @@ export class ChatController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to fetch conversation', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
                 conversationId: id,
             });
             return ResponseUtil.error(
@@ -252,28 +234,18 @@ export class ChatController {
      * GET /api/v1/chats
      */
     static async getUserConversations(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
+        if (!req.authContext) {
             return ResponseUtil.error(
                 res,
-                'User not authenticated',
+                'Auth context required',
                 401,
                 'UNAUTHORIZED',
             );
         }
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
-
             const conversations = await ChatService.getConversationsByUser(
-                user.id,
+                req.authContext.userId,
             );
 
             return ResponseUtil.success(res, conversations);
@@ -283,7 +255,7 @@ export class ChatController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to fetch user conversations', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
+                userId: req.authContext.userId,
             });
             return ResponseUtil.error(
                 res,
@@ -360,17 +332,21 @@ export class ChatController {
         req: ServiceAuthRequest,
         res: Response,
     ) {
-        if (!req.clerkUserId) {
+        const { id } = req.params;
+        const { message, externalSearchEnabled } = req.body;
+
+        if (!req.authContext) {
             return ResponseUtil.error(
                 res,
-                'User not authenticated',
+                'Auth context required',
                 401,
                 'UNAUTHORIZED',
             );
         }
 
-        const { id } = req.params;
-        const { message, externalSearchEnabled } = req.body;
+        const { organizationId, userId } = req.authContext;
+        const agentTaskId = req.isAgentAuth ? req.agentTask?.id : undefined;
+        const createdById = req.isAgentAuth ? undefined : userId;
 
         if (!message) {
             return ResponseUtil.error(
@@ -391,17 +367,10 @@ export class ChatController {
         }
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
-
-            const conversation = await ChatService.getConversationById(id);
+            const conversation = await ChatService.getConversationById(
+                id,
+                organizationId,
+            );
             if (!conversation) {
                 return ResponseUtil.error(
                     res,
@@ -411,7 +380,8 @@ export class ChatController {
                 );
             }
 
-            if (conversation.createdById !== user.id) {
+            // User auth: verify ownership
+            if (!req.isAgentAuth && conversation.createdById !== userId) {
                 return ResponseUtil.error(
                     res,
                     'You do not have permission to add messages to this conversation',
@@ -423,7 +393,8 @@ export class ChatController {
             const chatMessage = await ChatService.addMessage({
                 conversationId: id,
                 message,
-                createdById: user.id,
+                createdById,
+                agentTaskId,
             });
 
             // Publish chat message to SQS
@@ -433,9 +404,10 @@ export class ChatController {
                     data: {
                         conversationId: id,
                         messageId: chatMessage.id,
-                        userId: user.id,
+                        userId: createdById,
+                        agentTaskId,
                         message: chatMessage.message,
-                        organizationId: user.organizationId,
+                        organizationId,
                         externalSearchEnabled,
                         createdAt: chatMessage.createdAt,
                     },
@@ -458,7 +430,6 @@ export class ChatController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to add message to conversation', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
                 conversationId: id,
             });
             return ResponseUtil.error(
@@ -471,17 +442,17 @@ export class ChatController {
     }
 
     /**
-     * Get conversation message history (service authentication required)
+     * Get conversation message history (service or agent authentication)
      * GET /api/v1/chats/:id/history
      */
     static async getConversationHistory(
         req: ServiceAuthRequest,
         res: Response,
     ) {
-        if (!req.isServiceAuth) {
+        if (!req.isServiceAuth && !req.isAgentAuth) {
             return ResponseUtil.error(
                 res,
-                'Service authentication required',
+                'Service or agent authentication required',
                 401,
                 'UNAUTHORIZED',
             );
@@ -490,6 +461,31 @@ export class ChatController {
         const { id } = req.params;
 
         try {
+            // For agent auth, verify the conversation belongs to the agent's org
+            if (req.isAgentAuth) {
+                if (!req.authContext) {
+                    return ResponseUtil.error(
+                        res,
+                        'Auth context required',
+                        401,
+                        'UNAUTHORIZED',
+                    );
+                }
+
+                const conversation = await ChatService.getConversationById(
+                    id,
+                    req.authContext.organizationId,
+                );
+                if (!conversation) {
+                    return ResponseUtil.error(
+                        res,
+                        'Conversation not found',
+                        404,
+                        'NOT_FOUND',
+                    );
+                }
+            }
+
             const messages = await ChatService.getConversationMessages(id);
             return ResponseUtil.success(res, { messages });
         }
@@ -514,29 +510,23 @@ export class ChatController {
      * DELETE /api/v1/chats/:id
      */
     static async deleteConversation(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
+        if (!req.authContext) {
             return ResponseUtil.error(
                 res,
-                'User not authenticated',
+                'Auth context required',
                 401,
                 'UNAUTHORIZED',
             );
         }
 
         const { id } = req.params;
+        const { organizationId, userId } = req.authContext;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
-
-            const conversation = await ChatService.getConversationById(id);
+            const conversation = await ChatService.getConversationById(
+                id,
+                organizationId,
+            );
             if (!conversation) {
                 return ResponseUtil.error(
                     res,
@@ -547,7 +537,7 @@ export class ChatController {
             }
 
             // Verify the user owns this conversation
-            if (conversation.createdById !== user.id) {
+            if (conversation.createdById !== userId) {
                 return ResponseUtil.error(
                     res,
                     'You do not have permission to delete this conversation',
@@ -567,7 +557,7 @@ export class ChatController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to delete conversation', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
+                userId,
                 conversationId: id,
             });
             return ResponseUtil.error(

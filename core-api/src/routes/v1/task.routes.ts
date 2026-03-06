@@ -3,7 +3,8 @@ import { TaskController } from '@/controllers/task.controller';
 import { ApprovalController } from '@/controllers/approval.controller';
 import { ActionController } from '@/controllers/action.controller';
 import {
-    requireUserAuth,
+    authenticate,
+    requireAuth,
     loadAuthContext,
     requireProjectAccess,
 } from '@/middleware';
@@ -14,7 +15,8 @@ const router = Router();
 // Task CRUD operations
 router.get(
     '/:projectId/tasks',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user', 'agent'),
     loadAuthContext,
     requireProjectAccess('guest', 'projectId'),
     asyncHandler(TaskController.getTasksByProject),
@@ -22,7 +24,8 @@ router.get(
 
 router.post(
     '/:projectId/tasks',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireProjectAccess('member', 'projectId'),
     asyncHandler(TaskController.createTask),
@@ -31,7 +34,8 @@ router.post(
 // Approval workflow operations (must come before generic /:id routes)
 router.post(
     '/:projectId/tasks/:id/submit',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireProjectAccess('member', 'projectId'),
     asyncHandler(ApprovalController.submitTask),
@@ -39,7 +43,8 @@ router.post(
 
 router.post(
     '/:projectId/tasks/:id/reject',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireProjectAccess('member', 'projectId'),
     asyncHandler(ApprovalController.rejectTask),
@@ -47,7 +52,8 @@ router.post(
 
 router.post(
     '/:projectId/tasks/:id/reopen',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireProjectAccess('member', 'projectId'),
     asyncHandler(ApprovalController.reopenTask),
@@ -56,7 +62,8 @@ router.post(
 // Bulk reorder tasks
 router.patch(
     '/:projectId/tasks/reorder',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireProjectAccess('member', 'projectId'),
     asyncHandler(TaskController.reorderTasks),
@@ -66,7 +73,8 @@ router.patch(
 // Copy task operation
 router.post(
     '/:projectId/tasks/:id/copy',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireProjectAccess('member', 'projectId'),
     asyncHandler(TaskController.copyTask),
@@ -75,7 +83,8 @@ router.post(
 // Due date operations
 router.patch(
     '/:projectId/tasks/:id/due-date',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireProjectAccess('member', 'projectId'),
     asyncHandler(TaskController.changeDueDate),
@@ -84,7 +93,8 @@ router.patch(
 // Action history
 router.get(
     '/:projectId/tasks/:taskId/actions',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireProjectAccess('guest', 'projectId'),
     asyncHandler(ActionController.getTaskActions),
@@ -93,7 +103,8 @@ router.get(
 // File operations
 router.post(
     '/:projectId/tasks/:id/files',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireProjectAccess('member', 'projectId'),
     asyncHandler(TaskController.attachFile),
@@ -101,7 +112,8 @@ router.post(
 
 router.delete(
     '/:projectId/tasks/:id/files/:documentId',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireProjectAccess('member', 'projectId'),
     asyncHandler(TaskController.removeFile),
@@ -110,7 +122,8 @@ router.delete(
 // General /:id routes come last
 router.get(
     '/:projectId/tasks/:id',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user', 'agent'),
     loadAuthContext,
     requireProjectAccess('guest', 'projectId'),
     asyncHandler(TaskController.getTask),
@@ -118,7 +131,8 @@ router.get(
 
 router.patch(
     '/:projectId/tasks/:id',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireProjectAccess('member', 'projectId'),
     asyncHandler(TaskController.updateTask),
@@ -126,7 +140,8 @@ router.patch(
 
 router.delete(
     '/:projectId/tasks/:id',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireProjectAccess('full', 'projectId'),
     asyncHandler(TaskController.deleteTask),

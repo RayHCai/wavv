@@ -1,0 +1,66 @@
+enum AgentTaskStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+}
+
+model AgentTask {
+  id String @id @default(cuid())
+
+  // The prompt/question the user submitted
+  prompt String
+
+  // Flexible context (document IDs, task IDs, project IDs, etc.)
+  context Json @default("{}")
+
+  // Status tracking
+  status AgentTaskStatus @default(PENDING)
+
+  // Scoped auth token for the agent to call back
+  scopedToken String @unique
+
+  // Created by (user relation)
+  createdById String
+  createdBy   User @relation("AgentTaskCreatedBy", fields: [createdById], references: [id])
+
+  // Organization scope
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  // Response (one-to-one optional)
+  response AgentTaskResponse?
+
+  // Chat conversations and messages created by this agent task
+  conversations ChatConversation[] @relation("AgentTaskConversations")
+  messages      ChatMessage[]      @relation("AgentTaskMessages")
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([organizationId])
+  @@index([createdById])
+  @@index([status])
+  @@map("agent_tasks")
+}
+
+model AgentTaskResponse {
+  id String @id @default(cuid())
+
+  // Link to parent agent task (one-to-one)
+  agentTaskId String    @unique
+  agentTask   AgentTask @relation(fields: [agentTaskId], references: [id], onDelete: Cascade)
+
+  // Reasoning steps from the agent (JSON array/dict)
+  reasoningSteps Json?
+
+  // Final output text
+  output String
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("agent_task_responses")
+}

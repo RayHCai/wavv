@@ -1,18 +1,31 @@
 import { Response, NextFunction } from 'express';
 import { verifyToken } from '@clerk/backend';
-import { MembershipRole } from '@prisma/client';
+import { AgentTaskStatus, MembershipRole } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { config } from '@/config/env';
 import { UnauthorizedError } from '@/utils/errors';
 import { ServiceAuthRequest, AuthContext } from '@/types';
+import { AgentTaskService } from '@/services/agent-task.service';
 import { logger } from '@/utils/logger';
 
+const ACTIVE_AGENT_STATUSES: AgentTaskStatus[] = [
+    AgentTaskStatus.PENDING,
+    AgentTaskStatus.IN_PROGRESS,
+];
+
+export type AuthType = 'user' | 'service' | 'agent';
+
 /**
- * Authentication middleware that handles two authentication scenarios:
- * 1. User JWT authentication via Clerk (for frontend requests)
- * 2. Service secret bearer token (for internal service-to-service requests)
+ * Core authentication middleware that resolves the caller's identity.
+ *
+ * Tries three strategies in order:
+ * 1. Service secret — sets req.isServiceAuth
+ * 2. Clerk JWT — sets req.user, req.clerkUserId
+ * 3. Agent scoped token — sets req.agentTask, req.isAgentAuth
+ *
+ * If none match, passes an UnauthorizedError to next().
  */
-export async function authMiddleware(
+export async function authenticate(
     req: ServiceAuthRequest,
     _res: Response,
     next: NextFunction,
@@ -30,28 +43,26 @@ export async function authMiddleware(
             );
         }
 
-        const token = authHeader.substring(7); // Remove 'Bearer ' prefix
+        const token = authHeader.substring(7);
 
         if (!token) {
             throw new UnauthorizedError('No token provided');
         }
 
-        // Check if this is a service-to-service authentication
+        // 1. Service secret
         if (token === config.auth.coreApiServiceSecret) {
             logger.debug('Service-to-service authentication successful');
             req.isServiceAuth = true;
             next();
-
             return;
         }
 
-        // Otherwise, attempt Clerk JWT validation for user authentication
+        // 2. Clerk JWT (user auth)
         try {
             const sessionToken = await verifyToken(token, {
                 secretKey: config.auth.clerkSecretKey,
             });
 
-            // Extract user information from Clerk token
             const clerkUserId =
                 sessionToken.sub || (sessionToken as any).userId;
             const email =
@@ -59,17 +70,14 @@ export async function authMiddleware(
                 (sessionToken as any).primaryEmailAddress;
 
             if (!clerkUserId) {
-                throw new UnauthorizedError('Invalid token: missing user ID');
+                throw new Error('Invalid token: missing user ID');
             }
 
-            // Attach user information to request
             req.user = {
                 id: clerkUserId,
                 email: email || '',
                 role: 'user',
             };
-
-            // Store Clerk user ID for database lookups
             req.clerkUserId = clerkUserId;
 
             logger.debug('User Clerk JWT authentication successful', {
@@ -78,86 +86,92 @@ export async function authMiddleware(
             });
 
             next();
+            return;
         }
-        catch (clerkError: any) {
-            logger.error('Clerk token verification failed', {
-                error: clerkError.message || clerkError,
-            });
-            throw new UnauthorizedError('Invalid or expired token');
+        catch (_clerkError) {
+            // Clerk validation failed — fall through to agent token auth
         }
+
+        // 3. Agent scoped token
+        const agentTask = await AgentTaskService.findByScopedToken(token);
+
+        if (!agentTask) {
+            throw new UnauthorizedError('Invalid authentication token');
+        }
+
+        if (!ACTIVE_AGENT_STATUSES.includes(agentTask.status)) {
+            throw new UnauthorizedError('Agent token is no longer active');
+        }
+
+        req.agentTask = agentTask;
+        req.isAgentAuth = true;
+
+        logger.debug('Agent token authentication successful', {
+            agentTaskId: agentTask.id,
+            organizationId: agentTask.organizationId,
+        });
+
+        next();
     }
     catch (error) {
         if (error instanceof UnauthorizedError) {
             next(error);
         }
         else {
+            logger.error('Authentication error', {
+                error: error instanceof Error ? error.message : error,
+            });
             next(new UnauthorizedError('Authentication failed'));
         }
     }
 }
 
 /**
- * Middleware to require user authentication only (rejects service tokens)
+ * Guard factory that restricts access to specific auth types.
+ * Must be used after `authenticate`.
+ *
+ * @example
+ * router.get('/users', authenticate, requireAuth('user'), handler);
+ * router.post('/jobs', authenticate, requireAuth('service'), handler);
+ * router.get('/docs', authenticate, requireAuth('user', 'agent'), handler);
  */
-export async function requireUserAuth(
-    req: ServiceAuthRequest,
-    res: Response,
-    next: NextFunction,
-): Promise<void> {
-    await authMiddleware(req, res, (error) => {
-        if (error) {
-            next(error);
+export function requireAuth(...allowed: AuthType[]) {
+    return (
+        req: ServiceAuthRequest,
+        _res: Response,
+        next: NextFunction,
+    ): void => {
+        if (
+            allowed.includes('user') &&
+            req.user &&
+            !req.isServiceAuth &&
+            !req.isAgentAuth
+        ) {
+            next();
             return;
         }
 
-        if (req.isServiceAuth) {
-            next(
-                new UnauthorizedError(
-                    'This endpoint requires user authentication',
-                ),
-            );
+        if (allowed.includes('service') && req.isServiceAuth) {
+            next();
             return;
         }
 
-        if (!req.user) {
-            next(new UnauthorizedError('User authentication required'));
+        if (allowed.includes('agent') && req.isAgentAuth) {
+            next();
             return;
         }
 
-        next();
-    });
-}
-
-/**
- * Middleware to require service authentication only (rejects user tokens)
- */
-export function requireServiceAuth(
-    req: ServiceAuthRequest,
-    res: Response,
-    next: NextFunction,
-): void {
-    authMiddleware(req, res, (error) => {
-        if (error) {
-            next(error);
-            return;
-        }
-
-        if (!req.isServiceAuth) {
-            next(
-                new UnauthorizedError(
-                    'This endpoint requires service authentication',
-                ),
-            );
-            return;
-        }
-
-        next();
-    });
+        next(
+            new UnauthorizedError(
+                `This endpoint requires ${allowed.join(' or ')} authentication`,
+            ),
+        );
+    };
 }
 
 /**
  * Middleware to load auth context with user's organization role and memberships.
- * Should be called after requireUserAuth.
+ * Should be called after authenticate.
  *
  * Builds an AuthContext containing:
  * - organizationId and organizationRole (from User record)
@@ -177,25 +191,52 @@ export async function loadAuthContext(
             return;
         }
 
-        if (!req.user || !req.clerkUserId) {
-            throw new UnauthorizedError('Authentication required');
+        // Determine user identity source
+        let user: {
+            id: string;
+            clerkId: string;
+            organizationId: string;
+            organizationRole: any;
+        } | null = null;
+
+        if (req.isAgentAuth && req.agentTask) {
+            // For agent auth, load the agent task creator's context
+            user = await prisma.user.findUnique({
+                where: { id: req.agentTask.createdById, deletedAt: null },
+                select: {
+                    id: true,
+                    clerkId: true,
+                    organizationId: true,
+                    organizationRole: true,
+                },
+            });
+
+            if (!user) {
+                throw new UnauthorizedError('Agent task creator not found');
+            }
         }
+        else {
+            // Regular user auth
+            if (!req.user || !req.clerkUserId) {
+                throw new UnauthorizedError('Authentication required');
+            }
 
-        // Get the user with organization info
-        const user = await prisma.user.findUnique({
-            where: { clerkId: req.clerkUserId, deletedAt: null },
-            select: {
-                id: true,
-                organizationId: true,
-                organizationRole: true,
-            },
-        });
+            user = await prisma.user.findUnique({
+                where: { clerkId: req.clerkUserId, deletedAt: null },
+                select: {
+                    id: true,
+                    clerkId: true,
+                    organizationId: true,
+                    organizationRole: true,
+                },
+            });
 
-        if (!user) {
-            // User exists in Clerk but not in DB — pre-onboarding state
-            throw new UnauthorizedError(
-                'User record not found. Please complete onboarding.',
-            );
+            if (!user) {
+                // User exists in Clerk but not in DB — pre-onboarding state
+                throw new UnauthorizedError(
+                    'User record not found. Please complete onboarding.',
+                );
+            }
         }
 
         // Fetch workspace memberships
@@ -233,7 +274,7 @@ export async function loadAuthContext(
 
         const authContext: AuthContext = {
             userId: user.id,
-            clerkUserId: req.clerkUserId,
+            clerkUserId: user.clerkId,
             organizationId: user.organizationId,
             organizationRole: user.organizationRole,
             workspaceMemberships: workspaceMembershipMap,
@@ -248,6 +289,7 @@ export async function loadAuthContext(
             organizationRole: user.organizationRole,
             workspaceCount: Object.keys(workspaceMembershipMap).length,
             projectCount: Object.keys(projectMembershipMap).length,
+            isAgentAuth: !!req.isAgentAuth,
         });
 
         next();

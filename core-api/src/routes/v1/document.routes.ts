@@ -2,25 +2,23 @@ import { Router } from 'express';
 
 import { DocumentController } from '@/controllers/document.controller';
 import { asyncHandler } from '@/utils/asyncHandler';
-import {
-    requireUserAuth,
-    requireServiceAuth,
-    loadAuthContext,
-} from '@/middleware';
+import { authenticate, requireAuth, loadAuthContext } from '@/middleware';
 
 const router = Router();
 
 // Create a document directly (supports documents from SharePoint or other sources)
 router.post(
     '/create-document',
-    requireServiceAuth,
+    authenticate,
+    requireAuth('service'),
     asyncHandler(DocumentController.createDocument),
 );
 
 // Require user authentication for document upload
 router.post(
     '/upload',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     asyncHandler(DocumentController.uploadDocument),
 );
@@ -28,66 +26,77 @@ router.post(
 // Service routes for orchestrator
 router.post(
     '/process',
-    requireServiceAuth,
+    authenticate,
+    requireAuth('service'),
     asyncHandler(DocumentController.setDocumentProcessing),
 );
 
 router.post(
     '/complete',
-    requireServiceAuth,
+    authenticate,
+    requireAuth('service'),
     asyncHandler(DocumentController.setDocumentComplete),
 );
 
 router.post(
     '/download-url',
-    requireServiceAuth,
+    authenticate,
+    requireAuth('service'),
     asyncHandler(DocumentController.getDocumentDownloadUrl),
 );
 
 router.post(
     '/ocr-download-url',
-    requireServiceAuth,
+    authenticate,
+    requireAuth('service', 'agent'),
+    loadAuthContext,
     asyncHandler(DocumentController.getOcrDocumentDownloadUrl),
 );
 
 router.post(
     '/:id/mark-deleted',
-    requireServiceAuth,
+    authenticate,
+    requireAuth('service'),
     asyncHandler(DocumentController.markDocumentDeleted),
 );
 
 // Mark document as failed with error details (service auth)
 router.post(
     '/:id/mark-failed',
-    requireServiceAuth,
+    authenticate,
+    requireAuth('service'),
     asyncHandler(DocumentController.markDocumentFailed),
 );
 
 // Check if document can be retried (service auth)
 router.get(
     '/:id/can-retry',
-    requireServiceAuth,
+    authenticate,
+    requireAuth('service'),
     asyncHandler(DocumentController.canRetryDocument),
 );
 
 // Increment document retry count (service auth)
 router.post(
     '/:id/increment-retry',
-    requireServiceAuth,
+    authenticate,
+    requireAuth('service'),
     asyncHandler(DocumentController.incrementRetryCount),
 );
 
 // Update document status (service auth - for reconciliation scripts)
 router.patch(
     '/:id/status',
-    requireServiceAuth,
+    authenticate,
+    requireAuth('service'),
     asyncHandler(DocumentController.updateDocumentStatus),
 );
 
 // Re-embed a document (requires user auth and org admin)
 router.post(
     '/:id/reembed',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     asyncHandler(DocumentController.reEmbedDocument),
 );
@@ -95,7 +104,8 @@ router.post(
 // Re-process a document with Docling (requires user auth and org admin)
 router.post(
     '/:id/reprocess',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     asyncHandler(DocumentController.reProcessDocument),
 );
@@ -103,23 +113,35 @@ router.post(
 // Delete a document (requires user auth and org admin)
 router.post(
     '/:id/delete',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     asyncHandler(DocumentController.deleteDocument),
+);
+
+// Get a signed download URL for a document by ID (user or agent auth)
+router.get(
+    '/:id/download-url',
+    authenticate,
+    requireAuth('user', 'agent'),
+    loadAuthContext,
+    asyncHandler(DocumentController.getDocumentDownloadUrlById),
 );
 
 // Get all documents for an organization (requires user auth)
 router.get(
     '/organization/:organizationId',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     asyncHandler(DocumentController.getOrganizationDocuments),
 );
 
-// Get a document by ID (requires user auth)
+// Get a document by ID (user or agent auth)
 router.get(
     '/:id',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user', 'agent'),
     loadAuthContext,
     asyncHandler(DocumentController.getDocumentById),
 );

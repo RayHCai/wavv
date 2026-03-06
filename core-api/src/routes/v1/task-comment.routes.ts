@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { TaskCommentController } from '@/controllers/task-comment.controller';
 import {
-    requireUserAuth,
+    authenticate,
+    requireAuth,
     loadAuthContext,
     requireProjectAccess,
 } from '@/middleware';
@@ -12,7 +13,8 @@ const router = Router();
 // Task Comment CRUD operations
 router.get(
     '/:projectId/tasks/:taskId/comments',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireProjectAccess('guest', 'projectId'),
     asyncHandler(TaskCommentController.getCommentsByTask),
@@ -20,7 +22,8 @@ router.get(
 
 router.post(
     '/:projectId/tasks/:taskId/comments',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireProjectAccess('member', 'projectId'),
     asyncHandler(TaskCommentController.createComment),
@@ -30,7 +33,8 @@ router.post(
 // Resolved status operations
 router.patch(
     '/:projectId/tasks/:taskId/comments/:id/resolved',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireProjectAccess('member', 'projectId'),
     asyncHandler(TaskCommentController.setResolvedStatus),
@@ -39,14 +43,16 @@ router.patch(
 // File operations
 router.post(
     '/:projectId/tasks/:taskId/comments/:id/files',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireProjectAccess('member', 'projectId'),
     asyncHandler(TaskCommentController.linkFiles),
 );
 router.delete(
     '/:projectId/tasks/:taskId/comments/:id/files/:documentId',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireProjectAccess('member', 'projectId'),
     asyncHandler(TaskCommentController.unlinkFile),
@@ -55,7 +61,8 @@ router.delete(
 // Reaction operations
 router.post(
     '/:projectId/tasks/:taskId/comments/:id/reactions',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireProjectAccess('member', 'projectId'),
     asyncHandler(TaskCommentController.toggleReaction),
@@ -64,7 +71,8 @@ router.post(
 // General /:id routes come last
 router.get(
     '/:projectId/tasks/:taskId/comments/:id',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireProjectAccess('guest', 'projectId'),
     asyncHandler(TaskCommentController.getComment),
@@ -72,7 +80,8 @@ router.get(
 
 router.patch(
     '/:projectId/tasks/:taskId/comments/:id',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireProjectAccess('member', 'projectId'),
     asyncHandler(TaskCommentController.updateComment),
@@ -80,7 +89,8 @@ router.patch(
 
 router.delete(
     '/:projectId/tasks/:taskId/comments/:id',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireProjectAccess('member', 'projectId'),
     asyncHandler(TaskCommentController.deleteComment),

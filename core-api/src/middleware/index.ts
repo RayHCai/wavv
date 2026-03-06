@@ -1,9 +1,5 @@
-export {
-    authMiddleware,
-    requireUserAuth,
-    requireServiceAuth,
-    loadAuthContext,
-} from './auth';
+export { authenticate, requireAuth, loadAuthContext } from './auth';
+export type { AuthType } from './auth';
 export { errorHandler, notFoundHandler } from './errorHandler';
 export { requestLogger } from './requestLogger';
 export {

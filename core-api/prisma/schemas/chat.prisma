@@ -2,9 +2,13 @@ model ChatConversation {
   id    String  @id @default(cuid())
   title String?
 
-  // Creator
-  createdById String
-  createdBy   User @relation(fields: [createdById], references: [id])
+  // Creator (optional — null when created by an agent)
+  createdById String?
+  createdBy   User?  @relation(fields: [createdById], references: [id])
+
+  // Agent task (optional — set when created by an agent)
+  agentTaskId String?
+  agentTask   AgentTask? @relation("AgentTaskConversations", fields: [agentTaskId], references: [id], onDelete: SetNull)
 
   // Organization
   organizationId String
@@ -28,6 +32,7 @@ model ChatConversation {
   updatedAt DateTime @updatedAt
 
   @@index([createdById])
+  @@index([agentTaskId])
   @@index([organizationId])
   @@index([taskId])
   @@index([projectId])
@@ -39,9 +44,13 @@ model ChatMessage {
   id      String @id @default(cuid())
   message String
 
-  // Who sent this message
-  createdById String
-  createdBy   User @relation(fields: [createdById], references: [id])
+  // Who sent this message (optional — null when sent by an agent)
+  createdById String?
+  createdBy   User?  @relation(fields: [createdById], references: [id])
+
+  // Agent task (optional — set when sent by an agent)
+  agentTaskId String?
+  agentTask   AgentTask? @relation("AgentTaskMessages", fields: [agentTaskId], references: [id], onDelete: SetNull)
 
   // AI response (null until AI responds)
   response              String?
@@ -56,5 +65,6 @@ model ChatMessage {
   @@index([conversationId])
   @@index([createdAt])
   @@index([createdById])
+  @@index([agentTaskId])
   @@map("chat_messages")
 }

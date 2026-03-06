@@ -2,11 +2,10 @@ import { Router } from 'express';
 
 import { ServiceJobController } from '@/controllers/service-job.controller';
 import {
-    authMiddleware,
-    requireUserAuth,
+    authenticate,
+    requireAuth,
     loadAuthContext,
     requireOrgAdmin,
-    requireServiceAuth,
 } from '@/middleware';
 import { asyncHandler } from '@/utils/asyncHandler';
 
@@ -16,7 +15,8 @@ const router = Router();
 // Requires service authentication
 router.post(
     '/',
-    requireServiceAuth,
+    authenticate,
+    requireAuth('service'),
     asyncHandler(ServiceJobController.createServiceJob),
 );
 
@@ -24,7 +24,8 @@ router.post(
 // Requires org admin
 router.get(
     '/organizations/:organizationId/jobs',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireOrgAdmin(),
     asyncHandler(ServiceJobController.getJobsByOrganization),
@@ -34,7 +35,8 @@ router.get(
 // Requires service authentication
 router.get(
     '/parent/sharepoint/:sharepointSiteId',
-    requireServiceAuth,
+    authenticate,
+    requireAuth('service'),
     asyncHandler(ServiceJobController.getParentJobBySharePointSite),
 );
 
@@ -42,7 +44,8 @@ router.get(
 // Requires service authentication
 router.get(
     '/parent/document/:documentId',
-    requireServiceAuth,
+    authenticate,
+    requireAuth('service'),
     asyncHandler(ServiceJobController.getParentJobByDocument),
 );
 
@@ -50,7 +53,7 @@ router.get(
 // Accepts both user and service authentication
 router.get(
     '/by-document/:documentId',
-    authMiddleware,
+    authenticate,
     asyncHandler(ServiceJobController.getJobsByDocument),
 );
 
@@ -58,7 +61,8 @@ router.get(
 // Requires service authentication
 router.get(
     '/by-document/:documentId/has-active-phase/:phase',
-    requireServiceAuth,
+    authenticate,
+    requireAuth('service'),
     asyncHandler(ServiceJobController.checkActiveJobForDocumentPhase),
 );
 
@@ -66,7 +70,8 @@ router.get(
 // Requires service authentication
 router.get(
     '/organizations/:organizationId/active',
-    requireServiceAuth,
+    authenticate,
+    requireAuth('service'),
     asyncHandler(ServiceJobController.getActiveJobs),
 );
 
@@ -74,7 +79,8 @@ router.get(
 // Requires service authentication
 router.patch(
     '/:id/heartbeat',
-    requireServiceAuth,
+    authenticate,
+    requireAuth('service'),
     asyncHandler(ServiceJobController.heartbeatJob),
 );
 
@@ -82,7 +88,8 @@ router.patch(
 // Requires service authentication
 router.patch(
     '/:id/status',
-    requireServiceAuth,
+    authenticate,
+    requireAuth('service'),
     asyncHandler(ServiceJobController.updateJobStatus),
 );
 
@@ -90,14 +97,16 @@ router.patch(
 // Requires service authentication
 router.patch(
     '/bulk-status',
-    requireServiceAuth,
+    authenticate,
+    requireAuth('service'),
     asyncHandler(ServiceJobController.bulkUpdateJobStatuses),
 );
 
 // Get a service job by ID
 router.get(
     '/:id',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     asyncHandler(ServiceJobController.getServiceJobById),
 );
 

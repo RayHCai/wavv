@@ -3,7 +3,8 @@ import { Router } from 'express';
 import { WorkspaceController } from '@/controllers/workspace.controller';
 import { ActionController } from '@/controllers/action.controller';
 import {
-    requireUserAuth,
+    authenticate,
+    requireAuth,
     loadAuthContext,
     requireWorkspaceAccess,
 } from '@/middleware';
@@ -14,31 +15,36 @@ const router = Router();
 // Workspace CRUD operations
 router.get(
     '/',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     asyncHandler(WorkspaceController.getUserWorkspaces),
 );
 router.post(
     '/',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     asyncHandler(WorkspaceController.createWorkspace),
 );
 router.get(
     '/:id',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireWorkspaceAccess('guest', 'id'),
     asyncHandler(WorkspaceController.getWorkspace),
 );
 router.patch(
     '/:id',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireWorkspaceAccess('member', 'id'),
     asyncHandler(WorkspaceController.updateWorkspace),
 );
 router.delete(
     '/:id',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireWorkspaceAccess('full', 'id'),
     asyncHandler(WorkspaceController.deleteWorkspace),
@@ -47,7 +53,8 @@ router.delete(
 // Action history
 router.get(
     '/:id/actions',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireWorkspaceAccess('guest', 'id'),
     asyncHandler(ActionController.getWorkspaceActions),
@@ -56,14 +63,16 @@ router.get(
 // Member management
 router.post(
     '/:id/members',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireWorkspaceAccess('full', 'id'),
     asyncHandler(WorkspaceController.addMember),
 );
 router.delete(
     '/:id/members/:userId',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireWorkspaceAccess('full', 'id'),
     asyncHandler(WorkspaceController.removeMember),
@@ -72,7 +81,8 @@ router.delete(
 // Reorder workspace
 router.patch(
     '/:id/reorder',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
     loadAuthContext,
     requireWorkspaceAccess('member', 'id'),
     asyncHandler(WorkspaceController.reorderWorkspace),

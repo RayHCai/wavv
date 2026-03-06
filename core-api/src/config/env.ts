@@ -52,6 +52,8 @@ interface EnvConfig {
     WORKER_SERVICE_BASE_URL: string;
     RESEND_API_KEY: string;
     FROM_EMAIL: string;
+    AGENT_ORCHESTRATOR_SERVICE_URL: string;
+    AGENT_ORCHESTRATOR_SERVICE_SECRET: string;
 }
 
 function parseEnv(): EnvConfig {
@@ -76,6 +78,8 @@ function parseEnv(): EnvConfig {
         'WORKER_SERVICE_BASE_URL',
         'RESEND_API_KEY',
         'FROM_EMAIL',
+        'AGENT_ORCHESTRATOR_SERVICE_URL',
+        'AGENT_ORCHESTRATOR_SERVICE_SECRET',
     ];
 
     for (const envVar of requiredEnvVars) {
@@ -132,6 +136,10 @@ function parseEnv(): EnvConfig {
         WORKER_SERVICE_BASE_URL: process.env.WORKER_SERVICE_BASE_URL!,
         RESEND_API_KEY: process.env.RESEND_API_KEY!,
         FROM_EMAIL: process.env.FROM_EMAIL!,
+        AGENT_ORCHESTRATOR_SERVICE_URL:
+            process.env.AGENT_ORCHESTRATOR_SERVICE_URL!,
+        AGENT_ORCHESTRATOR_SERVICE_SECRET:
+            process.env.AGENT_ORCHESTRATOR_SERVICE_SECRET!,
     };
 }
 
@@ -184,5 +192,9 @@ export const config = {
     email: {
         resendApiKey: env.RESEND_API_KEY,
         fromEmail: env.FROM_EMAIL,
+    },
+    agentOrchestrator: {
+        baseUrl: env.AGENT_ORCHESTRATOR_SERVICE_URL,
+        serviceSecret: env.AGENT_ORCHESTRATOR_SERVICE_SECRET,
     },
 };

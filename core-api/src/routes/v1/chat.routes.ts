@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { ChatController } from '@/controllers/chat.controller';
-import { requireUserAuth, requireServiceAuth } from '@/middleware';
+import { authenticate, requireAuth, loadAuthContext } from '@/middleware';
 import { asyncHandler } from '@/utils/asyncHandler';
 
 const router = Router();
@@ -8,45 +8,58 @@ const router = Router();
 // Conversation CRUD operations
 router.get(
     '/',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
+    loadAuthContext,
     asyncHandler(ChatController.getUserConversations),
 );
 
 router.post(
     '/',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user', 'agent'),
+    loadAuthContext,
     asyncHandler(ChatController.createConversation),
 );
 
 router.get(
     '/:id',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user', 'agent'),
+    loadAuthContext,
     asyncHandler(ChatController.getConversationById),
 );
 router.delete(
     '/:id',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user'),
+    loadAuthContext,
     asyncHandler(ChatController.deleteConversation),
 );
 
-// Add message to existing conversation (user authentication required)
+// Add message to existing conversation (user or agent authentication)
 router.post(
     '/:id/messages',
-    requireUserAuth,
+    authenticate,
+    requireAuth('user', 'agent'),
+    loadAuthContext,
     asyncHandler(ChatController.addMessageToConversation),
 );
 
-// Get conversation history for worker service (service authentication required)
+// Get conversation history (service or agent authentication)
 router.get(
     '/:id/history',
-    requireServiceAuth,
+    authenticate,
+    requireAuth('service', 'agent'),
+    loadAuthContext,
     asyncHandler(ChatController.getConversationHistory),
 );
 
 // Response update operation (service authentication required)
 router.patch(
     '/:id/response',
-    requireServiceAuth,
+    authenticate,
+    requireAuth('service'),
     asyncHandler(ChatController.updateMessageResponse),
 );
 

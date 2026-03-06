@@ -528,6 +528,21 @@ export class DocumentController {
                 return;
             }
 
+            // For agent auth, verify the document belongs to the agent's org
+            if (req.isAgentAuth) {
+                if (
+                    !req.authContext ||
+                    req.authContext.organizationId !== document.organizationId
+                ) {
+                    ResponseUtil.error(
+                        res,
+                        'You do not have permission to access this document',
+                        403,
+                    );
+                    return;
+                }
+            }
+
             // Generate pre-signed download URL for the OCR document
             const downloadUrl = await s3Service.getSignedDownloadUrl({
                 key: s3Key,
@@ -604,6 +619,87 @@ export class DocumentController {
                 documentId: id,
             });
             ResponseUtil.error(res, 'Error fetching document', 500);
+        }
+    }
+
+    /**
+     * Get a signed S3 download URL for a document by its ID
+     * GET /api/v1/documents/:id/download-url
+     */
+    static async getDocumentDownloadUrlById(
+        req: ServiceAuthRequest,
+        res: Response,
+    ): Promise<void> {
+        const { id } = req.params;
+
+        if (!id) {
+            ResponseUtil.error(res, 'Document ID is required', 400);
+            return;
+        }
+
+        try {
+            const document = await DocumentService.findDocumentById(id);
+
+            if (!document) {
+                ResponseUtil.error(res, 'Document not found', 404);
+                return;
+            }
+
+            if (!document.organizationId) {
+                ResponseUtil.error(
+                    res,
+                    'Document is not associated with an organization',
+                    400,
+                );
+                return;
+            }
+
+            if (
+                !req.authContext ||
+                req.authContext.organizationId !== document.organizationId
+            ) {
+                throw new ForbiddenError(
+                    'You do not have permission to access this document',
+                );
+            }
+
+            if (!document.s3Key) {
+                ResponseUtil.error(
+                    res,
+                    'Document does not have an associated S3 key',
+                    400,
+                );
+                return;
+            }
+
+            const downloadUrl = await s3Service.getSignedDownloadUrl({
+                key: document.s3Key,
+                expiresIn: 3600,
+            });
+
+            ResponseUtil.success(res, {
+                signedS3Url: downloadUrl,
+                expiresIn: 3600,
+                documentId: document.id,
+                filename: document.filename,
+                originalName: document.originalName,
+                mimeType: document.mimeType,
+            });
+        }
+        catch (error) {
+            if (error instanceof ForbiddenError) {
+                throw error;
+            }
+
+            logger.error('Error generating document download URL by ID', {
+                error,
+                documentId: id,
+            });
+            ResponseUtil.error(
+                res,
+                'Error generating document download URL',
+                500,
+            );
         }
     }
 

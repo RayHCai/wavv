@@ -1,7 +1,7 @@
 import { Router } from 'express';
 
 import { InternalAuthController } from '@/controllers/internal-auth.controller';
-import { requireServiceAuth } from '@/middleware';
+import { authenticate, requireAuth } from '@/middleware';
 import { asyncHandler } from '@/utils/asyncHandler';
 
 const router = Router();
@@ -14,7 +14,8 @@ const router = Router();
 // Exchange refresh token for SharePoint access token
 router.post(
     '/sharepoint-token',
-    requireServiceAuth,
+    authenticate,
+    requireAuth('service'),
     asyncHandler(InternalAuthController.getSharePointToken),
 );
 

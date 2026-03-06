@@ -1,7 +1,7 @@
 import { Router } from 'express';
 
 import { InternalController } from '@/controllers/internal.controller';
-import { requireServiceAuth } from '@/middleware';
+import { authenticate, requireAuth } from '@/middleware';
 import { asyncHandler } from '@/utils/asyncHandler';
 
 const router = Router();
@@ -14,39 +14,45 @@ const router = Router();
 // Idempotency token endpoints
 router.get(
     '/idempotency/:token',
-    requireServiceAuth,
+    authenticate,
+    requireAuth('service'),
     asyncHandler(InternalController.getIdempotencyToken),
 );
 
 router.post(
     '/idempotency',
-    requireServiceAuth,
+    authenticate,
+    requireAuth('service'),
     asyncHandler(InternalController.storeIdempotencyToken),
 );
 
 // Atomic document+job creation endpoint
 router.post(
     '/documents/create-with-job',
-    requireServiceAuth,
+    authenticate,
+    requireAuth('service'),
     asyncHandler(InternalController.createDocumentWithJob),
 );
 
 // Signed URL endpoints (for orchestrator / GPU workers)
 router.post(
     '/signed-url/upload',
-    requireServiceAuth,
+    authenticate,
+    requireAuth('service'),
     asyncHandler(InternalController.getSignedUploadUrl),
 );
 
 router.post(
     '/signed-url/download',
-    requireServiceAuth,
+    authenticate,
+    requireAuth('service'),
     asyncHandler(InternalController.getSignedDownloadUrl),
 );
 
 router.post(
     '/signed-url/delete-batch',
-    requireServiceAuth,
+    authenticate,
+    requireAuth('service'),
     asyncHandler(InternalController.deleteBatch),
 );
 

@@ -1,11 +1,11 @@
 import { Router } from 'express';
 import { DashboardController } from '@/controllers/dashboard.controller';
-import { requireUserAuth } from '@/middleware';
+import { authenticate, requireAuth } from '@/middleware';
 
 const router = Router();
 
 // All routes require authentication
-router.use(requireUserAuth);
+router.use(authenticate, requireAuth('user'));
 
 router.get('/my-tasks', DashboardController.getMyTasks);
 router.get('/assigned', DashboardController.getAssignedTasks);
