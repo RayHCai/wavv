@@ -13,7 +13,7 @@ export class AgentTaskController {
      * Auth: requireUserAuth
      */
     static async createAgentTask(req: ServiceAuthRequest, res: Response) {
-        const { prompt, context } = req.body;
+        const { prompt, context, userId, organizationId } = req.body;
 
         if (!prompt || typeof prompt !== 'string') {
             return ResponseUtil.error(
@@ -24,33 +24,74 @@ export class AgentTaskController {
             );
         }
 
-        const user = await UserService.findUserByClerkId(req.clerkUserId!);
-        if (!user) {
-            return ResponseUtil.error(res, 'User not found', 404, 'NOT_FOUND');
+        // Support both authenticated and unauthenticated requests
+        let createdById: string;
+        let orgId: string;
+
+        if (req.clerkUserId) {
+            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            if (!user) {
+                return ResponseUtil.error(
+                    res,
+                    'User not found',
+                    404,
+                    'NOT_FOUND',
+                );
+            }
+            createdById = user.id;
+            orgId = user.organizationId;
+        }
+        else {
+            // TODO: temporary — accept userId and organizationId from body
+            if (!userId || !organizationId) {
+                return ResponseUtil.error(
+                    res,
+                    'Missing required fields: userId and organizationId (required when unauthenticated)',
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
+            createdById = userId;
+            orgId = organizationId;
         }
 
         // Create the agent task (includes scoped token generation)
         const agentTask = await AgentTaskService.createAgentTask({
             prompt,
             context: context ?? {},
-            createdById: user.id,
-            organizationId: user.organizationId,
+            createdById,
+            organizationId: orgId,
         });
 
-        // Send task to agent-orchestrator-service (fire-and-forget)
+        // Send task to agent-orchestrator-service
         try {
             await AgentOrchestratorService.createTask({
-                agent_task_id: agentTask.id,
-                scoped_token: agentTask.scopedToken,
+                agentTaskId: agentTask.id,
+                authToken: agentTask.scopedToken,
                 task: prompt,
                 context: context ?? {},
             });
         }
         catch (orchestratorError) {
             logger.error('Failed to send task to agent orchestrator', {
-                error: orchestratorError,
+                error:
+                    orchestratorError instanceof Error
+                        ? orchestratorError.message
+                        : orchestratorError,
                 agentTaskId: agentTask.id,
             });
+
+            await AgentTaskService.updateAgentTaskStatus(
+                agentTask.id,
+                'FAILED',
+            );
+
+            return ResponseUtil.error(
+                res,
+                'Failed to send task to agent orchestrator',
+                502,
+                'ORCHESTRATOR_ERROR',
+            );
         }
 
         return ResponseUtil.success(res, agentTask, 201);

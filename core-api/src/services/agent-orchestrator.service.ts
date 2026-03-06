@@ -1,11 +1,17 @@
 import { config } from '../config/env';
 import { logger } from '../utils/logger';
 
+export interface OrchestratorTaskContext {
+    documentIds?: string[];
+    taskIds?: string[];
+    projectIds?: string[];
+}
+
 export interface CreateOrchestratorTaskPayload {
-    agent_task_id: string;
-    scoped_token: string;
+    agentTaskId: string;
+    authToken: string;
     task: string;
-    context: Record<string, any>;
+    context?: OrchestratorTaskContext;
 }
 
 export interface OrchestratorTaskResponse {
@@ -25,7 +31,7 @@ export class AgentOrchestratorService {
         const url = `${this.baseUrl}/tasks`;
 
         logger.info('Sending task to Agent Orchestrator Service', {
-            agentTaskId: payload.agent_task_id,
+            agentTaskId: payload.agentTaskId,
         });
 
         try {
@@ -33,7 +39,7 @@ export class AgentOrchestratorService {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
-                    'X-Service-Secret': config.agentOrchestrator.serviceSecret,
+                    Authorization: `Bearer ${config.agentOrchestrator.serviceSecret}`,
                 },
                 body: JSON.stringify(payload),
             });
@@ -50,7 +56,7 @@ export class AgentOrchestratorService {
             logger.info(
                 'Task sent to Agent Orchestrator Service successfully',
                 {
-                    agentTaskId: payload.agent_task_id,
+                    agentTaskId: payload.agentTaskId,
                 },
             );
 
@@ -58,8 +64,8 @@ export class AgentOrchestratorService {
         }
         catch (error) {
             logger.error('Failed to send task to Agent Orchestrator Service', {
-                error,
-                agentTaskId: payload.agent_task_id,
+                error: error instanceof Error ? error.message : error,
+                agentTaskId: payload.agentTaskId,
             });
             throw error;
         }

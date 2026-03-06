@@ -176,28 +176,19 @@ export class TaskController {
      * GET /api/v1/projects/:projectId/tasks/:id
      */
     static async getTask(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
+        if (!req.authContext) {
             return ResponseUtil.error(
                 res,
-                'User not authenticated',
+                'Auth context required',
                 401,
                 'UNAUTHORIZED',
             );
         }
 
         const { projectId, id } = req.params;
+        const { userId } = req.authContext;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
-
             const task = await TaskService.getTaskById(id);
             if (!task) {
                 return ResponseUtil.error(
@@ -219,12 +210,9 @@ export class TaskController {
 
             const isMember = await ProjectService.isUserMember(
                 projectId,
-                user.id,
+                userId,
             );
-            const isOwner = await ProjectService.isUserOwner(
-                projectId,
-                user.id,
-            );
+            const isOwner = await ProjectService.isUserOwner(projectId, userId);
 
             if (!isMember && !isOwner) {
                 return ResponseUtil.error(
@@ -242,7 +230,7 @@ export class TaskController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to fetch task', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
+                userId,
                 projectId,
                 taskId: id,
             });
@@ -260,28 +248,19 @@ export class TaskController {
      * GET /api/v1/projects/:projectId/tasks
      */
     static async getTasksByProject(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
+        if (!req.authContext) {
             return ResponseUtil.error(
                 res,
-                'User not authenticated',
+                'Auth context required',
                 401,
                 'UNAUTHORIZED',
             );
         }
 
         const { projectId } = req.params;
+        const { userId } = req.authContext;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
-
             const project = await ProjectService.getProjectById(projectId);
             if (!project) {
                 return ResponseUtil.error(
@@ -294,12 +273,9 @@ export class TaskController {
 
             const isMember = await ProjectService.isUserMember(
                 projectId,
-                user.id,
+                userId,
             );
-            const isOwner = await ProjectService.isUserOwner(
-                projectId,
-                user.id,
-            );
+            const isOwner = await ProjectService.isUserOwner(projectId, userId);
 
             if (!isMember && !isOwner) {
                 return ResponseUtil.error(
@@ -319,7 +295,7 @@ export class TaskController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to fetch tasks by project', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
+                userId,
                 projectId,
             });
             return ResponseUtil.error(

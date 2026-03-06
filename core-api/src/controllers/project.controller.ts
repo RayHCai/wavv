@@ -159,32 +159,21 @@ export class ProjectController {
      * GET /api/v1/projects/:id
      */
     static async getProject(req: ServiceAuthRequest, res: Response) {
-        // Check authentication
-        if (!req.clerkUserId) {
+        if (!req.authContext) {
             return ResponseUtil.error(
                 res,
-                'User not authenticated',
+                'Auth context required',
                 401,
                 'UNAUTHORIZED',
             );
         }
 
         const { id } = req.params;
+        const { userId } = req.authContext;
 
         try {
-            // Get user database ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
-
             // Check if user is a member of the project
-            const isMember = await ProjectService.isUserMember(id, user.id);
+            const isMember = await ProjectService.isUserMember(id, userId);
 
             if (!isMember) {
                 return ResponseUtil.error(
@@ -214,7 +203,7 @@ export class ProjectController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to fetch project', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
+                userId,
                 projectId: id,
             });
             return ResponseUtil.error(

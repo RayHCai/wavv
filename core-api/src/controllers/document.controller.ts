@@ -703,6 +703,86 @@ export class DocumentController {
         }
     }
 
+    /**
+     * Get a signed S3 download URL for a document's OCR file by its ID
+     * GET /api/v1/documents/:id/ocr-download-url
+     */
+    static async getOcrDocumentDownloadUrlById(
+        req: ServiceAuthRequest,
+        res: Response,
+    ): Promise<void> {
+        const { id } = req.params;
+
+        if (!id) {
+            ResponseUtil.error(res, 'Document ID is required', 400);
+            return;
+        }
+
+        try {
+            const document = await DocumentService.findDocumentById(id);
+
+            if (!document) {
+                ResponseUtil.error(res, 'Document not found', 404);
+                return;
+            }
+
+            if (!document.organizationId) {
+                ResponseUtil.error(
+                    res,
+                    'Document is not associated with an organization',
+                    400,
+                );
+                return;
+            }
+
+            if (
+                !req.authContext ||
+                req.authContext.organizationId !== document.organizationId
+            ) {
+                throw new ForbiddenError(
+                    'You do not have permission to access this document',
+                );
+            }
+
+            if (!document.ocrS3Key) {
+                ResponseUtil.error(
+                    res,
+                    'Document does not have a processed OCR file',
+                    400,
+                );
+                return;
+            }
+
+            const downloadUrl = await s3Service.getSignedDownloadUrl({
+                key: document.ocrS3Key,
+                expiresIn: 3600,
+            });
+
+            ResponseUtil.success(res, {
+                signedS3Url: downloadUrl,
+                expiresIn: 3600,
+                documentId: document.id,
+                filename: document.filename,
+                originalName: document.originalName,
+            });
+        }
+        catch (error) {
+            if (error instanceof ForbiddenError) {
+                throw error;
+            }
+
+            logger.error('Error generating OCR document download URL by ID', {
+                error,
+                documentId: id,
+            });
+            ResponseUtil.error(
+                res,
+                'Error generating OCR document download URL',
+                500,
+            );
+        }
+    }
+
     static async getOrganizationDocuments(
         req: ServiceAuthRequest,
         res: Response,

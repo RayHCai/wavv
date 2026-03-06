@@ -128,6 +128,15 @@ router.get(
     asyncHandler(DocumentController.getDocumentDownloadUrlById),
 );
 
+// Get a signed download URL for a document's OCR file by ID (agent auth)
+router.get(
+    '/:id/ocr-download-url',
+    authenticate,
+    requireAuth('agent'),
+    loadAuthContext,
+    asyncHandler(DocumentController.getOcrDocumentDownloadUrlById),
+);
+
 // Get all documents for an organization (requires user auth)
 router.get(
     '/organization/:organizationId',
