@@ -4,6 +4,7 @@ Pydantic schemas for chat message events from SQS.
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Optional
 
 from pydantic import BaseModel, Field
 
@@ -20,12 +21,12 @@ class ChatMessage(BaseModel):
     conversation_id: str = Field(
         ..., alias='conversationId', description='Conversation ID'
     )
-    user_id: str | None = Field(
+    user_id: Optional[str] = Field(
         None,
         alias='userId',
         description='User ID who sent the message (None for agent-initiated chats)',
     )
-    agent_task_id: str | None = Field(
+    agent_task_id: Optional[str] = Field(
         None,
         alias='agentTaskId',
         description='Agent task ID (set for agent-initiated chats)',

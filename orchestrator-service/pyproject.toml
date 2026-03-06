@@ -58,6 +58,7 @@ ignore = [
     "TRY003", # avoid specifying long messages outside exception class
     "PLR0913", # too many arguments to function call
     "ISC001", # conflicts with ruff formatter
+    "UP007",  # `X | Y` union syntax not available in Python 3.8
 ]
 
 [tool.ruff.lint.flake8-quotes]
