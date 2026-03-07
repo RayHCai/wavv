@@ -24,6 +24,51 @@ export class WorkerService {
     private static baseUrl = config.workerService.baseUrl;
 
     /**
+     * Retrieve a single chunk by ID from the Worker Service
+     */
+    static async getChunkById(
+        chunkId: string,
+        organizationId: string,
+    ): Promise<ChunkDetail | null> {
+        const url = `${this.baseUrl}api/v1/chunks/${encodeURIComponent(chunkId)}?organization_id=${encodeURIComponent(organizationId)}`;
+
+        logger.info('Fetching chunk from Worker Service', {
+            chunkId,
+            organizationId,
+        });
+
+        try {
+            const response = await fetch(url, {
+                method: 'GET',
+                headers: {
+                    'X-Service-Secret': config.auth.workerServiceSecret,
+                },
+            });
+
+            if (response.status === 404) {
+                return null;
+            }
+
+            if (!response.ok) {
+                const errorText = await response.text();
+                throw new Error(
+                    `Worker Service returned ${response.status}: ${errorText}`,
+                );
+            }
+
+            return (await response.json()) as ChunkDetail;
+        }
+        catch (error) {
+            logger.error('Failed to fetch chunk from Worker Service', {
+                error,
+                chunkId,
+                organizationId,
+            });
+            throw error;
+        }
+    }
+
+    /**
      * Retrieve chunk details by their IDs from the Worker Service
      * Searches across the specified organization
      */

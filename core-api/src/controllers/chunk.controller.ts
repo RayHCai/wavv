@@ -11,7 +11,8 @@ export class ChunkController {
         res: Response,
     ): Promise<void> {
         const { chunkId } = req.params;
-        const organizationId = req.query.organizationId as string;
+        const organizationId = (req.query.organization_id ??
+            req.query.organizationId) as string;
 
         if (!chunkId) {
             ResponseUtil.error(res, 'Missing required parameter: chunkId', 400);
@@ -28,22 +29,17 @@ export class ChunkController {
         }
 
         try {
-            const result = await WorkerService.getChunksByIds(
-                [chunkId],
+            const chunk = await WorkerService.getChunkById(
+                chunkId,
                 organizationId,
             );
 
-            if (result.not_found.includes(chunkId)) {
-                ResponseUtil.error(res, 'Chunk not found', 404);
+            if (!chunk) {
+                ResponseUtil.error(res, `Chunk ${chunkId} not found`, 404);
                 return;
             }
 
-            const chunk = result.chunks[0];
-
-            ResponseUtil.success(res, {
-                documentId: chunk.document_id,
-                chunk,
-            });
+            ResponseUtil.success(res, chunk);
         }
         catch (error) {
             logger.error('Failed to fetch chunk', {
