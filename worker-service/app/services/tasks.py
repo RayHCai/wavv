@@ -11,18 +11,6 @@ from celery import chord, group
 
 from app.core.config import settings
 from app.core.exceptions import CoreAPIError
-from app.services.business_logic.chat_processor import process_chat
-from app.services.business_logic.document_embedder import (
-    CHUNK_LEVEL_DOCUMENT,
-    CHUNK_LEVEL_SECTION,
-    CHUNK_LEVEL_TEXT,
-    chunk_docling_document,
-    delete_document_from_weaviate,
-    embed_chunks_batch,
-    get_existing_chunk_ids_from_weaviate,
-    insert_chunks_to_vector_db,
-    serialize_chunk,
-)
 from app.services.business_logic.document_processor import (
     calculate_batch_ranges,
     complete_and_upload_document,
@@ -1588,6 +1576,11 @@ def _resolve_existing_chunks(
     resume: bool,
 ) -> set[str]:
     """Handle existing chunks: fetch IDs when resuming, delete otherwise."""
+    from app.services.business_logic.document_embedder import (
+        delete_document_from_weaviate,
+        get_existing_chunk_ids_from_weaviate,
+    )
+
     if resume:
         existing = asyncio.run(
             get_existing_chunk_ids_from_weaviate(document_id, organization_id)
@@ -1618,6 +1611,13 @@ def _load_and_split_chunks(
     resume: bool,
 ) -> tuple[list[Any], list[Any]]:
     """Load docling JSON, chunk, split by level, and filter already-embedded chunks."""
+    from app.services.business_logic.document_embedder import (
+        CHUNK_LEVEL_DOCUMENT,
+        CHUNK_LEVEL_SECTION,
+        CHUNK_LEVEL_TEXT,
+        chunk_docling_document,
+    )
+
     docling_json = load_docling_json(file_path)
 
     chunks = chunk_docling_document(
@@ -1699,6 +1699,11 @@ def embed_document_task(
     Returns:
         Orchestrator result dictionary with chord metadata
     """
+    from app.services.business_logic.document_embedder import (
+        insert_chunks_to_vector_db,
+        serialize_chunk,
+    )
+
     embedding_options = embedding_options or {}
 
     logger.info(
@@ -1884,6 +1889,8 @@ def embed_chunk_batch_task(
     Returns:
         Result dictionary with success/failure status
     """
+    from app.services.business_logic.document_embedder import embed_chunks_batch
+
     logger.info(
         'embed_chunk_batch_starting',
         batch_size=len(chunk_dicts),
@@ -2747,6 +2754,8 @@ def process_chat_task(
     Returns:
         Chat processing result dictionary
     """
+    from app.services.business_logic.chat_processor import process_chat
+
     logger.info(
         'processing_chat_task',
         message_id=message_id,
