@@ -168,6 +168,31 @@ Answer using ONLY the provided documents, following the citation
 rules above."""
 
 
+QUERY_ANALYSIS_SYSTEM_PROMPT = """Extract search filters from a user query about tax/financial documents. Return ONLY a JSON object with these fields:
+
+- "jurisdiction": Full US state name if mentioned (e.g. "Connecticut", "New York"). null if not mentioned.
+- "tax_year": Integer year if mentioned (e.g. 2021). null if not mentioned. A year is NOT a form number.
+- "form_type": Tax form identifier if specifically referenced (e.g. "1040", "CT-1120CU", "W-2", "Schedule K-1"). null if not mentioned or unclear. Do NOT confuse years (2021) with form numbers (1040).
+- "query_type": One of "exact_lookup", "form_specific", or "conceptual".
+  - "exact_lookup": query contains dollar amounts ($), EIN numbers (XX-XXXXXXX), or specific line numbers (Line X).
+  - "form_specific": query references a specific tax form by number.
+  - "conceptual": general question about documents or tax topics.
+
+Respond with ONLY the JSON object. No markdown, no explanation."""
+
+QUERY_ANALYSIS_MODEL = 'claude-haiku-4-5-20251001'
+
+
+def _parse_json_from_llm(text: str) -> dict[str, Any]:
+    """Parse JSON from LLM response, handling markdown code blocks."""
+    text = text.strip()
+    if text.startswith('```'):
+        text = re.sub(r'^```\w*\n?', '', text)
+        text = re.sub(r'\n?```$', '', text)
+    return json.loads(text.strip())
+
+
+@dataclass
 @dataclass
 class SearchParameters:
     """Parameters for hybrid search based on query analysis."""
@@ -204,7 +229,44 @@ class ParentContext:
     tax_year: int
 
 
-def _analyze_query(query: str) -> SearchParameters:
+def _extract_jurisdiction(query: str) -> str | None:
+    """Extract US state jurisdiction from query (abbreviation or full name)."""
+    state_pattern = (
+        r'\b(AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|'
+        r'MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|'
+        r'TN|TX|UT|VT|VA|WA|WV|WI|WY)\b'
+    )
+    state_match = re.search(state_pattern, query)
+    if state_match:
+        return state_match.group(1)
+
+    state_names = {
+        'connecticut': 'CT',
+        'new york': 'NY',
+        'new jersey': 'NJ',
+        'california': 'CA',
+        'texas': 'TX',
+        'florida': 'FL',
+        'pennsylvania': 'PA',
+        'illinois': 'IL',
+        'ohio': 'OH',
+        'georgia': 'GA',
+        'massachusetts': 'MA',
+        'michigan': 'MI',
+        'minnesota': 'MN',
+        'virginia': 'VA',
+        'washington': 'WA',
+        'federal': 'Federal',
+    }
+    query_lower = query.lower()
+    for name, abbrev in state_names.items():
+        if name in query_lower:
+            return abbrev
+
+    return None
+
+
+def _analyze_query_regex(query: str) -> SearchParameters:
     """
     Step 2: Analyze query to determine search parameters.
 
@@ -270,7 +332,10 @@ def _analyze_query(query: str) -> SearchParameters:
         re.IGNORECASE,
     )
     if form_match:
-        filters['doc_type'] = form_match.group(1).upper()
+        form_number = form_match.group(1).upper()
+        # Don't treat the tax year as a form number (e.g. "2021" is a year, not a form)
+        if 'tax_year' not in filters or form_number != str(filters['tax_year']):
+            filters['doc_type'] = form_number
 
     # Fallback to keyword-based doc type detection
     if 'doc_type' not in filters:
@@ -288,41 +353,10 @@ def _analyze_query(query: str) -> SearchParameters:
                 filters['doc_type'] = doc_type
                 break
 
-    # Extract jurisdiction from state abbreviations
-    state_pattern = (
-        r'\b(AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|'
-        r'MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|'
-        r'TN|TX|UT|VT|VA|WA|WV|WI|WY)\b'
-    )
-    state_match = re.search(state_pattern, query)
-    if state_match:
-        filters['jurisdiction'] = state_match.group(1)
-
-    # Also detect full state names for common ones
-    state_names = {
-        'connecticut': 'CT',
-        'new york': 'NY',
-        'new jersey': 'NJ',
-        'california': 'CA',
-        'texas': 'TX',
-        'florida': 'FL',
-        'pennsylvania': 'PA',
-        'illinois': 'IL',
-        'ohio': 'OH',
-        'georgia': 'GA',
-        'massachusetts': 'MA',
-        'michigan': 'MI',
-        'minnesota': 'MN',
-        'virginia': 'VA',
-        'washington': 'WA',
-        'federal': 'Federal',
-    }
-    if 'jurisdiction' not in filters:
-        query_lower = query.lower()
-        for name, abbrev in state_names.items():
-            if name in query_lower:
-                filters['jurisdiction'] = abbrev
-                break
+    # Extract jurisdiction from query
+    jurisdiction = _extract_jurisdiction(query)
+    if jurisdiction:
+        filters['jurisdiction'] = jurisdiction
 
     logger.info(
         'query_analyzed',
@@ -338,6 +372,95 @@ def _analyze_query(query: str) -> SearchParameters:
         filters=filters,
         has_specific_identifiers=has_specific_identifiers,
     )
+
+
+async def _analyze_query_llm(query: str) -> SearchParameters:
+    """
+    Analyze query using LLM (Haiku) to extract structured search parameters.
+
+    More robust than regex — handles natural language variations, avoids
+    confusing years with form numbers, and understands context.
+
+    Args:
+        query: User query text
+
+    Returns:
+        SearchParameters with alpha, filters, and identifier flags
+
+    Raises:
+        Exception: If LLM call or JSON parsing fails (caller should fall back)
+    """
+    logger.info('analyzing_query_with_llm', query=query)
+
+    client = anthropic.AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY)
+
+    response = await client.messages.create(
+        model=QUERY_ANALYSIS_MODEL,
+        max_tokens=256,
+        temperature=0,
+        system=QUERY_ANALYSIS_SYSTEM_PROMPT,
+        messages=[{'role': 'user', 'content': f'Query: "{query}"'}],
+    )
+
+    parsed = _parse_json_from_llm(response.content[0].text)
+
+    # Build filters from extracted parameters
+    filters: dict[str, Any] = {}
+
+    if parsed.get('tax_year') is not None:
+        filters['tax_year'] = int(parsed['tax_year'])
+
+    if parsed.get('form_type'):
+        filters['doc_type'] = str(parsed['form_type'])
+
+    if parsed.get('jurisdiction'):
+        filters['jurisdiction'] = str(parsed['jurisdiction'])
+
+    # Set alpha based on query type
+    query_type = parsed.get('query_type', 'conceptual')
+    if query_type == 'exact_lookup':
+        alpha = settings.EXACT_MATCH_ALPHA  # 0.3 keyword-heavy
+    elif query_type == 'form_specific':
+        alpha = settings.FORM_QUERY_ALPHA  # 0.5 balanced
+    else:
+        alpha = settings.DEFAULT_HYBRID_ALPHA  # 0.7 vector-heavy
+
+    logger.info(
+        'llm_query_analyzed',
+        alpha=alpha,
+        filters=filters,
+        query_type=query_type,
+    )
+
+    return SearchParameters(
+        alpha=alpha,
+        filters=filters,
+        has_specific_identifiers=query_type != 'conceptual',
+    )
+
+
+async def _analyze_query(query: str) -> SearchParameters:
+    """
+    Analyze query to extract search parameters.
+
+    Uses LLM (Haiku) for robust extraction, with regex fallback if the
+    LLM call fails.
+
+    Args:
+        query: User query text
+
+    Returns:
+        SearchParameters with alpha, filters, and identifier flags
+    """
+    try:
+        return await _analyze_query_llm(query)
+    except Exception as e:
+        logger.warning(
+            'llm_query_analysis_failed_using_regex_fallback',
+            error=str(e),
+            query=query[:100],
+        )
+        return _analyze_query_regex(query)
 
 
 async def _get_query_embedding(query: str) -> list[float]:
@@ -1513,7 +1636,7 @@ async def process_chat(
         conversation_history = await _fetch_conversation_history(conversation_id)
 
         # Step 2: Analyze query to determine search parameters
-        search_params = _analyze_query(message)
+        search_params = await _analyze_query(message)
 
         # Step 3: Generate query embedding (with Redis cache)
         query_embedding = await _get_query_embedding(message)
@@ -1526,6 +1649,26 @@ async def process_chat(
             query_text=message,
             top_k=settings.HYBRID_SEARCH_TOP_K,
         )
+
+        # If no results with filters, retry without metadata filters
+        if not candidates and search_params.filters:
+            logger.info(
+                'retrying_search_without_filters',
+                message_id=message_id,
+                original_filters=search_params.filters,
+            )
+            fallback_params = SearchParameters(
+                alpha=settings.DEFAULT_HYBRID_ALPHA,
+                filters={},
+                has_specific_identifiers=False,
+            )
+            candidates = await _hybrid_search(
+                query_embedding=query_embedding,
+                search_params=fallback_params,
+                organization_id=organization_id,
+                query_text=message,
+                top_k=settings.HYBRID_SEARCH_TOP_K,
+            )
 
         # Check if we found any candidates
         if not candidates:
