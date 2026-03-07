@@ -1663,6 +1663,7 @@ def _load_and_split_chunks(
     embedding_options: dict[str, Any],
     existing_chunk_ids: set[str],
     resume: bool,
+    filename: str | None = None,
 ) -> tuple[list[Any], list[Any]]:
     """Load docling JSON, chunk, split by level, and filter already-embedded chunks."""
     from app.services.business_logic.document_embedder import (
@@ -1671,14 +1672,19 @@ def _load_and_split_chunks(
         CHUNK_LEVEL_TEXT,
         chunk_docling_document,
     )
+    from app.services.business_logic.metadata_extractor import extract_document_metadata
 
     docling_json = load_docling_json(file_path)
+
+    # Extract document metadata using LLM before chunking
+    metadata = asyncio.run(extract_document_metadata(docling_json, filename))
 
     chunks = chunk_docling_document(
         docling_json=docling_json,
         document_id=document_id,
         target_tokens=embedding_options.get('target_tokens', 512),
         overlap_tokens=embedding_options.get('overlap_tokens', 50),
+        metadata=metadata,
     )
 
     non_embeddable = [
@@ -1802,7 +1808,12 @@ def embed_document_task(
         try:
             # Steps 3-6: Load, chunk, split, and filter
             embeddable_chunks, non_embeddable_chunks = _load_and_split_chunks(
-                file_path, document_id, embedding_options, existing_chunk_ids, resume
+                file_path,
+                document_id,
+                embedding_options,
+                existing_chunk_ids,
+                resume,
+                filename=filename,
             )
 
             # Step 7: Insert non-embeddable chunks directly into Weaviate

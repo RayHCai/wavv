@@ -121,6 +121,17 @@ def setup_weaviate_collection() -> bool:
             Property(name='is_table', data_type=DataType.BOOL),
             Property(name='doc_type', data_type=DataType.TEXT),
             Property(name='tax_year', data_type=DataType.INT),
+            # P0: Metadata extraction fields
+            Property(name='entity_name', data_type=DataType.TEXT),
+            Property(name='entity_id', data_type=DataType.TEXT),
+            Property(name='jurisdiction', data_type=DataType.TEXT),
+            Property(name='filing_period_start', data_type=DataType.TEXT),
+            Property(name='filing_period_end', data_type=DataType.TEXT),
+            Property(name='doc_description', data_type=DataType.TEXT),
+            # P2: Synthetic descriptions
+            Property(name='chunk_description', data_type=DataType.TEXT),
+            # P5: Structured KV extraction
+            Property(name='structured_data', data_type=DataType.TEXT),
         ]
 
         # Create collection with multi-tenancy and hybrid search enabled

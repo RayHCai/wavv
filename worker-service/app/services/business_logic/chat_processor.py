@@ -10,7 +10,6 @@ import structlog
 import tiktoken
 import voyageai
 import weaviate
-from openai import AsyncOpenAI
 
 from app.core.config import settings
 from app.services.core_api_client import CoreAPIClient
@@ -209,8 +208,14 @@ def _analyze_query(query: str) -> SearchParameters:
     """
     Step 2: Analyze query to determine search parameters.
 
-    Detects specific identifiers (form numbers, tax years, dollar amounts)
-    and sets appropriate hybrid search alpha value and filters.
+    Detects specific identifiers (form numbers, tax years, dollar amounts,
+    EINs, line numbers) and sets appropriate hybrid search alpha value and
+    filters.
+
+    Alpha strategy:
+    - 0.3 (keyword-heavy) for exact-match lookups: dollar amounts, EINs, line numbers
+    - 0.5 (balanced) for form number queries
+    - 0.7 (vector-heavy, default) for conceptual questions
 
     Args:
         query: User query text
@@ -221,20 +226,33 @@ def _analyze_query(query: str) -> SearchParameters:
     logger.info('analyzing_query', query=query)
 
     # Patterns for specific identifiers
-    form_number_pattern = r'\b(Form\s+\d{4}[A-Z]?|\d{4}[A-Z]?\s+form)\b'
-    tax_year_pattern = r'\b(20\d{2})\b'  # Tax years like 2023, 2024
+    form_number_pattern = (
+        r'\b(Form\s+[\w-]+\d+[\w-]*|'  # "Form CT-1120CU", "Form 1040"
+        r'\d{4}[A-Z]?\s+form)\b'  # "1040 form"
+    )
+    tax_year_pattern = r'\b(20\d{2})\b'
     dollar_amount_pattern = r'\$[\d,]+'
+    ein_pattern = r'\b\d{2}-\d{7}\b'
+    line_number_pattern = r'\bLine\s+\d+[a-z]?\b'
 
     # Check for specific identifiers
     has_form_number = bool(re.search(form_number_pattern, query, re.IGNORECASE))
     has_tax_year = bool(re.search(tax_year_pattern, query))
     has_dollar_amount = bool(re.search(dollar_amount_pattern, query))
+    has_ein = bool(re.search(ein_pattern, query))
+    has_line_number = bool(re.search(line_number_pattern, query, re.IGNORECASE))
 
-    has_specific_identifiers = has_form_number or has_tax_year or has_dollar_amount
+    # Exact-match identifiers that benefit from keyword search
+    has_exact_match = has_dollar_amount or has_ein or has_line_number
+    has_specific_identifiers = has_form_number or has_tax_year or has_exact_match
 
     # Set alpha based on query type
-    # More keyword weight for specific terms (0.3) vs semantic weight for conceptual questions (0.7)
-    alpha = 0.3 if has_specific_identifiers else 0.7
+    if has_exact_match:
+        alpha = settings.EXACT_MATCH_ALPHA  # 0.3 keyword-heavy
+    elif has_form_number:
+        alpha = settings.FORM_QUERY_ALPHA  # 0.5 balanced
+    else:
+        alpha = settings.DEFAULT_HYBRID_ALPHA  # 0.7 vector-heavy
 
     # Extract filters
     filters: dict[str, Any] = {}
@@ -244,26 +262,75 @@ def _analyze_query(query: str) -> SearchParameters:
     if tax_year_match:
         filters['tax_year'] = int(tax_year_match.group(1))
 
-    # Extract document type if mentioned (basic heuristic)
-    doc_type_keywords = {
-        'w-2': 'W-2',
-        'w2': 'W-2',
-        '1040': '1040',
-        'schedule': 'Schedule',
-        'receipt': 'Receipt',
-        'invoice': 'Invoice',
+    # Extract document type if mentioned
+    # Match form numbers like "CT-1120CU", "1040", "W-2"
+    form_match = re.search(
+        r'(?:Form\s+)?(CT-?\d+[A-Z]*(?:-[A-Z]+)*|\d{4}[A-Z]?|W-\d+|K-\d+)',
+        query,
+        re.IGNORECASE,
+    )
+    if form_match:
+        filters['doc_type'] = form_match.group(1).upper()
+
+    # Fallback to keyword-based doc type detection
+    if 'doc_type' not in filters:
+        doc_type_keywords = {
+            'w-2': 'W-2',
+            'w2': 'W-2',
+            '1040': '1040',
+            'schedule': 'Schedule',
+            'receipt': 'Receipt',
+            'invoice': 'Invoice',
+        }
+        query_lower = query.lower()
+        for keyword, doc_type in doc_type_keywords.items():
+            if keyword in query_lower:
+                filters['doc_type'] = doc_type
+                break
+
+    # Extract jurisdiction from state abbreviations
+    state_pattern = (
+        r'\b(AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|'
+        r'MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|'
+        r'TN|TX|UT|VT|VA|WA|WV|WI|WY)\b'
+    )
+    state_match = re.search(state_pattern, query)
+    if state_match:
+        filters['jurisdiction'] = state_match.group(1)
+
+    # Also detect full state names for common ones
+    state_names = {
+        'connecticut': 'CT',
+        'new york': 'NY',
+        'new jersey': 'NJ',
+        'california': 'CA',
+        'texas': 'TX',
+        'florida': 'FL',
+        'pennsylvania': 'PA',
+        'illinois': 'IL',
+        'ohio': 'OH',
+        'georgia': 'GA',
+        'massachusetts': 'MA',
+        'michigan': 'MI',
+        'minnesota': 'MN',
+        'virginia': 'VA',
+        'washington': 'WA',
+        'federal': 'Federal',
     }
-    query_lower = query.lower()
-    for keyword, doc_type in doc_type_keywords.items():
-        if keyword in query_lower:
-            filters['doc_type'] = doc_type
-            break
+    if 'jurisdiction' not in filters:
+        query_lower = query.lower()
+        for name, abbrev in state_names.items():
+            if name in query_lower:
+                filters['jurisdiction'] = abbrev
+                break
 
     logger.info(
         'query_analyzed',
         alpha=alpha,
         filters=filters,
         has_specific_identifiers=has_specific_identifiers,
+        has_exact_match=has_exact_match,
+        has_form_number=has_form_number,
     )
 
     return SearchParameters(
@@ -373,8 +440,15 @@ def _build_search_filters(search_params: SearchParameters):
 
     if 'doc_type' in search_params.filters:
         filters_list.append(
-            weaviate.classes.query.Filter.by_property('doc_type').equal(
-                search_params.filters['doc_type']
+            weaviate.classes.query.Filter.by_property('doc_type').like(
+                f'*{search_params.filters["doc_type"]}*'
+            )
+        )
+
+    if 'jurisdiction' in search_params.filters:
+        filters_list.append(
+            weaviate.classes.query.Filter.by_property('jurisdiction').like(
+                f'*{search_params.filters["jurisdiction"]}*'
             )
         )
 
@@ -386,6 +460,129 @@ def _build_search_filters(search_params: SearchParameters):
         return combined_filter
 
     return filters_list[0] if filters_list else None
+
+
+def _detect_structured_lookup(query: str) -> bool:
+    """Detect if a query is a structured value lookup.
+
+    Heuristics for structured routing:
+    - "What is the value on Line X?"
+    - "How much was [specific field]?"
+    - Query contains specific line references + dollar amount expectations
+    """
+    line_ref = bool(re.search(r'\bLine\s+\d+[a-z]?\b', query, re.IGNORECASE))
+    value_question = bool(
+        re.search(
+            r'\b(what\s+(?:is|was)|how\s+much|amount|value|balance|total)\b',
+            query,
+            re.IGNORECASE,
+        )
+    )
+    return line_ref and value_question
+
+
+def _extract_matching_items(objects, target_line: str | None) -> list[str]:
+    """Extract and format structured data items matching the target line."""
+    results: list[str] = []
+    for obj in objects:
+        sd_json = obj.properties.get('structured_data', '')
+        if not sd_json:
+            continue
+
+        try:
+            items = json.loads(sd_json)
+        except json.JSONDecodeError:
+            continue
+
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            if target_line and item.get('line', '') != target_line:
+                continue
+
+            doc_type = item.get('form', obj.properties.get('doc_type', ''))
+            part = item.get('part', '')
+            line = item.get('line', '')
+            desc = item.get('description', '')
+            value = item.get('value', '')
+
+            results.append(f'[{doc_type} {part} Line {line}] {desc}: {value}')
+
+    return results
+
+
+async def _search_structured_data(
+    query: str,
+    search_params: SearchParameters,
+    organization_id: str,
+) -> str:
+    """Search for structured KV data matching the query.
+
+    Queries Weaviate for chunks with populated structured_data fields,
+    then searches the JSON for matching line items.
+
+    Returns:
+        Formatted structured data context string, or empty string.
+    """
+    if not settings.ENABLE_STRUCTURED_KV_EXTRACTION:
+        return ''
+
+    client = create_weaviate_client()
+    try:
+        collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
+        tenant_collection = collection.with_tenant(organization_id)
+
+        # Build filters: chunk_level=2 + any metadata filters
+        filters_list = [
+            weaviate.classes.query.Filter.by_property('chunk_level').equal(
+                CHUNK_LEVEL_TEXT
+            ),
+        ]
+
+        if 'tax_year' in search_params.filters:
+            filters_list.append(
+                weaviate.classes.query.Filter.by_property('tax_year').equal(
+                    search_params.filters['tax_year']
+                )
+            )
+        if 'doc_type' in search_params.filters:
+            filters_list.append(
+                weaviate.classes.query.Filter.by_property('doc_type').like(
+                    f'*{search_params.filters["doc_type"]}*'
+                )
+            )
+
+        combined_filter = filters_list[0]
+        for f in filters_list[1:]:
+            combined_filter = combined_filter & f
+
+        # Fetch chunks with structured_data
+        results = tenant_collection.query.fetch_objects(
+            filters=combined_filter,
+            limit=50,
+            return_properties=['chunk_id', 'structured_data', 'doc_type', 'tax_year'],
+        )
+
+        # Extract line number from query
+        line_match = re.search(r'\bLine\s+(\d+[a-z]?)\b', query, re.IGNORECASE)
+        target_line = line_match.group(1) if line_match else None
+
+        structured_results = _extract_matching_items(results.objects, target_line)
+
+        if structured_results:
+            return (
+                '\n--- Structured Data Lookup Results ---\n'
+                + '\n'.join(structured_results[:20])
+                + '\n--- End Structured Data ---\n'
+            )
+
+    except Exception as e:
+        logger.warning('structured_data_search_failed', error=str(e))
+        return ''
+    else:
+        return ''
+    finally:
+        client.close()
 
 
 def _convert_to_chunk_candidate(obj) -> ChunkCandidate:
@@ -416,7 +613,7 @@ async def _hybrid_search(
     search_params: SearchParameters,
     organization_id: str,
     query_text: str,
-    top_k: int = 50,
+    top_k: int = 30,
 ) -> list[ChunkCandidate]:
     """
     Step 4: Execute hybrid search on Weaviate.
@@ -800,44 +997,6 @@ async def _assemble_context_window(
     )
 
     return context
-
-
-async def _generate_gpt4o_response(
-    system_prompt: str,
-    user_prompt: str,
-) -> str:
-    """
-    Generate a response using OpenAI GPT-4o.
-
-    Args:
-        system_prompt: System instructions for the model
-        user_prompt: User message with context and query
-
-    Returns:
-        LLM-generated response text
-
-    Raises:
-        ValueError: If OPENAI_API_KEY is not configured
-    """
-    if not settings.OPENAI_API_KEY:
-        msg = 'OPENAI_API_KEY not configured'
-        raise ValueError(msg)
-
-    logger.info('generating_gpt4o_response')
-
-    client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY)
-
-    response = await client.chat.completions.create(
-        model='gpt-4o',
-        messages=[
-            {'role': 'system', 'content': system_prompt},
-            {'role': 'user', 'content': user_prompt},
-        ],
-        temperature=TEMPERATURE,
-        max_tokens=1000,
-    )
-
-    return response.choices[0].message.content or ''
 
 
 async def _generate_claude_sonnet_response(
@@ -1365,7 +1524,7 @@ async def process_chat(
             search_params=search_params,
             organization_id=organization_id,
             query_text=message,
-            top_k=50,  # Over-fetch for re-ranking
+            top_k=settings.HYBRID_SEARCH_TOP_K,
         )
 
         # Check if we found any candidates
@@ -1416,6 +1575,16 @@ async def process_chat(
             parent_contexts=parent_contexts,
             max_tokens=MAX_CONTEXT_TOKENS,
         )
+
+        # P5: Append structured data lookup results if applicable
+        if _detect_structured_lookup(message):
+            structured_context = await _search_structured_data(
+                query=message,
+                search_params=search_params,
+                organization_id=organization_id,
+            )
+            if structured_context:
+                context = context + '\n' + structured_context
 
         # Steps 8-9: Generate LLM response (multi-turn)
         llm_response = await _generate_llm_response(

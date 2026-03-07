@@ -24,7 +24,6 @@ mypy==1.19.1
 pre-commit==3.4.0
 
 # Prometheus metrics
-prometheus-client==0.19.0
 prometheus-fastapi-instrumentator==6.1.0
 
 # Document Processing
@@ -32,7 +31,6 @@ docling==2.15.0
 pikepdf==9.4.2
 tiktoken==0.8.0
 voyageai==0.3.3
-openai==1.54.0
 anthropic==0.42.0
 openpyxl
 

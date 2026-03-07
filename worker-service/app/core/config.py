@@ -87,7 +87,6 @@ class Settings(BaseSettings):
     SECRET_SERVICE_KEY: str | None = None
 
     # AI Services
-    OPENAI_API_KEY: str | None = None
     ANTHROPIC_API_KEY: str | None = None
     VOYAGE_AI_API_KEY: str | None = None
 
@@ -105,6 +104,22 @@ class Settings(BaseSettings):
     WEAVIATE_URL: str = 'http://localhost:8080'
     WEAVIATE_API_KEY: str | None = None
     WEAVIATE_COLLECTION_NAME: str = 'TaxDocuments'
+
+    # Metadata Extraction (P0)
+    METADATA_EXTRACTION_MODEL: str = 'claude-haiku-4-5-20251001'
+    METADATA_EXTRACTION_MAX_TOKENS: int = 500
+
+    # Hybrid Search Parameters (P4)
+    DEFAULT_HYBRID_ALPHA: float = 0.7
+    EXACT_MATCH_ALPHA: float = 0.3
+    FORM_QUERY_ALPHA: float = 0.5
+    HYBRID_SEARCH_TOP_K: int = 30
+    RERANK_TOP_K: int = 10
+
+    # Structured KV Extraction (P5)
+    KV_EXTRACTION_MODEL: str = 'claude-haiku-4-5-20251001'
+    KV_EXTRACTION_MAX_TOKENS: int = 1000
+    ENABLE_STRUCTURED_KV_EXTRACTION: bool = True
 
     model_config = SettingsConfigDict(
         env_file='.env', env_file_encoding='utf-8', case_sensitive=True, extra='ignore'

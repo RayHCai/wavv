@@ -10,6 +10,7 @@ import voyageai
 import weaviate
 
 from app.core.config import settings
+from app.services.business_logic.metadata_extractor import DocumentMetadata
 from app.services.weaviate_client import create_weaviate_client
 
 logger = structlog.get_logger()
@@ -18,6 +19,13 @@ logger = structlog.get_logger()
 CHUNK_LEVEL_DOCUMENT = 0
 CHUNK_LEVEL_SECTION = 1
 CHUNK_LEVEL_TEXT = 2
+
+# Content classification thresholds
+SHORT_LINE_MAX_CHARS = 80
+NUMBER_RATIO_THRESHOLD = 0.3
+LINE_PATTERN_MIN_COUNT = 3
+SHORT_LINE_RATIO_THRESHOLD = 0.6
+STRUCTURED_SIGNAL_MIN_COUNT = 2
 
 
 @dataclass
@@ -33,6 +41,13 @@ class DocumentChunk:
     page_number: int | None
     is_table: bool
     embedding: list[float] | None = None
+    doc_type: str = ''
+    tax_year: int = 0
+    entity_name: str = ''
+    jurisdiction: str = ''
+    doc_description: str = ''
+    chunk_description: str = ''
+    structured_data: str = ''
 
 
 def serialize_chunk(chunk: DocumentChunk) -> dict[str, Any]:
@@ -57,6 +72,13 @@ def serialize_chunk(chunk: DocumentChunk) -> dict[str, Any]:
         'page_number': chunk.page_number,
         'is_table': chunk.is_table,
         'embedding': chunk.embedding,
+        'doc_type': chunk.doc_type,
+        'tax_year': chunk.tax_year,
+        'entity_name': chunk.entity_name,
+        'jurisdiction': chunk.jurisdiction,
+        'doc_description': chunk.doc_description,
+        'chunk_description': chunk.chunk_description,
+        'structured_data': chunk.structured_data,
     }
 
 
@@ -79,6 +101,13 @@ def deserialize_chunk(data: dict[str, Any]) -> DocumentChunk:
         page_number=data.get('page_number'),
         is_table=data.get('is_table', False),
         embedding=data.get('embedding'),
+        doc_type=data.get('doc_type', ''),
+        tax_year=data.get('tax_year', 0),
+        entity_name=data.get('entity_name', ''),
+        jurisdiction=data.get('jurisdiction', ''),
+        doc_description=data.get('doc_description', ''),
+        chunk_description=data.get('chunk_description', ''),
+        structured_data=data.get('structured_data', ''),
     )
 
 
@@ -111,7 +140,7 @@ def count_tokens(text: str, encoding_name: str = 'cl100k_base') -> int:
 
     Args:
         text: The text to count tokens for
-        encoding_name: The tokenizer encoding to use (default: cl100k_base for GPT-4)
+        encoding_name: The tokenizer encoding to use (default: cl100k_base)
 
     Returns:
         Number of tokens in the text
@@ -230,6 +259,152 @@ def _create_document_metadata_chunk(
     )
 
 
+def _detect_content_type(text: str) -> str:
+    """Detect whether text is structured form content or narrative.
+
+    Heuristics:
+    - High number:word ratio (>0.3) → structured
+    - Frequent 'Line X' patterns → structured
+    - Short lines with colons/equals → structured
+    - Otherwise → narrative
+
+    Returns:
+        'structured' or 'narrative'
+    """
+    if not text.strip():
+        return 'narrative'
+
+    words = text.split()
+    if not words:
+        return 'narrative'
+
+    # Count numbers vs total words
+    number_count = sum(
+        1 for w in words if re.match(r'^[\d,$.\-%()]+$', w.strip('.,;:'))
+    )
+    number_ratio = number_count / len(words)
+
+    # Check for line number patterns
+    line_patterns = len(re.findall(r'\bLine\s+\d+[a-z]?\b', text, re.IGNORECASE))
+
+    # Check for Part/Section patterns
+    part_patterns = len(re.findall(r'\bPart\s+[IVX]+\b', text, re.IGNORECASE))
+
+    # Check for short lines (typical of forms)
+    lines = text.split('\n')
+    short_lines = sum(
+        1 for line in lines if 0 < len(line.strip()) < SHORT_LINE_MAX_CHARS
+    )
+    short_line_ratio = short_lines / max(len(lines), 1)
+
+    # Structured if multiple signals agree
+    structured_signals = 0
+    if number_ratio > NUMBER_RATIO_THRESHOLD:
+        structured_signals += 1
+    if line_patterns >= LINE_PATTERN_MIN_COUNT:
+        structured_signals += 1
+    if part_patterns >= 1:
+        structured_signals += 1
+    if short_line_ratio > SHORT_LINE_RATIO_THRESHOLD:
+        structured_signals += 1
+
+    return (
+        'structured'
+        if structured_signals >= STRUCTURED_SIGNAL_MIN_COUNT
+        else 'narrative'
+    )
+
+
+def _chunk_structured_content(
+    text: str,
+    target_tokens: int = 512,
+) -> list[str]:
+    """Chunk structured form content by Part/Section/Line boundaries.
+
+    Splitting strategy:
+    1. Try to split at Part/Section/Schedule boundaries
+    2. If resulting chunks are still too large, split at line-number boundaries
+    3. Never split mid-line-item (keep label + value together)
+
+    Args:
+        text: Structured form text
+        target_tokens: Target tokens per chunk
+
+    Returns:
+        List of text chunks
+    """
+    if not text.strip():
+        return []
+
+    # Try splitting at Part/Section boundaries first
+    part_pattern = re.compile(
+        r'^(?=\s*(?:Part\s+[IVX]+|Section\s+\d+|PART\s+[IVX]+|SECTION\s+\d+))',
+        re.MULTILINE,
+    )
+
+    sections = part_pattern.split(text)
+    sections = [s.strip() for s in sections if s.strip()]
+
+    # If no Part/Section splits found, try schedule boundaries
+    if len(sections) <= 1:
+        schedule_pattern = re.compile(
+            r'^(?=\s*(?:Schedule\s+[A-Z]|SCHEDULE\s+[A-Z]))',
+            re.MULTILINE,
+        )
+        sections = schedule_pattern.split(text)
+        sections = [s.strip() for s in sections if s.strip()]
+
+    # If still no splits, fall back to line-number boundaries
+    if len(sections) <= 1:
+        sections = _split_at_line_numbers(text, target_tokens)
+
+    # Check if any sections exceed target tokens and sub-split
+    result: list[str] = []
+    for section in sections:
+        tokens = count_tokens(section)
+        if tokens <= target_tokens:
+            result.append(section)
+        else:
+            # Sub-split large sections at line-number boundaries
+            sub_chunks = _split_at_line_numbers(section, target_tokens)
+            result.extend(sub_chunks)
+
+    return result if result else [text]
+
+
+def _split_at_line_numbers(text: str, target_tokens: int) -> list[str]:
+    """Split text at line-number boundaries (e.g., '1.', '2a.', '3.')."""
+    # Pattern matches line numbers at the start of a line
+    line_pattern = re.compile(r'^(?=\s*\d+[a-z]?[\.\)]\s)', re.MULTILINE)
+
+    parts = line_pattern.split(text)
+    parts = [p for p in parts if p.strip()]
+
+    if len(parts) <= 1:
+        # No line-number splits possible — fall back to token-based
+        return chunk_text_by_tokens(text, target_tokens, overlap_tokens=0)
+
+    # Merge consecutive parts until target tokens reached
+    chunks: list[str] = []
+    current: list[str] = []
+    current_tokens = 0
+
+    for part in parts:
+        part_tokens = count_tokens(part)
+        if current_tokens + part_tokens > target_tokens and current:
+            chunks.append('\n'.join(current))
+            current = [part]
+            current_tokens = part_tokens
+        else:
+            current.append(part)
+            current_tokens += part_tokens
+
+    if current:
+        chunks.append('\n'.join(current))
+
+    return chunks
+
+
 def _create_level_2_chunks(
     section_content: list[dict[str, Any]],
     document_id: str,
@@ -267,7 +442,13 @@ def _create_level_2_chunks(
             return
 
         merged = '\n'.join(text_parts)
-        text_chunks = chunk_text_by_tokens(merged, target_tokens, overlap_tokens)
+
+        # P3: Route structured form content through structure-aware chunker
+        content_type = _detect_content_type(merged)
+        if content_type == 'structured':
+            text_chunks = _chunk_structured_content(merged, target_tokens)
+        else:
+            text_chunks = chunk_text_by_tokens(merged, target_tokens, overlap_tokens)
         for text_chunk in text_chunks:
             text_chunk_id = _generate_deterministic_chunk_id(
                 document_id, text_chunk, CHUNK_LEVEL_TEXT, current_section_header
@@ -389,11 +570,75 @@ def _process_main_text_fallback(
     return chunks
 
 
-def chunk_docling_document(  # noqa: PLR0915
+def _build_chunk_description(
+    metadata: DocumentMetadata | None,
+    section_header: str | None,
+    is_table: bool,
+) -> str:
+    """Build a synthetic natural-language description for a chunk.
+
+    This description bridges the vocabulary gap between form-field content
+    and natural-language queries. It's prepended to the content before
+    embedding but stored separately from the raw content.
+
+    Returns:
+        Description string, or empty string if no metadata available.
+    """
+    if metadata is None:
+        return ''
+
+    parts: list[str] = []
+
+    if metadata.doc_type:
+        desc = metadata.doc_description
+        if desc:
+            parts.append(f'This is {metadata.doc_type} ({desc})')
+        else:
+            parts.append(f'This is {metadata.doc_type}')
+
+    if metadata.entity_name:
+        parts.append(f'for {metadata.entity_name}')
+
+    if metadata.tax_year:
+        parts.append(f'tax year {metadata.tax_year}')
+
+    if metadata.jurisdiction:
+        parts.append(f'{metadata.jurisdiction}')
+
+    if section_header and section_header not in ('Introduction', 'Document'):
+        parts.append(f'Section: {section_header}')
+
+    if is_table:
+        parts.append('(table data)')
+
+    return ', '.join(parts) + '.' if parts else ''
+
+
+def _build_embeddable_text(content: str, description: str) -> str:
+    """Combine description + content for embedding.
+
+    The description is prepended to the content with a separator.
+    The combined text is what gets embedded; the raw content is
+    stored separately in the 'content' Weaviate property.
+
+    Args:
+        content: Raw chunk content
+        description: Synthetic description from _build_chunk_description
+
+    Returns:
+        Combined text for embedding
+    """
+    if not description:
+        return content
+    return f'{description}\n\n{content}'
+
+
+def chunk_docling_document(
     docling_json: dict[str, Any],
     document_id: str,
     target_tokens: int = 512,
     overlap_tokens: int = 50,
+    metadata: DocumentMetadata | None = None,
 ) -> list[DocumentChunk]:
     """Chunk a Docling JSON document hierarchically.
 
@@ -407,6 +652,7 @@ def chunk_docling_document(  # noqa: PLR0915
         document_id: Unique document identifier
         target_tokens: Target tokens per chunk (default: 512)
         overlap_tokens: Overlap tokens between chunks (default: 50)
+        metadata: Optional extracted document metadata to propagate to all chunks
 
     Returns:
         List of DocumentChunk objects ready for embedding
@@ -429,23 +675,22 @@ def chunk_docling_document(  # noqa: PLR0915
     texts = docling_json.get('texts', [])
     tables = docling_json.get('tables', [])
 
-    # Group content by sections (using headings)
-    current_section_id = None
-    current_section_header = None
-    current_section_content: list[dict[str, Any]] = []
+    # P1: Split document by form/schedule boundaries first, then create
+    # Level 1 section chunks per segment. Falls back to a single segment
+    # when no form boundaries are detected.
+    from app.services.business_logic.form_splitter import (
+        split_document_by_forms,
+    )
 
-    # Helper function to process accumulated section content
-    def process_section() -> None:
-        nonlocal current_section_id, current_section_header, current_section_content
+    segments = split_document_by_forms(texts, tables)
 
-        if not current_section_content:
-            return
+    for segment in segments:
+        if not segment.content_items:
+            continue
 
-        # Level 1: Section chunk (embedded)
-        section_chunk_id = current_section_id
+        # Build Level 1 section content
         section_text_parts = []
-
-        for item in current_section_content:
+        for item in segment.content_items:
             if item['type'] == 'text':
                 section_text_parts.append(item['content'])
             elif item['type'] == 'table':
@@ -453,7 +698,11 @@ def chunk_docling_document(  # noqa: PLR0915
 
         section_full_text = '\n\n'.join(section_text_parts)
 
-        # Add section-level chunk
+        section_chunk_id = _generate_deterministic_chunk_id(
+            document_id, segment.form_name, CHUNK_LEVEL_SECTION, segment.form_name
+        )
+
+        # Level 1: Section chunk (one per form/schedule segment)
         chunks.append(
             DocumentChunk(
                 chunk_id=section_chunk_id,
@@ -461,78 +710,22 @@ def chunk_docling_document(  # noqa: PLR0915
                 content=section_full_text,
                 parent_id=doc_chunk_id,
                 chunk_level=CHUNK_LEVEL_SECTION,
-                section_header=current_section_header,
-                page_number=current_section_content[0].get('page_number'),
+                section_header=segment.form_name,
+                page_number=segment.start_page,
                 is_table=False,
             )
         )
 
-        # Level 2: Break section into token-sized chunks
+        # Level 2: Break section into token-sized chunks (P3-aware)
         level_2_chunks = _create_level_2_chunks(
-            current_section_content,
+            segment.content_items,
             document_id,
             section_chunk_id,
-            current_section_header,
+            segment.form_name,
             target_tokens,
             overlap_tokens,
         )
         chunks.extend(level_2_chunks)
-
-    # Parse document structure from texts
-    for text_item in texts:
-        text_type = text_item.get('type', 'text')
-        text_content = text_item.get('text', '')
-        prov_list = text_item.get('prov') or [{}]
-        page_num = prov_list[0].get('page', None)
-
-        # Check if this is a heading (start new section)
-        if text_type in ['title', 'section_header', 'subtitle']:
-            # Process previous section
-            process_section()
-
-            # Start new section
-            current_section_header = text_content
-            current_section_id = _generate_deterministic_chunk_id(
-                document_id, text_content, CHUNK_LEVEL_SECTION, text_content
-            )
-            current_section_content = []
-        else:
-            # Add to current section
-            if current_section_header is None:
-                # If no section yet, create a default one
-                current_section_header = 'Introduction'
-                current_section_id = _generate_deterministic_chunk_id(
-                    document_id, 'Introduction', CHUNK_LEVEL_SECTION, 'Introduction'
-                )
-                current_section_content = []
-
-            # Preserve table type so _create_level_2_chunks treats them
-            # as unsplittable table chunks (is_table=True).
-            item_type = 'table' if text_type == 'table' else 'text'
-            current_section_content.append(
-                {'type': item_type, 'content': text_content, 'page_number': page_num}
-            )
-
-    # Process tables
-    for table_item in tables:
-        table_text = table_item.get('text', '')
-        prov_list = table_item.get('prov') or [{}]
-        page_num = prov_list[0].get('page', None)
-
-        if current_section_header is None:
-            # If no section yet, create a default one
-            current_section_header = 'Introduction'
-            current_section_id = _generate_deterministic_chunk_id(
-                document_id, 'Introduction', CHUNK_LEVEL_SECTION, 'Introduction'
-            )
-            current_section_content = []
-
-        current_section_content.append(
-            {'type': 'table', 'content': table_text, 'page_number': page_num}
-        )
-
-    # Process final section
-    process_section()
 
     # If no sections were created, process main_text as single section
     if len(chunks) == 1:  # Only document metadata exists
@@ -540,6 +733,19 @@ def chunk_docling_document(  # noqa: PLR0915
             main_text, document_id, doc_chunk_id, target_tokens, overlap_tokens
         )
         chunks.extend(fallback_chunks)
+
+    # Propagate extracted metadata and build synthetic descriptions
+    if metadata is not None:
+        for chunk in chunks:
+            chunk.doc_type = metadata.doc_type
+            chunk.tax_year = metadata.tax_year
+            chunk.entity_name = metadata.entity_name
+            chunk.jurisdiction = metadata.jurisdiction
+            chunk.doc_description = metadata.doc_description
+            # P2: Synthetic description for each chunk
+            chunk.chunk_description = _build_chunk_description(
+                metadata, chunk.section_header, chunk.is_table
+            )
 
     logger.info(
         'document_chunked',
@@ -603,10 +809,16 @@ async def embed_chunk(chunk: DocumentChunk) -> list[float]:
         # Initialize Voyage AI client
         client = voyageai.Client(api_key=settings.VOYAGE_AI_API_KEY)
 
+        # P2: Prepend synthetic description to content for embedding
+        # The description bridges vocabulary gap between form fields and queries
+        embeddable_text = _build_embeddable_text(
+            chunk.content, chunk.chunk_description or ''
+        )
+
         # Generate embedding using voyage-finance-2 model
         # This model is specifically designed for financial documents
         result = client.embed(
-            texts=[chunk.content],
+            texts=[embeddable_text],
             model='voyage-finance-2',
             input_type='document',  # Use 'document' for document chunks
         )
@@ -658,11 +870,29 @@ async def embed_chunks_batch(
         organization_id=organization_id,
     )
 
-    # Embed each level-2 chunk
+    # Embed each level-2 chunk and optionally extract structured KV data
     for chunk in chunks:
         if chunk.chunk_level == CHUNK_LEVEL_TEXT:
             embedding = await embed_chunk(chunk)
             chunk.embedding = embedding
+
+            # P5: Extract structured KV data for structured form chunks
+            if (
+                settings.ENABLE_STRUCTURED_KV_EXTRACTION
+                and not chunk.is_table
+                and _detect_content_type(chunk.content) == 'structured'
+            ):
+                from app.services.business_logic.kv_extractor import (
+                    extract_structured_kv,
+                )
+
+                kv_data = await extract_structured_kv(
+                    chunk.content,
+                    doc_type=chunk.doc_type,
+                    tax_year=chunk.tax_year,
+                )
+                if kv_data and kv_data.line_items:
+                    chunk.structured_data = kv_data.to_json()
 
     # Insert the batch into Weaviate
     insertion_result = await insert_chunks_to_vector_db(
@@ -905,8 +1135,14 @@ async def insert_chunks_to_vector_db(
                     'section_header': chunk.section_header or '',
                     'page_number': chunk.page_number or 0,
                     'is_table': chunk.is_table,
-                    'doc_type': '',  # Can be populated from metadata if needed
-                    'tax_year': 0,  # Can be populated from metadata if needed
+                    'doc_type': chunk.doc_type or '',
+                    'tax_year': chunk.tax_year or 0,
+                    'entity_name': chunk.entity_name or '',
+                    'entity_id': '',
+                    'jurisdiction': chunk.jurisdiction or '',
+                    'doc_description': chunk.doc_description or '',
+                    'chunk_description': chunk.chunk_description or '',
+                    'structured_data': chunk.structured_data or '',
                 }
 
                 # Add object to batch with embedding vector (if available)
