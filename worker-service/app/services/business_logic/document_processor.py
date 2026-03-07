@@ -1,4 +1,5 @@
 import json
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -34,6 +35,10 @@ _CHARS_PER_TOKEN = 4
 _NUMERIC_RATIO_THRESHOLD = 0.5
 _MIN_NUMERIC_RUN = 2
 _MAX_LABEL_CELLS = 2
+_VERTICAL_CHUNK_MIN_COLUMNS = 5
+_FORMULA_SAMPLE_LIMIT = 30
+_PREAMBLE_ROW_LABEL_LIMIT = 20
+_PREAMBLE_INLINE_LIMIT = 10
 
 
 def validate_result(result: dict[str, Any]) -> None:
@@ -905,6 +910,51 @@ def _estimate_table_batch_size(
     return max(3, available_chars // row_chars)
 
 
+def _split_columns_into_groups(
+    header_strings: list[str],
+    label_col_count: int,
+    data_end: int,
+    target_tokens: int = EXCEL_TABLE_CHUNK_TARGET_TOKENS,
+) -> list[tuple[int, int]]:
+    """Split data columns into groups that fit within the token budget.
+
+    Each group includes all label columns plus a subset of data columns.
+    Returns list of (group_start, group_end) tuples representing data
+    column ranges (exclusive end).  Label columns are always included
+    implicitly by the caller.
+
+    If all data columns fit in a single group, returns one group
+    covering the full range.
+    """
+    label_width = sum(len(h) + 3 for h in header_strings[:label_col_count])
+
+    # Budget: target_tokens * chars_per_token.  A chunk contains header +
+    # separator + >=3 data rows (approx 5x row width).  Solve for per-row
+    # budget after subtracting label-column overhead.
+    budget_chars = target_tokens * _CHARS_PER_TOKEN
+    row_budget = max((budget_chars // 5) - label_width - 10, 20)
+
+    groups: list[tuple[int, int]] = []
+    group_start = label_col_count
+    current_width = 0
+
+    for col in range(label_col_count, data_end):
+        col_width = len(header_strings[col]) + 3  # " | " delimiter
+        if current_width + col_width > row_budget and current_width > 0:
+            groups.append((group_start, col))
+            group_start = col
+            current_width = 0
+        current_width += col_width
+
+    if group_start < data_end:
+        groups.append((group_start, data_end))
+
+    if not groups:
+        groups = [(label_col_count, data_end)]
+
+    return groups
+
+
 def _is_zero_or_empty(val: str) -> bool:
     """Check if a cell value is zero or empty."""
     stripped = val.strip()
@@ -922,10 +972,10 @@ def _detect_column_layout(
 ) -> tuple[int, int]:
     """Detect label column count and data column end boundary.
 
-    Computes a numeric ratio for each column across a sample of rows,
-    then finds the longest consecutive run of columns with >50% numeric
-    values.  Everything before the run is treated as label columns;
-    everything after is annotation columns (excluded from data).
+    Finds the first column with >50% numeric values to determine the
+    label/data boundary, then extends data_end to the last column with
+    any non-empty header or data.  This avoids truncating sparsely
+    populated rightmost columns (e.g. states with few entries).
 
     Returns:
         Tuple of (label_column_count, data_end_column).
@@ -943,30 +993,52 @@ def _detect_column_layout(
             if col < len(row) and row[col].strip():
                 total += 1
                 try:
-                    float(row[col].strip().replace(',', '').replace('$', ''))
+                    float(
+                        row[col]
+                        .strip()
+                        .replace(',', '')
+                        .replace('$', '')
+                        .replace('%', '')
+                    )
                     numeric += 1
                 except ValueError:
                     pass
         ratios.append(numeric / total if total > 0 else 0.0)
 
-    # Find longest consecutive run of columns with >50% numeric values
-    best_start, best_len = 0, 0
-    run_start, run_len = 0, 0
+    # Find the FIRST column that is predominantly numeric — everything
+    # before it is label columns.
+    first_data_col: int | None = None
     for i, r in enumerate(ratios):
         if r > _NUMERIC_RATIO_THRESHOLD:
-            if run_len == 0:
-                run_start = i
-            run_len += 1
-            if run_len > best_len:
-                best_start, best_len = run_start, run_len
-        else:
-            run_len = 0
+            first_data_col = i
+            break
 
-    # If no significant numeric run found, treat as plain text table
-    if best_len < _MIN_NUMERIC_RUN:
+    if first_data_col is None:
+        # No numeric columns found → column-based (all-text) layout
         return num_cols, num_cols
 
-    return max(best_start, 1), best_start + best_len
+    # Ensure at least one label column
+    first_data_col = max(first_data_col, 1)
+
+    # Extend data_end to the last column with a non-empty header or any
+    # data in the sample rows — never truncate sparse rightmost columns.
+    last_relevant_col = first_data_col
+    for col in range(first_data_col, num_cols):
+        has_header = header_strings[col].strip() != ''
+        has_any_value = any(col < len(row) and row[col].strip() for row in sample)
+        if has_header or has_any_value:
+            last_relevant_col = col
+
+    data_end = last_relevant_col + 1  # exclusive upper bound
+
+    # Verify at least _MIN_NUMERIC_RUN numeric columns exist in the range
+    numeric_in_range = sum(
+        1 for r in ratios[first_data_col:data_end] if r > _NUMERIC_RATIO_THRESHOLD
+    )
+    if numeric_in_range < _MIN_NUMERIC_RUN:
+        return num_cols, num_cols  # Fall back to column-based
+
+    return first_data_col, data_end
 
 
 def _extract_sheet_structure(
@@ -1056,13 +1128,15 @@ def _render_sheet_to_text_items(
     header_strings: list[str],
     sections: list[dict[str, Any]],
     page_number: int,
+    label_col_count: int,
     data_end: int,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """Render structured sheet sections to Docling-compatible text items.
 
-    Each section gets a section_header, non-zero rows are rendered as
-    batched markdown tables, and zero-collapsed labels are emitted as
-    a summary sentence.
+    Each section gets a section_header.  Non-zero rows are rendered as
+    batched markdown tables split by column groups when the table is
+    wider than the token budget.  Zero-collapsed labels include column
+    context for positional clarity.
 
     Returns:
         Tuple of (text_items, main_text_parts).
@@ -1070,7 +1144,15 @@ def _render_sheet_to_text_items(
     texts: list[dict[str, Any]] = []
     main_text_parts: list[str] = []
     first_section = True
-    trimmed_headers = header_strings[:data_end]
+
+    # Determine column groups for wide tables
+    col_groups = _split_columns_into_groups(header_strings, label_col_count, data_end)
+    is_multi_group = len(col_groups) > 1
+
+    # Column header names for zero-summary context
+    data_col_names = [
+        h.strip() for h in header_strings[label_col_count:data_end] if h.strip()
+    ]
 
     for section in sections:
         # Build section title
@@ -1091,27 +1173,61 @@ def _render_sheet_to_text_items(
         )
         main_text_parts.append(f'## {title}')
 
-        # Emit non-zero rows as batched table chunks (unsplittable)
+        # Emit non-zero rows as batched table chunks per column group
         if section['non_zero_rows']:
             rows = section['non_zero_rows']
-            batch_size = _estimate_table_batch_size(trimmed_headers)
-            for batch_start in range(0, len(rows), batch_size):
-                batch_end = min(batch_start + batch_size, len(rows))
-                batch = [r[:data_end] for r in rows[batch_start:batch_end]]
-                md = _sheet_rows_to_markdown(trimmed_headers, batch)
-                if md:
+
+            for _group_idx, (g_start, g_end) in enumerate(col_groups):
+                # Build headers for this group: label cols + data cols in group
+                group_headers = (
+                    header_strings[:label_col_count] + header_strings[g_start:g_end]
+                )
+                # Extract matching columns from each row
+                group_rows = [
+                    row[:label_col_count] + row[g_start:g_end] for row in rows
+                ]
+
+                if is_multi_group:
+                    col_range_label = (
+                        f'{header_strings[g_start].strip()}'
+                        f' to {header_strings[g_end - 1].strip()}'
+                    )
+                    sub_title = f'{title} [Columns: {col_range_label}]'
                     texts.append(
                         {
-                            'type': 'table',
-                            'text': md,
+                            'type': 'section_header',
+                            'text': sub_title,
                             'prov': [{'page': page_number}],
                         }
                     )
-                    main_text_parts.append(md)
+                    main_text_parts.append(f'### {sub_title}')
 
-        # Emit zero-collapsed summary
+                batch_size = _estimate_table_batch_size(group_headers)
+                for batch_start in range(0, len(group_rows), batch_size):
+                    batch_end = min(batch_start + batch_size, len(group_rows))
+                    batch = group_rows[batch_start:batch_end]
+                    md = _sheet_rows_to_markdown(group_headers, batch)
+                    if md:
+                        texts.append(
+                            {
+                                'type': 'table',
+                                'text': md,
+                                'prov': [{'page': page_number}],
+                            }
+                        )
+                        main_text_parts.append(md)
+
+        # Emit zero-collapsed summary with column context
         if section['zero_labels']:
-            summary = f'Items with zero values: {", ".join(section["zero_labels"])}.'
+            labels_str = '; '.join(section['zero_labels'])
+            if data_col_names:
+                col_list = ', '.join(data_col_names)
+                summary = (
+                    f'The following items have zero/empty values across all '
+                    f'columns ({col_list}): {labels_str}.'
+                )
+            else:
+                summary = f'Items with zero values: {labels_str}.'
             texts.append(
                 {
                     'type': 'text',
@@ -1122,6 +1238,128 @@ def _render_sheet_to_text_items(
             main_text_parts.append(summary)
 
     return texts, main_text_parts
+
+
+def _generate_vertical_chunks(
+    header_strings: list[str],
+    all_data_rows: list[list[str]],
+    label_col_count: int,
+    data_end: int,
+    sheet_name: str,
+    page_number: int,
+    section_header: str | None,
+) -> list[dict[str, Any]]:
+    """Generate vertical (per-entity/column) text chunks.
+
+    For each data column (e.g. a state jurisdiction), emits a text item
+    listing all row labels and their values for that column.  This
+    enables entity-specific retrieval such as "What is Vermont's tax
+    liability?".
+
+    Only generated when there are at least _VERTICAL_CHUNK_MIN_COLUMNS
+    data columns.  Emitted as ``type: 'text'`` so the downstream
+    embedder can split by token boundaries if needed.
+    """
+    num_data_cols = data_end - label_col_count
+    if num_data_cols < _VERTICAL_CHUNK_MIN_COLUMNS:
+        return []
+
+    vertical_items: list[dict[str, Any]] = []
+    context = section_header or sheet_name
+
+    for col_idx in range(label_col_count, data_end):
+        col_name = header_strings[col_idx].strip()
+        if not col_name:
+            continue
+
+        lines: list[str] = [f'{col_name} ({context}):']
+        has_content = False
+
+        for row in all_data_rows:
+            # Build row label from label columns
+            label_parts = [
+                row[lc].strip()
+                for lc in range(min(label_col_count, len(row)))
+                if row[lc].strip()
+            ]
+            label = ' - '.join(label_parts)
+
+            value = row[col_idx].strip() if col_idx < len(row) else ''
+            if label and value:
+                lines.append(f'  {label}: {value}')
+                has_content = True
+            elif label:
+                lines.append(f'  {label}: (empty)')
+
+        if has_content:
+            vertical_items.append(
+                {
+                    'type': 'text',
+                    'text': '\n'.join(lines),
+                    'prov': [{'page': page_number}],
+                }
+            )
+
+    return vertical_items
+
+
+def _generate_sheet_preamble(
+    sheet_name: str,
+    header_strings: list[str],
+    data_rows: list[list[str]],
+    label_col_count: int,
+    data_end: int,
+    page_number: int,
+) -> dict[str, Any]:
+    """Generate a metadata preamble text item summarising a sheet.
+
+    Includes sheet name, row count, column headers, and a sample of
+    row labels to give the retriever broad context about the sheet's
+    content.
+    """
+    label_headers = [h.strip() for h in header_strings[:label_col_count] if h.strip()]
+    data_headers = [
+        h.strip() for h in header_strings[label_col_count:data_end] if h.strip()
+    ]
+
+    # Collect unique first-column row labels
+    row_labels: list[str] = []
+    seen: set[str] = set()
+    for row in data_rows:
+        if row and row[0].strip() and row[0].strip() not in seen:
+            row_labels.append(row[0].strip())
+            seen.add(row[0].strip())
+            if len(row_labels) >= _PREAMBLE_ROW_LABEL_LIMIT:
+                break
+
+    parts: list[str] = [f'Sheet: {sheet_name}']
+    parts.append(f'Data rows: {len(data_rows)}')
+
+    if label_headers:
+        parts.append(f'Label columns: {", ".join(label_headers)}')
+    if data_headers:
+        if len(data_headers) <= _PREAMBLE_INLINE_LIMIT:
+            parts.append(f'Data columns: {", ".join(data_headers)}')
+        else:
+            shown = ', '.join(data_headers[:5])
+            tail = ', '.join(data_headers[-3:])
+            parts.append(
+                f'Data columns ({len(data_headers)} total): {shown}, ... {tail}'
+            )
+    if row_labels:
+        if len(row_labels) <= _PREAMBLE_INLINE_LIMIT:
+            parts.append(f'Row items include: {", ".join(row_labels)}')
+        else:
+            parts.append(
+                f'Row items include: {", ".join(row_labels[:_PREAMBLE_INLINE_LIMIT])}, '
+                f'and {len(row_labels) - _PREAMBLE_INLINE_LIMIT} more'
+            )
+
+    return {
+        'type': 'text',
+        'text': '\n'.join(parts),
+        'prov': [{'page': page_number}],
+    }
 
 
 def _split_into_segments(
@@ -1153,6 +1391,50 @@ def _split_into_segments(
     return segments
 
 
+def _merge_total_segments(
+    segments: list[list[list[str]]],
+) -> list[list[list[str]]]:
+    """Merge 'Total' segments back into their parent detail segments.
+
+    Handles two cases:
+    1. A single-row segment whose first non-empty cell starts with
+       "Total" preceded by a multi-row detail segment → append to
+       previous segment.
+    2. A single-row label segment (≤ _MAX_LABEL_CELLS non-empty cells)
+       followed by a multi-row segment → prepend as title row of the
+       next segment.
+    """
+    if len(segments) <= 1:
+        return segments
+
+    merged: list[list[list[str]]] = []
+    i = 0
+
+    while i < len(segments):
+        seg = segments[i]
+
+        # Case 1: single-row "Total" after a multi-row detail segment
+        if len(seg) == 1 and merged and len(merged[-1]) > 1:
+            first_non_empty = next((v.strip() for v in seg[0] if v.strip()), '')
+            if first_non_empty.lower().startswith('total'):
+                merged[-1].extend(seg)
+                i += 1
+                continue
+
+        # Case 2: single-row label followed by a multi-row segment
+        if len(seg) == 1 and i + 1 < len(segments) and len(segments[i + 1]) > 1:
+            non_empty = [v.strip() for v in seg[0] if v.strip()]
+            if len(non_empty) <= _MAX_LABEL_CELLS:
+                segments[i + 1] = seg + segments[i + 1]
+                i += 1
+                continue
+
+        merged.append(seg)
+        i += 1
+
+    return merged
+
+
 def _process_segment(
     segment: list[list[str]],
     sheet_name: str,
@@ -1162,7 +1444,9 @@ def _process_segment(
     """Process a single table segment within a sheet.
 
     Determines whether the segment is a single-cell label, a row-based
-    numeric table, or a column-based records table, and renders accordingly.
+    numeric table, or a column-based records table, and renders
+    accordingly.  Also emits a sheet preamble and vertical per-entity
+    chunks when the segment is wide enough.
 
     Returns:
         Tuple of (text_items, main_text_parts, log_info).
@@ -1226,17 +1510,50 @@ def _process_segment(
         )
         zero_rows_collapsed = sum(len(s['zero_labels']) for s in sections)
 
-        # Use segment index to differentiate section headers within the sheet
         seg_sheet_name = (
             sheet_name
             if segment_index == 0
             else f'{sheet_name} (segment {segment_index + 1})'
         )
+
+        # Sheet preamble for context
+        preamble = _generate_sheet_preamble(
+            seg_sheet_name,
+            header_strings,
+            data_rows,
+            label_col_count,
+            data_end,
+            page_number,
+        )
+        texts.append(preamble)
+        main_text_parts.append(preamble['text'])
+
+        # Horizontal table chunks (with column-group splitting)
         seg_texts, seg_main = _render_sheet_to_text_items(
-            seg_sheet_name, header_strings, sections, page_number, data_end
+            seg_sheet_name,
+            header_strings,
+            sections,
+            page_number,
+            label_col_count,
+            data_end,
         )
         texts.extend(seg_texts)
         main_text_parts.extend(seg_main)
+
+        # Vertical per-entity chunks
+        all_non_zero = [row for s in sections for row in s['non_zero_rows']]
+        vertical = _generate_vertical_chunks(
+            header_strings,
+            all_non_zero,
+            label_col_count,
+            data_end,
+            seg_sheet_name,
+            page_number,
+            None,
+        )
+        texts.extend(vertical)
+        main_text_parts.extend(item['text'] for item in vertical)
+
         return (
             texts,
             main_text_parts,
@@ -1249,12 +1566,26 @@ def _process_segment(
                 'data_end_column': data_end,
             },
         )
+
     # Column-based: preserve all row/column relationships
     title = (
         f'Sheet: {sheet_name}'
         if segment_index == 0
         else f'Sheet: {sheet_name} (segment {segment_index + 1})'
     )
+
+    # Preamble for column-based segment
+    preamble = _generate_sheet_preamble(
+        sheet_name,
+        header_strings,
+        data_rows,
+        0,
+        len(header_strings),
+        page_number,
+    )
+    texts.append(preamble)
+    main_text_parts.append(preamble['text'])
+
     texts.append(
         {
             'type': 'section_header',
@@ -1289,13 +1620,191 @@ def _process_segment(
     )
 
 
+def _simplify_formula(
+    formula: str,
+    row_labels: dict[int, str],
+) -> str:
+    """Convert an Excel formula into a human-readable description.
+
+    Replaces cell references with row labels where possible.  Handles
+    SUM ranges, simple arithmetic, ROUND, MAX, MIN, and IF patterns.
+    Falls back to the raw formula when the pattern is not recognised.
+
+    Args:
+        formula: Raw Excel formula string (starts with '=').
+        row_labels: Mapping of 1-based row numbers to their label text.
+    """
+    if not formula or not formula.startswith('='):
+        return formula
+
+    body = formula[1:]  # strip leading '='
+
+    # Replace range references like SUM(C5:C10) with label spans
+    def _replace_range(m: re.Match) -> str:
+        func = m.group(1).upper()
+        start_row = int(m.group(3))
+        end_row = int(m.group(5))
+        start_label = row_labels.get(start_row, f'Row {start_row}')
+        end_label = row_labels.get(end_row, f'Row {end_row}')
+        return f'{func}({start_label} through {end_label})'
+
+    body = re.sub(
+        r'(SUM|SUMIF|AVERAGE|COUNT)\(([A-Z]+)(\d+):([A-Z]+)(\d+)\)',
+        _replace_range,
+        body,
+        flags=re.IGNORECASE,
+    )
+
+    # Replace individual cell references like C5, $C$5
+    def _replace_cell(m: re.Match) -> str:
+        row_num = int(m.group(2))
+        return row_labels.get(row_num, f'Row {row_num}')
+
+    body = re.sub(
+        r'\$?([A-Z]+)\$?(\d+)',
+        _replace_cell,
+        body,
+    )
+
+    # Clean up ROUND/MAX/MIN wrapping for readability
+    return re.sub(r'ROUND\((.+),\s*(\d+)\)', r'ROUND(\1, \2 decimals)', body)
+
+
+def _extract_formula_preamble_from_ws(
+    ws_formula: Any,
+    sheet_name: str,
+    label_col_count: int,
+    data_end: int,
+    page_number: int,
+) -> dict[str, Any] | None:
+    """Extract formula relationships from a worksheet and render as a preamble.
+
+    Reads formulas from the first data column that contains them, maps
+    cell references to row labels, and emits a text item summarising
+    the computational relationships.
+
+    Args:
+        ws_formula: openpyxl worksheet opened with ``data_only=False``.
+        sheet_name: Sheet name for labelling.
+        label_col_count: Number of label columns.
+        data_end: Exclusive end of data columns.
+        page_number: Page/sheet number for provenance.
+
+    Returns:
+        A ``type: 'text'`` dict item, or ``None`` if no formulas found.
+    """
+    rows = list(ws_formula.iter_rows())
+    if len(rows) < 2:  # noqa: PLR2004
+        return None
+
+    col_count = len(rows[0])
+
+    # Build row-label lookup (1-based row number → label string)
+    row_labels: dict[int, str] = {}
+    for row_idx, row in enumerate(rows, start=1):
+        parts: list[str] = []
+        for lc in range(min(label_col_count, len(row))):
+            cell = row[lc]
+            if not isinstance(cell, MergedCell) and cell.value is not None:
+                val = str(cell.value).strip()
+                if val:
+                    parts.append(val)
+        if parts:
+            row_labels[row_idx] = ' - '.join(parts)
+
+    # Scan data columns for formulas
+    formula_entries: list[tuple[str, str]] = []  # (label, simplified_formula)
+
+    for row_idx, row in enumerate(rows[1:], start=2):  # skip header row
+        label = row_labels.get(row_idx, f'Row {row_idx}')
+
+        for col_idx in range(label_col_count, min(data_end, col_count)):
+            cell = row[col_idx] if col_idx < len(row) else None
+            if (
+                cell
+                and not isinstance(cell, MergedCell)
+                and isinstance(cell.value, str)
+                and cell.value.startswith('=')
+            ):
+                simplified = _simplify_formula(cell.value, row_labels)
+                formula_entries.append((label, simplified))
+                break  # one formula per row is enough
+
+        if len(formula_entries) >= _FORMULA_SAMPLE_LIMIT:
+            break
+
+    if not formula_entries:
+        return None
+
+    lines: list[str] = [f'Formula relationships in "{sheet_name}":']
+    for label, simplified in formula_entries:
+        lines.append(f'  {label} = {simplified}')
+
+    return {
+        'type': 'text',
+        'text': '\n'.join(lines),
+        'prov': [{'page': page_number}],
+    }
+
+
+def _sheet_has_data(all_rows: list[tuple], col_count: int) -> bool:
+    """Check whether a worksheet has any non-empty, non-merged cell."""
+    for row in all_rows:
+        for cell in row[:col_count]:
+            if not isinstance(cell, MergedCell) and cell.value is not None:
+                return True
+    return False
+
+
+def _insert_formula_preamble(
+    wb_formulas: Any,
+    sheet_name: str,
+    segment_logs: list[dict[str, Any]],
+    page_number: int,
+    all_texts: list[dict[str, Any]],
+    all_main_text_parts: list[str],
+) -> None:
+    """Extract formula preamble for a sheet and insert it into all_texts."""
+    if not wb_formulas or sheet_name not in wb_formulas.sheetnames:
+        return
+
+    first_row_based = next(
+        (log for log in segment_logs if log.get('layout') == 'row_based'),
+        None,
+    )
+    if not first_row_based:
+        return
+
+    formula_preamble = _extract_formula_preamble_from_ws(
+        wb_formulas[sheet_name],
+        sheet_name,
+        first_row_based['label_columns'],
+        first_row_based['data_end_column'],
+        page_number,
+    )
+    if not formula_preamble:
+        return
+
+    # Insert after the first text item for this page
+    insert_idx = next(
+        (
+            i
+            for i, t in enumerate(all_texts)
+            if (t.get('prov') or [{}])[0].get('page') == page_number
+        ),
+        len(all_texts),
+    )
+    all_texts.insert(insert_idx + 1, formula_preamble)
+    all_main_text_parts.append(formula_preamble['text'])
+
+
 def _process_excel_with_openpyxl(file_path: str) -> dict[str, Any]:
     """Process an Excel (.xlsx) file using openpyxl, bypassing Docling.
 
-    Reads each sheet, splits into segments at blank-row boundaries, then
-    processes each segment independently — detecting whether it's a
-    row-based numeric table, a column-based records table, or a
-    standalone label.
+    Reads each sheet, splits into segments at blank-row boundaries,
+    merges orphan "Total" rows back into their parent segments, then
+    processes each segment independently.  Also performs a second-pass
+    read of the workbook to extract formula relationships.
 
     Args:
         file_path: Path to the .xlsx file.
@@ -1307,6 +1816,13 @@ def _process_excel_with_openpyxl(file_path: str) -> dict[str, Any]:
 
     wb = openpyxl.load_workbook(file_path, data_only=True, read_only=True)
 
+    # Second workbook handle for formula extraction (data_only=False)
+    wb_formulas = None
+    try:
+        wb_formulas = openpyxl.load_workbook(file_path, data_only=False, read_only=True)
+    except Exception:
+        logger.warning('formula_workbook_open_failed', file_path=file_path)
+
     all_texts: list[dict[str, Any]] = []
     all_main_text_parts: list[str] = []
     sheets_processed = 0
@@ -1317,34 +1833,20 @@ def _process_excel_with_openpyxl(file_path: str) -> dict[str, Any]:
             page_number = sheet_index + 1
 
             all_rows = list(ws.iter_rows())
-
-            if not all_rows:
+            if not all_rows or not _sheet_has_data(all_rows, len(all_rows[0])):
                 logger.debug('skipping_empty_sheet', sheet=sheet_name)
                 continue
 
             col_count = len(all_rows[0])
-
-            # Skip sheets where every cell is None/empty
-            has_data = False
-            for row in all_rows:
-                for cell in row[:col_count]:
-                    if not isinstance(cell, MergedCell) and cell.value is not None:
-                        has_data = True
-                        break
-                if has_data:
-                    break
-
-            if not has_data:
-                logger.debug('skipping_empty_sheet', sheet=sheet_name)
-                continue
 
             # Convert all rows to string lists
             all_row_strings: list[list[str]] = [
                 _excel_row_to_strings(row, col_count) for row in all_rows
             ]
 
-            # Split into segments at blank-row boundaries
+            # Split into segments, then merge orphan "Total" rows
             segments = _split_into_segments(all_row_strings)
+            segments = _merge_total_segments(segments)
 
             if not segments:
                 logger.debug('skipping_empty_sheet', sheet=sheet_name)
@@ -1359,6 +1861,15 @@ def _process_excel_with_openpyxl(file_path: str) -> dict[str, Any]:
                 all_main_text_parts.extend(seg_main)
                 segment_logs.append(seg_log)
 
+            _insert_formula_preamble(
+                wb_formulas,
+                sheet_name,
+                segment_logs,
+                page_number,
+                all_texts,
+                all_main_text_parts,
+            )
+
             sheets_processed += 1
 
             logger.info(
@@ -1369,6 +1880,8 @@ def _process_excel_with_openpyxl(file_path: str) -> dict[str, Any]:
             )
     finally:
         wb.close()
+        if wb_formulas:
+            wb_formulas.close()
 
     doc_name = Path(file_path).stem
     main_text = '\n\n'.join(all_main_text_parts)
