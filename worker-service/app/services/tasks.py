@@ -1544,6 +1544,13 @@ def process_document_gpu_task(
             e, document_key, document_id, self.request.id, child_job_id
         )
         if error_response:
+            _safe_update_job_status(
+                parent_job_id,
+                'FAILED',
+                context='gpu_http_error',
+                raise_on_error=False,
+                document_key=document_key,
+            )
             return error_response
         raise self.retry(exc=e) from e
 
@@ -1552,6 +1559,13 @@ def process_document_gpu_task(
             e, document_key, document_id, self.request.id, child_job_id
         )
         if error_response:
+            _safe_update_job_status(
+                parent_job_id,
+                'FAILED',
+                context='gpu_runtime_error',
+                raise_on_error=False,
+                document_key=document_key,
+            )
             return error_response
         raise self.retry(exc=e) from e
 
@@ -1560,6 +1574,13 @@ def process_document_gpu_task(
             e, document_key, document_id, self.request.id, child_job_id
         )
         if error_response:
+            _safe_update_job_status(
+                parent_job_id,
+                'FAILED',
+                context='gpu_core_api_error',
+                raise_on_error=False,
+                document_key=document_key,
+            )
             return error_response
         raise self.retry(exc=e) from e
 
@@ -1567,10 +1588,18 @@ def process_document_gpu_task(
         _handle_generic_processing_error(
             e, document_key, document_id, self.request.id, child_job_id
         )
+        _safe_update_job_status(
+            parent_job_id,
+            'FAILED',
+            context='gpu_generic_error',
+            raise_on_error=False,
+            document_key=document_key,
+        )
         raise
 
     else:
         _update_child_job_status_sync(child_job_id, 'COMPLETED')
+        _update_child_job_status_sync(parent_job_id, 'COMPLETED')
 
         success_response = {
             'success': True,
@@ -2290,6 +2319,7 @@ def _dispatch_large_pdf_chord(
             document_key=document_key,
             document_id=document_id,
             child_job_id=child_job_id,
+            parent_job_id=parent_job_id,
             batch_s3_keys=batch_s3_keys,
         )
 
@@ -2540,6 +2570,15 @@ def process_document_complete_callback(
                 document_key=document_key,
             )
 
+            _safe_update_job_status(
+                parent_job_id,
+                'FAILED',
+                context='after_batch_processing_failure',
+                log_level='critical',
+                raise_on_error=False,
+                document_key=document_key,
+            )
+
             return {
                 'success': False,
                 'document_key': document_key,
@@ -2617,6 +2656,15 @@ def process_document_complete_callback(
                 document_key=document_key,
             )
 
+            _safe_update_job_status(
+                parent_job_id,
+                'FAILED',
+                context='after_upload_failure',
+                log_level='critical',
+                raise_on_error=False,
+                document_key=document_key,
+            )
+
             return {
                 'success': False,
                 'document_key': document_key,
@@ -2630,6 +2678,16 @@ def process_document_complete_callback(
             context='after_successful_batch_processing',
             log_level='critical',
             raise_on_error=True,
+            document_key=document_key,
+        )
+
+        # Update parent job to COMPLETED
+        _safe_update_job_status(
+            parent_job_id,
+            'COMPLETED',
+            context='after_successful_batch_processing',
+            log_level='critical',
+            raise_on_error=False,
             document_key=document_key,
         )
 
@@ -2677,6 +2735,7 @@ def process_document_chord_error_handler(
     document_key: str = '',
     document_id: str | None = None,
     child_job_id: str | None = None,
+    parent_job_id: str | None = None,
     batch_s3_keys: list[str] | None = None,
 ) -> dict[str, Any]:
     """
@@ -2736,6 +2795,15 @@ def process_document_chord_error_handler(
             'error': str(exc),
             'document_key': document_key,
         },
+        document_key=document_key,
+    )
+
+    _safe_update_job_status(
+        parent_job_id,
+        'FAILED',
+        context='document_chord_error_handler',
+        log_level='critical',
+        raise_on_error=False,
         document_key=document_key,
     )
 
