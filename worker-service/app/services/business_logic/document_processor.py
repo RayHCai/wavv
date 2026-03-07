@@ -1132,13 +1132,17 @@ def _extract_sheet_structure(
                 current_header = label
                 continue
 
-        # All columns beyond labels are zero/empty → collapse into label list
-        if has_any_data and all(_is_zero_or_empty(v) for v in all_values_beyond_labels):
-            if label:
-                current_zero_labels.append(label)
-            continue
+        # All columns beyond labels are zero/empty → track for summary,
+        # but KEEP the row in the table so data is always emitted.
+        if (
+            has_any_data
+            and label
+            and all(_is_zero_or_empty(v) for v in all_values_beyond_labels)
+        ):
+            current_zero_labels.append(label)
+            # Fall through to append — table must contain the row.
 
-        # Regular data row
+        # Data row (including zero-value rows)
         current_non_zero.append(row)
 
     flush()
@@ -1262,6 +1266,70 @@ def _render_sheet_to_text_items(
     return texts, main_text_parts
 
 
+def _resolve_entity_name(
+    col_idx: int,
+    header_strings: list[str],
+    all_data_rows: list[list[str]],
+) -> str:
+    """Find the entity identity for a column.
+
+    Walks the header row and then data rows until it finds the first
+    non-numeric, non-empty value.  Returns empty string if none found.
+    """
+    if col_idx < len(header_strings):
+        val = header_strings[col_idx].strip()
+        if val and not _is_numeric(val):
+            return val
+
+    for row in all_data_rows:
+        if col_idx < len(row):
+            val = row[col_idx].strip()
+            if val and not _is_numeric(val):
+                return val
+
+    return ''
+
+
+def _build_vertical_chunk(
+    col_idx: int,
+    entity_name: str,
+    context: str,
+    all_data_rows: list[list[str]],
+    label_col_count: int,
+    page_number: int,
+) -> dict[str, Any] | None:
+    """Build a single vertical chunk for one entity column.
+
+    Returns the chunk dict, or ``None`` if the column has no content.
+    """
+    lines: list[str] = [f'Entity: {entity_name} — {context}']
+    has_content = False
+
+    for row in all_data_rows:
+        label_parts = [
+            row[lc].strip()
+            for lc in range(min(label_col_count, len(row)))
+            if row[lc].strip()
+        ]
+        label = ' - '.join(label_parts)
+        value = row[col_idx].strip() if col_idx < len(row) else ''
+
+        if label and value:
+            lines.append(f'  {label}: {value}')
+            has_content = True
+        elif label:
+            lines.append(f'  {label}: (empty)')
+
+    if not has_content:
+        return None
+
+    return {
+        'type': 'text',
+        'text': '\n'.join(lines),
+        'prov': [{'page': page_number}],
+    }
+
+
 def _generate_vertical_chunks(
     header_strings: list[str],
     all_data_rows: list[list[str]],
@@ -1300,43 +1368,22 @@ def _generate_vertical_chunks(
 
     any_chunks = False
     for col_idx in range(label_col_count, data_end):
-        col_name = header_strings[col_idx].strip()
-        if not col_name:
+        entity_name = _resolve_entity_name(col_idx, header_strings, all_data_rows)
+        if not entity_name:
             continue
 
-        # Lead with the entity name prominently for embedding retrieval.
-        # Format: "Entity: AZ — Sheet: Combined" so that natural-language
-        # queries like "Arizona tax" or "VT liability" match.
-        lines: list[str] = [f'Entity: {col_name} — {context}']
-        has_content = False
-
-        for row in all_data_rows:
-            # Build row label from label columns
-            label_parts = [
-                row[lc].strip()
-                for lc in range(min(label_col_count, len(row)))
-                if row[lc].strip()
-            ]
-            label = ' - '.join(label_parts)
-
-            value = row[col_idx].strip() if col_idx < len(row) else ''
-            if label and value:
-                lines.append(f'  {label}: {value}')
-                has_content = True
-            elif label:
-                lines.append(f'  {label}: (empty)')
-
-        if has_content:
+        chunk = _build_vertical_chunk(
+            col_idx,
+            entity_name,
+            context,
+            all_data_rows,
+            label_col_count,
+            page_number,
+        )
+        if chunk:
             any_chunks = True
-            vertical_items.append(
-                {
-                    'type': 'text',
-                    'text': '\n'.join(lines),
-                    'prov': [{'page': page_number}],
-                }
-            )
+            vertical_items.append(chunk)
 
-    # Remove the section header if no chunks were generated
     if not any_chunks:
         return []
 
@@ -1402,28 +1449,147 @@ def _generate_sheet_preamble(
     }
 
 
+_TOTAL_PREFIXES = ('total', 'subtotal', 'sub-total', 'net', 'grand total')
+
+
+def _build_formula_row_deps(ws_formula: Any) -> dict[int, set[int]]:
+    """Build a row dependency map from formulas in a worksheet.
+
+    For each row that contains formulas, records which other rows those
+    formulas reference (via cell references and SUM ranges).  Row numbers
+    are 1-based to match openpyxl's convention.
+
+    Args:
+        ws_formula: openpyxl worksheet opened with ``data_only=False``.
+
+    Returns:
+        Mapping of row_number → set of referenced row numbers.
+    """
+    deps: dict[int, set[int]] = {}
+
+    for row_idx, row in enumerate(ws_formula.iter_rows(), start=1):
+        refs: set[int] = set()
+        for cell in row:
+            if (
+                not isinstance(cell, MergedCell)
+                and isinstance(cell.value, str)
+                and cell.value.startswith('=')
+            ):
+                # Individual cell refs: C5, $C$5
+                for m in re.finditer(r'\$?[A-Z]+\$?(\d+)', cell.value):
+                    refs.add(int(m.group(1)))
+                # Expand range refs: SUM(C5:C10) → rows 5-10
+                for m in re.finditer(
+                    r'\$?[A-Z]+\$?(\d+):\$?[A-Z]+\$?(\d+)', cell.value
+                ):
+                    start_row = int(m.group(1))
+                    end_row = int(m.group(2))
+                    refs.update(range(start_row, end_row + 1))
+        # Don't include self-references
+        refs.discard(row_idx)
+        if refs:
+            deps[row_idx] = refs
+
+    return deps
+
+
+def _is_total_row(row: list[str]) -> bool:
+    """Check if a row is a total/subtotal/net row based on its first non-empty cell."""
+    first_non_empty = next((v.strip() for v in row if v.strip()), '')
+    return first_non_empty.lower().startswith(_TOTAL_PREFIXES)
+
+
+def _should_absorb_after_blank(
+    all_row_strings: list[list[str]],
+    lookahead_idx: int,
+    current_row_indices: list[int],
+    formula_row_deps: dict[int, set[int]] | None,
+) -> bool:
+    """Decide whether a row after a blank boundary should merge into the current segment.
+
+    Absorbs if the row is:
+    1. A total-like label (Total, Subtotal, Net, Grand Total), OR
+    2. Contains a formula that references rows in the current segment.
+
+    AND the row is isolated (followed by blank or end-of-sheet).
+    """
+    n = len(all_row_strings)
+    lookahead_row = all_row_strings[lookahead_idx]
+
+    # Check total-like label
+    is_total = _is_total_row(lookahead_row)
+
+    # Check formula references to current segment
+    is_formula_child = False
+    if formula_row_deps and not is_total:
+        ws_row = lookahead_idx + 1  # Convert 0-based index to 1-based row
+        refs = formula_row_deps.get(ws_row, set())
+        current_ws_rows = {idx + 1 for idx in current_row_indices}
+        if refs & current_ws_rows:
+            is_formula_child = True
+
+    if not (is_total or is_formula_child):
+        return False
+
+    # Only absorb if isolated (next row is blank or end-of-sheet)
+    next_idx = lookahead_idx + 1
+    return next_idx >= n or not any(val.strip() for val in all_row_strings[next_idx])
+
+
 def _split_into_segments(
     all_row_strings: list[list[str]],
+    formula_row_deps: dict[int, set[int]] | None = None,
 ) -> list[list[list[str]]]:
     """Split rows into segments separated by blank rows.
 
     A blank row is one where every cell is empty/whitespace.  Consecutive
     blank rows are treated as a single boundary.
 
+    When a blank row is encountered, performs a lookahead: if the next
+    non-blank row is an isolated total/subtotal row, or has a formula
+    that references the current segment, it is absorbed into the current
+    segment rather than starting a new one.
+
+    Args:
+        all_row_strings: All worksheet rows as string lists.
+        formula_row_deps: Optional row dependency map from formulas.
+
     Returns:
         List of segments, where each segment is a list of non-empty rows.
     """
     segments: list[list[list[str]]] = []
     current: list[list[str]] = []
+    current_indices: list[int] = []
+    n = len(all_row_strings)
+    i = 0
 
-    for row in all_row_strings:
+    while i < n:
+        row = all_row_strings[i]
         is_blank = not any(val.strip() for val in row)
+
         if is_blank:
             if current:
+                # Lookahead past blank rows for an orphan total
+                j = i + 1
+                while j < n and not any(val.strip() for val in all_row_strings[j]):
+                    j += 1
+
+                if j < n and _should_absorb_after_blank(
+                    all_row_strings, j, current_indices, formula_row_deps
+                ):
+                    current.append(all_row_strings[j])
+                    current_indices.append(j)
+                    i = j + 1
+                    continue
+
                 segments.append(current)
                 current = []
+                current_indices = []
         else:
             current.append(row)
+            current_indices.append(i)
+
+        i += 1
 
     if current:
         segments.append(current)
@@ -1450,18 +1616,14 @@ def _merge_total_segments(
     merged: list[list[list[str]]] = []
     i = 0
 
-    _total_prefixes = ('total', 'subtotal', 'sub-total', 'net', 'grand total')
-
     while i < len(segments):
         seg = segments[i]
 
         # Case 1: single-row total/subtotal/net after ANY previous segment
-        if len(seg) == 1 and merged:
-            first_non_empty = next((v.strip() for v in seg[0] if v.strip()), '')
-            if first_non_empty.lower().startswith(_total_prefixes):
-                merged[-1].extend(seg)
-                i += 1
-                continue
+        if len(seg) == 1 and merged and _is_total_row(seg[0]):
+            merged[-1].extend(seg)
+            i += 1
+            continue
 
         # Case 2: single-row label followed by a multi-row segment
         if len(seg) == 1 and i + 1 < len(segments) and len(segments[i + 1]) > 1:
@@ -1929,8 +2091,17 @@ def _process_excel_with_openpyxl(file_path: str) -> dict[str, Any]:
                 _excel_row_to_strings(row, col_count) for row in all_rows
             ]
 
-            # Split into segments, then merge orphan "Total" rows
-            segments = _split_into_segments(all_row_strings)
+            # Build formula row deps for this sheet (used during segmentation)
+            formula_row_deps = None
+            if wb_formulas and sheet_name in wb_formulas.sheetnames:
+                try:
+                    formula_row_deps = _build_formula_row_deps(wb_formulas[sheet_name])
+                except Exception:
+                    logger.debug('formula_deps_failed', sheet=sheet_name)
+
+            # Split into segments with formula-aware lookahead,
+            # then merge any remaining orphan "Total" rows
+            segments = _split_into_segments(all_row_strings, formula_row_deps)
             segments = _merge_total_segments(segments)
 
             if not segments:
