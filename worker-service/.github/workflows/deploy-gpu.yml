@@ -125,10 +125,8 @@ jobs:
         run: |
           INSTANCE_ID=$(aws ssm get-parameter --name "/${{ steps.env.outputs.name }}/gpu-worker/instance-id" --query "Parameter.Value" --output text --region ${{ env.AWS_REGION }})
           echo "Restarting GPU worker instance: $INSTANCE_ID"
-          aws ec2 stop-instances --instance-ids "$INSTANCE_ID" --region ${{ env.AWS_REGION }}
-          aws ec2 wait instance-stopped --instance-ids "$INSTANCE_ID" --region ${{ env.AWS_REGION }}
-          aws ec2 start-instances --instance-ids "$INSTANCE_ID" --region ${{ env.AWS_REGION }}
-          echo "GPU worker instance restarted successfully"
+          aws ec2 reboot-instances --instance-ids "$INSTANCE_ID" --region ${{ env.AWS_REGION }}
+          echo "GPU worker instance reboot initiated successfully"
 
       - name: Build summary
         run: |
