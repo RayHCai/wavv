@@ -4,8 +4,10 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import openpyxl
 import pikepdf
 import structlog
+from openpyxl.cell.cell import MergedCell
 
 from app.core.exceptions import CoreAPIError
 from app.services.business_logic.document_utils import (
@@ -21,6 +23,11 @@ logger = structlog.get_logger()
 
 # qpdf exit code 3 means "succeeded with warnings" — output is valid but had repairable issues
 QPDF_EXIT_WARNINGS = 3
+
+# Maximum rows per text item when converting Excel sheets to markdown.
+# Keeps individual text items manageable so downstream chunk_text_by_tokens()
+# can split them. Header row is repeated in each batch for self-contained chunks.
+EXCEL_ROWS_PER_BATCH = 50
 
 
 def validate_result(result: dict[str, Any]) -> None:
@@ -809,6 +816,203 @@ def convert_xls_to_xlsx(xls_path: str) -> str:
     return xlsx_path
 
 
+def _excel_row_to_strings(
+    row: tuple,
+    col_count: int,
+) -> list[str]:
+    """Convert an openpyxl row tuple to a list of sanitized string values.
+
+    Args:
+        row: Tuple of openpyxl Cell objects from a worksheet row.
+        col_count: Expected number of columns (from the header row).
+
+    Returns:
+        List of string values, one per column, padded or truncated to col_count.
+    """
+    values: list[str] = []
+    for cell in row[:col_count]:
+        if isinstance(cell, MergedCell) or cell.value is None:
+            values.append('')
+        else:
+            val = str(cell.value).replace('|', '\\|').replace('\n', ' ')
+            values.append(val.strip())
+
+    # Pad if row is shorter than header
+    while len(values) < col_count:
+        values.append('')
+
+    return values
+
+
+def _sheet_rows_to_markdown(
+    header_strings: list[str],
+    data_rows: list[list[str]],
+) -> str:
+    """Convert header and data rows into a markdown table string.
+
+    Args:
+        header_strings: List of column header strings.
+        data_rows: List of rows, where each row is a list of string cell values.
+
+    Returns:
+        Markdown-formatted table string.
+    """
+    if not data_rows:
+        return ''
+
+    col_count = len(header_strings)
+    lines: list[str] = []
+
+    # Header row
+    lines.append('| ' + ' | '.join(header_strings) + ' |')
+    # Separator row
+    lines.append('| ' + ' | '.join(['---'] * col_count) + ' |')
+    # Data rows
+    for row_vals in data_rows:
+        lines.append('| ' + ' | '.join(row_vals) + ' |')
+
+    return '\n'.join(lines)
+
+
+def _process_excel_with_openpyxl(file_path: str) -> dict[str, Any]:
+    """Process an Excel (.xlsx) file using openpyxl, bypassing Docling.
+
+    Reads each sheet, converts rows to markdown table format, and returns
+    a dict in the same structure as Docling's export_to_dict() output.
+    Sheet names become section_header items so the downstream chunking
+    logic creates proper per-sheet sections.
+
+    For large sheets, rows are batched (with the header repeated) so that
+    each text item stays within a reasonable token count for splitting.
+
+    Args:
+        file_path: Path to the .xlsx file.
+
+    Returns:
+        Dictionary matching the Docling output schema.
+    """
+    logger.info('processing_excel_with_openpyxl', file_path=file_path)
+
+    wb = openpyxl.load_workbook(file_path, data_only=True, read_only=True)
+
+    texts: list[dict[str, Any]] = []
+    main_text_parts: list[str] = []
+
+    try:
+        for sheet_index, sheet_name in enumerate(wb.sheetnames):
+            ws = wb[sheet_name]
+            page_number = sheet_index + 1
+
+            all_rows = list(ws.iter_rows())
+
+            if not all_rows:
+                logger.debug('skipping_empty_sheet', sheet=sheet_name)
+                continue
+
+            # Determine header row and column count
+            header_row = all_rows[0]
+            col_count = len(header_row)
+
+            # Skip sheets where every cell is None/empty
+            has_data = False
+            for row in all_rows:
+                for cell in row[:col_count]:
+                    if not isinstance(cell, MergedCell) and cell.value is not None:
+                        has_data = True
+                        break
+                if has_data:
+                    break
+
+            if not has_data:
+                logger.debug('skipping_empty_sheet', sheet=sheet_name)
+                continue
+
+            header_strings = _excel_row_to_strings(header_row, col_count)
+            data_rows_raw = all_rows[1:]
+
+            # Emit section header for this sheet
+            texts.append(
+                {
+                    'type': 'section_header',
+                    'text': f'Sheet: {sheet_name}',
+                    'prov': [{'page': page_number}],
+                }
+            )
+            main_text_parts.append(f'## Sheet: {sheet_name}')
+
+            # Convert data rows to string lists
+            data_rows_str: list[list[str]] = [
+                _excel_row_to_strings(row, col_count) for row in data_rows_raw
+            ]
+
+            # Filter out completely empty rows
+            data_rows_str = [
+                row for row in data_rows_str if any(val.strip() for val in row)
+            ]
+
+            if not data_rows_str:
+                # Sheet has headers but no data rows
+                header_md = '| ' + ' | '.join(header_strings) + ' |'
+                texts.append(
+                    {
+                        'type': 'text',
+                        'text': header_md,
+                        'prov': [{'page': page_number}],
+                    }
+                )
+                main_text_parts.append(header_md)
+                continue
+
+            # Batch rows and emit text items
+            for batch_start in range(0, len(data_rows_str), EXCEL_ROWS_PER_BATCH):
+                batch_end = min(batch_start + EXCEL_ROWS_PER_BATCH, len(data_rows_str))
+                batch_rows = data_rows_str[batch_start:batch_end]
+
+                md_table = _sheet_rows_to_markdown(header_strings, batch_rows)
+
+                if md_table:
+                    texts.append(
+                        {
+                            'type': 'text',
+                            'text': md_table,
+                            'prov': [{'page': page_number}],
+                        }
+                    )
+                    main_text_parts.append(md_table)
+
+            logger.info(
+                'excel_sheet_processed',
+                sheet=sheet_name,
+                total_data_rows=len(data_rows_str),
+                batches_emitted=((len(data_rows_str) - 1) // EXCEL_ROWS_PER_BATCH) + 1,
+                columns=col_count,
+            )
+    finally:
+        wb.close()
+
+    doc_name = Path(file_path).stem
+    main_text = '\n\n'.join(main_text_parts)
+
+    logger.info(
+        'excel_processing_complete',
+        file_path=file_path,
+        sheets_processed=len([t for t in texts if t['type'] == 'section_header']),
+        total_text_items=len(texts),
+    )
+
+    return {
+        'name': doc_name,
+        'metadata': {},
+        'main_text': main_text,
+        'texts': texts,
+        'tables': [],
+        'figures': [],
+        'pictures': [],
+        'key_value_items': [],
+        'pages': [],
+    }
+
+
 def validate_and_repair_pdf(processing_path: str) -> str:
     """Validate and repair PDF if needed.
 
@@ -992,13 +1196,16 @@ def _convert_document_with_docling(
 
 
 def process_with_docling(file_path: str) -> dict[str, Any]:
-    """Process document with Docling to extract text, tables, and layout.
+    """Process document to extract text, tables, and layout.
+
+    Excel files (.xls/.xlsx) are processed with openpyxl instead of Docling,
+    because Docling v2 produces empty table text fields for spreadsheets.
 
     Args:
         file_path: Path to document file
 
     Returns:
-        Dictionary containing Docling transformation results
+        Dictionary containing transformation results
     """
     logger.info('processing_with_docling', file_path=file_path)
 
@@ -1015,6 +1222,11 @@ def process_with_docling(file_path: str) -> dict[str, Any]:
         processing_path = file_path
 
     try:
+        # Route Excel files to openpyxl (Docling produces empty table content)
+        if Path(processing_path).suffix.lower() == '.xlsx':
+            logger.info('routing_excel_to_openpyxl', file_path=processing_path)
+            return _process_excel_with_openpyxl(processing_path)
+
         # Validate PDF structure and check for batch processing
         if file_path_obj.suffix.lower() == '.pdf':
             (

@@ -158,6 +158,29 @@ class CoreAPIClient:
         """
         return await self.make_request(endpoint, 'DELETE', params=params)
 
+    async def get_chunk(
+        self,
+        chunk_id: str,
+        organization_id: str,
+    ) -> dict[str, Any]:
+        """
+        Retrieve a single chunk by ID from Core API.
+
+        Args:
+            chunk_id: The chunk ID to retrieve
+            organization_id: Organization ID (used as tenant)
+
+        Returns:
+            Dictionary with documentId and chunk data
+
+        Raises:
+            httpx.HTTPError: If request fails
+        """
+        return await self.get(
+            f'/api/v1/chunks/{chunk_id}',
+            params={'organizationId': organization_id},
+        )
+
     async def patch(
         self,
         endpoint: str,
