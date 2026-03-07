@@ -2566,6 +2566,7 @@ def _process_excel_with_openpyxl(file_path: str) -> dict[str, Any]:  # noqa: PLR
     except Exception:
         logger.warning('formula_workbook_open_failed', file_path=file_path)
 
+    all_sheet_names = list(wb.sheetnames)
     all_texts: list[dict[str, Any]] = []
     all_main_text_parts: list[str] = []
     sheets_processed = 0
@@ -2668,7 +2669,7 @@ def _process_excel_with_openpyxl(file_path: str) -> dict[str, Any]:  # noqa: PLR
 
     return {
         'name': doc_name,
-        'metadata': {},
+        'metadata': {'sheet_names': all_sheet_names},
         'main_text': main_text,
         'texts': all_texts,
         'tables': [],

@@ -661,7 +661,11 @@ def chunk_docling_document(
 
     # Extract document metadata
     doc_title = docling_json.get('name', 'Untitled')
-    doc_metadata = docling_json.get('metadata', {})
+    # Use LLM-extracted metadata if available, fall back to raw Docling metadata
+    if metadata is not None:
+        doc_metadata = metadata.to_dict()
+    else:
+        doc_metadata = docling_json.get('metadata', {})
 
     # Level 0: Document metadata chunk (not embedded)
     doc_metadata_chunk = _create_document_metadata_chunk(
