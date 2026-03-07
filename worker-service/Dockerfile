@@ -45,16 +45,7 @@ RUN useradd -m -u 1000 worker && \
 # Switch to non-root user
 USER worker
 
-# Pre-download ALL models at build time to prevent race conditions.
-# DocumentConverter() alone is a no-op (pipelines are lazy-initialized).
-# We must instantiate StandardPdfPipeline directly to trigger:
-#   1. HuggingFace ds4sd/docling-models download (layout + tableformer)
-#   2. EasyOCR CRAFT detection model (craft_mlt_25k.pth)
-#   3. EasyOCR recognition model — Docling defaults to ['fr','de','es','en']
-#      which needs latin_g2.pth (NOT english_g2.pth from ['en'] alone)
-# Without this, 21+ concurrent workers all race to download simultaneously,
-# causing MD5 hash mismatch / file corruption.
-# Retries handle transient GitHub connection resets (RemoteDisconnected).
+# Pre-download all ML models at build time (prevents race conditions)
 RUN python /app/scripts/predownload_models.py
 
 # Expose port for FastAPI

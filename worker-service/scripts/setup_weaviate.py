@@ -232,19 +232,28 @@ def verify_collection() -> None:
 
     try:
         collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
-        config = collection.config.get()
 
-        logger.info(
-            'collection_verified',
-            collection_name=settings.WEAVIATE_COLLECTION_NAME,
-            multi_tenancy_enabled=config.multi_tenancy_config.enabled,
-            properties_count=len(config.properties),
-        )
+        # Use simple=True to avoid client/server enum mismatches
+        # (e.g. 'TimeBasedResolution' not recognized by older clients)
+        simple = False
+        try:
+            config = collection.config.get()
+        except (ValueError, KeyError):
+            config = collection.config.get(simple=True)
+            simple = True
+
+        log_kwargs: dict = {
+            'collection_name': settings.WEAVIATE_COLLECTION_NAME,
+            'properties_count': len(config.properties),
+        }
+        if not simple:
+            log_kwargs['multi_tenancy_enabled'] = config.multi_tenancy_config.enabled
+        logger.info('collection_verified', **log_kwargs)
 
         # Print collection details
         print(f'\n=== Collection: {settings.WEAVIATE_COLLECTION_NAME} ===')  # noqa: T201
-        print(f'Multi-tenancy enabled: {config.multi_tenancy_config.enabled}')  # noqa: T201
-        print(f'Vector index: {config.vector_index_config.distance_metric}')  # noqa: T201
+        if not simple:
+            print(f'Multi-tenancy enabled: {config.multi_tenancy_config.enabled}')  # noqa: T201
         print('Properties:')  # noqa: T201
         for prop in config.properties:
             print(f'  - {prop.name} ({prop.data_type})')  # noqa: T201

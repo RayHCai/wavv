@@ -57,11 +57,8 @@ RUN useradd -m -u 1000 worker && \
 
 USER worker
 
-# Pre-download all ML models (same as CPU Dockerfile — prevents race conditions)
-RUN python -c "\
-from docling.datamodel.pipeline_options import PdfPipelineOptions; \
-from docling.pipeline.standard_pdf_pipeline import StandardPdfPipeline; \
-StandardPdfPipeline(pipeline_options=PdfPipelineOptions())"
+# Pre-download all ML models at build time (prevents race conditions)
+RUN python /app/scripts/predownload_models.py
 
 EXPOSE 7000
 
