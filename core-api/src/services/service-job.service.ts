@@ -708,11 +708,9 @@ export class ServiceJobService {
                 },
             };
 
-            // First, try to get parent jobs with their children
-            const parentJobs = await prisma.serviceJob.findMany({
+            const jobs = await prisma.serviceJob.findMany({
                 where: {
                     documentId,
-                    parentJobId: null,
                 },
                 include: jobInclude,
                 orderBy: {
@@ -720,36 +718,12 @@ export class ServiceJobService {
                 },
             });
 
-            // If no parent jobs found, fall back to child jobs for this document
-            if (parentJobs.length === 0) {
-                const childJobs = await prisma.serviceJob.findMany({
-                    where: {
-                        documentId,
-                        parentJobId: { not: null },
-                    },
-                    include: jobInclude,
-                    orderBy: {
-                        createdAt: 'asc',
-                    },
-                });
-
-                logger.info(
-                    'Fetched child jobs by document ID (no parent jobs found)',
-                    {
-                        documentId,
-                        jobCount: childJobs.length,
-                    },
-                );
-
-                return childJobs;
-            }
-
-            logger.info('Fetched parent jobs by document ID', {
+            logger.info('Fetched jobs by document ID', {
                 documentId,
-                jobCount: parentJobs.length,
+                jobCount: jobs.length,
             });
 
-            return parentJobs;
+            return jobs;
         }
         catch (error) {
             logger.error('Error fetching jobs by document ID', {
