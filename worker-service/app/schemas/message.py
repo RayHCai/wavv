@@ -141,19 +141,3 @@ class ChunkDetail(BaseModel):
     sharepoint_site_id: str | None = Field(
         None, description='SharePoint site ID where the chunk was found'
     )
-
-
-class ChunksRequest(BaseModel):
-    """Request schema for retrieving chunk details."""
-
-    chunk_ids: list[str] = Field(..., description='List of chunk IDs to retrieve')
-    organization_id: str = Field(..., description='Organization ID (used as tenant)')
-
-
-class ChunksResponse(BaseModel):
-    """Response schema for chunk retrieval."""
-
-    chunks: list[ChunkDetail] = Field(..., description='List of chunk details')
-    not_found: list[str] = Field(
-        default_factory=list, description='List of chunk IDs that were not found'
-    )

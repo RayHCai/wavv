@@ -1,11 +1,11 @@
 """
-Chunks retrieval endpoint for fetching chunk details by ID.
+Chunk retrieval endpoint for fetching chunk details by ID.
 """
 
 import structlog
-from fastapi import APIRouter, status
+from fastapi import APIRouter, HTTPException, Query, status
 
-from app.schemas.message import ChunksRequest, ChunksResponse
+from app.schemas.message import ChunkDetail
 from app.services.business_logic.chat_processor import get_chunks_by_ids
 
 logger = structlog.get_logger()
@@ -13,43 +13,34 @@ logger = structlog.get_logger()
 router = APIRouter()
 
 
-@router.post(
-    '',
-    response_model=ChunksResponse,
+@router.get(
+    '/{chunk_id}',
+    response_model=ChunkDetail,
     status_code=status.HTTP_200_OK,
-    summary='Retrieve chunk details by IDs',
+    summary='Retrieve chunk details by ID',
 )
-async def get_chunks(request: ChunksRequest) -> ChunksResponse:
+async def get_chunk(
+    chunk_id: str,
+    organization_id: str = Query(..., description='Organization ID (used as tenant)'),
+) -> ChunkDetail:
     """
-    Retrieve chunk details by their IDs.
-
-    Returns chunk content, metadata, and position information (sibling index)
-    for displaying citations in context. Searches the organization tenant.
-
-    Args:
-        request: Chunks request with chunk_ids and organization_id
-
-    Returns:
-        ChunksResponse with chunk details and list of not found IDs
+    Retrieve a single chunk's details by its ID, including the associated document ID.
     """
     logger.info(
-        'retrieving_chunks',
-        num_chunk_ids=len(request.chunk_ids),
-        organization_id=request.organization_id,
+        'retrieving_chunk',
+        chunk_id=chunk_id,
+        organization_id=organization_id,
     )
 
     result = await get_chunks_by_ids(
-        chunk_ids=request.chunk_ids,
-        organization_id=request.organization_id,
+        chunk_ids=[chunk_id],
+        organization_id=organization_id,
     )
 
-    logger.info(
-        'chunks_retrieved',
-        num_found=len(result['chunks']),
-        num_not_found=len(result['not_found']),
-    )
+    if not result['chunks']:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f'Chunk {chunk_id} not found',
+        )
 
-    return ChunksResponse(
-        chunks=result['chunks'],
-        not_found=result['not_found'],
-    )
+    return ChunkDetail(**result['chunks'][0])
