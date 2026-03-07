@@ -985,6 +985,260 @@ def _is_numeric(val: str) -> bool:
         return True
 
 
+_MIN_HEADER_TEXT_CELLS = 5
+
+
+def _detect_header_row(
+    all_row_strings: list[list[str]],
+) -> int | None:
+    """Find the dominant header row in a sheet.
+
+    Scans the first 10 rows and returns the index of the one with the
+    most non-empty, non-numeric text cells (e.g. state abbreviations,
+    entity names).  Returns ``None`` if no row has at least
+    ``_MIN_HEADER_TEXT_CELLS`` such cells.
+    """
+    best_idx: int | None = None
+    best_count = 0
+
+    for i, row in enumerate(all_row_strings[:10]):
+        text_count = sum(1 for v in row if v.strip() and not _is_numeric(v))
+        if text_count > best_count:
+            best_count = text_count
+            best_idx = i
+
+    return best_idx if best_count >= _MIN_HEADER_TEXT_CELLS else None
+
+
+def _detect_sheet_level_layout(
+    all_row_strings: list[list[str]],
+) -> tuple[int, int] | None:
+    """Detect column layout once from the sheet's dominant header row.
+
+    Uses the header row (the one with the most text cells in the first
+    10 rows) and samples data rows after it to determine the label/data
+    boundary.  This layout is then inherited by all segments.
+
+    Returns:
+        Tuple of ``(label_col_count, data_end)`` or ``None`` if no
+        dominant header was found.
+    """
+    header_idx = _detect_header_row(all_row_strings)
+    if header_idx is None:
+        return None
+
+    header_strings = all_row_strings[header_idx]
+
+    # Collect up to 30 non-blank data rows after the header
+    data_rows: list[list[str]] = []
+    for row in all_row_strings[header_idx + 1 :]:
+        if any(v.strip() for v in row):
+            data_rows.append(row)
+            if len(data_rows) >= 30:  # noqa: PLR2004
+                break
+
+    if not data_rows:
+        return None
+
+    label_col_count, data_end = _detect_column_layout(header_strings, data_rows)
+    # Only return sheet-level layout if it detected a row-based structure
+    if label_col_count < data_end:
+        return label_col_count, data_end
+    return None
+
+
+_US_STATE_ABBRS = {
+    'AL',
+    'AK',
+    'AZ',
+    'AR',
+    'CA',
+    'CO',
+    'CT',
+    'DE',
+    'FL',
+    'GA',
+    'HI',
+    'ID',
+    'IL',
+    'IN',
+    'IA',
+    'KS',
+    'KY',
+    'LA',
+    'ME',
+    'MD',
+    'MA',
+    'MI',
+    'MN',
+    'MS',
+    'MO',
+    'MT',
+    'NE',
+    'NV',
+    'NH',
+    'NJ',
+    'NM',
+    'NY',
+    'NC',
+    'ND',
+    'OH',
+    'OK',
+    'OR',
+    'PA',
+    'RI',
+    'SC',
+    'SD',
+    'TN',
+    'TX',
+    'UT',
+    'VT',
+    'VA',
+    'WA',
+    'WV',
+    'WI',
+    'WY',
+    'DC',
+    'PR',
+    'VI',
+    'GU',
+    'AS',
+    'MP',
+}
+
+_US_STATE_NAMES = {
+    'AL': 'Alabama',
+    'AK': 'Alaska',
+    'AZ': 'Arizona',
+    'AR': 'Arkansas',
+    'CA': 'California',
+    'CO': 'Colorado',
+    'CT': 'Connecticut',
+    'DE': 'Delaware',
+    'FL': 'Florida',
+    'GA': 'Georgia',
+    'HI': 'Hawaii',
+    'ID': 'Idaho',
+    'IL': 'Illinois',
+    'IN': 'Indiana',
+    'IA': 'Iowa',
+    'KS': 'Kansas',
+    'KY': 'Kentucky',
+    'LA': 'Louisiana',
+    'ME': 'Maine',
+    'MD': 'Maryland',
+    'MA': 'Massachusetts',
+    'MI': 'Michigan',
+    'MN': 'Minnesota',
+    'MS': 'Mississippi',
+    'MO': 'Missouri',
+    'MT': 'Montana',
+    'NE': 'Nebraska',
+    'NV': 'Nevada',
+    'NH': 'New Hampshire',
+    'NJ': 'New Jersey',
+    'NM': 'New Mexico',
+    'NY': 'New York',
+    'NC': 'North Carolina',
+    'ND': 'North Dakota',
+    'OH': 'Ohio',
+    'OK': 'Oklahoma',
+    'OR': 'Oregon',
+    'PA': 'Pennsylvania',
+    'RI': 'Rhode Island',
+    'SC': 'South Carolina',
+    'SD': 'South Dakota',
+    'TN': 'Tennessee',
+    'TX': 'Texas',
+    'UT': 'Utah',
+    'VT': 'Vermont',
+    'VA': 'Virginia',
+    'WA': 'Washington',
+    'WV': 'West Virginia',
+    'WI': 'Wisconsin',
+    'WY': 'Wyoming',
+    'DC': 'District of Columbia',
+    'PR': 'Puerto Rico',
+}
+
+_MIN_IDENTITY_COLUMNS = 3
+
+
+def _build_column_identity_map(  # noqa: PLR0912
+    all_row_strings: list[list[str]],
+    label_col_count: int,
+    data_end: int,
+) -> dict[int, dict[str, str]]:
+    """Build a column identity map from sheet header rows.
+
+    Scans the first 10 rows for state abbreviation rows, full state name
+    rows, and filer/binder identifier rows.  Produces a mapping from
+    column index to entity identity dict.
+
+    Returns:
+        Mapping of ``{col_idx: {'abbr': 'AZ', 'name': 'Arizona', ...}}``.
+        Empty dict if fewer than ``_MIN_IDENTITY_COLUMNS`` columns
+        could be identified.
+    """
+    identity: dict[int, dict[str, str]] = {}
+
+    # Find the state abbreviation row
+    abbr_row_idx: int | None = None
+    for i, row in enumerate(all_row_strings[:10]):
+        abbr_count = 0
+        total_in_range = 0
+        for col in range(label_col_count, min(data_end, len(row))):
+            val = row[col].strip().upper()
+            if val:
+                total_in_range += 1
+                if val in _US_STATE_ABBRS:
+                    abbr_count += 1
+        if (
+            total_in_range > 0
+            and abbr_count / total_in_range > _NUMERIC_RATIO_THRESHOLD
+        ):
+            abbr_row_idx = i
+            break
+
+    if abbr_row_idx is None:
+        return {}
+
+    # Populate identity from the abbreviation row
+    abbr_row = all_row_strings[abbr_row_idx]
+    for col in range(label_col_count, min(data_end, len(abbr_row))):
+        abbr = abbr_row[col].strip().upper()
+        if abbr in _US_STATE_ABBRS:
+            identity[col] = {
+                'abbr': abbr,
+                'name': _US_STATE_NAMES.get(abbr, abbr),
+            }
+
+    if len(identity) < _MIN_IDENTITY_COLUMNS:
+        return {}
+
+    # Scan other header rows for filer/binder identifiers
+    for i, row in enumerate(all_row_strings[:10]):
+        if i == abbr_row_idx:
+            continue
+        # Check if this row has identifier-like values (alphanumeric codes)
+        first_label = ''
+        for lc in range(min(label_col_count, len(row))):
+            val = row[lc].strip()
+            if val:
+                first_label = val.lower()
+                break
+
+        for col in range(label_col_count, min(data_end, len(row))):
+            val = row[col].strip()
+            if col in identity and val and not _is_numeric(val):
+                if 'filer' in first_label or 'designated' in first_label:
+                    identity[col]['filer'] = val
+                elif 'binder' in first_label:
+                    identity[col]['binder'] = val
+
+    return identity
+
+
 def _detect_column_layout(
     header_strings: list[str],
     data_rows: list[list[str]],
@@ -1338,6 +1592,7 @@ def _generate_vertical_chunks(
     sheet_name: str,
     page_number: int,
     section_header: str | None,
+    column_identity: dict[int, dict[str, str]] | None = None,
 ) -> list[dict[str, Any]]:
     """Generate vertical (per-entity/column) text chunks.
 
@@ -1345,6 +1600,9 @@ def _generate_vertical_chunks(
     listing all row labels and their values for that column.  This
     enables entity-specific retrieval such as "What is Vermont's tax
     liability?".
+
+    When ``column_identity`` is provided, entity names are resolved from
+    the sheet-level identity map rather than per-segment heuristics.
 
     Only generated when there are at least _VERTICAL_CHUNK_MIN_COLUMNS
     data columns.  Emitted as ``type: 'text'`` so the downstream
@@ -1368,7 +1626,12 @@ def _generate_vertical_chunks(
 
     any_chunks = False
     for col_idx in range(label_col_count, data_end):
-        entity_name = _resolve_entity_name(col_idx, header_strings, all_data_rows)
+        # Resolve entity name: prefer column identity map, fall back to heuristic
+        if column_identity and col_idx in column_identity:
+            ident = column_identity[col_idx]
+            entity_name = ident.get('name') or ident.get('abbr', '')
+        else:
+            entity_name = _resolve_entity_name(col_idx, header_strings, all_data_rows)
         if not entity_name:
             continue
 
@@ -1449,6 +1712,76 @@ def _generate_sheet_preamble(
     }
 
 
+def _audit_cell_coverage(
+    all_row_strings: list[list[str]],
+    all_texts: list[dict[str, Any]],
+    sheet_name: str,
+    page_number: int,
+) -> dict[str, Any]:
+    """Verify that every non-empty cell value appears in at least one output chunk.
+
+    Performs a substring check of each cell value against the concatenated
+    output text for this sheet.  Logs coverage statistics and warns when
+    coverage drops below 90%.
+
+    Returns:
+        Dict with keys: total, covered, missing_count, coverage_pct.
+    """
+    # Collect expected cell values (skip zeros, whitespace, single-char punctuation)
+    expected: set[str] = set()
+    for row in all_row_strings:
+        for cell in row:
+            val = cell.strip()
+            if not val or len(val) == 1:
+                continue
+            if _is_zero_or_empty(val):
+                continue
+            expected.add(val)
+
+    if not expected:
+        return {'total': 0, 'covered': 0, 'missing_count': 0, 'coverage_pct': 100.0}
+
+    # Build concatenated emitted text for this sheet's page
+    emitted_parts: list[str] = []
+    for item in all_texts:
+        prov = item.get('prov') or [{}]
+        if prov[0].get('page') == page_number:
+            emitted_parts.append(item.get('text', ''))
+    emitted_text = '\n'.join(emitted_parts)
+
+    covered: set[str] = set()
+    missing: set[str] = set()
+    for val in expected:
+        if val in emitted_text:
+            covered.add(val)
+        else:
+            missing.add(val)
+
+    total = len(expected)
+    coverage_pct = round(len(covered) / total * 100, 1) if total else 100.0
+
+    log_payload = {
+        'sheet': sheet_name,
+        'total_cells': total,
+        'covered_cells': len(covered),
+        'missing_cells': len(missing),
+        'coverage_pct': coverage_pct,
+        'missing_sample': sorted(missing)[:20],
+    }
+
+    if coverage_pct < 90.0:  # noqa: PLR2004
+        logger.warning('excel_cell_coverage_low', **log_payload)
+    else:
+        logger.info('excel_cell_coverage_audit', **log_payload)
+
+    return {
+        'total': total,
+        'covered': len(covered),
+        'missing_count': len(missing),
+        'coverage_pct': coverage_pct,
+    }
+
+
 _TOTAL_PREFIXES = ('total', 'subtotal', 'sub-total', 'net', 'grand total')
 
 
@@ -1491,6 +1824,98 @@ def _build_formula_row_deps(ws_formula: Any) -> dict[int, set[int]]:
             deps[row_idx] = refs
 
     return deps
+
+
+def _build_formula_segments(  # noqa: PLR0912
+    all_row_strings: list[list[str]],
+    formula_row_deps: dict[int, set[int]],
+) -> list[list[list[str]]] | None:
+    """Build segments from formula-defined row groups.
+
+    Each SUM/SUBTOTAL formula that references a row range defines a
+    parent-child group: the referenced rows plus the formula row itself.
+    Overlapping groups are merged.  Rows not covered by any formula
+    group are segmented using blank-row splitting as a fallback.
+
+    Returns:
+        List of segments (each a list of non-blank row strings), or
+        ``None`` if no formula groups could be formed.
+    """
+    if not formula_row_deps:
+        return None
+
+    n = len(all_row_strings)
+
+    # Build groups from formula dependencies (convert 1-based → 0-based)
+    raw_groups: list[set[int]] = []
+    for formula_row, referenced_rows in formula_row_deps.items():
+        group = {r - 1 for r in referenced_rows if 0 <= r - 1 < n}
+        group.add(formula_row - 1)
+        if group:
+            raw_groups.append(group)
+
+    if not raw_groups:
+        return None
+
+    # Sort by minimum row index, then merge overlapping/adjacent groups
+    raw_groups.sort(key=min)
+    merged_groups: list[set[int]] = [raw_groups[0]]
+    for group in raw_groups[1:]:
+        prev = merged_groups[-1]
+        # Merge if groups overlap or are adjacent (gap ≤ 1)
+        if min(group) <= max(prev) + 2:
+            merged_groups[-1] = prev | group
+        else:
+            merged_groups.append(group)
+
+    # Collect all rows covered by formula groups
+    covered_rows: set[int] = set()
+    for group in merged_groups:
+        covered_rows |= group
+
+    # Build formula-based segments (sorted row indices, skip blank rows)
+    formula_segments: list[list[list[str]]] = []
+    for group in merged_groups:
+        seg_rows = [
+            all_row_strings[i]
+            for i in sorted(group)
+            if i < n and any(v.strip() for v in all_row_strings[i])
+        ]
+        if seg_rows:
+            formula_segments.append(seg_rows)
+
+    # Fallback: segment uncovered non-blank rows using blank-row splitting
+    uncovered_rows: list[list[str]] = []
+    fallback_segments: list[list[list[str]]] = []
+    for i in range(n):
+        if i in covered_rows:
+            if uncovered_rows:
+                fallback_segments.append(uncovered_rows)
+                uncovered_rows = []
+            continue
+        row = all_row_strings[i]
+        is_blank = not any(v.strip() for v in row)
+        if is_blank:
+            if uncovered_rows:
+                fallback_segments.append(uncovered_rows)
+                uncovered_rows = []
+        else:
+            uncovered_rows.append(row)
+    if uncovered_rows:
+        fallback_segments.append(uncovered_rows)
+
+    # Combine and sort all segments by their first row's position
+    all_segments = formula_segments + fallback_segments
+
+    def _first_row_index(seg: list[list[str]]) -> int:
+        """Find the 0-based index of the first row of a segment."""
+        for i, row in enumerate(all_row_strings):
+            if row is seg[0]:
+                return i
+        return n
+
+    all_segments.sort(key=_first_row_index)
+    return all_segments if all_segments else None
 
 
 def _is_total_row(row: list[str]) -> bool:
@@ -1542,13 +1967,9 @@ def _split_into_segments(
 ) -> list[list[list[str]]]:
     """Split rows into segments separated by blank rows.
 
-    A blank row is one where every cell is empty/whitespace.  Consecutive
-    blank rows are treated as a single boundary.
-
-    When a blank row is encountered, performs a lookahead: if the next
-    non-blank row is an isolated total/subtotal row, or has a formula
-    that references the current segment, it is absorbed into the current
-    segment rather than starting a new one.
+    When formula dependencies are available, attempts formula-driven
+    segmentation first (each SUM/SUBTOTAL range defines a segment).
+    Falls back to blank-row splitting with formula-aware lookahead.
 
     Args:
         all_row_strings: All worksheet rows as string lists.
@@ -1557,6 +1978,13 @@ def _split_into_segments(
     Returns:
         List of segments, where each segment is a list of non-empty rows.
     """
+    # Try formula-driven segmentation first
+    if formula_row_deps:
+        formula_segs = _build_formula_segments(all_row_strings, formula_row_deps)
+        if formula_segs is not None:
+            return formula_segs
+
+    # Fallback: blank-row splitting with formula-aware lookahead
     segments: list[list[list[str]]] = []
     current: list[list[str]] = []
     current_indices: list[int] = []
@@ -1639,11 +2067,13 @@ def _merge_total_segments(
     return merged
 
 
-def _process_segment(
+def _process_segment(  # noqa: PLR0912, PLR0915
     segment: list[list[str]],
     sheet_name: str,
     page_number: int,
     segment_index: int,
+    sheet_layout: tuple[int, int] | None = None,
+    column_identity: dict[int, dict[str, str]] | None = None,
 ) -> tuple[list[dict[str, Any]], list[str], dict[str, Any]]:
     """Process a single table segment within a sheet.
 
@@ -1651,6 +2081,13 @@ def _process_segment(
     numeric table, or a column-based records table, and renders
     accordingly.  Also emits a sheet preamble and vertical per-entity
     chunks when the segment is wide enough.
+
+    Args:
+        sheet_layout: Optional sheet-level ``(label_col_count, data_end)``
+            detected from the dominant header row.  When provided,
+            overrides per-segment column layout detection.
+        column_identity: Optional column identity map built from header
+            rows (e.g. state abbreviations, entity names).
 
     Returns:
         Tuple of (text_items, main_text_parts, log_info).
@@ -1706,9 +2143,14 @@ def _process_segment(
         main_text_parts.append(header_md)
         return texts, main_text_parts, {'layout': 'header_only', 'rows': 1}
 
-    # Detect column layout
-    label_col_count, data_end = _detect_column_layout(header_strings, data_rows)
+    # Detect column layout (use sheet-level layout if available)
+    if sheet_layout is not None:
+        label_col_count, data_end = sheet_layout
+    else:
+        label_col_count, data_end = _detect_column_layout(header_strings, data_rows)
     is_row_based = label_col_count < data_end
+
+    log_info: dict[str, Any] = {}
 
     if is_row_based:
         sections = _extract_sheet_structure(
@@ -1756,74 +2198,106 @@ def _process_segment(
             seg_sheet_name,
             page_number,
             None,
+            column_identity=column_identity,
         )
         texts.extend(vertical)
         main_text_parts.extend(item['text'] for item in vertical)
 
-        return (
-            texts,
-            main_text_parts,
-            {
-                'layout': 'row_based',
-                'rows': len(data_rows),
-                'sections': len(sections),
-                'zero_rows_collapsed': zero_rows_collapsed,
-                'label_columns': label_col_count,
-                'data_end_column': data_end,
-            },
+        log_info = {
+            'layout': 'row_based',
+            'rows': len(data_rows),
+            'sections': len(sections),
+            'zero_rows_collapsed': zero_rows_collapsed,
+            'label_columns': label_col_count,
+            'data_end_column': data_end,
+        }
+
+    else:
+        # Column-based: preserve all row/column relationships
+        title = (
+            f'Sheet: {sheet_name}'
+            if segment_index == 0
+            else f'Sheet: {sheet_name} (segment {segment_index + 1})'
         )
 
-    # Column-based: preserve all row/column relationships
-    title = (
-        f'Sheet: {sheet_name}'
-        if segment_index == 0
-        else f'Sheet: {sheet_name} (segment {segment_index + 1})'
-    )
+        # Preamble for column-based segment
+        preamble = _generate_sheet_preamble(
+            sheet_name,
+            header_strings,
+            data_rows,
+            0,
+            len(header_strings),
+            page_number,
+        )
+        texts.append(preamble)
+        main_text_parts.append(preamble['text'])
 
-    # Preamble for column-based segment
-    preamble = _generate_sheet_preamble(
-        sheet_name,
-        header_strings,
-        data_rows,
-        0,
-        len(header_strings),
-        page_number,
-    )
-    texts.append(preamble)
-    main_text_parts.append(preamble['text'])
+        texts.append(
+            {
+                'type': 'section_header',
+                'text': title,
+                'prov': [{'page': page_number}],
+            }
+        )
+        main_text_parts.append(f'## {title}')
 
-    texts.append(
-        {
-            'type': 'section_header',
-            'text': title,
-            'prov': [{'page': page_number}],
+        batch_size = _estimate_table_batch_size(header_strings)
+        for batch_start in range(0, len(data_rows), batch_size):
+            batch_end = min(batch_start + batch_size, len(data_rows))
+            batch = data_rows[batch_start:batch_end]
+            md = _sheet_rows_to_markdown(header_strings, batch)
+            if md:
+                texts.append(
+                    {
+                        'type': 'table',
+                        'text': md,
+                        'prov': [{'page': page_number}],
+                    }
+                )
+                main_text_parts.append(md)
+
+        log_info = {
+            'layout': 'column_based',
+            'rows': len(data_rows),
         }
-    )
-    main_text_parts.append(f'## {title}')
 
-    batch_size = _estimate_table_batch_size(header_strings)
-    for batch_start in range(0, len(data_rows), batch_size):
-        batch_end = min(batch_start + batch_size, len(data_rows))
-        batch = data_rows[batch_start:batch_end]
-        md = _sheet_rows_to_markdown(header_strings, batch)
-        if md:
+    # Raw fallback: if classification produced no table chunks, emit the
+    # raw segment data as a markdown table so data is never silently lost.
+    has_table_output = any(t['type'] == 'table' for t in texts)
+    if not has_table_output and data_rows:
+        seg_title = (
+            f'Sheet: {sheet_name}'
+            if segment_index == 0
+            else f'Sheet: {sheet_name} (segment {segment_index + 1})'
+        )
+        if not any(t['type'] == 'section_header' for t in texts):
             texts.append(
                 {
-                    'type': 'table',
-                    'text': md,
+                    'type': 'section_header',
+                    'text': seg_title,
                     'prov': [{'page': page_number}],
                 }
             )
-            main_text_parts.append(md)
+            main_text_parts.append(f'## {seg_title}')
 
-    return (
-        texts,
-        main_text_parts,
-        {
-            'layout': 'column_based',
-            'rows': len(data_rows),
-        },
-    )
+        raw_batch_size = _estimate_table_batch_size(header_strings)
+        for raw_start in range(0, len(data_rows), raw_batch_size):
+            raw_end = min(raw_start + raw_batch_size, len(data_rows))
+            raw_batch = data_rows[raw_start:raw_end]
+            raw_md = _sheet_rows_to_markdown(header_strings, raw_batch)
+            if raw_md:
+                texts.append(
+                    {
+                        'type': 'table',
+                        'text': raw_md,
+                        'prov': [{'page': page_number}],
+                    }
+                )
+                main_text_parts.append(raw_md)
+
+        log_info['raw_fallback'] = True
+
+    return texts, main_text_parts, log_info
 
 
 def _simplify_formula(
@@ -1876,27 +2350,39 @@ def _simplify_formula(
     return re.sub(r'ROUND\((.+),\s*(\d+)\)', r'ROUND(\1, \2 decimals)', body)
 
 
+def _formula_structural_pattern(formula: str) -> str:
+    """Normalize a formula by replacing column letters with a placeholder.
+
+    ``=SUM(C23:C31)`` and ``=SUM(D23:D31)`` both become
+    ``=SUM({col}23:{col}31)``, enabling deduplication across columns.
+    """
+    return re.sub(r'\$?([A-Z]+)\$?(?=\d)', '{col}', formula)
+
+
 def _scan_formulas(
     rows: list[tuple],
     row_labels: dict[int, str],
     label_col_count: int,
     data_end: int,
-) -> list[tuple[str, str]]:
+) -> list[tuple[str, str, int]]:
     """Scan worksheet rows for non-trivial formulas.
 
-    Skips simple cell references (``=C5``) and deduplicates entries
-    that share the same (label, simplified) pair.
+    Collects all formulas per row, groups them by structural pattern
+    (column-letter-agnostic), and emits one entry per unique pattern.
 
     Returns:
-        List of ``(row_label, simplified_formula)`` tuples.
+        List of ``(row_label, simplified_formula, column_count)`` tuples
+        where ``column_count`` is how many columns share the pattern.
     """
     col_count = len(rows[0]) if rows else 0
-    formula_entries: list[tuple[str, str]] = []
+    formula_entries: list[tuple[str, str, int]] = []
     seen_patterns: set[str] = set()
 
     for row_idx, row in enumerate(rows[1:], start=2):  # skip header row
         label = row_labels.get(row_idx, f'Row {row_idx}')
 
+        # Collect all formulas in this row, grouped by structural pattern
+        row_formulas: dict[str, list[str]] = {}  # pattern → [raw_formula, ...]
         for col_idx in range(label_col_count, min(data_end, col_count)):
             cell = row[col_idx] if col_idx < len(row) else None
             if (
@@ -1908,14 +2394,17 @@ def _scan_formulas(
                 raw = cell.value
                 # Skip trivial copy-formulas: =C5, =$C$5, =Sheet1!C5
                 if re.match(r'^=\$?[A-Za-z]*!?\$?[A-Z]+\$?\d+$', raw):
-                    break
+                    continue
+                pattern = _formula_structural_pattern(raw)
+                row_formulas.setdefault(pattern, []).append(raw)
 
-                simplified = _simplify_formula(raw, row_labels)
-                dedup_key = f'{label}={simplified}'
-                if dedup_key not in seen_patterns:
-                    seen_patterns.add(dedup_key)
-                    formula_entries.append((label, simplified))
-                break  # one formula per row is enough
+        # Emit one entry per unique structural pattern per row
+        for _pattern, raw_list in row_formulas.items():
+            simplified = _simplify_formula(raw_list[0], row_labels)
+            dedup_key = f'{label}={simplified}'
+            if dedup_key not in seen_patterns:
+                seen_patterns.add(dedup_key)
+                formula_entries.append((label, simplified, len(raw_list)))
 
         if len(formula_entries) >= _FORMULA_SAMPLE_LIMIT:
             break
@@ -1924,27 +2413,34 @@ def _scan_formulas(
 
 
 def _render_formula_lines(
-    formula_entries: list[tuple[str, str]],
+    formula_entries: list[tuple[str, str, int]],
     sheet_name: str,
 ) -> list[str]:
     """Group and render formula entries into human-readable lines.
 
     Rows sharing the same formula structure are collapsed into a single
-    line to reduce noise.
+    line.  When a formula is applied across multiple columns, a column
+    count annotation is appended to reduce repetition.
     """
-    grouped: OrderedDict[str, list[str]] = OrderedDict()
-    for label, simplified in formula_entries:
-        grouped.setdefault(simplified, []).append(label)
+    grouped: OrderedDict[str, list[tuple[str, int]]] = OrderedDict()
+    for label, simplified, col_count in formula_entries:
+        grouped.setdefault(simplified, []).append((label, col_count))
 
     lines: list[str] = [f'Formula relationships in "{sheet_name}":']
-    for simplified, labels in grouped.items():
+    for simplified, label_counts in grouped.items():
+        labels = [lc[0] for lc in label_counts]
+        rep_col_count = label_counts[0][1]
+        suffix = (
+            f' (applied across {rep_col_count} columns)' if rep_col_count > 1 else ''
+        )
+
         if len(labels) == 1:
-            lines.append(f'  {labels[0]} = {simplified}')
+            lines.append(f'  {labels[0]} = {simplified}{suffix}')
         else:
             joined = ', '.join(labels[:5])
             if len(labels) > 5:  # noqa: PLR2004
                 joined += f' (+{len(labels) - 5} more)'
-            lines.append(f'  {joined} = {simplified}')
+            lines.append(f'  {joined} = {simplified}{suffix}')
 
     return lines
 
@@ -2045,7 +2541,7 @@ def _insert_formula_preamble(
     all_main_text_parts.append(formula_preamble['text'])
 
 
-def _process_excel_with_openpyxl(file_path: str) -> dict[str, Any]:
+def _process_excel_with_openpyxl(file_path: str) -> dict[str, Any]:  # noqa: PLR0915
     """Process an Excel (.xlsx) file using openpyxl, bypassing Docling.
 
     Reads each sheet, splits into segments at blank-row boundaries,
@@ -2099,6 +2595,16 @@ def _process_excel_with_openpyxl(file_path: str) -> dict[str, Any]:
                 except Exception:
                     logger.debug('formula_deps_failed', sheet=sheet_name)
 
+            # Detect sheet-level column layout from dominant header row
+            sheet_layout = _detect_sheet_level_layout(all_row_strings)
+
+            # Build column identity map from header rows
+            column_identity: dict[int, dict[str, str]] = {}
+            if sheet_layout:
+                column_identity = _build_column_identity_map(
+                    all_row_strings, sheet_layout[0], sheet_layout[1]
+                )
+
             # Split into segments with formula-aware lookahead,
             # then merge any remaining orphan "Total" rows
             segments = _split_into_segments(all_row_strings, formula_row_deps)
@@ -2111,7 +2617,12 @@ def _process_excel_with_openpyxl(file_path: str) -> dict[str, Any]:
             segment_logs: list[dict[str, Any]] = []
             for seg_idx, segment in enumerate(segments):
                 seg_texts, seg_main, seg_log = _process_segment(
-                    segment, sheet_name, page_number, seg_idx
+                    segment,
+                    sheet_name,
+                    page_number,
+                    seg_idx,
+                    sheet_layout=sheet_layout,
+                    column_identity=column_identity,
                 )
                 all_texts.extend(seg_texts)
                 all_main_text_parts.extend(seg_main)
@@ -2126,6 +2637,11 @@ def _process_excel_with_openpyxl(file_path: str) -> dict[str, Any]:
                 all_main_text_parts,
             )
 
+            # Coverage audit — verify all non-empty cells appear in output
+            coverage = _audit_cell_coverage(
+                all_row_strings, all_texts, sheet_name, page_number
+            )
+
             sheets_processed += 1
 
             logger.info(
@@ -2133,6 +2649,7 @@ def _process_excel_with_openpyxl(file_path: str) -> dict[str, Any]:
                 sheet=sheet_name,
                 segments=len(segments),
                 segment_details=segment_logs,
+                coverage=coverage,
             )
     finally:
         wb.close()
