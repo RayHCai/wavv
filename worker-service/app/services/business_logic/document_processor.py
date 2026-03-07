@@ -1,6 +1,7 @@
 import json
 import re
 import subprocess
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
@@ -966,6 +967,24 @@ def _is_zero_or_empty(val: str) -> bool:
         return False
 
 
+def _is_numeric(val: str) -> bool:
+    """Check if a string value looks like a number (currency, percentage, etc.)."""
+    stripped = val.strip().rstrip('%')
+    if not stripped:
+        return False
+    try:
+        float(
+            stripped.replace(',', '')
+            .replace('$', '')
+            .replace('(', '-')
+            .replace(')', '')
+        )
+    except ValueError:
+        return False
+    else:
+        return True
+
+
 def _detect_column_layout(
     header_strings: list[str],
     data_rows: list[list[str]],
@@ -1090,7 +1109,10 @@ def _extract_sheet_structure(
     for row in data_rows:
         label = build_label(row)
         data_values = row[label_col_count:data_end]
-        has_any_data = any(v.strip() for v in data_values)
+        # Check ALL columns beyond labels, not just the detected data range,
+        # so sparse rows with data outside the range are not misclassified.
+        all_values_beyond_labels = row[label_col_count:]
+        has_any_data = any(v.strip() for v in all_values_beyond_labels)
 
         # Row with label but no data values → section header
         if label and not has_any_data:
@@ -1110,8 +1132,8 @@ def _extract_sheet_structure(
                 current_header = label
                 continue
 
-        # All data columns are zero → collapse into label list
-        if has_any_data and all(_is_zero_or_empty(v) for v in data_values):
+        # All columns beyond labels are zero/empty → collapse into label list
+        if has_any_data and all(_is_zero_or_empty(v) for v in all_values_beyond_labels):
             if label:
                 current_zero_labels.append(label)
             continue
@@ -1267,12 +1289,25 @@ def _generate_vertical_chunks(
     vertical_items: list[dict[str, Any]] = []
     context = section_header or sheet_name
 
+    # Emit a section header so vertical chunks are grouped in the embedder
+    vertical_items.append(
+        {
+            'type': 'section_header',
+            'text': f'Per-entity data — {context}',
+            'prov': [{'page': page_number}],
+        }
+    )
+
+    any_chunks = False
     for col_idx in range(label_col_count, data_end):
         col_name = header_strings[col_idx].strip()
         if not col_name:
             continue
 
-        lines: list[str] = [f'{col_name} ({context}):']
+        # Lead with the entity name prominently for embedding retrieval.
+        # Format: "Entity: AZ — Sheet: Combined" so that natural-language
+        # queries like "Arizona tax" or "VT liability" match.
+        lines: list[str] = [f'Entity: {col_name} — {context}']
         has_content = False
 
         for row in all_data_rows:
@@ -1292,6 +1327,7 @@ def _generate_vertical_chunks(
                 lines.append(f'  {label}: (empty)')
 
         if has_content:
+            any_chunks = True
             vertical_items.append(
                 {
                     'type': 'text',
@@ -1299,6 +1335,10 @@ def _generate_vertical_chunks(
                     'prov': [{'page': page_number}],
                 }
             )
+
+    # Remove the section header if no chunks were generated
+    if not any_chunks:
+        return []
 
     return vertical_items
 
@@ -1410,13 +1450,15 @@ def _merge_total_segments(
     merged: list[list[list[str]]] = []
     i = 0
 
+    _total_prefixes = ('total', 'subtotal', 'sub-total', 'net', 'grand total')
+
     while i < len(segments):
         seg = segments[i]
 
-        # Case 1: single-row "Total" after a multi-row detail segment
-        if len(seg) == 1 and merged and len(merged[-1]) > 1:
+        # Case 1: single-row total/subtotal/net after ANY previous segment
+        if len(seg) == 1 and merged:
             first_non_empty = next((v.strip() for v in seg[0] if v.strip()), '')
-            if first_non_empty.lower().startswith('total'):
+            if first_non_empty.lower().startswith(_total_prefixes):
                 merged[-1].extend(seg)
                 i += 1
                 continue
@@ -1454,10 +1496,12 @@ def _process_segment(
     texts: list[dict[str, Any]] = []
     main_text_parts: list[str] = []
 
-    # Single-row segment with only one non-empty cell → standalone label/title
+    # Single-row segment with only label-like cells → standalone label/title
+    # BUT if any cell contains a numeric value, treat it as a data row instead
     if len(segment) == 1:
         non_empty = [v.strip() for v in segment[0] if v.strip()]
-        if len(non_empty) <= _MAX_LABEL_CELLS:
+        has_numeric = any(_is_numeric(v) for v in non_empty)
+        if len(non_empty) <= _MAX_LABEL_CELLS and not has_numeric:
             label = ' - '.join(non_empty)
             title = f'Sheet: {sheet_name} - {label}'
             texts.append(
@@ -1670,6 +1714,79 @@ def _simplify_formula(
     return re.sub(r'ROUND\((.+),\s*(\d+)\)', r'ROUND(\1, \2 decimals)', body)
 
 
+def _scan_formulas(
+    rows: list[tuple],
+    row_labels: dict[int, str],
+    label_col_count: int,
+    data_end: int,
+) -> list[tuple[str, str]]:
+    """Scan worksheet rows for non-trivial formulas.
+
+    Skips simple cell references (``=C5``) and deduplicates entries
+    that share the same (label, simplified) pair.
+
+    Returns:
+        List of ``(row_label, simplified_formula)`` tuples.
+    """
+    col_count = len(rows[0]) if rows else 0
+    formula_entries: list[tuple[str, str]] = []
+    seen_patterns: set[str] = set()
+
+    for row_idx, row in enumerate(rows[1:], start=2):  # skip header row
+        label = row_labels.get(row_idx, f'Row {row_idx}')
+
+        for col_idx in range(label_col_count, min(data_end, col_count)):
+            cell = row[col_idx] if col_idx < len(row) else None
+            if (
+                cell
+                and not isinstance(cell, MergedCell)
+                and isinstance(cell.value, str)
+                and cell.value.startswith('=')
+            ):
+                raw = cell.value
+                # Skip trivial copy-formulas: =C5, =$C$5, =Sheet1!C5
+                if re.match(r'^=\$?[A-Za-z]*!?\$?[A-Z]+\$?\d+$', raw):
+                    break
+
+                simplified = _simplify_formula(raw, row_labels)
+                dedup_key = f'{label}={simplified}'
+                if dedup_key not in seen_patterns:
+                    seen_patterns.add(dedup_key)
+                    formula_entries.append((label, simplified))
+                break  # one formula per row is enough
+
+        if len(formula_entries) >= _FORMULA_SAMPLE_LIMIT:
+            break
+
+    return formula_entries
+
+
+def _render_formula_lines(
+    formula_entries: list[tuple[str, str]],
+    sheet_name: str,
+) -> list[str]:
+    """Group and render formula entries into human-readable lines.
+
+    Rows sharing the same formula structure are collapsed into a single
+    line to reduce noise.
+    """
+    grouped: OrderedDict[str, list[str]] = OrderedDict()
+    for label, simplified in formula_entries:
+        grouped.setdefault(simplified, []).append(label)
+
+    lines: list[str] = [f'Formula relationships in "{sheet_name}":']
+    for simplified, labels in grouped.items():
+        if len(labels) == 1:
+            lines.append(f'  {labels[0]} = {simplified}')
+        else:
+            joined = ', '.join(labels[:5])
+            if len(labels) > 5:  # noqa: PLR2004
+                joined += f' (+{len(labels) - 5} more)'
+            lines.append(f'  {joined} = {simplified}')
+
+    return lines
+
+
 def _extract_formula_preamble_from_ws(
     ws_formula: Any,
     sheet_name: str,
@@ -1683,21 +1800,12 @@ def _extract_formula_preamble_from_ws(
     cell references to row labels, and emits a text item summarising
     the computational relationships.
 
-    Args:
-        ws_formula: openpyxl worksheet opened with ``data_only=False``.
-        sheet_name: Sheet name for labelling.
-        label_col_count: Number of label columns.
-        data_end: Exclusive end of data columns.
-        page_number: Page/sheet number for provenance.
-
     Returns:
         A ``type: 'text'`` dict item, or ``None`` if no formulas found.
     """
     rows = list(ws_formula.iter_rows())
     if len(rows) < 2:  # noqa: PLR2004
         return None
-
-    col_count = len(rows[0])
 
     # Build row-label lookup (1-based row number → label string)
     row_labels: dict[int, str] = {}
@@ -1712,34 +1820,11 @@ def _extract_formula_preamble_from_ws(
         if parts:
             row_labels[row_idx] = ' - '.join(parts)
 
-    # Scan data columns for formulas
-    formula_entries: list[tuple[str, str]] = []  # (label, simplified_formula)
-
-    for row_idx, row in enumerate(rows[1:], start=2):  # skip header row
-        label = row_labels.get(row_idx, f'Row {row_idx}')
-
-        for col_idx in range(label_col_count, min(data_end, col_count)):
-            cell = row[col_idx] if col_idx < len(row) else None
-            if (
-                cell
-                and not isinstance(cell, MergedCell)
-                and isinstance(cell.value, str)
-                and cell.value.startswith('=')
-            ):
-                simplified = _simplify_formula(cell.value, row_labels)
-                formula_entries.append((label, simplified))
-                break  # one formula per row is enough
-
-        if len(formula_entries) >= _FORMULA_SAMPLE_LIMIT:
-            break
-
+    formula_entries = _scan_formulas(rows, row_labels, label_col_count, data_end)
     if not formula_entries:
         return None
 
-    lines: list[str] = [f'Formula relationships in "{sheet_name}":']
-    for label, simplified in formula_entries:
-        lines.append(f'  {label} = {simplified}')
-
+    lines = _render_formula_lines(formula_entries, sheet_name)
     return {
         'type': 'text',
         'text': '\n'.join(lines),
