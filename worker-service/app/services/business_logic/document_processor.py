@@ -24,10 +24,16 @@ logger = structlog.get_logger()
 # qpdf exit code 3 means "succeeded with warnings" — output is valid but had repairable issues
 QPDF_EXIT_WARNINGS = 3
 
-# Maximum rows per text item when converting Excel sheets to markdown.
-# Keeps individual text items manageable so downstream chunk_text_by_tokens()
-# can split them. Header row is repeated in each batch for self-contained chunks.
-EXCEL_ROWS_PER_BATCH = 50
+# Target tokens per table chunk.  Each batch of rows is emitted as a single
+# unsplittable table chunk, so it must fit within the embedding window.
+# 450 leaves headroom vs the 512-token chunker target.
+EXCEL_TABLE_CHUNK_TARGET_TOKENS = 450
+
+# Rough characters-per-token ratio for token estimation without tiktoken.
+_CHARS_PER_TOKEN = 4
+_NUMERIC_RATIO_THRESHOLD = 0.5
+_MIN_NUMERIC_RUN = 2
+_MAX_LABEL_CELLS = 2
 
 
 def validate_result(result: dict[str, Any]) -> None:
@@ -874,16 +880,422 @@ def _sheet_rows_to_markdown(
     return '\n'.join(lines)
 
 
+def _estimate_table_batch_size(
+    header_strings: list[str],
+    target_tokens: int = EXCEL_TABLE_CHUNK_TARGET_TOKENS,
+) -> int:
+    """Estimate how many data rows fit in a single table chunk.
+
+    Uses a character-based approximation (~4 chars/token) to keep each
+    batch within the target token budget.  The budget accounts for the
+    header row and separator that are repeated in every batch.
+
+    Args:
+        header_strings: Column header strings (used to gauge row width).
+        target_tokens: Target token count per chunk.
+
+    Returns:
+        Maximum number of data rows per batch (at least 3).
+    """
+    header_line = '| ' + ' | '.join(header_strings) + ' |'
+    # Header + separator ~ 2x header line length
+    overhead_chars = len(header_line) * 2
+    row_chars = max(len(header_line), 1)
+    available_chars = (target_tokens * _CHARS_PER_TOKEN) - overhead_chars
+    return max(3, available_chars // row_chars)
+
+
+def _is_zero_or_empty(val: str) -> bool:
+    """Check if a cell value is zero or empty."""
+    stripped = val.strip()
+    if not stripped:
+        return True
+    try:
+        return float(stripped.replace(',', '').replace('$', '')) == 0
+    except ValueError:
+        return False
+
+
+def _detect_column_layout(
+    header_strings: list[str],
+    data_rows: list[list[str]],
+) -> tuple[int, int]:
+    """Detect label column count and data column end boundary.
+
+    Computes a numeric ratio for each column across a sample of rows,
+    then finds the longest consecutive run of columns with >50% numeric
+    values.  Everything before the run is treated as label columns;
+    everything after is annotation columns (excluded from data).
+
+    Returns:
+        Tuple of (label_column_count, data_end_column).
+    """
+    num_cols = len(header_strings)
+    if num_cols == 0:
+        return 1, 1
+
+    ratios: list[float] = []
+    sample = data_rows[:30]
+
+    for col in range(num_cols):
+        numeric, total = 0, 0
+        for row in sample:
+            if col < len(row) and row[col].strip():
+                total += 1
+                try:
+                    float(row[col].strip().replace(',', '').replace('$', ''))
+                    numeric += 1
+                except ValueError:
+                    pass
+        ratios.append(numeric / total if total > 0 else 0.0)
+
+    # Find longest consecutive run of columns with >50% numeric values
+    best_start, best_len = 0, 0
+    run_start, run_len = 0, 0
+    for i, r in enumerate(ratios):
+        if r > _NUMERIC_RATIO_THRESHOLD:
+            if run_len == 0:
+                run_start = i
+            run_len += 1
+            if run_len > best_len:
+                best_start, best_len = run_start, run_len
+        else:
+            run_len = 0
+
+    # If no significant numeric run found, treat as plain text table
+    if best_len < _MIN_NUMERIC_RUN:
+        return num_cols, num_cols
+
+    return max(best_start, 1), best_start + best_len
+
+
+def _extract_sheet_structure(
+    header_strings: list[str],
+    data_rows: list[list[str]],
+    label_col_count: int,
+    data_end: int,
+) -> list[dict[str, Any]]:
+    """Extract structured sections from sheet data with zero-row collapsing.
+
+    Detects section header rows (label-only, no data values), repeated
+    header rows, and collapses rows where all data columns are zero into
+    a compact label list.
+
+    Returns:
+        List of section dicts with keys: header, non_zero_rows, zero_labels.
+    """
+    sections: list[dict[str, Any]] = []
+    current_header: str | None = None
+    current_non_zero: list[list[str]] = []
+    current_zero_labels: list[str] = []
+
+    header_data_slice = [
+        h.strip().lower() for h in header_strings[label_col_count:data_end]
+    ]
+
+    def flush() -> None:
+        nonlocal current_non_zero, current_zero_labels
+        if current_non_zero or current_zero_labels:
+            sections.append(
+                {
+                    'header': current_header,
+                    'non_zero_rows': current_non_zero,
+                    'zero_labels': current_zero_labels,
+                }
+            )
+            current_non_zero = []
+            current_zero_labels = []
+
+    def build_label(row: list[str]) -> str:
+        parts = []
+        for i in range(min(label_col_count, len(row))):
+            val = row[i].strip()
+            # Skip values that just echo the column header
+            if val and val.lower() != header_strings[i].strip().lower():
+                parts.append(val)
+        return ' - '.join(parts)
+
+    for row in data_rows:
+        label = build_label(row)
+        data_values = row[label_col_count:data_end]
+        has_any_data = any(v.strip() for v in data_values)
+
+        # Row with label but no data values → section header
+        if label and not has_any_data:
+            flush()
+            current_header = label
+            continue
+
+        # Repeated header row → section break
+        if has_any_data and header_data_slice:
+            is_repeated = all(
+                dv.strip().lower() == hv
+                for dv, hv in zip(data_values, header_data_slice, strict=False)
+                if hv
+            )
+            if is_repeated:
+                flush()
+                current_header = label
+                continue
+
+        # All data columns are zero → collapse into label list
+        if has_any_data and all(_is_zero_or_empty(v) for v in data_values):
+            if label:
+                current_zero_labels.append(label)
+            continue
+
+        # Regular data row
+        current_non_zero.append(row)
+
+    flush()
+    return sections
+
+
+def _render_sheet_to_text_items(
+    sheet_name: str,
+    header_strings: list[str],
+    sections: list[dict[str, Any]],
+    page_number: int,
+    data_end: int,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Render structured sheet sections to Docling-compatible text items.
+
+    Each section gets a section_header, non-zero rows are rendered as
+    batched markdown tables, and zero-collapsed labels are emitted as
+    a summary sentence.
+
+    Returns:
+        Tuple of (text_items, main_text_parts).
+    """
+    texts: list[dict[str, Any]] = []
+    main_text_parts: list[str] = []
+    first_section = True
+    trimmed_headers = header_strings[:data_end]
+
+    for section in sections:
+        # Build section title
+        if section['header']:
+            title = f'Sheet: {sheet_name} - {section["header"]}'
+        elif first_section:
+            title = f'Sheet: {sheet_name}'
+        else:
+            title = f'Sheet: {sheet_name} (continued)'
+        first_section = False
+
+        texts.append(
+            {
+                'type': 'section_header',
+                'text': title,
+                'prov': [{'page': page_number}],
+            }
+        )
+        main_text_parts.append(f'## {title}')
+
+        # Emit non-zero rows as batched table chunks (unsplittable)
+        if section['non_zero_rows']:
+            rows = section['non_zero_rows']
+            batch_size = _estimate_table_batch_size(trimmed_headers)
+            for batch_start in range(0, len(rows), batch_size):
+                batch_end = min(batch_start + batch_size, len(rows))
+                batch = [r[:data_end] for r in rows[batch_start:batch_end]]
+                md = _sheet_rows_to_markdown(trimmed_headers, batch)
+                if md:
+                    texts.append(
+                        {
+                            'type': 'table',
+                            'text': md,
+                            'prov': [{'page': page_number}],
+                        }
+                    )
+                    main_text_parts.append(md)
+
+        # Emit zero-collapsed summary
+        if section['zero_labels']:
+            summary = f'Items with zero values: {", ".join(section["zero_labels"])}.'
+            texts.append(
+                {
+                    'type': 'text',
+                    'text': summary,
+                    'prov': [{'page': page_number}],
+                }
+            )
+            main_text_parts.append(summary)
+
+    return texts, main_text_parts
+
+
+def _split_into_segments(
+    all_row_strings: list[list[str]],
+) -> list[list[list[str]]]:
+    """Split rows into segments separated by blank rows.
+
+    A blank row is one where every cell is empty/whitespace.  Consecutive
+    blank rows are treated as a single boundary.
+
+    Returns:
+        List of segments, where each segment is a list of non-empty rows.
+    """
+    segments: list[list[list[str]]] = []
+    current: list[list[str]] = []
+
+    for row in all_row_strings:
+        is_blank = not any(val.strip() for val in row)
+        if is_blank:
+            if current:
+                segments.append(current)
+                current = []
+        else:
+            current.append(row)
+
+    if current:
+        segments.append(current)
+
+    return segments
+
+
+def _process_segment(
+    segment: list[list[str]],
+    sheet_name: str,
+    page_number: int,
+    segment_index: int,
+) -> tuple[list[dict[str, Any]], list[str], dict[str, Any]]:
+    """Process a single table segment within a sheet.
+
+    Determines whether the segment is a single-cell label, a row-based
+    numeric table, or a column-based records table, and renders accordingly.
+
+    Returns:
+        Tuple of (text_items, main_text_parts, log_info).
+    """
+    texts: list[dict[str, Any]] = []
+    main_text_parts: list[str] = []
+
+    # Single-row segment with only one non-empty cell → standalone label/title
+    if len(segment) == 1:
+        non_empty = [v.strip() for v in segment[0] if v.strip()]
+        if len(non_empty) <= _MAX_LABEL_CELLS:
+            label = ' - '.join(non_empty)
+            title = f'Sheet: {sheet_name} - {label}'
+            texts.append(
+                {
+                    'type': 'section_header',
+                    'text': title,
+                    'prov': [{'page': page_number}],
+                }
+            )
+            main_text_parts.append(f'## {title}')
+            return texts, main_text_parts, {'layout': 'label', 'rows': 1}
+
+    # First row is the header, rest is data
+    header_strings = segment[0]
+    data_rows = segment[1:]
+
+    if not data_rows:
+        # Header-only segment
+        title = (
+            f'Sheet: {sheet_name}'
+            if segment_index == 0
+            else f'Sheet: {sheet_name} (segment {segment_index + 1})'
+        )
+        texts.append(
+            {
+                'type': 'section_header',
+                'text': title,
+                'prov': [{'page': page_number}],
+            }
+        )
+        main_text_parts.append(f'## {title}')
+        header_md = '| ' + ' | '.join(header_strings) + ' |'
+        texts.append(
+            {
+                'type': 'text',
+                'text': header_md,
+                'prov': [{'page': page_number}],
+            }
+        )
+        main_text_parts.append(header_md)
+        return texts, main_text_parts, {'layout': 'header_only', 'rows': 1}
+
+    # Detect column layout
+    label_col_count, data_end = _detect_column_layout(header_strings, data_rows)
+    is_row_based = label_col_count < data_end
+
+    if is_row_based:
+        sections = _extract_sheet_structure(
+            header_strings, data_rows, label_col_count, data_end
+        )
+        zero_rows_collapsed = sum(len(s['zero_labels']) for s in sections)
+
+        # Use segment index to differentiate section headers within the sheet
+        seg_sheet_name = (
+            sheet_name
+            if segment_index == 0
+            else f'{sheet_name} (segment {segment_index + 1})'
+        )
+        seg_texts, seg_main = _render_sheet_to_text_items(
+            seg_sheet_name, header_strings, sections, page_number, data_end
+        )
+        texts.extend(seg_texts)
+        main_text_parts.extend(seg_main)
+        return (
+            texts,
+            main_text_parts,
+            {
+                'layout': 'row_based',
+                'rows': len(data_rows),
+                'sections': len(sections),
+                'zero_rows_collapsed': zero_rows_collapsed,
+                'label_columns': label_col_count,
+                'data_end_column': data_end,
+            },
+        )
+    # Column-based: preserve all row/column relationships
+    title = (
+        f'Sheet: {sheet_name}'
+        if segment_index == 0
+        else f'Sheet: {sheet_name} (segment {segment_index + 1})'
+    )
+    texts.append(
+        {
+            'type': 'section_header',
+            'text': title,
+            'prov': [{'page': page_number}],
+        }
+    )
+    main_text_parts.append(f'## {title}')
+
+    batch_size = _estimate_table_batch_size(header_strings)
+    for batch_start in range(0, len(data_rows), batch_size):
+        batch_end = min(batch_start + batch_size, len(data_rows))
+        batch = data_rows[batch_start:batch_end]
+        md = _sheet_rows_to_markdown(header_strings, batch)
+        if md:
+            texts.append(
+                {
+                    'type': 'table',
+                    'text': md,
+                    'prov': [{'page': page_number}],
+                }
+            )
+            main_text_parts.append(md)
+
+    return (
+        texts,
+        main_text_parts,
+        {
+            'layout': 'column_based',
+            'rows': len(data_rows),
+        },
+    )
+
+
 def _process_excel_with_openpyxl(file_path: str) -> dict[str, Any]:
     """Process an Excel (.xlsx) file using openpyxl, bypassing Docling.
 
-    Reads each sheet, converts rows to markdown table format, and returns
-    a dict in the same structure as Docling's export_to_dict() output.
-    Sheet names become section_header items so the downstream chunking
-    logic creates proper per-sheet sections.
-
-    For large sheets, rows are batched (with the header repeated) so that
-    each text item stays within a reasonable token count for splitting.
+    Reads each sheet, splits into segments at blank-row boundaries, then
+    processes each segment independently — detecting whether it's a
+    row-based numeric table, a column-based records table, or a
+    standalone label.
 
     Args:
         file_path: Path to the .xlsx file.
@@ -895,8 +1307,9 @@ def _process_excel_with_openpyxl(file_path: str) -> dict[str, Any]:
 
     wb = openpyxl.load_workbook(file_path, data_only=True, read_only=True)
 
-    texts: list[dict[str, Any]] = []
-    main_text_parts: list[str] = []
+    all_texts: list[dict[str, Any]] = []
+    all_main_text_parts: list[str] = []
+    sheets_processed = 0
 
     try:
         for sheet_index, sheet_name in enumerate(wb.sheetnames):
@@ -909,9 +1322,7 @@ def _process_excel_with_openpyxl(file_path: str) -> dict[str, Any]:
                 logger.debug('skipping_empty_sheet', sheet=sheet_name)
                 continue
 
-            # Determine header row and column count
-            header_row = all_rows[0]
-            col_count = len(header_row)
+            col_count = len(all_rows[0])
 
             # Skip sheets where every cell is None/empty
             has_data = False
@@ -927,84 +1338,53 @@ def _process_excel_with_openpyxl(file_path: str) -> dict[str, Any]:
                 logger.debug('skipping_empty_sheet', sheet=sheet_name)
                 continue
 
-            header_strings = _excel_row_to_strings(header_row, col_count)
-            data_rows_raw = all_rows[1:]
-
-            # Emit section header for this sheet
-            texts.append(
-                {
-                    'type': 'section_header',
-                    'text': f'Sheet: {sheet_name}',
-                    'prov': [{'page': page_number}],
-                }
-            )
-            main_text_parts.append(f'## Sheet: {sheet_name}')
-
-            # Convert data rows to string lists
-            data_rows_str: list[list[str]] = [
-                _excel_row_to_strings(row, col_count) for row in data_rows_raw
+            # Convert all rows to string lists
+            all_row_strings: list[list[str]] = [
+                _excel_row_to_strings(row, col_count) for row in all_rows
             ]
 
-            # Filter out completely empty rows
-            data_rows_str = [
-                row for row in data_rows_str if any(val.strip() for val in row)
-            ]
+            # Split into segments at blank-row boundaries
+            segments = _split_into_segments(all_row_strings)
 
-            if not data_rows_str:
-                # Sheet has headers but no data rows
-                header_md = '| ' + ' | '.join(header_strings) + ' |'
-                texts.append(
-                    {
-                        'type': 'text',
-                        'text': header_md,
-                        'prov': [{'page': page_number}],
-                    }
-                )
-                main_text_parts.append(header_md)
+            if not segments:
+                logger.debug('skipping_empty_sheet', sheet=sheet_name)
                 continue
 
-            # Batch rows and emit text items
-            for batch_start in range(0, len(data_rows_str), EXCEL_ROWS_PER_BATCH):
-                batch_end = min(batch_start + EXCEL_ROWS_PER_BATCH, len(data_rows_str))
-                batch_rows = data_rows_str[batch_start:batch_end]
+            segment_logs: list[dict[str, Any]] = []
+            for seg_idx, segment in enumerate(segments):
+                seg_texts, seg_main, seg_log = _process_segment(
+                    segment, sheet_name, page_number, seg_idx
+                )
+                all_texts.extend(seg_texts)
+                all_main_text_parts.extend(seg_main)
+                segment_logs.append(seg_log)
 
-                md_table = _sheet_rows_to_markdown(header_strings, batch_rows)
-
-                if md_table:
-                    texts.append(
-                        {
-                            'type': 'text',
-                            'text': md_table,
-                            'prov': [{'page': page_number}],
-                        }
-                    )
-                    main_text_parts.append(md_table)
+            sheets_processed += 1
 
             logger.info(
                 'excel_sheet_processed',
                 sheet=sheet_name,
-                total_data_rows=len(data_rows_str),
-                batches_emitted=((len(data_rows_str) - 1) // EXCEL_ROWS_PER_BATCH) + 1,
-                columns=col_count,
+                segments=len(segments),
+                segment_details=segment_logs,
             )
     finally:
         wb.close()
 
     doc_name = Path(file_path).stem
-    main_text = '\n\n'.join(main_text_parts)
+    main_text = '\n\n'.join(all_main_text_parts)
 
     logger.info(
         'excel_processing_complete',
         file_path=file_path,
-        sheets_processed=len([t for t in texts if t['type'] == 'section_header']),
-        total_text_items=len(texts),
+        sheets_processed=sheets_processed,
+        total_text_items=len(all_texts),
     )
 
     return {
         'name': doc_name,
         'metadata': {},
         'main_text': main_text,
-        'texts': texts,
+        'texts': all_texts,
         'tables': [],
         'figures': [],
         'pictures': [],

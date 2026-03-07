@@ -506,8 +506,11 @@ def chunk_docling_document(  # noqa: PLR0915
                 )
                 current_section_content = []
 
+            # Preserve table type so _create_level_2_chunks treats them
+            # as unsplittable table chunks (is_table=True).
+            item_type = 'table' if text_type == 'table' else 'text'
             current_section_content.append(
-                {'type': 'text', 'content': text_content, 'page_number': page_num}
+                {'type': item_type, 'content': text_content, 'page_number': page_num}
             )
 
     # Process tables
