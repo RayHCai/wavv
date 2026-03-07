@@ -331,6 +331,31 @@ def _release_processing_lock(child_job_id: str | None, task_id: str) -> None:
         )
 
 
+def _force_release_processing_lock(child_job_id: str | None) -> None:
+    """Unconditionally release a processing lock.
+
+    Used by chord callbacks that run under a different task_id than the
+    orchestrator that acquired the lock.  By the time a chord callback fires
+    the lock has served its purpose, so ownership checks are unnecessary.
+
+    Args:
+        child_job_id: Child job ID to release lock for.
+    """
+    if not child_job_id:
+        return
+
+    lock_key = f'processing_lock:{child_job_id}'
+    try:
+        r = redis.from_url(settings.CELERY_BROKER_URL)
+        r.delete(lock_key)
+    except Exception as e:
+        logger.warning(
+            'processing_lock_force_release_error',
+            child_job_id=child_job_id,
+            error=str(e),
+        )
+
+
 def _update_child_job_status_sync(
     child_job_id: str | None,
     status: str,
@@ -1773,6 +1798,7 @@ def embed_document_task(
                     raise_on_error=True,
                     document_id=document_id,
                 )
+                _release_processing_lock(child_job_id, self.request.id)
                 return {
                     'success': True,
                     'document_key': document_key,
@@ -1842,6 +1868,7 @@ def embed_document_task(
         error_response = _handle_embedding_value_error(
             e, document_key, document_id, self.request.id, child_job_id
         )
+        _release_processing_lock(child_job_id, self.request.id)
         if error_response:
             return error_response
         raise
@@ -1850,6 +1877,7 @@ def embed_document_task(
         error_response = _handle_embedding_generic_error(
             e, document_key, document_id, self.request.id, child_job_id
         )
+        _release_processing_lock(child_job_id, self.request.id)
         if error_response:
             return error_response
         raise
@@ -2001,6 +2029,7 @@ def embedding_complete_callback(
             document_key=document_key,
             total_embedded=total_embedded,
         )
+        _force_release_processing_lock(child_job_id)
 
         return {
             'success': True,
@@ -2050,6 +2079,7 @@ def embedding_complete_callback(
         },
         document_id=document_id,
     )
+    _force_release_processing_lock(child_job_id)
 
     return {
         'success': False,
@@ -2135,6 +2165,7 @@ def embedding_chord_error_handler(
         },
         document_id=document_id,
     )
+    _force_release_processing_lock(child_job_id)
 
     return {
         'success': False,
