@@ -975,7 +975,7 @@ def _enrich_excel_entity_chunks(
             if name and name not in state_lookup:
                 state_lookup[name] = col_ident
 
-    doc_filename = metadata.original_filename or docling_json.get('name', '')
+    doc_filename = metadata.original_filename
 
     for chunk in chunks:
         if chunk.chunk_level != CHUNK_LEVEL_TEXT:
@@ -1034,6 +1034,9 @@ def chunk_docling_document(
     """
     doc_title = docling_json.get('name', 'Untitled')
     if metadata is not None:
+        # Prefer the real source filename over Docling's internal JSON name
+        if metadata.original_filename:
+            doc_title = metadata.original_filename
         doc_metadata = metadata.to_dict()
     else:
         doc_metadata = docling_json.get('metadata', {})

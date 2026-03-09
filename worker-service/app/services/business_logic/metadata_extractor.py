@@ -6,6 +6,7 @@ Runs after Docling processing but before chunking/embedding.
 """
 
 import json
+import re
 from dataclasses import asdict, dataclass, field
 
 import structlog
@@ -17,6 +18,30 @@ logger = structlog.get_logger()
 
 # Minimum remaining tokens to bother with partial text
 MIN_PARTIAL_TOKENS = 50
+
+# Boilerplate patterns stripped from text before LLM extraction to prevent
+# barcodes, URLs, revision codes etc. from being mistaken for metadata values.
+_BARCODE_PATTERN = re.compile(r'\b[A-Z0-9]*\d{4}V\d{2,}\d*\b')
+_URL_PATTERN = re.compile(r'https?://\S+|portal\.\S+\.\S+/\S*', re.IGNORECASE)
+_REV_PATTERN = re.compile(r'\(?\s*Rev\.?\s*\d{1,2}/\d{2,4}\s*\)?', re.IGNORECASE)
+_PAGE_FOOTER_PATTERN = re.compile(r'\bPage\s+\d+\s+of\s+\d+\b', re.IGNORECASE)
+
+_PRE_EXTRACTION_PATTERNS = [
+    _BARCODE_PATTERN,
+    _URL_PATTERN,
+    _REV_PATTERN,
+    _PAGE_FOOTER_PATTERN,
+]
+
+
+def _strip_boilerplate_for_extraction(text: str) -> str:
+    """Remove barcode strings, URLs, and other noise before LLM extraction."""
+    result = text
+    for pattern in _PRE_EXTRACTION_PATTERNS:
+        result = pattern.sub('', result)
+    result = re.sub(r'[ \t]{2,}', ' ', result)
+    result = re.sub(r'\n\s*\n\s*\n+', '\n\n', result)
+    return result.strip()
 
 
 @dataclass
@@ -65,9 +90,9 @@ empty string "" for text fields or 0 for numeric fields.
   "jurisdiction": "The state or jurisdiction (e.g., 'Connecticut', 'Federal', 'New York')",
   "filing_period_start": "Filing period start date in YYYY-MM-DD format, or empty string",
   "filing_period_end": "Filing period end date in YYYY-MM-DD format, or empty string",
-  "document_number": "Any internal document tracking number or reference number found on the document (e.g., '#200', 'Doc 12345'). Empty string if not found.",
-  "filer_code": "The filer code, entity abbreviation, or designated filer code if present (e.g., 'SLS', 'PAR', 'LPC'). Empty string if not found.",
-  "binder_code": "The binder code or binder identifier if present (e.g., 'C0002161', 'CUMI'). Empty string if not found."
+  "document_number": "An internal document tracking or reference number (e.g., '#200', 'Doc 12345'). NOT barcodes — ignore long alphanumeric codes like '1120CU1221V011062'. Empty string if not found.",
+  "filer_code": "The short (2-4 letter) entity abbreviation or filer code found in headers, footers, cover pages, or watermarks (e.g., 'SLS', 'PAR', 'LPC'). This is a preparer/filer identifier, not a form number or jurisdiction code. Empty string if not found.",
+  "binder_code": "The workpaper or engagement binder identifier (e.g., 'C0002161', 'CUMI'). This is NOT a tax registration number, EIN, SSN, CT-reg number, or state ID — those belong in entity_id. A binder code groups related workpapers together. Empty string if not found."
 }}
 
 Return ONLY the JSON object, no other text."""
@@ -107,9 +132,9 @@ your extraction.
   "filing_period_end": "Filing period end date in YYYY-MM-DD format, or empty string",
   "sheet_names": [],
   "sheet_purpose": "Overall purpose of this workbook (e.g., 'depreciation schedule', 'apportionment workpaper')",
-  "document_number": "Any internal document tracking number or reference number found in the workbook (e.g., '#200', 'Doc 12345'). Empty string if not found.",
-  "filer_code": "The filer code(s) or entity abbreviation(s) if present (e.g., 'SLS', 'PAR', 'LPC'). For workbooks with multiple filers, list all separated by comma. Empty string if not found.",
-  "binder_code": "The binder code(s) or binder identifier(s) if present (e.g., 'C0002161', 'CUMI'). For workbooks with multiple binders, list all separated by comma. Empty string if not found."
+  "document_number": "An internal document tracking or reference number (e.g., '#200', 'Doc 12345'). NOT barcodes — ignore long alphanumeric codes like '1120CU1221V011062'. Empty string if not found.",
+  "filer_code": "The short (2-4 letter) entity abbreviation(s) or filer code(s) (e.g., 'SLS', 'PAR', 'LPC'). This is a preparer/filer identifier, not a form number or jurisdiction code. For workbooks with multiple filers, list all separated by comma. Empty string if not found.",
+  "binder_code": "The workpaper or engagement binder identifier(s) (e.g., 'C0002161', 'CUMI'). This is NOT a tax registration number, EIN, SSN, CT-reg number, or state ID — those belong in entity_id. A binder code groups related workpapers together. For workbooks with multiple binders, list all separated by comma. Empty string if not found."
 }}
 
 Return ONLY the JSON object, no other text."""
@@ -166,7 +191,8 @@ def _gather_text_sample(
             else:
                 text_parts.append(main_text)
 
-    return '\n\n'.join(text_parts)
+    raw = '\n\n'.join(text_parts)
+    return _strip_boilerplate_for_extraction(raw)
 
 
 def _detect_excel(docling_json: dict) -> bool:
