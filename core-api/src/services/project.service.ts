@@ -49,8 +49,10 @@ const PROJECT_INCLUDE = {
     workspace: {
         select: {
             id: true,
+            slug: true,
             name: true,
             description: true,
+            isPersonal: true,
         },
     },
     ...MEMBERSHIP_INCLUDE,
