@@ -24,17 +24,30 @@ class FormSegment:
     end_page: int | None = None
 
 
+def _extract_page_number(prov_list: list[dict[str, Any]]) -> int | None:
+    """Extract page number from Docling provenance, checking both field names.
+
+    Docling versions vary between ``page`` and ``page_no`` in provenance
+    entries.  This helper normalises the lookup.
+    """
+    if not prov_list:
+        return None
+    prov = prov_list[0]
+    return prov.get('page') or prov.get('page_no')
+
+
 # Boundary patterns that indicate the start of a new form/schedule.
 # Order matters — more specific patterns first to avoid greedy matching.
+# \s* (not \s+) so concatenated OCR like "FormCT-1120CU" still matches.
 FORM_BOUNDARY_PATTERNS: list[re.Pattern] = [
     # State-specific forms: "Form CT-1120CU", "Form CT-1120CU-NI"
     re.compile(
-        r'\bForm\s+(CT-?\d+[A-Z]*(?:-[A-Z]+)*)\b',
+        r'\bForm\s*(CT-?\d+[A-Z]*(?:-[A-Z]+)*)\b',
         re.IGNORECASE,
     ),
     # Federal forms: "Form 1120", "Form 7004", "Form 1040-SR"
     re.compile(
-        r'\bForm\s+(\d{4}[A-Z]?(?:-[A-Z]+)*)\b',
+        r'\bForm\s*(\d{4}[A-Z]?(?:-[A-Z]+)*)\b',
         re.IGNORECASE,
     ),
     # Schedule references: "Schedule A", "Schedule K-1"
@@ -64,9 +77,64 @@ def _detect_form_boundary(text: str) -> str | None:
             # Clean up regex metacharacters for display
             prefix = re.sub(r'\\[sS][\+\*]?', ' ', prefix).strip()
             form_id = match.group(1).upper()
-            return f'{prefix}{form_id}'.strip()
+            form_name = f'{prefix}{form_id}'.strip()
+            # Normalize: ensure space between "Form"/"Schedule" and the identifier
+            return re.sub(r'(Form|Schedule)([A-Z0-9])', r'\1 \2', form_name)
 
     return None
+
+
+def _serialize_table_cells_to_markdown(table_item: dict[str, Any]) -> str:
+    """Serialize Docling table cell data into a markdown table.
+
+    Docling ``tables`` items may contain a ``data`` dict with
+    ``table_cells`` — a list of cell objects carrying row/col indices,
+    span info, and cell text.  When present, this function builds a
+    grid and renders it as a markdown table.  Falls back to the flat
+    ``text`` field when structured data is absent.
+    """
+    data = table_item.get('data') or {}
+    cells = data.get('table_cells', [])
+
+    if not cells:
+        return table_item.get('text', '')
+
+    # Determine grid dimensions
+    max_row = 0
+    max_col = 0
+    for c in cells:
+        end_r = (
+            c.get('row', c.get('start_row_offset_idx', 0)) + c.get('row_span', 1) - 1
+        )
+        end_c = (
+            c.get('col', c.get('start_col_offset_idx', 0)) + c.get('col_span', 1) - 1
+        )
+        max_row = max(max_row, end_r)
+        max_col = max(max_col, end_c)
+
+    # Build grid
+    grid: list[list[str]] = [
+        ['' for _ in range(max_col + 1)] for _ in range(max_row + 1)
+    ]
+    for c in cells:
+        r = c.get('row', c.get('start_row_offset_idx', 0))
+        col = c.get('col', c.get('start_col_offset_idx', 0))
+        text = c.get('text', '').replace('|', '\\|').replace('\n', ' ').strip()
+        if 0 <= r <= max_row and 0 <= col <= max_col:
+            grid[r][col] = text
+
+    if not grid:
+        return table_item.get('text', '')
+
+    lines: list[str] = []
+    # Header row
+    lines.append('| ' + ' | '.join(grid[0]) + ' |')
+    lines.append('| ' + ' | '.join(['---'] * (max_col + 1)) + ' |')
+    # Data rows
+    for row in grid[1:]:
+        lines.append('| ' + ' | '.join(row) + ' |')
+
+    return '\n'.join(lines)
 
 
 def split_document_by_forms(
@@ -97,7 +165,7 @@ def split_document_by_forms(
         text_content = text_item.get('text', '')
         text_type = text_item.get('type', 'text')
         prov_list = text_item.get('prov') or [{}]
-        page_num = prov_list[0].get('page')
+        page_num = _extract_page_number(prov_list)
 
         # Check if this text item starts a new form/schedule
         form_name = _detect_form_boundary(text_content)
@@ -133,12 +201,12 @@ def split_document_by_forms(
 
     # Assign tables to the appropriate segment based on page number
     for table_item in tables:
-        table_text = table_item.get('text', '')
+        table_text = _serialize_table_cells_to_markdown(table_item)
         if not table_text or not table_text.strip():
             continue
 
         prov_list = table_item.get('prov') or [{}]
-        page_num = prov_list[0].get('page')
+        page_num = _extract_page_number(prov_list)
 
         # Find which segment this table belongs to by page number
         target_segment = _find_segment_for_page(segments, page_num)
@@ -223,7 +291,7 @@ def split_excel_by_sheets(
             )
             if item_sheet == sheet_name:
                 prov_list = text_item.get('prov') or [{}]
-                page_num = prov_list[0].get('page')
+                page_num = _extract_page_number(prov_list)
                 segment.content_items.append(
                     {
                         'type': 'text',
@@ -239,11 +307,11 @@ def split_excel_by_sheets(
             )
             if item_sheet == sheet_name:
                 prov_list = table_item.get('prov') or [{}]
-                page_num = prov_list[0].get('page')
+                page_num = _extract_page_number(prov_list)
                 segment.content_items.append(
                     {
                         'type': 'table',
-                        'content': table_item.get('text', ''),
+                        'content': _serialize_table_cells_to_markdown(table_item),
                         'page_number': page_num,
                     }
                 )

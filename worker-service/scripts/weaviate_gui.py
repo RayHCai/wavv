@@ -12,10 +12,12 @@ Usage:
     python scripts/weaviate_gui.py
 """
 
+import json
 import sys
 import tkinter as tk
+from datetime import datetime
 from pathlib import Path
-from tkinter import messagebox, scrolledtext, ttk, simpledialog
+from tkinter import filedialog, messagebox, scrolledtext, ttk, simpledialog
 
 # Add project root to path
 project_root = Path(__file__).parent.parent
@@ -300,13 +302,20 @@ class WeaviateGUI:
         edit_chunk_btn = ttk.Button(
             chunk_btn_frame, text='Edit', command=self.edit_selected_chunk
         )
-        edit_chunk_btn.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(2, 0))
+        edit_chunk_btn.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(2, 2))
+
+        # Download document button
+        download_btn = ttk.Button(
+            chunk_btn_frame, text='Download', command=self.download_document
+        )
+        download_btn.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(2, 0))
 
         # Create context menu
         self.context_menu = tk.Menu(self.root, tearoff=0)
         self.context_menu.add_command(label='Delete', command=self.delete_selected_item)
         self.context_menu.add_command(label='Edit', command=self.edit_selected_chunk)
         self.context_menu.add_separator()
+        self.context_menu.add_command(label='Download Document', command=self.download_document)
         self.context_menu.add_command(label='Delete Document', command=self.delete_document)
 
         # Right panel - Details
@@ -819,6 +828,128 @@ Content:
         except Exception as e:
             logger.exception('delete_document_failed', error=str(e))
             messagebox.showerror('Error', f'Failed to delete document:\n{e}')
+
+    def download_document(self) -> None:
+        """Download all chunks for a document as a JSON file."""
+        selection = self.chunks_tree.selection()
+        if not selection or not hasattr(self, 'current_chunks'):
+            messagebox.showwarning('Warning', 'Please select a document or chunk first.')
+            return
+
+        item = self.chunks_tree.item(selection[0])
+        tags = item.get('tags', [])
+        values = item.get('values', [])
+
+        # Resolve document_id from selection
+        document_id = None
+        selected_item = selection[0]
+
+        if 'document' in tags:
+            document_id = values[1] if len(values) > 1 else None
+        else:
+            parent = self.chunks_tree.parent(selected_item)
+            if parent:
+                parent_item = self.chunks_tree.item(parent)
+                parent_values = parent_item.get('values', [])
+                document_id = parent_values[1] if len(parent_values) > 1 else None
+
+        if not document_id:
+            messagebox.showwarning('Warning', 'Unable to identify the document.')
+            return
+
+        # Collect all chunks for this document
+        doc_chunks = [
+            chunk for chunk in self.current_chunks.values()
+            if chunk.properties.get('document_id') == document_id
+        ]
+
+        if not doc_chunks:
+            messagebox.showwarning('Warning', 'No chunks found for this document.')
+            return
+
+        # Build the export structure
+        metadata_chunks = []
+        section_chunks = []
+        text_chunks = []
+
+        for chunk in sorted(doc_chunks, key=lambda c: (
+            c.properties.get('chunk_level', 0),
+            c.properties.get('page_number', 0),
+        )):
+            props = chunk.properties
+            chunk_data = {
+                'uuid': str(chunk.uuid),
+                'chunk_id': props.get('chunk_id', ''),
+                'document_id': props.get('document_id', ''),
+                'parent_id': props.get('parent_id', ''),
+                'chunk_level': props.get('chunk_level', 0),
+                'section_header': props.get('section_header', ''),
+                'page_number': props.get('page_number', 0),
+                'is_table': props.get('is_table', False),
+                'doc_type': props.get('doc_type', ''),
+                'tax_year': props.get('tax_year', None),
+                'entity_name': props.get('entity_name', ''),
+                'jurisdiction': props.get('jurisdiction', ''),
+                'content': props.get('content', ''),
+            }
+
+            level = props.get('chunk_level', 0)
+            if level == 0:
+                metadata_chunks.append(chunk_data)
+            elif level == 1:
+                section_chunks.append(chunk_data)
+            else:
+                text_chunks.append(chunk_data)
+
+        export_data = {
+            'document_id': document_id,
+            'tenant': self.current_tenant,
+            'collection': settings.WEAVIATE_COLLECTION_NAME,
+            'exported_at': datetime.utcnow().isoformat() + 'Z',
+            'summary': {
+                'total_chunks': len(doc_chunks),
+                'metadata_chunks': len(metadata_chunks),
+                'section_chunks': len(section_chunks),
+                'text_chunks': len(text_chunks),
+            },
+            'metadata': metadata_chunks,
+            'sections': section_chunks,
+            'chunks': text_chunks,
+        }
+
+        # Prompt user for save location
+        safe_name = document_id[:50].replace('/', '_').replace('\\', '_')
+        default_filename = f'{safe_name}.json'
+
+        file_path = filedialog.asksaveasfilename(
+            defaultextension='.json',
+            filetypes=[('JSON files', '*.json'), ('All files', '*.*')],
+            initialfile=default_filename,
+            title='Save Document Export',
+        )
+
+        if not file_path:
+            return
+
+        try:
+            with open(file_path, 'w', encoding='utf-8') as f:
+                json.dump(export_data, f, indent=2, ensure_ascii=False)
+
+            messagebox.showinfo(
+                'Success',
+                f'Document exported successfully.\n\n'
+                f'{len(doc_chunks)} chunk(s) saved to:\n{file_path}',
+            )
+            logger.info(
+                'document_exported',
+                document_id=document_id,
+                chunks=len(doc_chunks),
+                path=file_path,
+            )
+
+        except Exception as e:
+            logger.exception('export_document_failed', error=str(e))
+            messagebox.showerror('Error', f'Failed to export document:\n{e}')
 
     def edit_selected_chunk(self) -> None:
         """Open a dialog to edit the selected chunk's properties."""

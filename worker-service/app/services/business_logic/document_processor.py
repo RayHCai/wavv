@@ -345,6 +345,8 @@ def adjust_page_numbers(
             for prov in prov_list:
                 if 'page' in prov and prov['page'] is not None:
                     prov['page'] += page_offset
+                if 'page_no' in prov and prov['page_no'] is not None:
+                    prov['page_no'] += page_offset
 
     # Adjust 'pages' array indices if present
     for page in output.get('pages', []):
@@ -1239,6 +1241,36 @@ def _build_column_identity_map(  # noqa: PLR0912
     return identity
 
 
+def _enrich_headers_with_state_names(
+    header_strings: list[str],
+    label_col_count: int,
+    data_end: int,
+    column_identity: dict[int, dict[str, str]] | None,
+) -> list[str]:
+    """Replace abbreviated state headers with 'FullName (Abbr)' form.
+
+    Only modifies data columns (not label columns).  Uses column_identity
+    when available, otherwise falls back to ``_US_STATE_NAMES``.
+    """
+    enriched = list(header_strings)
+    for col in range(label_col_count, min(data_end, len(enriched))):
+        raw = enriched[col].strip()
+        upper = raw.upper()
+
+        if column_identity and col in column_identity:
+            name = column_identity[col].get('name', '')
+            abbr = column_identity[col].get('abbr', '')
+            if name and abbr:
+                enriched[col] = f'{name} ({abbr})'
+            elif name:
+                enriched[col] = name
+        elif upper in _US_STATE_ABBRS:
+            name = _US_STATE_NAMES.get(upper, upper)
+            enriched[col] = f'{name} ({upper})'
+
+    return enriched
+
+
 def _detect_column_layout(
     header_strings: list[str],
     data_rows: list[list[str]],
@@ -1410,6 +1442,7 @@ def _render_sheet_to_text_items(
     page_number: int,
     label_col_count: int,
     data_end: int,
+    column_identity: dict[int, dict[str, str]] | None = None,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """Render structured sheet sections to Docling-compatible text items.
 
@@ -1428,6 +1461,11 @@ def _render_sheet_to_text_items(
     # Determine column groups for wide tables
     col_groups = _split_columns_into_groups(header_strings, label_col_count, data_end)
     is_multi_group = len(col_groups) > 1
+
+    # Enrich headers with full state names for horizontal table chunks
+    enriched_headers = _enrich_headers_with_state_names(
+        header_strings, label_col_count, data_end, column_identity
+    )
 
     # Column header names for zero-summary context
     data_col_names = [
@@ -1460,7 +1498,7 @@ def _render_sheet_to_text_items(
             for _group_idx, (g_start, g_end) in enumerate(col_groups):
                 # Build headers for this group: label cols + data cols in group
                 group_headers = (
-                    header_strings[:label_col_count] + header_strings[g_start:g_end]
+                    enriched_headers[:label_col_count] + enriched_headers[g_start:g_end]
                 )
                 # Extract matching columns from each row
                 group_rows = [
@@ -1760,7 +1798,8 @@ def _audit_cell_coverage(
     emitted_parts: list[str] = []
     for item in all_texts:
         prov = item.get('prov') or [{}]
-        if prov[0].get('page') == page_number:
+        item_page = prov[0].get('page') or prov[0].get('page_no')
+        if item_page == page_number:
             emitted_parts.append(item.get('text', ''))
     emitted_text = '\n'.join(emitted_parts)
 
@@ -2199,6 +2238,7 @@ def _process_segment(  # noqa: PLR0912, PLR0915
             page_number,
             label_col_count,
             data_end,
+            column_identity=column_identity,
         )
         texts.extend(seg_texts)
         main_text_parts.extend(seg_main)
@@ -2544,12 +2584,12 @@ def _insert_formula_preamble(
         return
 
     # Insert after the first text item for this page
+    def _prov_page(t: dict) -> int | None:
+        p = (t.get('prov') or [{}])[0]
+        return p.get('page') or p.get('page_no')
+
     insert_idx = next(
-        (
-            i
-            for i, t in enumerate(all_texts)
-            if (t.get('prov') or [{}])[0].get('page') == page_number
-        ),
+        (i for i, t in enumerate(all_texts) if _prov_page(t) == page_number),
         len(all_texts),
     )
     all_texts.insert(insert_idx + 1, formula_preamble)

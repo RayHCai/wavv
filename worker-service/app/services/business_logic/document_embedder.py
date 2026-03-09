@@ -27,6 +27,22 @@ LINE_PATTERN_MIN_COUNT = 3
 SHORT_LINE_RATIO_THRESHOLD = 0.6
 STRUCTURED_SIGNAL_MIN_COUNT = 2
 
+# Minimum chunk size (characters) — fragments shorter than this are merged
+MIN_CHUNK_CHARS = 100
+
+# Boilerplate patterns to strip before chunking
+_BOILERPLATE_PATTERNS: list[re.Pattern] = [
+    # Barcode-style codes: form prefix + MMYY date + V## version + sequence
+    # e.g. 1120CU1221V011062, CUMI1221V021062, ACU1221V031062
+    re.compile(r'\b[A-Z0-9]*\d{4}V\d{2,}\d*\b'),
+    # Portal / website URLs
+    re.compile(r'https?://\S+|portal\.\S+\.\S+/\S*', re.IGNORECASE),
+    # Form revision codes: (Rev. 01/22), Rev. 2022
+    re.compile(r'\(?\s*Rev\.?\s*\d{1,2}/\d{2,4}\s*\)?', re.IGNORECASE),
+    # Page footers: "Page X of Y"
+    re.compile(r'\bPage\s+\d+\s+of\s+\d+\b', re.IGNORECASE),
+]
+
 
 @dataclass
 class DocumentChunk:
@@ -133,6 +149,25 @@ def _generate_deterministic_chunk_id(
     """
     hash_input = f'{document_id}:{chunk_level}:{section_header or ""}:{content}'
     return hashlib.sha256(hash_input.encode('utf-8')).hexdigest()[:32]
+
+
+def _strip_boilerplate(text: str) -> str:
+    """Remove barcode strings, portal URLs, revision codes, and page footers."""
+    result = text
+    for pattern in _BOILERPLATE_PATTERNS:
+        result = pattern.sub('', result)
+    # Collapse resulting multi-space / empty lines
+    result = re.sub(r'[ \t]{2,}', ' ', result)
+    result = re.sub(r'\n\s*\n\s*\n+', '\n\n', result)
+    return result.strip()
+
+
+def _extract_page_number_from_prov(prov_list: list[dict[str, Any]]) -> int | None:
+    """Extract page number from Docling provenance, checking both field names."""
+    if not prov_list:
+        return None
+    prov = prov_list[0]
+    return prov.get('page') or prov.get('page_no')
 
 
 def count_tokens(text: str, encoding_name: str = 'cl100k_base') -> int:
@@ -441,7 +476,11 @@ def _create_level_2_chunks(
         if not text_parts:
             return
 
-        merged = '\n'.join(text_parts)
+        merged = _strip_boilerplate('\n'.join(text_parts))
+        if not merged:
+            text_parts = []
+            text_page = None
+            return
 
         # P3: Route structured form content through structure-aware chunker
         content_type = _detect_content_type(merged)
@@ -474,8 +513,9 @@ def _create_level_2_chunks(
             # Flush any pending text before handling the table
             _flush_text()
 
-            # Skip tables with empty content
-            if not item['content'] or not item['content'].strip():
+            # Strip boilerplate and skip tables with empty content
+            table_content = _strip_boilerplate(item['content'] or '')
+            if not table_content or not table_content.strip():
                 logger.debug(
                     'skipping_empty_table_chunk',
                     section_header=current_section_header,
@@ -485,13 +525,13 @@ def _create_level_2_chunks(
 
             # Tables are never split - each table is a single chunk
             table_chunk_id = _generate_deterministic_chunk_id(
-                document_id, item['content'], CHUNK_LEVEL_TEXT, current_section_header
+                document_id, table_content, CHUNK_LEVEL_TEXT, current_section_header
             )
             chunks.append(
                 DocumentChunk(
                     chunk_id=table_chunk_id,
                     document_id=document_id,
-                    content=item['content'],
+                    content=table_content,
                     parent_id=section_chunk_id,
                     chunk_level=CHUNK_LEVEL_TEXT,
                     section_header=current_section_header,
@@ -508,6 +548,99 @@ def _create_level_2_chunks(
     _flush_text()
 
     return chunks
+
+
+def _merge_undersized_chunks(
+    chunks: list[DocumentChunk],
+    min_chars: int = MIN_CHUNK_CHARS,
+) -> list[DocumentChunk]:
+    """Merge undersized Level 2 text chunks with adjacent content.
+
+    Only merges Level 2 text chunks (not tables, not Level 0/1).
+    Undersized fragments are prepended to the next normal-sized chunk,
+    or appended to the previous one if no next chunk is available.
+    Chunk IDs are regenerated after merging.
+    """
+    if not chunks:
+        return chunks
+
+    result: list[DocumentChunk] = []
+    pending_merge: str | None = None
+    pending_page: int | None = None
+
+    for chunk in chunks:
+        # Non-Level-2 or table chunks pass through unchanged
+        if chunk.chunk_level != CHUNK_LEVEL_TEXT or chunk.is_table:
+            if pending_merge and result:
+                # Append pending to last result chunk
+                last = result[-1]
+                merged_content = f'{last.content}\n{pending_merge}'
+                last.content = merged_content
+                last.chunk_id = _generate_deterministic_chunk_id(
+                    last.document_id,
+                    merged_content,
+                    last.chunk_level,
+                    last.section_header,
+                )
+                pending_merge = None
+                pending_page = None
+            result.append(chunk)
+            continue
+
+        content = chunk.content.strip()
+
+        if len(content) < min_chars:
+            if pending_merge:
+                pending_merge += f'\n{content}'
+            else:
+                pending_merge = content
+                pending_page = chunk.page_number
+            continue
+
+        # Normal-sized chunk — prepend any pending text
+        if pending_merge:
+            merged_content = f'{pending_merge}\n{content}'
+            chunk.content = merged_content
+            chunk.page_number = pending_page or chunk.page_number
+            chunk.chunk_id = _generate_deterministic_chunk_id(
+                chunk.document_id,
+                merged_content,
+                chunk.chunk_level,
+                chunk.section_header,
+            )
+            pending_merge = None
+            pending_page = None
+
+        result.append(chunk)
+
+    # Handle trailing pending merge
+    if pending_merge and result:
+        last = result[-1]
+        if last.chunk_level == CHUNK_LEVEL_TEXT and not last.is_table:
+            merged_content = f'{last.content}\n{pending_merge}'
+            last.content = merged_content
+            last.chunk_id = _generate_deterministic_chunk_id(
+                last.document_id, merged_content, last.chunk_level, last.section_header
+            )
+        else:
+            # Create standalone chunk from pending
+            standalone_id = _generate_deterministic_chunk_id(
+                last.document_id, pending_merge, CHUNK_LEVEL_TEXT, last.section_header
+            )
+            result.append(
+                DocumentChunk(
+                    chunk_id=standalone_id,
+                    document_id=last.document_id,
+                    content=pending_merge,
+                    parent_id=last.parent_id,
+                    chunk_level=CHUNK_LEVEL_TEXT,
+                    section_header=last.section_header,
+                    page_number=pending_page,
+                    is_table=False,
+                )
+            )
+
+    return result
 
 
 def _process_main_text_fallback(
@@ -731,6 +864,21 @@ def _propagate_metadata(
         )
 
 
+def _resolve_table_jurisdiction(
+    chunk: DocumentChunk,
+    state_lookup: dict[str, dict[str, str]],
+) -> None:
+    """Set jurisdiction on a table chunk when its header covers exactly one state."""
+    header_line = chunk.content.split('\n', 1)[0] if chunk.content else ''
+    matched_states: set[str] = set()
+    for state_name, ident in state_lookup.items():
+        abbr = ident.get('abbr', '')
+        if state_name in header_line or f'({abbr})' in header_line:
+            matched_states.add(state_name)
+    if len(matched_states) == 1:
+        chunk.jurisdiction = matched_states.pop()
+
+
 def _enrich_excel_entity_chunks(
     chunks: list[DocumentChunk],
     metadata: DocumentMetadata,
@@ -753,23 +901,30 @@ def _enrich_excel_entity_chunks(
     for chunk in chunks:
         if chunk.chunk_level != CHUNK_LEVEL_TEXT:
             continue
+
+        # Vertical per-entity chunks: match "Entity: StateName —" pattern
         first_line = chunk.content.split('\n', 1)[0]
         m = _ENTITY_LINE_PATTERN.match(first_line)
-        if not m:
+        if m:
+            entity_full = m.group(1).strip()
+            for state_name, ident in state_lookup.items():
+                if state_name in entity_full:
+                    chunk.jurisdiction = state_name
+                    chunk.chunk_description = _build_excel_entity_description(
+                        entity_name=state_name,
+                        abbr=ident.get('abbr', ''),
+                        filer=ident.get('filer', ''),
+                        binder=ident.get('binder', ''),
+                        metadata=metadata,
+                        filename=doc_filename,
+                    )
+                    break
             continue
-        entity_full = m.group(1).strip()
-        for state_name, ident in state_lookup.items():
-            if state_name in entity_full:
-                chunk.jurisdiction = state_name
-                chunk.chunk_description = _build_excel_entity_description(
-                    entity_name=state_name,
-                    abbr=ident.get('abbr', ''),
-                    filer=ident.get('filer', ''),
-                    binder=ident.get('binder', ''),
-                    metadata=metadata,
-                    filename=doc_filename,
-                )
-                break
+
+        # Horizontal table chunks: set jurisdiction when column group covers
+        # exactly one state (check header row for state names/abbreviations)
+        if chunk.is_table and not chunk.jurisdiction:
+            _resolve_table_jurisdiction(chunk, state_lookup)
 
 
 def chunk_docling_document(
@@ -828,18 +983,61 @@ def chunk_docling_document(
         )
     )
 
-    # If no sections were created, process main_text as single section
+    # If no sections were created, prefer texts array over main_text fallback
     if len(chunks) == 1:
-        main_text = docling_json.get('main_text', '')
-        chunks.extend(
-            _process_main_text_fallback(
-                main_text,
-                document_id,
-                doc_metadata_chunk.chunk_id,
-                target_tokens,
-                overlap_tokens,
+        if texts:
+            # Build a synthetic segment from the raw texts items so structured
+            # type information (table vs text) and page numbers are preserved.
+            from app.services.business_logic.form_splitter import FormSegment
+
+            content_items = []
+            for text_item in texts:
+                text_content = text_item.get('text', '')
+                text_type = text_item.get('type', 'text')
+                prov_list = text_item.get('prov') or [{}]
+                page_num = _extract_page_number_from_prov(prov_list)
+
+                item_type = 'table' if text_type == 'table' else 'text'
+                content_items.append(
+                    {
+                        'type': item_type,
+                        'content': text_content,
+                        'page_number': page_num,
+                    }
+                )
+
+            fallback_segment = FormSegment(
+                form_name='Document',
+                content_items=content_items,
+                start_page=(
+                    content_items[0].get('page_number') if content_items else None
+                ),
             )
-        )
+            chunks.extend(
+                _process_form_segments(
+                    [fallback_segment],
+                    document_id,
+                    doc_metadata_chunk.chunk_id,
+                    target_tokens,
+                    overlap_tokens,
+                )
+            )
+        else:
+            # True fallback: no texts at all, use main_text
+            main_text = docling_json.get('main_text', '')
+            if main_text:
+                chunks.extend(
+                    _process_main_text_fallback(
+                        main_text,
+                        document_id,
+                        doc_metadata_chunk.chunk_id,
+                        target_tokens,
+                        overlap_tokens,
+                    )
+                )
+
+    # Merge undersized Level 2 text chunks with adjacent content
+    chunks = _merge_undersized_chunks(chunks)
 
     # Propagate metadata and enrich Excel entity chunks
     if metadata is not None:
