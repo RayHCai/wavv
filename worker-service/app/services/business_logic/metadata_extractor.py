@@ -35,6 +35,8 @@ class DocumentMetadata:
     sheet_purpose: str = ''
     original_filename: str = ''
     document_number: str = ''
+    filer_code: str = ''
+    binder_code: str = ''
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -63,7 +65,9 @@ empty string "" for text fields or 0 for numeric fields.
   "jurisdiction": "The state or jurisdiction (e.g., 'Connecticut', 'Federal', 'New York')",
   "filing_period_start": "Filing period start date in YYYY-MM-DD format, or empty string",
   "filing_period_end": "Filing period end date in YYYY-MM-DD format, or empty string",
-  "document_number": "Any internal document tracking number or reference number found on the document (e.g., '#200', 'Doc 12345'). Empty string if not found."
+  "document_number": "Any internal document tracking number or reference number found on the document (e.g., '#200', 'Doc 12345'). Empty string if not found.",
+  "filer_code": "The filer code, entity abbreviation, or designated filer code if present (e.g., 'SLS', 'PAR', 'LPC'). Empty string if not found.",
+  "binder_code": "The binder code or binder identifier if present (e.g., 'C0002161', 'CUMI'). Empty string if not found."
 }}
 
 Return ONLY the JSON object, no other text."""
@@ -103,7 +107,9 @@ your extraction.
   "filing_period_end": "Filing period end date in YYYY-MM-DD format, or empty string",
   "sheet_names": [],
   "sheet_purpose": "Overall purpose of this workbook (e.g., 'depreciation schedule', 'apportionment workpaper')",
-  "document_number": "Any internal document tracking number or reference number found in the workbook (e.g., '#200', 'Doc 12345'). Empty string if not found."
+  "document_number": "Any internal document tracking number or reference number found in the workbook (e.g., '#200', 'Doc 12345'). Empty string if not found.",
+  "filer_code": "The filer code(s) or entity abbreviation(s) if present (e.g., 'SLS', 'PAR', 'LPC'). For workbooks with multiple filers, list all separated by comma. Empty string if not found.",
+  "binder_code": "The binder code(s) or binder identifier(s) if present (e.g., 'C0002161', 'CUMI'). For workbooks with multiple binders, list all separated by comma. Empty string if not found."
 }}
 
 Return ONLY the JSON object, no other text."""
@@ -281,6 +287,8 @@ def _parse_metadata_response(response_text: str) -> DocumentMetadata:
         sheet_names=data.get('sheet_names', []) or [],
         sheet_purpose=str(data.get('sheet_purpose', '')),
         document_number=str(data.get('document_number', '')),
+        filer_code=str(data.get('filer_code', '')),
+        binder_code=str(data.get('binder_code', '')),
     )
 
 

@@ -134,6 +134,10 @@ def setup_weaviate_collection() -> bool:
             Property(name='structured_data', data_type=DataType.TEXT),
             # Document identity
             Property(name='original_filename', data_type=DataType.TEXT),
+            # Cross-document tracing and discovery
+            Property(name='filer_code', data_type=DataType.TEXT),
+            Property(name='binder_code', data_type=DataType.TEXT),
+            Property(name='document_number', data_type=DataType.TEXT),
         ]
 
         # Create collection with multi-tenancy and hybrid search enabled

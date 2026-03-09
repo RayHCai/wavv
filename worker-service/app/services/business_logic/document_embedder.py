@@ -65,6 +65,9 @@ class DocumentChunk:
     chunk_description: str = ''
     structured_data: str = ''
     original_filename: str = ''
+    filer_code: str = ''
+    binder_code: str = ''
+    document_number: str = ''
 
 
 def serialize_chunk(chunk: DocumentChunk) -> dict[str, Any]:
@@ -97,6 +100,9 @@ def serialize_chunk(chunk: DocumentChunk) -> dict[str, Any]:
         'chunk_description': chunk.chunk_description,
         'structured_data': chunk.structured_data,
         'original_filename': chunk.original_filename,
+        'filer_code': chunk.filer_code,
+        'binder_code': chunk.binder_code,
+        'document_number': chunk.document_number,
     }
 
 
@@ -127,6 +133,9 @@ def deserialize_chunk(data: dict[str, Any]) -> DocumentChunk:
         chunk_description=data.get('chunk_description', ''),
         structured_data=data.get('structured_data', ''),
         original_filename=data.get('original_filename', ''),
+        filer_code=data.get('filer_code', ''),
+        binder_code=data.get('binder_code', ''),
+        document_number=data.get('document_number', ''),
     )
 
 
@@ -789,6 +798,11 @@ def _build_chunk_description(
     if metadata.original_filename:
         parts.append(f'from {metadata.original_filename}')
 
+    if getattr(metadata, 'filer_code', ''):
+        parts.append(f'filer: {metadata.filer_code}')
+    if getattr(metadata, 'binder_code', ''):
+        parts.append(f'binder: {metadata.binder_code}')
+
     return ', '.join(parts) + '.' if parts else ''
 
 
@@ -905,6 +919,9 @@ def _propagate_metadata(
         chunk.jurisdiction = metadata.jurisdiction
         chunk.doc_description = metadata.doc_description
         chunk.original_filename = metadata.original_filename
+        chunk.filer_code = getattr(metadata, 'filer_code', '')
+        chunk.binder_code = getattr(metadata, 'binder_code', '')
+        chunk.document_number = getattr(metadata, 'document_number', '')
         chunk.chunk_description = _build_chunk_description(
             metadata, chunk.section_header, chunk.is_table
         )
@@ -972,6 +989,8 @@ def _enrich_excel_entity_chunks(
             for state_name, ident in state_lookup.items():
                 if state_name in entity_full:
                     chunk.jurisdiction = state_name
+                    chunk.filer_code = ident.get('filer', '')
+                    chunk.binder_code = ident.get('binder', '')
                     chunk.chunk_description = _build_excel_entity_description(
                         entity_name=state_name,
                         abbr=ident.get('abbr', ''),
@@ -1506,6 +1525,9 @@ async def insert_chunks_to_vector_db(
                     'chunk_description': chunk.chunk_description or '',
                     'structured_data': chunk.structured_data or '',
                     'original_filename': chunk.original_filename or '',
+                    'filer_code': chunk.filer_code or '',
+                    'binder_code': chunk.binder_code or '',
+                    'document_number': chunk.document_number or '',
                 }
 
                 # Add object to batch with embedding vector (if available)

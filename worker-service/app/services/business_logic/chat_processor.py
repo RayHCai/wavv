@@ -174,9 +174,16 @@ QUERY_ANALYSIS_SYSTEM_PROMPT = """Extract search filters from a user query about
 - "tax_year": Integer year if mentioned (e.g. 2021). null if not mentioned. A year is NOT a form number.
 - "form_type": Tax form identifier if specifically referenced (e.g. "1040", "CT-1120CU", "W-2", "Schedule K-1"). null if not mentioned or unclear. Do NOT confuse years (2021) with form numbers (1040).
 - "entity_name": Company, person, or entity name if mentioned (e.g. "Perrigo", "Smith LLC", "ABC Corp"). null if not mentioned.
-- "query_type": One of "exact_lookup", "form_specific", or "conceptual".
+- "filer_code": Entity or filer abbreviation code if mentioned (e.g. "SLS", "PAR", "LPC"). These are short uppercase codes identifying filing entities. null if not mentioned.
+- "binder_code": Binder code or binder identifier if mentioned (e.g. "C0002161", "CUMI"). These link a return to its supporting workpapers. null if not mentioned.
+- "document_number": Document tracking number if mentioned (e.g. "#200", "document 12345"). null if not mentioned.
+- "original_filename": File name if the user references a specific file (e.g. "depreciation.xlsx", "CT-1120CU.pdf"). null if not mentioned.
+- "document_id": Document UUID if mentioned (for scoping search to a single document). null if not mentioned.
+- "is_table": true if the query specifically asks about table data, numeric values in a table, or spreadsheet data. null otherwise.
+- "query_type": One of "exact_lookup", "form_specific", "document_discovery", or "conceptual".
   - "exact_lookup": query contains dollar amounts ($), EIN numbers (XX-XXXXXXX), or specific line numbers (Line X).
   - "form_specific": query references a specific tax form by number.
+  - "document_discovery": query asks to find documents by name, code, number, or asks what documents exist.
   - "conceptual": general question about documents or tax topics.
 
 Respond with ONLY the JSON object. No markdown, no explanation."""
@@ -193,7 +200,6 @@ def _parse_json_from_llm(text: str) -> dict[str, Any]:
     return json.loads(text.strip())
 
 
-@dataclass
 @dataclass
 class SearchParameters:
     """Parameters for hybrid search based on query analysis."""
@@ -216,6 +222,13 @@ class ChunkCandidate:
     doc_type: str
     tax_year: int
     score: float  # Relevance score
+    entity_name: str = ''
+    jurisdiction: str = ''
+    original_filename: str = ''
+    is_table: bool = False
+    filer_code: str = ''
+    binder_code: str = ''
+    document_number: str = ''
 
 
 @dataclass
@@ -228,6 +241,10 @@ class ParentContext:
     child_chunks: list[ChunkCandidate]
     doc_type: str
     tax_year: int
+    entity_name: str = ''
+    original_filename: str = ''
+    filer_code: str = ''
+    binder_code: str = ''
 
 
 def _extract_jurisdiction(query: str) -> str | None:
@@ -265,6 +282,36 @@ def _extract_jurisdiction(query: str) -> str | None:
             return abbrev
 
     return None
+
+
+def _extract_identity_filters(query: str) -> dict[str, Any]:
+    """Extract document identity filters (doc number, binder, filer) from query."""
+    filters: dict[str, Any] = {}
+
+    # Document number: #200, document #200, doc 12345
+    doc_num_match = re.search(
+        r'(?:#(\d+)|document\s+#?(\d+)|doc\s+#?(\d+))',
+        query,
+        re.IGNORECASE,
+    )
+    if doc_num_match:
+        filters['document_number'] = next(
+            g for g in doc_num_match.groups() if g is not None
+        )
+
+    # Binder code: C followed by 5+ digits (e.g. C0002161)
+    binder_match = re.search(r'\b(C\d{5,})\b', query)
+    if binder_match:
+        filters['binder_code'] = binder_match.group(1)
+
+    # Filer code: only with contextual keywords to avoid false positives
+    filer_match = re.search(
+        r'(?:filer|entity|code)\s+([A-Z]{2,5})\b', query, re.IGNORECASE
+    )
+    if filer_match:
+        filters['filer_code'] = filer_match.group(1).upper()
+
+    return filters
 
 
 def _analyze_query_regex(query: str) -> SearchParameters:
@@ -354,6 +401,9 @@ def _analyze_query_regex(query: str) -> SearchParameters:
                 filters['doc_type'] = doc_type
                 break
 
+    # Extract identity-specific filters (doc number, binder, filer)
+    filters.update(_extract_identity_filters(query))
+
     # Extract jurisdiction from query
     jurisdiction = _extract_jurisdiction(query)
     if jurisdiction:
@@ -394,6 +444,30 @@ def _analyze_query_regex(query: str) -> SearchParameters:
     )
 
 
+def _build_filters_from_llm(parsed: dict[str, Any]) -> dict[str, Any]:
+    """Build search filters from LLM-parsed query analysis."""
+    # Mapping from LLM field name to filter key (with type conversion)
+    _str_fields = {
+        'form_type': 'doc_type',
+        'jurisdiction': 'jurisdiction',
+        'entity_name': 'entity_name',
+        'filer_code': 'filer_code',
+        'binder_code': 'binder_code',
+        'document_number': 'document_number',
+        'original_filename': 'original_filename',
+        'document_id': 'document_id',
+    }
+    filters: dict[str, Any] = {}
+    if parsed.get('tax_year') is not None:
+        filters['tax_year'] = int(parsed['tax_year'])
+    for src, dst in _str_fields.items():
+        if parsed.get(src):
+            filters[dst] = str(parsed[src])
+    if parsed.get('is_table') is True:
+        filters['is_table'] = True
+    return filters
+
+
 async def _analyze_query_llm(query: str) -> SearchParameters:
     """
     Analyze query using LLM (Haiku) to extract structured search parameters.
@@ -422,27 +496,13 @@ async def _analyze_query_llm(query: str) -> SearchParameters:
         )
 
     parsed = _parse_json_from_llm(response.content[0].text)
-
-    # Build filters from extracted parameters
-    filters: dict[str, Any] = {}
-
-    if parsed.get('tax_year') is not None:
-        filters['tax_year'] = int(parsed['tax_year'])
-
-    if parsed.get('form_type'):
-        filters['doc_type'] = str(parsed['form_type'])
-
-    if parsed.get('jurisdiction'):
-        filters['jurisdiction'] = str(parsed['jurisdiction'])
-
-    if parsed.get('entity_name'):
-        filters['entity_name'] = str(parsed['entity_name'])
+    filters = _build_filters_from_llm(parsed)
 
     # Set alpha based on query type
     query_type = parsed.get('query_type', 'conceptual')
     if query_type == 'exact_lookup':
         alpha = settings.EXACT_MATCH_ALPHA  # 0.3 keyword-heavy
-    elif query_type == 'form_specific':
+    elif query_type in ('form_specific', 'document_discovery'):
         alpha = settings.FORM_QUERY_ALPHA  # 0.5 balanced
     else:
         alpha = settings.DEFAULT_HYBRID_ALPHA  # 0.7 vector-heavy
@@ -619,6 +679,46 @@ def _build_search_filters(search_params: SearchParameters):
             )
         )
 
+    if 'filer_code' in search_params.filters:
+        filters_list.append(
+            weaviate.classes.query.Filter.by_property('filer_code').like(
+                f'*{search_params.filters["filer_code"]}*'
+            )
+        )
+
+    if 'binder_code' in search_params.filters:
+        filters_list.append(
+            weaviate.classes.query.Filter.by_property('binder_code').like(
+                f'*{search_params.filters["binder_code"]}*'
+            )
+        )
+
+    if 'document_number' in search_params.filters:
+        filters_list.append(
+            weaviate.classes.query.Filter.by_property('document_number').like(
+                f'*{search_params.filters["document_number"]}*'
+            )
+        )
+
+    if 'original_filename' in search_params.filters:
+        filters_list.append(
+            weaviate.classes.query.Filter.by_property('original_filename').like(
+                f'*{search_params.filters["original_filename"]}*'
+            )
+        )
+
+    if 'document_id' in search_params.filters:
+        filters_list.append(
+            weaviate.classes.query.Filter.by_property('document_id').equal(
+                search_params.filters['document_id']
+            )
+        )
+
+    if search_params.filters.get('is_table') is True:
+        filters_list.append(
+            weaviate.classes.query.Filter.by_property('is_table').equal(True)
+        )
+
     # Combine filters with AND
     if len(filters_list) > 1:
         combined_filter = filters_list[0]
@@ -772,6 +872,13 @@ def _convert_to_chunk_candidate(obj) -> ChunkCandidate:
         doc_type=obj.properties.get('doc_type', ''),
         tax_year=obj.properties.get('tax_year', 0),
         score=obj.metadata.score if obj.metadata else 0.0,
+        entity_name=obj.properties.get('entity_name', ''),
+        jurisdiction=obj.properties.get('jurisdiction', ''),
+        original_filename=obj.properties.get('original_filename', ''),
+        is_table=obj.properties.get('is_table', False),
+        filer_code=obj.properties.get('filer_code', ''),
+        binder_code=obj.properties.get('binder_code', ''),
+        document_number=obj.properties.get('document_number', ''),
     )
 
 
@@ -1051,13 +1158,18 @@ async def _expand_to_parent_context(
 
                 # Create parent context
                 if child_candidates:
+                    first = child_candidates[0]
                     parent_contexts[parent_id] = ParentContext(
                         parent_id=parent_id,
                         parent_content=parent_content,
                         section_header=section_header,
                         child_chunks=sibling_candidates,
-                        doc_type=child_candidates[0].doc_type,
-                        tax_year=child_candidates[0].tax_year,
+                        doc_type=first.doc_type,
+                        tax_year=first.tax_year,
+                        entity_name=first.entity_name,
+                        original_filename=first.original_filename,
+                        filer_code=first.filer_code,
+                        binder_code=first.binder_code,
                     )
 
             except Exception as e:
@@ -1128,11 +1240,22 @@ async def _assemble_context_window(
 
         for chunk in sorted_chunks:
             # Format chunk with metadata
-            source_info = f'[Source: {chunk.doc_type}, Tax Year: {chunk.tax_year}'
+            source_info = f'[Source: {chunk.doc_type}'
+            if chunk.original_filename:
+                source_info += f', File: {chunk.original_filename}'
+            if chunk.entity_name:
+                source_info += f', Entity: {chunk.entity_name}'
+            source_info += f', Tax Year: {chunk.tax_year}'
+            if chunk.filer_code:
+                source_info += f', Filer: {chunk.filer_code}'
+            if chunk.binder_code:
+                source_info += f', Binder: {chunk.binder_code}'
             if chunk.page_number:
                 source_info += f', Page: {chunk.page_number}'
             if chunk.section_header:
                 source_info += f', Section: {chunk.section_header}'
+            if chunk.is_table:
+                source_info += ', (Table)'
             source_info += f', ID: {chunk.chunk_id}]'
 
             chunk_text = f'{source_info}\n{chunk.content}\n'
@@ -1299,6 +1422,10 @@ async def _parse_and_format_response(
                 'tax_year': chunk.tax_year,
                 'page_number': chunk.page_number,
                 'section_header': chunk.section_header,
+                'entity_name': chunk.entity_name,
+                'original_filename': chunk.original_filename,
+                'filer_code': chunk.filer_code,
+                'binder_code': chunk.binder_code,
             }
 
     # Map citation IDs to metadata
@@ -1316,6 +1443,10 @@ async def _parse_and_format_response(
                 'tax_year': metadata['tax_year'],
                 'page_number': metadata['page_number'],
                 'section_header': metadata['section_header'],
+                'entity_name': metadata['entity_name'],
+                'original_filename': metadata['original_filename'],
+                'filer_code': metadata['filer_code'],
+                'binder_code': metadata['binder_code'],
             }
             sources.append(source_entry)
             seen_sources.add(chunk_id)
@@ -1529,6 +1660,12 @@ async def get_chunks_by_ids(
                     'section_header': props.get('section_header'),
                     'doc_type': props.get('doc_type', ''),
                     'tax_year': props.get('tax_year', 0),
+                    'entity_name': props.get('entity_name', ''),
+                    'original_filename': props.get('original_filename', ''),
+                    'filer_code': props.get('filer_code', ''),
+                    'binder_code': props.get('binder_code', ''),
+                    'document_number': props.get('document_number', ''),
+                    'is_table': props.get('is_table', False),
                     'parent_id': parent_id,
                     'sibling_index': sibling_index,
                     'total_siblings': total_siblings,
@@ -1609,6 +1746,61 @@ async def _create_early_return_response(
         result['metadata'] = metadata
 
     return result
+
+
+def _build_filter_relaxation_levels(
+    filters: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Build progressively relaxed filter sets for fallback search.
+
+    Drops lowest-priority filters first, keeping the most specific
+    constraints (document_id, binder/filer) until last.
+
+    Priority tiers (lower number = keep longer):
+    1. document_id  (explicit document scope)
+    2. binder_code, filer_code  (cross-document identity)
+    3. tax_year  (temporal scope)
+    4. doc_type, entity_name  (content scope)
+    5. jurisdiction, original_filename, document_number, is_table  (broadest)
+    """
+    if not filters:
+        return [{}]
+
+    tier_map = {
+        'document_id': 1,
+        'binder_code': 2,
+        'filer_code': 2,
+        'tax_year': 3,
+        'doc_type': 4,
+        'entity_name': 4,
+        'jurisdiction': 5,
+        'original_filename': 5,
+        'document_number': 5,
+        'is_table': 5,
+    }
+
+    # Group filter keys by tier
+    tiers: dict[int, list[str]] = {}
+    for key in filters:
+        tier = tier_map.get(key, 5)
+        tiers.setdefault(tier, []).append(key)
+
+    # Build levels: start with all filters, drop lowest-priority tier each step
+    levels = [dict(filters)]
+    sorted_tier_nums = sorted(tiers.keys(), reverse=True)
+
+    current = dict(filters)
+    for tier_num in sorted_tier_nums:
+        for key in tiers[tier_num]:
+            current.pop(key, None)
+        if current and current != levels[-1]:
+            levels.append(dict(current))
+
+    # Final level: no filters
+    if levels[-1]:
+        levels.append({})
+
+    return levels
 
 
 async def process_chat(
@@ -1693,25 +1885,34 @@ async def process_chat(
             top_k=settings.HYBRID_SEARCH_TOP_K,
         )
 
-        # If no results with filters, retry without metadata filters
+        # Progressive filter relaxation: try less restrictive filter sets
         if not candidates and search_params.filters:
-            logger.info(
-                'retrying_search_without_filters',
-                message_id=message_id,
-                original_filters=search_params.filters,
-            )
-            fallback_params = SearchParameters(
-                alpha=settings.DEFAULT_HYBRID_ALPHA,
-                filters={},
-                has_specific_identifiers=False,
-            )
-            candidates = await _hybrid_search(
-                query_embedding=query_embedding,
-                search_params=fallback_params,
-                organization_id=organization_id,
-                query_text=message,
-                top_k=settings.HYBRID_SEARCH_TOP_K,
-            )
+            relaxation_levels = _build_filter_relaxation_levels(search_params.filters)
+            for relaxed_filters in relaxation_levels[1:]:
+                logger.info(
+                    'retrying_search_with_relaxed_filters',
+                    message_id=message_id,
+                    original_filters=search_params.filters,
+                    relaxed_filters=relaxed_filters,
+                )
+                relaxed_params = SearchParameters(
+                    alpha=(
+                        search_params.alpha
+                        if relaxed_filters
+                        else settings.DEFAULT_HYBRID_ALPHA
+                    ),
+                    filters=relaxed_filters,
+                    has_specific_identifiers=bool(relaxed_filters),
+                )
+                candidates = await _hybrid_search(
+                    query_embedding=query_embedding,
+                    search_params=relaxed_params,
+                    organization_id=organization_id,
+                    query_text=message,
+                    top_k=settings.HYBRID_SEARCH_TOP_K,
+                )
+                if candidates:
+                    break
 
         # Check if we found any candidates
         if not candidates:

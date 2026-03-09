@@ -26,6 +26,9 @@ logger = structlog.get_logger()
 # Properties to add in this migration
 NEW_PROPERTIES = [
     Property(name='original_filename', data_type=DataType.TEXT),
+    Property(name='filer_code', data_type=DataType.TEXT),
+    Property(name='binder_code', data_type=DataType.TEXT),
+    Property(name='document_number', data_type=DataType.TEXT),
 ]
 
 
