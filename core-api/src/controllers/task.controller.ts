@@ -322,7 +322,7 @@ export class TaskController {
         }
 
         const { projectId, id } = req.params;
-        const { name, description, dueAt } = req.body;
+        const { name, description, dueAt, sectionId } = req.body;
 
         try {
             const user = await UserService.findUserByClerkId(req.clerkUserId);
@@ -382,6 +382,7 @@ export class TaskController {
                         : dueAt === null
                             ? null
                             : undefined,
+                    sectionId: sectionId !== undefined ? sectionId : undefined,
                 },
                 {
                     userId: user.id,

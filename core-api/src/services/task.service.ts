@@ -24,6 +24,7 @@ export interface UpdateTaskParams {
     description?: string;
     dueAt?: Date | null;
     customFields?: Record<string, string>;
+    sectionId?: string | null;
 }
 
 /**
@@ -86,7 +87,7 @@ export class TaskService {
                             connect: { id: params.createdById },
                         },
                         ...(params.sectionId && {
-                            section: { connect: { id: params.sectionId } },
+                            sectionId: params.sectionId,
                         }),
                     };
 
@@ -259,6 +260,10 @@ export class TaskService {
 
                     if (params.dueAt !== undefined) {
                         data.dueAt = params.dueAt;
+                    }
+
+                    if (params.sectionId !== undefined) {
+                        data.sectionId = params.sectionId ?? null;
                     }
 
                     if (params.customFields) {
