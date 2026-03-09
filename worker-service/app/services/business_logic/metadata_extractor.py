@@ -33,6 +33,8 @@ class DocumentMetadata:
     filing_period_end: str = ''
     sheet_names: list[str] = field(default_factory=list)
     sheet_purpose: str = ''
+    original_filename: str = ''
+    document_number: str = ''
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -60,7 +62,8 @@ empty string "" for text fields or 0 for numeric fields.
   "tax_year": 0,
   "jurisdiction": "The state or jurisdiction (e.g., 'Connecticut', 'Federal', 'New York')",
   "filing_period_start": "Filing period start date in YYYY-MM-DD format, or empty string",
-  "filing_period_end": "Filing period end date in YYYY-MM-DD format, or empty string"
+  "filing_period_end": "Filing period end date in YYYY-MM-DD format, or empty string",
+  "document_number": "Any internal document tracking number or reference number found on the document (e.g., '#200', 'Doc 12345'). Empty string if not found."
 }}
 
 Return ONLY the JSON object, no other text."""
@@ -99,7 +102,8 @@ your extraction.
   "filing_period_start": "Filing period start date in YYYY-MM-DD format, or empty string",
   "filing_period_end": "Filing period end date in YYYY-MM-DD format, or empty string",
   "sheet_names": [],
-  "sheet_purpose": "Overall purpose of this workbook (e.g., 'depreciation schedule', 'apportionment workpaper')"
+  "sheet_purpose": "Overall purpose of this workbook (e.g., 'depreciation schedule', 'apportionment workpaper')",
+  "document_number": "Any internal document tracking number or reference number found in the workbook (e.g., '#200', 'Doc 12345'). Empty string if not found."
 }}
 
 Return ONLY the JSON object, no other text."""
@@ -276,6 +280,7 @@ def _parse_metadata_response(response_text: str) -> DocumentMetadata:
         filing_period_end=str(data.get('filing_period_end', '')),
         sheet_names=data.get('sheet_names', []) or [],
         sheet_purpose=str(data.get('sheet_purpose', '')),
+        document_number=str(data.get('document_number', '')),
     )
 
 

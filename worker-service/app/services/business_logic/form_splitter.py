@@ -137,6 +137,64 @@ def _serialize_table_cells_to_markdown(table_item: dict[str, Any]) -> str:
     return '\n'.join(lines)
 
 
+def _build_structured_table_pages(tables: list[dict[str, Any]]) -> set[int]:
+    """Build set of pages that have structured table_cells.
+
+    When a page has structured table_cells, the flat-text table from the
+    texts array is redundant (labels only, no numbers) and should be
+    reclassified as regular text to avoid competing with the real table.
+    """
+    pages: set[int] = set()
+    for table_item in tables:
+        prov_list = table_item.get('prov') or [{}]
+        tbl_page = _extract_page_number(prov_list)
+        if tbl_page is not None:
+            data = table_item.get('data') or {}
+            if data.get('table_cells'):
+                pages.add(tbl_page)
+    return pages
+
+
+def _classify_item_type(
+    text_type: str,
+    page_num: int | None,
+    structured_table_pages: set[int],
+) -> str:
+    """Determine the downstream item type for a text item.
+
+    If a structured table exists on this page (from the tables array),
+    reclassify the flat-text table item as regular text so it becomes
+    contextual content rather than a competing table chunk.
+    """
+    if text_type == 'table' and page_num not in structured_table_pages:
+        return 'table'
+    return 'text'
+
+
+def _assign_tables_to_segments(
+    tables: list[dict[str, Any]],
+    segments: list[FormSegment],
+) -> None:
+    """Assign structured table items to appropriate segments by page number."""
+    for table_item in tables:
+        table_text = _serialize_table_cells_to_markdown(table_item)
+        if not table_text or not table_text.strip():
+            continue
+
+        prov_list = table_item.get('prov') or [{}]
+        page_num = _extract_page_number(prov_list)
+
+        target_segment = _find_segment_for_page(segments, page_num)
+        if target_segment:
+            target_segment.content_items.append(
+                {'type': 'table', 'content': table_text, 'page_number': page_num}
+            )
+        elif segments:
+            segments[-1].content_items.append(
+                {'type': 'table', 'content': table_text, 'page_number': page_num}
+            )
+
+
 def split_document_by_forms(
     texts: list[dict[str, Any]],
     tables: list[dict[str, Any]],
@@ -157,7 +215,9 @@ def split_document_by_forms(
     Returns:
         List of FormSegment objects, one per form/schedule
     """
-    # First pass: detect boundaries and assign text items to segments
+    structured_table_pages = _build_structured_table_pages(tables)
+
+    # Detect boundaries and assign text items to segments
     segments: list[FormSegment] = []
     current_segment: FormSegment | None = None
 
@@ -167,65 +227,35 @@ def split_document_by_forms(
         prov_list = text_item.get('prov') or [{}]
         page_num = _extract_page_number(prov_list)
 
-        # Check if this text item starts a new form/schedule
         form_name = _detect_form_boundary(text_content)
 
         if form_name:
-            # Close current segment
             if current_segment is not None:
                 segments.append(current_segment)
-
-            # Start new segment
             current_segment = FormSegment(
                 form_name=form_name,
                 start_page=page_num,
             )
         elif current_segment is None:
-            # Content before first form boundary
             current_segment = FormSegment(
                 form_name='Introduction',
                 start_page=page_num,
             )
 
-        # Determine item type for downstream processing
-        item_type = 'table' if text_type == 'table' else 'text'
+        item_type = _classify_item_type(text_type, page_num, structured_table_pages)
         current_segment.content_items.append(
             {'type': item_type, 'content': text_content, 'page_number': page_num}
         )
         if page_num is not None:
             current_segment.end_page = page_num
 
-    # Close final segment
     if current_segment is not None:
         segments.append(current_segment)
 
-    # Assign tables to the appropriate segment based on page number
-    for table_item in tables:
-        table_text = _serialize_table_cells_to_markdown(table_item)
-        if not table_text or not table_text.strip():
-            continue
+    _assign_tables_to_segments(tables, segments)
 
-        prov_list = table_item.get('prov') or [{}]
-        page_num = _extract_page_number(prov_list)
-
-        # Find which segment this table belongs to by page number
-        target_segment = _find_segment_for_page(segments, page_num)
-        if target_segment:
-            target_segment.content_items.append(
-                {'type': 'table', 'content': table_text, 'page_number': page_num}
-            )
-        elif segments:
-            # If we can't determine which segment, add to the last one
-            segments[-1].content_items.append(
-                {'type': 'table', 'content': table_text, 'page_number': page_num}
-            )
-
-    # Filter out empty segments
     segments = [s for s in segments if s.content_items]
-
-    # If no boundaries detected (single segment with default name), return as-is
     if not segments:
-        # No content at all
         return []
 
     logger.info(

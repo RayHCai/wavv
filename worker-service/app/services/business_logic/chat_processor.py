@@ -173,6 +173,7 @@ QUERY_ANALYSIS_SYSTEM_PROMPT = """Extract search filters from a user query about
 - "jurisdiction": Full US state name if mentioned (e.g. "Connecticut", "New York"). null if not mentioned.
 - "tax_year": Integer year if mentioned (e.g. 2021). null if not mentioned. A year is NOT a form number.
 - "form_type": Tax form identifier if specifically referenced (e.g. "1040", "CT-1120CU", "W-2", "Schedule K-1"). null if not mentioned or unclear. Do NOT confuse years (2021) with form numbers (1040).
+- "entity_name": Company, person, or entity name if mentioned (e.g. "Perrigo", "Smith LLC", "ABC Corp"). null if not mentioned.
 - "query_type": One of "exact_lookup", "form_specific", or "conceptual".
   - "exact_lookup": query contains dollar amounts ($), EIN numbers (XX-XXXXXXX), or specific line numbers (Line X).
   - "form_specific": query references a specific tax form by number.
@@ -434,6 +435,9 @@ async def _analyze_query_llm(query: str) -> SearchParameters:
     if parsed.get('jurisdiction'):
         filters['jurisdiction'] = str(parsed['jurisdiction'])
 
+    if parsed.get('entity_name'):
+        filters['entity_name'] = str(parsed['entity_name'])
+
     # Set alpha based on query type
     query_type = parsed.get('query_type', 'conceptual')
     if query_type == 'exact_lookup':
@@ -605,6 +609,13 @@ def _build_search_filters(search_params: SearchParameters):
         filters_list.append(
             weaviate.classes.query.Filter.by_property('jurisdiction').like(
                 f'*{search_params.filters["jurisdiction"]}*'
+            )
+        )
+
+    if 'entity_name' in search_params.filters:
+        filters_list.append(
+            weaviate.classes.query.Filter.by_property('entity_name').like(
+                f'*{search_params.filters["entity_name"]}*'
             )
         )
 

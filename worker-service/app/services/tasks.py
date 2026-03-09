@@ -1728,6 +1728,7 @@ def process_document_gpu_task(
         return success_response
 
     finally:
+        _force_release_processing_lock(child_job_id)
         cleanup_temp_file(temp_file_path, 'gpu_temp_document')
 
 
@@ -1785,6 +1786,8 @@ def _load_and_split_chunks(
 
     # Extract document metadata using LLM before chunking
     metadata = run_async(extract_document_metadata(docling_json, filename))
+    if filename:
+        metadata.original_filename = filename
 
     chunks = chunk_docling_document(
         docling_json=docling_json,

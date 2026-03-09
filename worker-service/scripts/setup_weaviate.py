@@ -132,6 +132,8 @@ def setup_weaviate_collection() -> bool:
             Property(name='chunk_description', data_type=DataType.TEXT),
             # P5: Structured KV extraction
             Property(name='structured_data', data_type=DataType.TEXT),
+            # Document identity
+            Property(name='original_filename', data_type=DataType.TEXT),
         ]
 
         # Create collection with multi-tenancy and hybrid search enabled

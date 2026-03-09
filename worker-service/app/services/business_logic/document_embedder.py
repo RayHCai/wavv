@@ -64,6 +64,7 @@ class DocumentChunk:
     doc_description: str = ''
     chunk_description: str = ''
     structured_data: str = ''
+    original_filename: str = ''
 
 
 def serialize_chunk(chunk: DocumentChunk) -> dict[str, Any]:
@@ -95,6 +96,7 @@ def serialize_chunk(chunk: DocumentChunk) -> dict[str, Any]:
         'doc_description': chunk.doc_description,
         'chunk_description': chunk.chunk_description,
         'structured_data': chunk.structured_data,
+        'original_filename': chunk.original_filename,
     }
 
 
@@ -124,6 +126,7 @@ def deserialize_chunk(data: dict[str, Any]) -> DocumentChunk:
         doc_description=data.get('doc_description', ''),
         chunk_description=data.get('chunk_description', ''),
         structured_data=data.get('structured_data', ''),
+        original_filename=data.get('original_filename', ''),
     )
 
 
@@ -523,6 +526,19 @@ def _create_level_2_chunks(
                 )
                 continue
 
+            # Prepend form context so tables carry their identity for retrieval
+            context_parts: list[str] = []
+            if current_section_header and current_section_header not in (
+                'Introduction',
+                'Document',
+            ):
+                context_parts.append(current_section_header)
+            table_page = item.get('page_number')
+            if table_page is not None:
+                context_parts.append(f'Page {table_page}')
+            if context_parts:
+                table_content = f'{", ".join(context_parts)}\n\n{table_content}'
+
             # Tables are never split - each table is a single chunk
             table_chunk_id = _generate_deterministic_chunk_id(
                 document_id, table_content, CHUNK_LEVEL_TEXT, current_section_header
@@ -770,6 +786,9 @@ def _build_chunk_description(
     if is_table:
         parts.append('(table data)')
 
+    if metadata.original_filename:
+        parts.append(f'from {metadata.original_filename}')
+
     return ', '.join(parts) + '.' if parts else ''
 
 
@@ -885,6 +904,7 @@ def _propagate_metadata(
         chunk.entity_name = metadata.entity_name
         chunk.jurisdiction = metadata.jurisdiction
         chunk.doc_description = metadata.doc_description
+        chunk.original_filename = metadata.original_filename
         chunk.chunk_description = _build_chunk_description(
             metadata, chunk.section_header, chunk.is_table
         )
@@ -938,7 +958,7 @@ def _enrich_excel_entity_chunks(
             if name and name not in state_lookup:
                 state_lookup[name] = col_ident
 
-    doc_filename = docling_json.get('name', '')
+    doc_filename = metadata.original_filename or docling_json.get('name', '')
 
     for chunk in chunks:
         if chunk.chunk_level != CHUNK_LEVEL_TEXT:
@@ -1485,6 +1505,7 @@ async def insert_chunks_to_vector_db(
                     'doc_description': chunk.doc_description or '',
                     'chunk_description': chunk.chunk_description or '',
                     'structured_data': chunk.structured_data or '',
+                    'original_filename': chunk.original_filename or '',
                 }
 
                 # Add object to batch with embedding vector (if available)
