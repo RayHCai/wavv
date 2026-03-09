@@ -1551,13 +1551,20 @@ def _build_vertical_chunk(
     all_data_rows: list[list[str]],
     label_col_count: int,
     page_number: int,
+    identity: dict[str, str] | None = None,
 ) -> dict[str, Any] | None:
     """Build a single vertical chunk for one entity column.
 
     Returns the chunk dict, or ``None`` if the column has no content.
     """
     lines: list[str] = [f'Entity: {entity_name} — {context}']
+    if identity:
+        if identity.get('filer'):
+            lines.append(f'  Designated Filer: {identity["filer"]}')
+        if identity.get('binder'):
+            lines.append(f'  Binder: {identity["binder"]}')
     has_content = False
+    last_label = ''
 
     for row in all_data_rows:
         label_parts = [
@@ -1568,8 +1575,14 @@ def _build_vertical_chunk(
         label = ' - '.join(label_parts)
         value = row[col_idx].strip() if col_idx < len(row) else ''
 
+        if label:
+            last_label = label
+
         if label and value:
             lines.append(f'  {label}: {value}')
+            has_content = True
+        elif not label and value and last_label:
+            lines.append(f'  {last_label} (continued): {value}')
             has_content = True
         elif label:
             lines.append(f'  {label}: (empty)')
@@ -1627,9 +1640,10 @@ def _generate_vertical_chunks(
     any_chunks = False
     for col_idx in range(label_col_count, data_end):
         # Resolve entity name: prefer column identity map, fall back to heuristic
+        ident_info: dict[str, str] | None = None
         if column_identity and col_idx in column_identity:
-            ident = column_identity[col_idx]
-            entity_name = ident.get('name') or ident.get('abbr', '')
+            ident_info = column_identity[col_idx]
+            entity_name = ident_info.get('name') or ident_info.get('abbr', '')
         else:
             entity_name = _resolve_entity_name(col_idx, header_strings, all_data_rows)
         if not entity_name:
@@ -1642,6 +1656,7 @@ def _generate_vertical_chunks(
             all_data_rows,
             label_col_count,
             page_number,
+            identity=ident_info,
         )
         if chunk:
             any_chunks = True
@@ -2569,6 +2584,7 @@ def _process_excel_with_openpyxl(file_path: str) -> dict[str, Any]:  # noqa: PLR
     all_sheet_names = list(wb.sheetnames)
     all_texts: list[dict[str, Any]] = []
     all_main_text_parts: list[str] = []
+    all_column_identities: dict[str, dict[str, dict[str, str]]] = {}
     sheets_processed = 0
 
     try:
@@ -2605,6 +2621,10 @@ def _process_excel_with_openpyxl(file_path: str) -> dict[str, Any]:  # noqa: PLR
                 column_identity = _build_column_identity_map(
                     all_row_strings, sheet_layout[0], sheet_layout[1]
                 )
+                if column_identity:
+                    all_column_identities[sheet_name] = {
+                        str(col): ident for col, ident in column_identity.items()
+                    }
 
             # Split into segments with formula-aware lookahead,
             # then merge any remaining orphan "Total" rows
@@ -2667,9 +2687,13 @@ def _process_excel_with_openpyxl(file_path: str) -> dict[str, Any]:  # noqa: PLR
         total_text_items=len(all_texts),
     )
 
+    metadata: dict[str, Any] = {'sheet_names': all_sheet_names}
+    if all_column_identities:
+        metadata['column_identities'] = all_column_identities
+
     return {
         'name': doc_name,
-        'metadata': {'sheet_names': all_sheet_names},
+        'metadata': metadata,
         'main_text': main_text,
         'texts': all_texts,
         'tables': [],

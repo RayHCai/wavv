@@ -614,6 +614,38 @@ def _build_chunk_description(
     return ', '.join(parts) + '.' if parts else ''
 
 
+def _build_excel_entity_description(
+    entity_name: str,
+    abbr: str,
+    filer: str,
+    binder: str,
+    metadata: DocumentMetadata,
+    filename: str,
+) -> str:
+    """Build an enriched description for an Excel per-entity vertical chunk.
+
+    Uses resolved identity data (state, filer, binder) rather than relying
+    solely on P0 metadata, which is often too sparse for multi-entity
+    Excel workbooks.
+    """
+    doc_desc = metadata.doc_description or metadata.doc_type or 'Workpaper'
+    parts: list[str] = [f'{doc_desc} — {entity_name}']
+    if abbr:
+        parts[-1] += f' ({abbr}) column'
+    if filer:
+        parts.append(f'Entity: {filer}')
+    if binder:
+        parts.append(f'Binder: {binder}')
+    if metadata.tax_year:
+        parts.append(f'Tax Year: {metadata.tax_year}')
+    if filename:
+        parts.append(f'Source file: {filename}')
+    return ', '.join(parts) + '.'
+
+
+_ENTITY_LINE_PATTERN = re.compile('^Entity:\\s+(.+?)\\s+[\u2014\u2013-]\\s+')
+
+
 def _build_embeddable_text(content: str, description: str) -> str:
     """Combine description + content for embedding.
 
@@ -631,6 +663,113 @@ def _build_embeddable_text(content: str, description: str) -> str:
     if not description:
         return content
     return f'{description}\n\n{content}'
+
+
+def _process_form_segments(
+    segments: list,
+    document_id: str,
+    parent_chunk_id: str,
+    target_tokens: int,
+    overlap_tokens: int,
+) -> list[DocumentChunk]:
+    """Process form segments into Level 1 section and Level 2 text chunks."""
+    chunks: list[DocumentChunk] = []
+    for segment in segments:
+        if not segment.content_items:
+            continue
+
+        section_text_parts = []
+        for item in segment.content_items:
+            if item['type'] == 'text':
+                section_text_parts.append(item['content'])
+            elif item['type'] == 'table':
+                section_text_parts.append(f'[Table: {item["content"]}]')
+
+        section_chunk_id = _generate_deterministic_chunk_id(
+            document_id, segment.form_name, CHUNK_LEVEL_SECTION, segment.form_name
+        )
+
+        chunks.append(
+            DocumentChunk(
+                chunk_id=section_chunk_id,
+                document_id=document_id,
+                content='\n\n'.join(section_text_parts),
+                parent_id=parent_chunk_id,
+                chunk_level=CHUNK_LEVEL_SECTION,
+                section_header=segment.form_name,
+                page_number=segment.start_page,
+                is_table=False,
+            )
+        )
+
+        chunks.extend(
+            _create_level_2_chunks(
+                segment.content_items,
+                document_id,
+                section_chunk_id,
+                segment.form_name,
+                target_tokens,
+                overlap_tokens,
+            )
+        )
+    return chunks
+
+
+def _propagate_metadata(
+    chunks: list[DocumentChunk],
+    metadata: DocumentMetadata,
+) -> None:
+    """Propagate extracted metadata and build synthetic descriptions for all chunks."""
+    for chunk in chunks:
+        chunk.doc_type = metadata.doc_type
+        chunk.tax_year = metadata.tax_year
+        chunk.entity_name = metadata.entity_name
+        chunk.jurisdiction = metadata.jurisdiction
+        chunk.doc_description = metadata.doc_description
+        chunk.chunk_description = _build_chunk_description(
+            metadata, chunk.section_header, chunk.is_table
+        )
+
+
+def _enrich_excel_entity_chunks(
+    chunks: list[DocumentChunk],
+    metadata: DocumentMetadata,
+    docling_json: dict[str, Any],
+) -> None:
+    """Enrich Excel per-entity chunks with state-specific jurisdiction and descriptions."""
+    excel_identities = docling_json.get('metadata', {}).get('column_identities', {})
+    if not excel_identities:
+        return
+
+    state_lookup: dict[str, dict[str, str]] = {}
+    for sheet_idents in excel_identities.values():
+        for col_ident in sheet_idents.values():
+            name = col_ident.get('name', '')
+            if name and name not in state_lookup:
+                state_lookup[name] = col_ident
+
+    doc_filename = docling_json.get('name', '')
+
+    for chunk in chunks:
+        if chunk.chunk_level != CHUNK_LEVEL_TEXT:
+            continue
+        first_line = chunk.content.split('\n', 1)[0]
+        m = _ENTITY_LINE_PATTERN.match(first_line)
+        if not m:
+            continue
+        entity_full = m.group(1).strip()
+        for state_name, ident in state_lookup.items():
+            if state_name in entity_full:
+                chunk.jurisdiction = state_name
+                chunk.chunk_description = _build_excel_entity_description(
+                    entity_name=state_name,
+                    abbr=ident.get('abbr', ''),
+                    filer=ident.get('filer', ''),
+                    binder=ident.get('binder', ''),
+                    metadata=metadata,
+                    filename=doc_filename,
+                )
+                break
 
 
 def chunk_docling_document(
@@ -657,11 +796,7 @@ def chunk_docling_document(
     Returns:
         List of DocumentChunk objects ready for embedding
     """
-    chunks: list[DocumentChunk] = []
-
-    # Extract document metadata
     doc_title = docling_json.get('name', 'Untitled')
-    # Use LLM-extracted metadata if available, fall back to raw Docling metadata
     if metadata is not None:
         doc_metadata = metadata.to_dict()
     else:
@@ -671,85 +806,45 @@ def chunk_docling_document(
     doc_metadata_chunk = _create_document_metadata_chunk(
         document_id, doc_title, doc_metadata
     )
-    chunks.append(doc_metadata_chunk)
-    doc_chunk_id = doc_metadata_chunk.chunk_id
+    chunks: list[DocumentChunk] = [doc_metadata_chunk]
 
-    # Process document structure
-    main_text = docling_json.get('main_text', '')
-    texts = docling_json.get('texts', [])
-    tables = docling_json.get('tables', [])
-
-    # P1: Split document by form/schedule boundaries first, then create
-    # Level 1 section chunks per segment. Falls back to a single segment
-    # when no form boundaries are detected.
+    # P1: Split document by form/schedule boundaries, then create
+    # Level 1 section chunks per segment.
     from app.services.business_logic.form_splitter import (
         split_document_by_forms,
     )
 
+    texts = docling_json.get('texts', [])
+    tables = docling_json.get('tables', [])
     segments = split_document_by_forms(texts, tables)
 
-    for segment in segments:
-        if not segment.content_items:
-            continue
-
-        # Build Level 1 section content
-        section_text_parts = []
-        for item in segment.content_items:
-            if item['type'] == 'text':
-                section_text_parts.append(item['content'])
-            elif item['type'] == 'table':
-                section_text_parts.append(f'[Table: {item["content"]}]')
-
-        section_full_text = '\n\n'.join(section_text_parts)
-
-        section_chunk_id = _generate_deterministic_chunk_id(
-            document_id, segment.form_name, CHUNK_LEVEL_SECTION, segment.form_name
-        )
-
-        # Level 1: Section chunk (one per form/schedule segment)
-        chunks.append(
-            DocumentChunk(
-                chunk_id=section_chunk_id,
-                document_id=document_id,
-                content=section_full_text,
-                parent_id=doc_chunk_id,
-                chunk_level=CHUNK_LEVEL_SECTION,
-                section_header=segment.form_name,
-                page_number=segment.start_page,
-                is_table=False,
-            )
-        )
-
-        # Level 2: Break section into token-sized chunks (P3-aware)
-        level_2_chunks = _create_level_2_chunks(
-            segment.content_items,
+    chunks.extend(
+        _process_form_segments(
+            segments,
             document_id,
-            section_chunk_id,
-            segment.form_name,
+            doc_metadata_chunk.chunk_id,
             target_tokens,
             overlap_tokens,
         )
-        chunks.extend(level_2_chunks)
+    )
 
     # If no sections were created, process main_text as single section
-    if len(chunks) == 1:  # Only document metadata exists
-        fallback_chunks = _process_main_text_fallback(
-            main_text, document_id, doc_chunk_id, target_tokens, overlap_tokens
-        )
-        chunks.extend(fallback_chunks)
-
-    # Propagate extracted metadata and build synthetic descriptions
-    if metadata is not None:
-        for chunk in chunks:
-            chunk.doc_type = metadata.doc_type
-            chunk.tax_year = metadata.tax_year
-            chunk.entity_name = metadata.entity_name
-            chunk.jurisdiction = metadata.jurisdiction
-            chunk.doc_description = metadata.doc_description
-            # P2: Synthetic description for each chunk
-            chunk.chunk_description = _build_chunk_description(
-                metadata, chunk.section_header, chunk.is_table
+    if len(chunks) == 1:
+        main_text = docling_json.get('main_text', '')
+        chunks.extend(
+            _process_main_text_fallback(
+                main_text,
+                document_id,
+                doc_metadata_chunk.chunk_id,
+                target_tokens,
+                overlap_tokens,
             )
+        )
+
+    # Propagate metadata and enrich Excel entity chunks
+    if metadata is not None:
+        _propagate_metadata(chunks, metadata)
+        _enrich_excel_entity_chunks(chunks, metadata, docling_json)
 
     logger.info(
         'document_chunked',

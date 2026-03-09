@@ -72,7 +72,7 @@ workbook content and extract structured metadata.
 Document filename: {filename}
 
 Sheet names: {sheet_names}
-
+{excel_context}
 Content sample (first rows from each sheet):
 ---
 {text_sample}
@@ -81,13 +81,21 @@ Content sample (first rows from each sheet):
 Extract the following fields as JSON. If you cannot determine a field, use an \
 empty string "" for text fields or 0 for numeric fields.
 
+Important:
+- For multi-state workbooks (columns are US states), set jurisdiction to "multi-state".
+- For entity_name, use the parent company name if identifiable, or list all \
+entity/filer codes (e.g., "Perrigo (PAR/SLS/LPC)"). Do NOT use column headers \
+like "Combined Filers" as entity names.
+- Use detected entity/filer codes and state columns (listed above) to inform \
+your extraction.
+
 {{
   "doc_type": "The form number or document type (e.g., 'Depreciation Schedule', 'Apportionment Workpaper', 'Tax Return')",
   "doc_description": "A brief description of what this workbook contains",
-  "entity_name": "The primary entity/company/individual name",
+  "entity_name": "The primary entity/company/individual name or entity codes",
   "entity_id": "The EIN, SSN, or other identifying number",
   "tax_year": 0,
-  "jurisdiction": "The state or jurisdiction, or empty string",
+  "jurisdiction": "The state or jurisdiction, or 'multi-state' for multi-state workbooks",
   "filing_period_start": "Filing period start date in YYYY-MM-DD format, or empty string",
   "filing_period_end": "Filing period end date in YYYY-MM-DD format, or empty string",
   "sheet_names": [],
@@ -174,17 +182,54 @@ def _get_sheet_names(docling_json: dict) -> list[str]:
     return []
 
 
+def _build_excel_context(docling_json: dict) -> str:
+    """Build structured context from column identity data for the P0 prompt."""
+    col_identities = docling_json.get('metadata', {}).get('column_identities', {})
+    if not col_identities:
+        return ''
+
+    all_abbrs: set[str] = set()
+    all_filers: set[str] = set()
+    all_binders: set[str] = set()
+
+    for sheet_idents in col_identities.values():
+        for col_ident in sheet_idents.values():
+            if col_ident.get('abbr'):
+                all_abbrs.add(col_ident['abbr'])
+            if col_ident.get('filer'):
+                all_filers.add(col_ident['filer'])
+            if col_ident.get('binder'):
+                all_binders.add(col_ident['binder'])
+
+    lines: list[str] = []
+    if all_abbrs:
+        lines.append(f'Detected state columns: {", ".join(sorted(all_abbrs))}')
+    if all_filers:
+        lines.append(f'Detected entity/filer codes: {", ".join(sorted(all_filers))}')
+    if all_binders:
+        lines.append(f'Detected binder codes: {", ".join(sorted(all_binders))}')
+
+    return '\n'.join(lines)
+
+
 def _build_extraction_prompt(
     text_sample: str,
     filename: str | None,
     is_excel: bool,
     sheet_names: list[str] | None = None,
+    docling_json: dict | None = None,
 ) -> str:
     """Build the Haiku prompt for metadata extraction."""
     if is_excel:
+        excel_context = ''
+        if docling_json:
+            excel_context = _build_excel_context(docling_json)
+        if excel_context:
+            excel_context = '\n' + excel_context + '\n'
         return EXCEL_EXTRACTION_PROMPT_TEMPLATE.format(
             filename=filename or 'unknown',
             sheet_names=', '.join(sheet_names or []),
+            excel_context=excel_context,
             text_sample=text_sample,
         )
     return EXTRACTION_PROMPT_TEMPLATE.format(
@@ -266,7 +311,9 @@ async def extract_document_metadata(
         logger.warning('empty_text_sample_skipping_metadata_extraction')
         return DocumentMetadata()
 
-    prompt = _build_extraction_prompt(text_sample, filename, is_excel, sheet_names)
+    prompt = _build_extraction_prompt(
+        text_sample, filename, is_excel, sheet_names, docling_json
+    )
 
     logger.info(
         'extracting_document_metadata',

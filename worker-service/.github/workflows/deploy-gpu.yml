@@ -132,11 +132,30 @@ jobs:
           if [ "$STATE" = "running" ]; then
             echo "Instance is running, stopping it first..."
             aws ec2 stop-instances --instance-ids "$INSTANCE_ID" --region ${{ env.AWS_REGION }}
-            aws ec2 wait instance-stopped --instance-ids "$INSTANCE_ID" --region ${{ env.AWS_REGION }}
           fi
 
-          echo "Starting instance..."
-          aws ec2 start-instances --instance-ids "$INSTANCE_ID" --region ${{ env.AWS_REGION }}
+          if [ "$STATE" = "running" ] || [ "$STATE" = "stopping" ]; then
+            echo "Waiting for instance to stop..."
+            aws ec2 wait instance-stopped --instance-ids "$INSTANCE_ID" --region ${{ env.AWS_REGION }}
+            echo "Instance stopped."
+          fi
+
+          # Retry start with backoff — spot instance requests can lag behind
+          # the instance state and need time to transition to a startable state
+          MAX_RETRIES=5
+          for i in $(seq 1 $MAX_RETRIES); do
+            echo "Starting instance (attempt $i/$MAX_RETRIES)..."
+            if aws ec2 start-instances --instance-ids "$INSTANCE_ID" --region ${{ env.AWS_REGION }}; then
+              break
+            fi
+            if [ "$i" -eq "$MAX_RETRIES" ]; then
+              echo "::error::Failed to start instance after $MAX_RETRIES attempts"
+              exit 1
+            fi
+            echo "Start failed, retrying in 15s..."
+            sleep 15
+          done
+
           aws ec2 wait instance-running --instance-ids "$INSTANCE_ID" --region ${{ env.AWS_REGION }}
           echo "GPU worker instance restarted successfully"
 

@@ -113,6 +113,7 @@ class Settings(BaseSettings):
     DEFAULT_HYBRID_ALPHA: float = 0.7
     EXACT_MATCH_ALPHA: float = 0.3
     FORM_QUERY_ALPHA: float = 0.5
+    JURISDICTION_DOC_TYPE_ALPHA: float = 0.4
     HYBRID_SEARCH_TOP_K: int = 30
     RERANK_TOP_K: int = 10
 

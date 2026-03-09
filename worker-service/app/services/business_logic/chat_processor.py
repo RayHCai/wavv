@@ -358,6 +358,25 @@ def _analyze_query_regex(query: str) -> SearchParameters:
     if jurisdiction:
         filters['jurisdiction'] = jurisdiction
 
+    # Boost keyword weight when query combines a jurisdiction with a
+    # document-type term (e.g. "Connecticut compliance workpaper").
+    # Semantic search struggles with vocabulary gaps in these cases,
+    # but BM25 can match on state names and document-type keywords.
+    if alpha == settings.DEFAULT_HYBRID_ALPHA and jurisdiction:
+        _doc_type_terms = {
+            'workpaper',
+            'return',
+            'schedule',
+            'filing',
+            'compliance',
+            'apportionment',
+            'depreciation',
+            'reconciliation',
+        }
+        query_lower = query.lower()
+        if any(term in query_lower for term in _doc_type_terms):
+            alpha = settings.JURISDICTION_DOC_TYPE_ALPHA
+
     logger.info(
         'query_analyzed',
         alpha=alpha,
@@ -424,6 +443,21 @@ async def _analyze_query_llm(query: str) -> SearchParameters:
         alpha = settings.FORM_QUERY_ALPHA  # 0.5 balanced
     else:
         alpha = settings.DEFAULT_HYBRID_ALPHA  # 0.7 vector-heavy
+
+    # Boost keyword weight for jurisdiction + document-type queries
+    if alpha == settings.DEFAULT_HYBRID_ALPHA and filters.get('jurisdiction'):
+        _doc_type_terms = {
+            'workpaper',
+            'return',
+            'schedule',
+            'filing',
+            'compliance',
+            'apportionment',
+            'depreciation',
+            'reconciliation',
+        }
+        if any(term in query.lower() for term in _doc_type_terms):
+            alpha = settings.JURISDICTION_DOC_TYPE_ALPHA
 
     logger.info(
         'llm_query_analyzed',
