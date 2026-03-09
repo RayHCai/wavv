@@ -87,7 +87,7 @@ export class TaskService {
                             connect: { id: params.createdById },
                         },
                         ...(params.sectionId && {
-                            sectionId: params.sectionId,
+                            section: { connect: { id: params.sectionId } },
                         }),
                     };
 
