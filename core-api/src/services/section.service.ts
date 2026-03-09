@@ -10,6 +10,7 @@ export interface CreateSectionParams {
 export interface UpdateSectionParams {
     name?: string;
     order?: number;
+    color?: string | null;
 }
 
 export class SectionService {
@@ -81,6 +82,7 @@ export class SectionService {
                 data: {
                     ...(params.name !== undefined && { name: params.name }),
                     ...(params.order !== undefined && { order: params.order }),
+                    ...(params.color !== undefined && { color: params.color }),
                 },
             });
 

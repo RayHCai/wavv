@@ -1,7 +1,8 @@
 model Section {
-  id    String @id @default(cuid())
+  id    String  @id @default(cuid())
   name  String
-  order Int    @default(0)
+  order Int     @default(0)
+  color String?
 
   // Project relation
   projectId String

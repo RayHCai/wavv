@@ -76,7 +76,7 @@ export class SectionController {
         }
 
         const { sectionId } = req.params;
-        const { name, order } = req.body;
+        const { name, order, color } = req.body;
 
         const existing = await SectionService.getSectionById(sectionId);
         if (!existing) {
@@ -91,6 +91,7 @@ export class SectionController {
         const section = await SectionService.updateSection(sectionId, {
             name,
             order,
+            color,
         });
         return ResponseUtil.success(res, section);
     }
