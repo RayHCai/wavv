@@ -7,6 +7,7 @@ import { UserService } from '../services/user.service';
 import { ResponseUtil } from '../utils/response';
 import { logger } from '../utils/logger';
 import { triggerNotification } from '../lib/knock';
+import { prisma } from '../lib/prisma';
 
 export class TaskCommentController {
     /**
@@ -114,13 +115,26 @@ export class TaskCommentController {
             });
 
             const proj = await ProjectService.getProjectById(projectId);
+            const taskWithWatchers = await prisma.taskWatcher.findMany({
+                where: { taskId: task.id },
+                include: { user: { select: { clerkId: true } } },
+            });
+            const watcherClerkIds = (
+                taskWithWatchers as Array<{ user: { clerkId: string | null } }>
+            )
+                .map((w) => w.user.clerkId)
+                .filter(Boolean) as string[];
+
             if (proj) {
                 const allUsers = ((proj as any).memberships ?? []).map(
                     (m: any) => m.user,
                 );
+                const memberClerkIds = allUsers.map(
+                    (u: any) => u.clerkId,
+                ) as string[];
                 const recipients = [
-                    ...new Set(allUsers.map((u: any) => u.clerkId)),
-                ].filter((id) => id !== req.clerkUserId) as string[];
+                    ...new Set([...memberClerkIds, ...watcherClerkIds]),
+                ].filter((id) => id !== req.clerkUserId);
                 if (recipients.length > 0) {
                     triggerNotification(
                         'comment-added',

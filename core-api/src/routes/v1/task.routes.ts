@@ -119,6 +119,25 @@ router.delete(
     asyncHandler(TaskController.removeFile),
 );
 
+// Watch/notify operations
+router.post(
+    '/:projectId/tasks/:id/watch',
+    authenticate,
+    requireAuth('user'),
+    loadAuthContext,
+    requireProjectAccess('member', 'projectId'),
+    asyncHandler(TaskController.toggleWatch),
+);
+
+router.get(
+    '/:projectId/tasks/:id/watch',
+    authenticate,
+    requireAuth('user'),
+    loadAuthContext,
+    requireProjectAccess('guest', 'projectId'),
+    asyncHandler(TaskController.getWatchStatus),
+);
+
 // General /:id routes come last
 router.get(
     '/:projectId/tasks/:id',

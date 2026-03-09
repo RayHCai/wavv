@@ -8,6 +8,7 @@ import { CustomFieldService } from '../services/customField.service';
 import { ResponseUtil } from '../utils/response';
 import { logger } from '../utils/logger';
 import { triggerNotification } from '../lib/knock';
+import { prisma } from '../lib/prisma';
 
 export class TaskController {
     /**
@@ -952,6 +953,100 @@ export class TaskController {
             return ResponseUtil.error(
                 res,
                 `Failed to copy task: ${errorMessage}`,
+                500,
+                'INTERNAL_SERVER_ERROR',
+            );
+        }
+    }
+
+    /**
+     * Toggle watch status for a task
+     * POST /api/v1/projects/:projectId/tasks/:id/watch
+     */
+    static async toggleWatch(req: ServiceAuthRequest, res: Response) {
+        const { id: taskId } = req.params;
+
+        if (!req.authContext) {
+            return ResponseUtil.error(
+                res,
+                'User not authenticated',
+                401,
+                'UNAUTHORIZED',
+            );
+        }
+
+        const { userId } = req.authContext;
+
+        try {
+            const existing = await prisma.taskWatcher.findUnique({
+                where: { taskId_userId: { taskId, userId } },
+            });
+
+            if (existing) {
+                await prisma.taskWatcher.delete({
+                    where: { taskId_userId: { taskId, userId } },
+                });
+                return ResponseUtil.success(res, { watching: false });
+            }
+            else {
+                await prisma.taskWatcher.create({
+                    data: { taskId, userId },
+                });
+                return ResponseUtil.success(res, { watching: true });
+            }
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            logger.error('Failed to toggle task watch', {
+                error: errorMessage,
+                taskId,
+                userId,
+            });
+            return ResponseUtil.error(
+                res,
+                'Failed to toggle watch',
+                500,
+                'INTERNAL_SERVER_ERROR',
+            );
+        }
+    }
+
+    /**
+     * Get watch status for a task
+     * GET /api/v1/projects/:projectId/tasks/:id/watch
+     */
+    static async getWatchStatus(req: ServiceAuthRequest, res: Response) {
+        const { id: taskId } = req.params;
+
+        if (!req.authContext) {
+            return ResponseUtil.error(
+                res,
+                'User not authenticated',
+                401,
+                'UNAUTHORIZED',
+            );
+        }
+
+        const { userId } = req.authContext;
+
+        try {
+            const watcher = await prisma.taskWatcher.findUnique({
+                where: { taskId_userId: { taskId, userId } },
+            });
+            return ResponseUtil.success(res, { watching: !!watcher });
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            logger.error('Failed to get watch status', {
+                error: errorMessage,
+                taskId,
+                userId,
+            });
+            return ResponseUtil.error(
+                res,
+                'Failed to get watch status',
                 500,
                 'INTERNAL_SERVER_ERROR',
             );
