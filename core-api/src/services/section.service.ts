@@ -95,12 +95,15 @@ export class SectionService {
     }
 
     /**
-     * Delete a section — tasks with this sectionId become unsectioned (SetNull)
+     * Delete a section and all tasks within it
      */
     static async deleteSection(sectionId: string) {
         try {
-            await prisma.section.delete({ where: { id: sectionId } });
-            logger.info('Deleted section', { sectionId });
+            await prisma.$transaction([
+                prisma.task.deleteMany({ where: { sectionId } }),
+                prisma.section.delete({ where: { id: sectionId } }),
+            ]);
+            logger.info('Deleted section and its tasks', { sectionId });
         }
         catch (error) {
             logger.error('Error deleting section', { error, sectionId });

@@ -32,6 +32,7 @@ export class CustomFieldController {
             required,
             multiple,
             order,
+            width,
         } = req.body;
         const { projectId } = req.params;
 
@@ -118,6 +119,7 @@ export class CustomFieldController {
                 required,
                 multiple,
                 order,
+                width,
                 projectId,
                 createdById: user.id,
             });
@@ -295,6 +297,7 @@ export class CustomFieldController {
             required,
             multiple,
             order,
+            width,
         } = req.body;
 
         if (dataType && !Object.values(DataType).includes(dataType)) {
@@ -368,6 +371,7 @@ export class CustomFieldController {
                 required,
                 multiple,
                 order,
+                width,
             });
 
             return ResponseUtil.success(res, customField);

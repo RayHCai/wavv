@@ -133,6 +133,7 @@ model CustomField {
   required      Boolean  @default(false)
   multiple      Boolean  @default(false)
   order         Int      @default(0)
+  width         Int      @default(150)
 
   // Project relation
   projectId String

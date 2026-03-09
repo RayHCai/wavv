@@ -12,6 +12,7 @@ export interface CreateCustomFieldParams {
     required?: boolean;
     multiple?: boolean;
     order?: number;
+    width?: number;
     projectId: string;
     createdById: string;
 }
@@ -26,6 +27,7 @@ export interface UpdateCustomFieldParams {
     required?: boolean;
     multiple?: boolean;
     order?: number;
+    width?: number;
 }
 
 export class CustomFieldService {
@@ -45,6 +47,7 @@ export class CustomFieldService {
                     required: params.required ?? false,
                     multiple: params.multiple ?? false,
                     order: params.order ?? 0,
+                    width: params.width ?? 150,
                     project: {
                         connect: { id: params.projectId },
                     },
@@ -148,7 +151,7 @@ export class CustomFieldService {
                     },
                 },
                 orderBy: {
-                    createdAt: 'desc',
+                    order: 'asc',
                 },
             });
 
@@ -185,6 +188,7 @@ export class CustomFieldService {
             if (params.required !== undefined) data.required = params.required;
             if (params.multiple !== undefined) data.multiple = params.multiple;
             if (params.order !== undefined) data.order = params.order;
+            if (params.width !== undefined) data.width = params.width;
 
             const customField = await prisma.customField.update({
                 where: { id: customFieldId },
