@@ -1,6 +1,7 @@
 model Task {
   id          String  @id @default(cuid())
   name        String
+  slug        String?
   description String?
 
   // Section relation (optional)
@@ -45,6 +46,7 @@ model Task {
   updatedAt DateTime  @updatedAt
   dueAt     DateTime?
 
+  @@unique([projectId, slug])
   @@index([projectId])
   @@index([sectionId])
   @@index([createdById])

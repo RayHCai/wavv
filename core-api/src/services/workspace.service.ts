@@ -1,6 +1,7 @@
 import { Prisma, MembershipRole } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/utils/logger';
+import { generateSlug } from '@/utils/slug';
 import { ActionService } from './action.service';
 import {
     computeChanges,
@@ -61,6 +62,9 @@ export class WorkspaceService {
                 const ws = await tx.workspace.create({
                     data: {
                         name: params.name,
+                        slug: params.isPersonal
+                            ? undefined
+                            : generateSlug(params.name),
                         description: params.description,
                         order: newOrder,
                         isPersonal: params.isPersonal ?? false,

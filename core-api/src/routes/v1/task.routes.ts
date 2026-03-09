@@ -7,6 +7,8 @@ import {
     requireAuth,
     loadAuthContext,
     requireProjectAccess,
+    resolveProjectParam,
+    resolveTaskParam,
 } from '@/middleware';
 import { asyncHandler } from '@/utils/asyncHandler';
 
@@ -18,6 +20,7 @@ router.get(
     authenticate,
     requireAuth('user', 'agent'),
     loadAuthContext,
+    resolveProjectParam('projectId'),
     requireProjectAccess('guest', 'projectId'),
     asyncHandler(TaskController.getTasksByProject),
 );
@@ -27,6 +30,7 @@ router.post(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
+    resolveProjectParam('projectId'),
     requireProjectAccess('member', 'projectId'),
     asyncHandler(TaskController.createTask),
 );
@@ -37,6 +41,7 @@ router.post(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
+    resolveProjectParam('projectId'),
     requireProjectAccess('member', 'projectId'),
     asyncHandler(ApprovalController.submitTask),
 );
@@ -46,6 +51,7 @@ router.post(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
+    resolveProjectParam('projectId'),
     requireProjectAccess('member', 'projectId'),
     asyncHandler(ApprovalController.rejectTask),
 );
@@ -55,6 +61,7 @@ router.post(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
+    resolveProjectParam('projectId'),
     requireProjectAccess('member', 'projectId'),
     asyncHandler(ApprovalController.reopenTask),
 );
@@ -65,6 +72,7 @@ router.patch(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
+    resolveProjectParam('projectId'),
     requireProjectAccess('member', 'projectId'),
     asyncHandler(TaskController.reorderTasks),
 );
@@ -76,6 +84,8 @@ router.post(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
+    resolveProjectParam('projectId'),
+    resolveTaskParam('id', 'projectId'),
     requireProjectAccess('member', 'projectId'),
     asyncHandler(TaskController.copyTask),
 );
@@ -86,6 +96,8 @@ router.patch(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
+    resolveProjectParam('projectId'),
+    resolveTaskParam('id', 'projectId'),
     requireProjectAccess('member', 'projectId'),
     asyncHandler(TaskController.changeDueDate),
 );
@@ -96,6 +108,8 @@ router.get(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
+    resolveProjectParam('projectId'),
+    resolveTaskParam('taskId', 'projectId'),
     requireProjectAccess('guest', 'projectId'),
     asyncHandler(ActionController.getTaskActions),
 );
@@ -106,6 +120,8 @@ router.post(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
+    resolveProjectParam('projectId'),
+    resolveTaskParam('id', 'projectId'),
     requireProjectAccess('member', 'projectId'),
     asyncHandler(TaskController.attachFile),
 );
@@ -115,6 +131,8 @@ router.delete(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
+    resolveProjectParam('projectId'),
+    resolveTaskParam('id', 'projectId'),
     requireProjectAccess('member', 'projectId'),
     asyncHandler(TaskController.removeFile),
 );
@@ -125,6 +143,8 @@ router.post(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
+    resolveProjectParam('projectId'),
+    resolveTaskParam('id', 'projectId'),
     requireProjectAccess('member', 'projectId'),
     asyncHandler(TaskController.toggleWatch),
 );
@@ -134,6 +154,8 @@ router.get(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
+    resolveProjectParam('projectId'),
+    resolveTaskParam('id', 'projectId'),
     requireProjectAccess('guest', 'projectId'),
     asyncHandler(TaskController.getWatchStatus),
 );
@@ -144,6 +166,8 @@ router.get(
     authenticate,
     requireAuth('user', 'agent'),
     loadAuthContext,
+    resolveProjectParam('projectId'),
+    resolveTaskParam('id', 'projectId'),
     requireProjectAccess('guest', 'projectId'),
     asyncHandler(TaskController.getTask),
 );
@@ -153,6 +177,8 @@ router.patch(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
+    resolveProjectParam('projectId'),
+    resolveTaskParam('id', 'projectId'),
     requireProjectAccess('member', 'projectId'),
     asyncHandler(TaskController.updateTask),
 );
@@ -162,6 +188,8 @@ router.delete(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
+    resolveProjectParam('projectId'),
+    resolveTaskParam('id', 'projectId'),
     requireProjectAccess('full', 'projectId'),
     asyncHandler(TaskController.deleteTask),
 );

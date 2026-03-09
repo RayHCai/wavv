@@ -37,12 +37,15 @@ export class DashboardService {
                     project: {
                         select: {
                             id: true,
+                            slug: true,
                             name: true,
                             description: true,
                             workspace: {
                                 select: {
                                     id: true,
                                     name: true,
+                                    slug: true,
+                                    isPersonal: true,
                                 },
                             },
                             memberships: {
@@ -236,12 +239,15 @@ export class DashboardService {
                     project: {
                         select: {
                             id: true,
+                            slug: true,
                             name: true,
                             description: true,
                             workspace: {
                                 select: {
                                     id: true,
                                     name: true,
+                                    slug: true,
+                                    isPersonal: true,
                                 },
                             },
                         },

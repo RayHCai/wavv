@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/utils/logger';
+import { generateSlug } from '@/utils/slug';
 import { ActionService } from './action.service';
 import {
     computeChanges,
@@ -78,6 +79,7 @@ export class TaskService {
                 async (tx: Prisma.TransactionClient) => {
                     const taskData: any = {
                         name: params.name,
+                        slug: generateSlug(params.name),
                         description: params.description,
                         dueAt: params.dueAt,
                         project: {

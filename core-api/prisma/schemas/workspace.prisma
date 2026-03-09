@@ -1,6 +1,7 @@
 model Workspace {
   id          String  @id @default(cuid())
   name        String
+  slug        String?
   description String?
   order       Int     @default(0)
   isPersonal  Boolean @default(false)
@@ -19,6 +20,7 @@ model Workspace {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@unique([organizationId, slug])
   @@index([organizationId])
   @@map("workspaces")
 }
@@ -26,6 +28,7 @@ model Workspace {
 model Project {
   id          String  @id @default(cuid())
   name        String
+  slug        String?
   description String?
   order       Int     @default(0)
   isArchived  Boolean @default(false)
@@ -55,6 +58,7 @@ model Project {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@unique([workspaceId, slug])
   @@index([organizationId])
   @@index([workspaceId])
   @@index([createdById])

@@ -1,6 +1,7 @@
 import { Prisma, MembershipRole } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/utils/logger';
+import { generateSlug } from '@/utils/slug';
 import { TaskService } from './task.service';
 import { ActionService } from './action.service';
 import {
@@ -118,6 +119,7 @@ export class ProjectService {
                     const newProject = await tx.project.create({
                         data: {
                             name: params.name,
+                            slug: generateSlug(params.name),
                             description: params.description,
                             order: newOrder,
                             organizationId: params.organizationId,

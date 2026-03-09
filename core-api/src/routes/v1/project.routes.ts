@@ -10,6 +10,8 @@ import {
     loadAuthContext,
     requireProjectAccess,
     requireWorkspaceAccess,
+    resolveWorkspaceParam,
+    resolveProjectParam,
 } from '@/middleware';
 import { asyncHandler } from '@/utils/asyncHandler';
 
@@ -29,6 +31,7 @@ router.get(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
+    resolveWorkspaceParam('workspaceId'),
     requireWorkspaceAccess('guest', 'workspaceId'),
     asyncHandler(ProjectController.getProjectsByWorkspace),
 );
@@ -45,6 +48,7 @@ router.get(
     authenticate,
     requireAuth('user', 'agent'),
     loadAuthContext,
+    resolveProjectParam('id'),
     requireProjectAccess('guest', 'id'),
     asyncHandler(ProjectController.getProject),
 );
@@ -53,6 +57,7 @@ router.patch(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
+    resolveProjectParam('id'),
     requireProjectAccess('member', 'id'),
     asyncHandler(ProjectController.updateProject),
 );
@@ -61,6 +66,7 @@ router.delete(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
+    resolveProjectParam('id'),
     requireProjectAccess('full', 'id'),
     asyncHandler(ProjectController.deleteProject),
 );
@@ -71,6 +77,7 @@ router.get(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
+    resolveProjectParam('id'),
     requireProjectAccess('guest', 'id'),
     asyncHandler(ActionController.getProjectActions),
 );
@@ -81,6 +88,7 @@ router.post(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
+    resolveProjectParam('id'),
     requireProjectAccess('member', 'id'),
     asyncHandler(ProjectController.copyProject),
 );
@@ -91,6 +99,7 @@ router.post(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
+    resolveProjectParam('id'),
     requireProjectAccess('full', 'id'),
     asyncHandler(ProjectController.addMember),
 );
@@ -99,6 +108,7 @@ router.delete(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
+    resolveProjectParam('id'),
     requireProjectAccess('full', 'id'),
     asyncHandler(ProjectController.removeMember),
 );
@@ -109,6 +119,7 @@ router.get(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
+    resolveProjectParam('projectId'),
     requireProjectAccess('guest', 'projectId'),
     asyncHandler(CustomFieldController.getCustomFieldsByProject),
 );
@@ -118,6 +129,7 @@ router.post(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
+    resolveProjectParam('projectId'),
     requireProjectAccess('member', 'projectId'),
     asyncHandler(CustomFieldController.createCustomField),
 );
@@ -127,6 +139,7 @@ router.get(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
+    resolveProjectParam('projectId'),
     requireProjectAccess('guest', 'projectId'),
     asyncHandler(CustomFieldController.getCustomField),
 );
@@ -136,6 +149,7 @@ router.patch(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
+    resolveProjectParam('projectId'),
     requireProjectAccess('member', 'projectId'),
     asyncHandler(CustomFieldController.updateCustomField),
 );
@@ -145,6 +159,7 @@ router.delete(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
+    resolveProjectParam('projectId'),
     requireProjectAccess('member', 'projectId'),
     asyncHandler(CustomFieldController.deleteCustomField),
 );
@@ -155,6 +170,7 @@ router.post(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
+    resolveProjectParam('projectId'),
     requireProjectAccess('full', 'projectId'),
     asyncHandler(AccessLinkController.createGuestAccessLink),
 );
@@ -164,6 +180,7 @@ router.delete(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
+    resolveProjectParam('projectId'),
     requireProjectAccess('full', 'projectId'),
     asyncHandler(AccessLinkController.archiveGuestAccessLink),
 );
@@ -174,6 +191,7 @@ router.get(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
+    resolveProjectParam('projectId'),
     requireProjectAccess('guest', 'projectId'),
     asyncHandler(ApprovalController.getWorkflow),
 );
@@ -183,6 +201,7 @@ router.put(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
+    resolveProjectParam('projectId'),
     requireProjectAccess('member', 'projectId'),
     asyncHandler(ApprovalController.setWorkflow),
 );
@@ -193,6 +212,7 @@ router.patch(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
+    resolveProjectParam('id'),
     requireProjectAccess('full', 'id'),
     asyncHandler(ProjectController.archiveProject),
 );
@@ -203,6 +223,7 @@ router.patch(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
+    resolveProjectParam('id'),
     requireProjectAccess('member', 'id'),
     asyncHandler(ProjectController.reorderProject),
 );

@@ -1,7 +1,12 @@
 import { Response, NextFunction } from 'express';
 import { ServiceAuthRequest, AuthContext, AccessLevel } from '@/types';
-import { ForbiddenError, UnauthorizedError } from '@/utils/errors';
+import {
+    ForbiddenError,
+    UnauthorizedError,
+    NotFoundError,
+} from '@/utils/errors';
 import { logger } from '@/utils/logger';
+import { prisma } from '@/lib/prisma';
 
 const ACCESS_HIERARCHY: AccessLevel[] = ['none', 'guest', 'member', 'full'];
 
@@ -223,6 +228,194 @@ export function requireWorkspaceAccess(
                 });
                 next(new ForbiddenError('Permission check failed'));
             }
+        }
+    };
+}
+
+/**
+ * Middleware: resolve a workspace param that may be a slug instead of an ID.
+ * Replaces req.params[paramName] with the real workspace ID before permission checks.
+ */
+export function resolveWorkspaceParam(paramName: string = 'id') {
+    return async (
+        req: ServiceAuthRequest,
+        _res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            if (req.isServiceAuth) {
+                next();
+                return;
+            }
+
+            const param = req.params[paramName];
+            if (!param || !req.authContext) {
+                next();
+                return;
+            }
+
+            // Reserved path: 'my-workspace' always resolves to the caller's personal workspace
+            if (param === 'my-workspace') {
+                const workspace = await prisma.workspace.findFirst({
+                    where: {
+                        isPersonal: true,
+                        organizationId: req.authContext.organizationId,
+                        memberships: {
+                            some: { userId: req.authContext.userId },
+                        },
+                    },
+                    select: { id: true },
+                });
+
+                if (!workspace) {
+                    next(new NotFoundError('Personal workspace not found'));
+                    return;
+                }
+
+                req.params[paramName] = workspace.id;
+                next();
+                return;
+            }
+
+            // If it looks like a cuid (starts with 'c', no hyphens, ~25 chars) skip lookup
+            if (/^c[a-z0-9]{20,}$/.test(param)) {
+                next();
+                return;
+            }
+
+            const workspace =
+                (await prisma.workspace.findFirst({
+                    where: {
+                        slug: param,
+                        organizationId: req.authContext.organizationId,
+                    },
+                    select: { id: true },
+                })) ??
+                (await prisma.workspace.findUnique({
+                    where: { id: param },
+                    select: { id: true },
+                }));
+
+            if (!workspace) {
+                next(new NotFoundError('Workspace not found'));
+                return;
+            }
+
+            req.params[paramName] = workspace.id;
+            next();
+        }
+        catch (error) {
+            next(error);
+        }
+    };
+}
+
+/**
+ * Middleware: resolve a project param that may be a slug instead of an ID.
+ * Replaces req.params[paramName] with the real project ID before permission checks.
+ */
+export function resolveProjectParam(paramName: string = 'id') {
+    return async (
+        req: ServiceAuthRequest,
+        _res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            if (req.isServiceAuth) {
+                next();
+                return;
+            }
+
+            const param = req.params[paramName];
+            if (!param || !req.authContext) {
+                next();
+                return;
+            }
+
+            if (/^c[a-z0-9]{20,}$/.test(param)) {
+                next();
+                return;
+            }
+
+            const project =
+                (await prisma.project.findFirst({
+                    where: {
+                        slug: param,
+                        organizationId: req.authContext.organizationId,
+                    },
+                    select: { id: true },
+                })) ??
+                (await prisma.project.findUnique({
+                    where: { id: param },
+                    select: { id: true },
+                }));
+
+            if (!project) {
+                next(new NotFoundError('Project not found'));
+                return;
+            }
+
+            req.params[paramName] = project.id;
+            next();
+        }
+        catch (error) {
+            next(error);
+        }
+    };
+}
+
+/**
+ * Middleware: resolve a task param that may be a slug instead of an ID.
+ * Requires req.params[projectIdParam] to already be a resolved project ID.
+ * Replaces req.params[taskIdParam] with the real task ID.
+ */
+export function resolveTaskParam(
+    taskIdParam: string = 'id',
+    projectIdParam: string = 'projectId',
+) {
+    return async (
+        req: ServiceAuthRequest,
+        _res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            if (req.isServiceAuth) {
+                next();
+                return;
+            }
+
+            const param = req.params[taskIdParam];
+            const projectId = req.params[projectIdParam];
+            if (!param || !projectId) {
+                next();
+                return;
+            }
+
+            if (/^c[a-z0-9]{20,}$/.test(param)) {
+                next();
+                return;
+            }
+
+            const task =
+                (await prisma.task.findFirst({
+                    where: { slug: param, projectId },
+                    select: { id: true },
+                })) ??
+                (await prisma.task.findUnique({
+                    where: { id: param },
+                    select: { id: true },
+                }));
+
+            if (!task) {
+                next(new NotFoundError('Task not found'));
+                return;
+            }
+
+            req.params[taskIdParam] = task.id;
+            next();
+        }
+        catch (error) {
+            next(error);
         }
     };
 }

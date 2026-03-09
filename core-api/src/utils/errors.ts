@@ -34,3 +34,9 @@ export class ForbiddenError extends AppError {
         super(message, 403, ErrorCode.FORBIDDEN);
     }
 }
+
+export class NotFoundError extends AppError {
+    constructor(message: string = 'Not found') {
+        super(message, 404, ErrorCode.NOT_FOUND);
+    }
+}

@@ -7,6 +7,7 @@ import {
     requireAuth,
     loadAuthContext,
     requireWorkspaceAccess,
+    resolveWorkspaceParam,
 } from '@/middleware';
 import { asyncHandler } from '@/utils/asyncHandler';
 
@@ -30,6 +31,7 @@ router.get(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
+    resolveWorkspaceParam('id'),
     requireWorkspaceAccess('guest', 'id'),
     asyncHandler(WorkspaceController.getWorkspace),
 );
@@ -38,6 +40,7 @@ router.patch(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
+    resolveWorkspaceParam('id'),
     requireWorkspaceAccess('member', 'id'),
     asyncHandler(WorkspaceController.updateWorkspace),
 );
@@ -46,6 +49,7 @@ router.delete(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
+    resolveWorkspaceParam('id'),
     requireWorkspaceAccess('full', 'id'),
     asyncHandler(WorkspaceController.deleteWorkspace),
 );
@@ -56,6 +60,7 @@ router.get(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
+    resolveWorkspaceParam('id'),
     requireWorkspaceAccess('guest', 'id'),
     asyncHandler(ActionController.getWorkspaceActions),
 );
@@ -66,6 +71,7 @@ router.post(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
+    resolveWorkspaceParam('id'),
     requireWorkspaceAccess('full', 'id'),
     asyncHandler(WorkspaceController.addMember),
 );
@@ -74,6 +80,7 @@ router.delete(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
+    resolveWorkspaceParam('id'),
     requireWorkspaceAccess('full', 'id'),
     asyncHandler(WorkspaceController.removeMember),
 );
@@ -84,6 +91,7 @@ router.patch(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
+    resolveWorkspaceParam('id'),
     requireWorkspaceAccess('member', 'id'),
     asyncHandler(WorkspaceController.reorderWorkspace),
 );
