@@ -323,12 +323,14 @@ async def extract_document_metadata(
     )
 
     try:
-        client = anthropic.AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY)
-        response = await client.messages.create(
-            model=settings.METADATA_EXTRACTION_MODEL,
-            max_tokens=settings.METADATA_EXTRACTION_MAX_TOKENS,
-            messages=[{'role': 'user', 'content': prompt}],
-        )
+        async with anthropic.AsyncAnthropic(
+            api_key=settings.ANTHROPIC_API_KEY
+        ) as client:
+            response = await client.messages.create(
+                model=settings.METADATA_EXTRACTION_MODEL,
+                max_tokens=settings.METADATA_EXTRACTION_MAX_TOKENS,
+                messages=[{'role': 'user', 'content': prompt}],
+            )
 
         response_text = response.content[0].text
         metadata = _parse_metadata_response(response_text)

@@ -411,15 +411,14 @@ async def _analyze_query_llm(query: str) -> SearchParameters:
     """
     logger.info('analyzing_query_with_llm', query=query)
 
-    client = anthropic.AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY)
-
-    response = await client.messages.create(
-        model=QUERY_ANALYSIS_MODEL,
-        max_tokens=256,
-        temperature=0,
-        system=QUERY_ANALYSIS_SYSTEM_PROMPT,
-        messages=[{'role': 'user', 'content': f'Query: "{query}"'}],
-    )
+    async with anthropic.AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY) as client:
+        response = await client.messages.create(
+            model=QUERY_ANALYSIS_MODEL,
+            max_tokens=256,
+            temperature=0,
+            system=QUERY_ANALYSIS_SYSTEM_PROMPT,
+            messages=[{'role': 'user', 'content': f'Query: "{query}"'}],
+        )
 
     parsed = _parse_json_from_llm(response.content[0].text)
 
@@ -1184,14 +1183,13 @@ async def _generate_claude_sonnet_response(
         num_turns=len(messages),
     )
 
-    client = anthropic.AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY)
-
-    response = await client.messages.create(
-        model='claude-sonnet-4-20250514',
-        max_tokens=1000,
-        system=system_prompt,
-        messages=messages,
-    )
+    async with anthropic.AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY) as client:
+        response = await client.messages.create(
+            model='claude-sonnet-4-20250514',
+            max_tokens=1000,
+            system=system_prompt,
+            messages=messages,
+        )
 
     return response.content[0].text if response.content else ''
 

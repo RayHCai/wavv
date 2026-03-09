@@ -540,9 +540,35 @@ def _create_level_2_chunks(
                 )
             )
         elif item['type'] == 'text':
-            if not text_parts:
-                text_page = item.get('page_number')
-            text_parts.append(item['content'])
+            content = item['content']
+            # Entity boundary: each "Entity: [State]" block is a natural
+            # semantic unit — keep it as its own chunk regardless of size.
+            if content.lstrip().startswith('Entity:'):
+                _flush_text()
+                entity_content = _strip_boilerplate(content)
+                if entity_content:
+                    entity_chunk_id = _generate_deterministic_chunk_id(
+                        document_id,
+                        entity_content,
+                        CHUNK_LEVEL_TEXT,
+                        current_section_header,
+                    )
+                    chunks.append(
+                        DocumentChunk(
+                            chunk_id=entity_chunk_id,
+                            document_id=document_id,
+                            content=entity_content,
+                            parent_id=section_chunk_id,
+                            chunk_level=CHUNK_LEVEL_TEXT,
+                            section_header=current_section_header,
+                            page_number=item.get('page_number'),
+                            is_table=False,
+                        )
+                    )
+            else:
+                if not text_parts:
+                    text_page = item.get('page_number')
+                text_parts.append(content)
 
     # Flush remaining text after the loop
     _flush_text()
@@ -879,6 +905,22 @@ def _resolve_table_jurisdiction(
         chunk.jurisdiction = matched_states.pop()
 
 
+def _enrich_entity_jurisdiction(chunks: list[DocumentChunk]) -> None:
+    """Override jurisdiction on entity-labeled chunks from Docling output.
+
+    For chunks whose content starts with 'Entity: StateName — ...', extracts
+    the state name and sets it as the chunk's jurisdiction instead of the
+    document-level value (typically 'multi-state').
+    """
+    for chunk in chunks:
+        if chunk.chunk_level != CHUNK_LEVEL_TEXT or chunk.is_table:
+            continue
+        first_line = chunk.content.split('\n', 1)[0]
+        m = _ENTITY_LINE_PATTERN.match(first_line)
+        if m:
+            chunk.jurisdiction = m.group(1).strip()
+
+
 def _enrich_excel_entity_chunks(
     chunks: list[DocumentChunk],
     metadata: DocumentMetadata,
@@ -1039,9 +1081,12 @@ def chunk_docling_document(
     # Merge undersized Level 2 text chunks with adjacent content
     chunks = _merge_undersized_chunks(chunks)
 
-    # Propagate metadata and enrich Excel entity chunks
+    # Propagate metadata, then override jurisdiction on entity-labeled chunks.
+    # _enrich_entity_jurisdiction runs first (content-based extraction);
+    # _enrich_excel_entity_chunks can refine further using column identities.
     if metadata is not None:
         _propagate_metadata(chunks, metadata)
+        _enrich_entity_jurisdiction(chunks)
         _enrich_excel_entity_chunks(chunks, metadata, docling_json)
 
     logger.info(

@@ -8,6 +8,7 @@ Gated behind ENABLE_STRUCTURED_KV_EXTRACTION feature flag.
 """
 
 import json
+import re
 from dataclasses import asdict, dataclass, field
 
 import structlog
@@ -119,12 +120,14 @@ async def extract_structured_kv(
     )
 
     try:
-        client = anthropic.AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY)
-        response = await client.messages.create(
-            model=settings.KV_EXTRACTION_MODEL,
-            max_tokens=settings.KV_EXTRACTION_MAX_TOKENS,
-            messages=[{'role': 'user', 'content': prompt}],
-        )
+        async with anthropic.AsyncAnthropic(
+            api_key=settings.ANTHROPIC_API_KEY
+        ) as client:
+            response = await client.messages.create(
+                model=settings.KV_EXTRACTION_MODEL,
+                max_tokens=settings.KV_EXTRACTION_MAX_TOKENS,
+                messages=[{'role': 'user', 'content': prompt}],
+            )
 
         response_text = response.content[0].text
         return _parse_kv_response(response_text, doc_type, tax_year)
@@ -146,11 +149,13 @@ def _parse_kv_response(
     """Parse Haiku's JSON array response into StructuredData."""
     cleaned = response_text.strip()
 
-    # Strip markdown code fences
-    if cleaned.startswith('```'):
-        lines = cleaned.split('\n')
-        lines = [ln for ln in lines if not ln.strip().startswith('```')]
-        cleaned = '\n'.join(lines)
+    # Strip markdown code fences — extract content between ``` markers
+    fence_match = re.search(r'```\w*\n(.*?)```', cleaned, re.DOTALL)
+    if fence_match:
+        cleaned = fence_match.group(1).strip()
+    elif cleaned.startswith('```'):
+        # Truncated response with opening fence but no closing fence
+        cleaned = re.sub(r'^```\w*\n', '', cleaned).strip()
 
     try:
         items_raw = json.loads(cleaned)
