@@ -18,7 +18,7 @@ logger = structlog.get_logger()
 
 def _validate_worker_response(response: dict[str, Any]) -> None:
     """Validate worker service response and raise if failed."""
-    if not response.get('success', False):
+    if not response.get('task_id'):
         raise WorkerServiceError(
             message='Worker service processing request failed',
             response=response,

@@ -816,7 +816,7 @@ class S3EventHandler:
             },
         )
 
-        if not worker_response.get('success', False):
+        if not worker_response.get('task_id'):
             raise WorkerServiceError(
                 message='Worker service processing failed',
                 response=worker_response,
@@ -1070,7 +1070,7 @@ class S3EventHandler:
             },
         )
 
-        if not worker_response.get('success', False):
+        if not worker_response.get('task_id'):
             raise WorkerServiceError(
                 message='Worker service embedding request failed',
                 response=worker_response,

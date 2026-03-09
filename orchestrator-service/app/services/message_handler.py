@@ -147,7 +147,7 @@ class MessageHandler:
             data={'document_url': s3_url, 'document_key': key},
         )
 
-        if not worker_response.get('success', False):
+        if not worker_response.get('task_id'):
             raise WorkerServiceError(
                 message='Worker service processing failed',
                 response=worker_response,
