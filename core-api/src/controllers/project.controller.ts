@@ -271,6 +271,65 @@ export class ProjectController {
     }
 
     /**
+     * Get archived projects for the authenticated user's organization
+     * GET /api/v1/projects/archived
+     */
+    static async getArchivedProjects(req: ServiceAuthRequest, res: Response) {
+        if (!req.clerkUserId) {
+            return ResponseUtil.error(
+                res,
+                'User not authenticated',
+                401,
+                'UNAUTHORIZED',
+            );
+        }
+
+        const search = req.query.search as string | undefined;
+
+        try {
+            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            if (!user) {
+                return ResponseUtil.error(
+                    res,
+                    'User not found',
+                    404,
+                    'NOT_FOUND',
+                );
+            }
+
+            if (!user.organizationId) {
+                return ResponseUtil.error(
+                    res,
+                    'User must belong to an organization',
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
+
+            const projects = await ProjectService.getArchivedProjects(
+                user.organizationId,
+                search,
+            );
+
+            return ResponseUtil.success(res, projects.map(formatProject));
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            logger.error('Failed to fetch archived projects', {
+                error: errorMessage,
+                clerkUserId: req.clerkUserId,
+            });
+            return ResponseUtil.error(
+                res,
+                `Failed to fetch archived projects: ${errorMessage}`,
+                500,
+                'INTERNAL_SERVER_ERROR',
+            );
+        }
+    }
+
+    /**
      * Update a project
      * PATCH /api/v1/projects/:id
      */
@@ -308,6 +367,16 @@ export class ProjectController {
                     'Project not found',
                     404,
                     'NOT_FOUND',
+                );
+            }
+
+            // Archived projects are read-only
+            if ((existingProject as any).isArchived) {
+                return ResponseUtil.error(
+                    res,
+                    'Archived projects cannot be edited',
+                    403,
+                    'FORBIDDEN',
                 );
             }
 

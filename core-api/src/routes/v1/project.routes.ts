@@ -15,6 +15,14 @@ import { asyncHandler } from '@/utils/asyncHandler';
 
 const router = Router();
 
+// Get archived projects (organization-scoped)
+router.get(
+    '/archived',
+    authenticate,
+    requireAuth('user'),
+    asyncHandler(ProjectController.getArchivedProjects),
+);
+
 // Get projects by workspace
 router.get(
     '/workspace/:workspaceId',

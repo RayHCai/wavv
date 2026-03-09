@@ -223,6 +223,36 @@ export class ProjectService {
     }
 
     /**
+     * Get all archived projects for an organization (optional search)
+     */
+    static async getArchivedProjects(organizationId: string, search?: string) {
+        try {
+            const where: Prisma.ProjectWhereInput = {
+                organizationId,
+                isArchived: true,
+                ...(search
+                    ? { name: { contains: search, mode: 'insensitive' } }
+                    : {}),
+            };
+
+            const projects = await prisma.project.findMany({
+                where,
+                include: PROJECT_INCLUDE,
+                orderBy: { updatedAt: 'desc' },
+            });
+
+            return projects;
+        }
+        catch (error) {
+            logger.error('Error fetching archived projects', {
+                error,
+                organizationId,
+            });
+            throw error;
+        }
+    }
+
+    /**
      * Update a project
      */
     static async updateProject(
