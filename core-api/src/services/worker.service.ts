@@ -127,7 +127,7 @@ export class WorkerService {
      * Citations are in the format [ID: chunk_id]
      */
     static parseCitationIds(response: string): string[] {
-        const citationPattern = /\[ID:\s*([^\]]+)\]/g;
+        const citationPattern = /\[(?:ID:\s*)?([0-9a-f]{8,}[^\]]*)\]/gi;
         const matches = response.matchAll(citationPattern);
         const ids = new Set<string>();
 
