@@ -123,18 +123,22 @@ export class WorkerService {
     }
 
     /**
-     * Parse citation IDs from a chat response string
-     * Citations are in the format [ID: chunk_id]
+     * Parse citation IDs from a chat response string.
+     * Handles both single [ID: chunk_id] and grouped [ID: id1, ID: id2, ...] formats.
      */
     static parseCitationIds(response: string): string[] {
-        const citationPattern = /\[(?:ID:\s*)?([0-9a-f]{8,}[^\]]*)\]/gi;
-        const matches = response.matchAll(citationPattern);
         const ids = new Set<string>();
-
-        for (const match of matches) {
-            ids.add(match[1].trim());
+        // Match any bracket that contains at least one "ID:" token
+        const bracketPattern = /\[([^\]]*ID:[^\]]*)\]/gi;
+        let bracketMatch;
+        while ((bracketMatch = bracketPattern.exec(response)) !== null) {
+            // Extract each hex ID that follows an "ID:" prefix within the bracket
+            const idPattern = /ID:\s*([0-9a-f]{8,})/gi;
+            let idMatch;
+            while ((idMatch = idPattern.exec(bracketMatch[1])) !== null) {
+                ids.add(idMatch[1]);
+            }
         }
-
         return Array.from(ids);
     }
 }
