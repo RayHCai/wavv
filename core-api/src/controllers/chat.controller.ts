@@ -176,35 +176,38 @@ export class ChatController {
                 );
             }
 
-            // Enrich with chunk details if any message response contains citations
-            let sources = null;
+            // Collect all unique citation IDs across every message in the conversation
+            const allCitationIds = new Set<string>();
             const messages = (conversation as any).messages ?? [];
             for (const msg of messages) {
                 if (msg.response) {
-                    const citationIds = WorkerService.parseCitationIds(
+                    for (const citationId of WorkerService.parseCitationIds(
                         msg.response,
-                    );
-
-                    if (citationIds.length > 0 && organizationId) {
-                        try {
-                            const chunksResponse =
-                                await WorkerService.getChunksByIds(
-                                    citationIds,
-                                    organizationId,
-                                );
-                            sources = chunksResponse.chunks;
-                        }
-                        catch (enrichError) {
-                            // Log error but don't fail the request
-                            logger.warn(
-                                'Failed to enrich conversation with chunk details',
-                                {
-                                    error: enrichError,
-                                    conversationId: id,
-                                },
-                            );
-                        }
+                    )) {
+                        allCitationIds.add(citationId);
                     }
+                }
+            }
+
+            // Fetch all cited chunks in a single request
+            let sources = null;
+            if (allCitationIds.size > 0 && organizationId) {
+                try {
+                    const chunksResponse = await WorkerService.getChunksByIds(
+                        Array.from(allCitationIds),
+                        organizationId,
+                    );
+                    sources = chunksResponse.chunks;
+                }
+                catch (enrichError) {
+                    // Log error but don't fail the request
+                    logger.warn(
+                        'Failed to enrich conversation with chunk details',
+                        {
+                            error: enrichError,
+                            conversationId: id,
+                        },
+                    );
                 }
             }
 
