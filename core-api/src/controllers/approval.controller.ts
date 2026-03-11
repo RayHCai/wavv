@@ -2,6 +2,7 @@ import { Response } from 'express';
 import { ServiceAuthRequest } from '../types';
 import { ApprovalService } from '../services/approval.service';
 import { TaskService } from '../services/task.service';
+import { TaskCommentService } from '../services/task-comment.service';
 import { ProjectService } from '../services/project.service';
 import { UserService } from '../services/user.service';
 import { ResponseUtil } from '../utils/response';
@@ -355,6 +356,7 @@ export class ApprovalController {
         }
 
         const { projectId, id } = req.params;
+        const { note } = req.body;
 
         try {
             const user = await UserService.findUserByClerkId(req.clerkUserId);
@@ -408,6 +410,24 @@ export class ApprovalController {
             }
 
             const updatedTask = await ApprovalService.rejectTask(id, user.id);
+
+            // Post rejection note as a comment if provided
+            const trimmedNote = note?.trim();
+            if (trimmedNote) {
+                try {
+                    await TaskCommentService.createComment({
+                        comment: `<strong>Rejection note:</strong> ${trimmedNote}`,
+                        parentTaskId: id,
+                        createdById: user.id,
+                    });
+                }
+                catch (commentErr) {
+                    logger.error('Failed to post rejection note comment', {
+                        commentErr,
+                        taskId: id,
+                    });
+                }
+            }
 
             // Notifications
             try {
