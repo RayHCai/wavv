@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { Prisma, ApprovalStatus } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/utils/logger';
 import { generateSlug } from '@/utils/slug';
@@ -82,6 +82,7 @@ export class TaskService {
                         slug: generateSlug(params.name),
                         description: params.description,
                         dueAt: params.dueAt,
+                        approvalStatus: ApprovalStatus.IN_PREPARATION,
                         project: {
                             connect: { id: params.projectId },
                         },
