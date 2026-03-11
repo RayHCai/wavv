@@ -51,6 +51,16 @@ router.patch(
     asyncHandler(OrganizationController.updateDetails),
 );
 
+// Update organization shell limits
+router.patch(
+    '/:id/limits',
+    authenticate,
+    requireAuth('user'),
+    loadAuthContext,
+    requireOrgAdmin(),
+    asyncHandler(OrganizationController.updateLimits),
+);
+
 // Delete an organization (marks all users as inactive)
 router.delete(
     '/:id',

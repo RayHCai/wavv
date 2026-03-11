@@ -26,7 +26,7 @@ export class AccessLinkController {
             }
 
             const { organizationId } = req.params;
-            const { email } = req.body;
+            const { email, firstName, lastName } = req.body;
 
             if (!organizationId) {
                 return ResponseUtil.error(
@@ -64,6 +64,8 @@ export class AccessLinkController {
 
             const accessLink = await AccessLinkService.createMemberAccessLink({
                 email,
+                firstName: firstName || undefined,
+                lastName: lastName || undefined,
                 expiresAt: expirationDate,
                 createdById: user.id,
                 organizationId,

@@ -7,9 +7,12 @@ import {
     Prisma,
 } from '@prisma/client';
 import { EmailService } from './email.service';
+import { OrganizationService } from './organization.service';
 
 export interface CreateMemberAccessLinkParams {
     email: string;
+    firstName?: string;
+    lastName?: string;
     expiresAt: Date;
     createdById: string;
     organizationId: string;
@@ -61,6 +64,8 @@ export class AccessLinkService {
                 data: {
                     type: AccessLinkType.MEMBER,
                     email: params.email,
+                    firstName: params.firstName,
+                    lastName: params.lastName,
                     expiresAt: params.expiresAt,
                     createdById: params.createdById,
                     organizationId: params.organizationId,
@@ -442,6 +447,15 @@ export class AccessLinkService {
                 );
             }
 
+            // Use stored name from invite as fallback if not provided by acceptee
+            const firstName =
+                params.firstName || accessLink.firstName || undefined;
+            const lastName =
+                params.lastName || accessLink.lastName || undefined;
+
+            // Check user limit before creating
+            await OrganizationService.checkLimit(organizationId, 'user');
+
             // Generate a temporary Clerk ID if not provided
             const tempClerkId =
                 params.clerkId || `temp_${Date.now()}_${Math.random()}`;
@@ -453,8 +467,8 @@ export class AccessLinkService {
                         where: { email: params.email },
                         update: {
                             clerkId: params.clerkId || tempClerkId,
-                            firstName: params.firstName,
-                            lastName: params.lastName,
+                            firstName,
+                            lastName,
                             deletedAt: null,
                             organizationId,
                             organizationRole: OrganizationRole.MEMBER,
@@ -462,8 +476,8 @@ export class AccessLinkService {
                         create: {
                             clerkId: params.clerkId || tempClerkId,
                             email: params.email,
-                            firstName: params.firstName,
-                            lastName: params.lastName,
+                            firstName,
+                            lastName,
                             organizationId,
                             organizationRole: OrganizationRole.MEMBER,
                         },

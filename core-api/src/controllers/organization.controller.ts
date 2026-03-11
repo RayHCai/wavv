@@ -366,6 +366,62 @@ export class OrganizationController {
      * Update a member's role in an organization
      * PATCH /api/v1/organizations/:id/users/:userId/role
      */
+    /**
+     * Update shell limits for an organization
+     * PATCH /api/v1/organizations/:id/limits
+     */
+    static async updateLimits(req: ServiceAuthRequest, res: Response) {
+        try {
+            if (!req.clerkUserId) {
+                return ResponseUtil.error(
+                    res,
+                    'User not authenticated',
+                    401,
+                    'UNAUTHORIZED',
+                );
+            }
+
+            const { id } = req.params;
+            const { userLimit, documentLimit, chatLimit } = req.body;
+
+            if (!id) {
+                return ResponseUtil.error(
+                    res,
+                    'Organization ID is required',
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
+
+            const organization = await OrganizationService.updateLimits(id, {
+                userLimit:
+                    userLimit === '' || userLimit === undefined
+                        ? null
+                        : Number(userLimit),
+                documentLimit:
+                    documentLimit === '' || documentLimit === undefined
+                        ? null
+                        : Number(documentLimit),
+                chatLimit:
+                    chatLimit === '' || chatLimit === undefined
+                        ? null
+                        : Number(chatLimit),
+            });
+
+            return ResponseUtil.success(res, organization);
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            return ResponseUtil.error(
+                res,
+                `Failed to update limits: ${errorMessage}`,
+                500,
+                'INTERNAL_ERROR',
+            );
+        }
+    }
+
     static async updateMemberRole(req: ServiceAuthRequest, res: Response) {
         try {
             if (!req.clerkUserId) {

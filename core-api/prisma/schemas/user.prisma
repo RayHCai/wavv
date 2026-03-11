@@ -18,6 +18,11 @@ model Organization {
   size        String?
   description String?
 
+  // Shell limits (null = unlimited)
+  userLimit     Int?
+  documentLimit Int?
+  chatLimit     Int?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -135,7 +140,9 @@ model AccessLink {
   id   String         @id @default(cuid())
   type AccessLinkType
 
-  email String
+  email     String
+  firstName String?
+  lastName  String?
 
   deletedAt DateTime?
 

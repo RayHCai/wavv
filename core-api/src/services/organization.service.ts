@@ -99,6 +99,10 @@ export class OrganizationService {
                     _count: {
                         select: {
                             documents: true,
+                            users: {
+                                where: { deletedAt: null },
+                            },
+                            chatConversations: true,
                         },
                     },
                 },
@@ -161,6 +165,23 @@ export class OrganizationService {
                 include: {
                     users: {
                         where: { deletedAt: null },
+                        select: {
+                            id: true,
+                            email: true,
+                            firstName: true,
+                            lastName: true,
+                            organizationRole: true,
+                            createdAt: true,
+                        },
+                    },
+                    _count: {
+                        select: {
+                            documents: true,
+                            users: {
+                                where: { deletedAt: null },
+                            },
+                            chatConversations: true,
+                        },
                     },
                 },
             });
@@ -331,6 +352,105 @@ export class OrganizationService {
                 organizationId,
                 userId,
                 role,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Check if an organization is within its shell limits for a given resource type.
+     * Throws if the limit is exceeded.
+     */
+    static async checkLimit(
+        organizationId: string,
+        type: 'user' | 'document' | 'chat',
+    ) {
+        const org = await prisma.organization.findUnique({
+            where: { id: organizationId },
+            select: {
+                userLimit: true,
+                documentLimit: true,
+                chatLimit: true,
+                _count: {
+                    select: {
+                        users: { where: { deletedAt: null } },
+                        documents: true,
+                        chatConversations: true,
+                    },
+                },
+            },
+        });
+
+        if (!org) throw new Error('Organization not found');
+
+        if (
+            type === 'user' &&
+            org.userLimit !== null &&
+            org.userLimit !== undefined
+        ) {
+            if (org._count.users >= org.userLimit) {
+                throw new Error(
+                    `User limit reached. Your plan allows up to ${org.userLimit} members.`,
+                );
+            }
+        }
+
+        if (
+            type === 'document' &&
+            org.documentLimit !== null &&
+            org.documentLimit !== undefined
+        ) {
+            if (org._count.documents >= org.documentLimit) {
+                throw new Error(
+                    `Document limit reached. Your plan allows up to ${org.documentLimit} documents.`,
+                );
+            }
+        }
+
+        if (
+            type === 'chat' &&
+            org.chatLimit !== null &&
+            org.chatLimit !== undefined
+        ) {
+            if (org._count.chatConversations >= org.chatLimit) {
+                throw new Error(
+                    `Chat limit reached. Your plan allows up to ${org.chatLimit} conversations.`,
+                );
+            }
+        }
+    }
+
+    /**
+     * Update shell limits for an organization
+     */
+    static async updateLimits(
+        organizationId: string,
+        params: {
+            userLimit?: number | null;
+            documentLimit?: number | null;
+            chatLimit?: number | null;
+        },
+    ) {
+        try {
+            const organization = await prisma.organization.update({
+                where: { id: organizationId },
+                data: {
+                    userLimit: params.userLimit,
+                    documentLimit: params.documentLimit,
+                    chatLimit: params.chatLimit,
+                },
+            });
+
+            logger.info('Updated organization limits', {
+                organizationId,
+                params,
+            });
+            return organization;
+        }
+        catch (error) {
+            logger.error('Error updating organization limits', {
+                error,
+                organizationId,
             });
             throw error;
         }
