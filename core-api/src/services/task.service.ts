@@ -269,24 +269,24 @@ export class TaskService {
                     }
 
                     if (params.customFields) {
+                        const fieldIds = Object.keys(params.customFields);
+                        await tx.customFieldValue.deleteMany({
+                            where: {
+                                taskId,
+                                customFieldId: { in: fieldIds },
+                            },
+                        });
                         data.customFieldValues = {
-                            upsert: Object.entries(params.customFields).map(
-                                ([customFieldId, value]) => ({
-                                    where: {
-                                        customFieldId_taskId: {
-                                            customFieldId,
-                                            taskId,
-                                        },
+                            create: Object.entries(params.customFields)
+                                .filter(
+                                    ([, v]) => v !== null && v !== undefined,
+                                )
+                                .map(([customFieldId, value]) => ({
+                                    value: String(value),
+                                    customField: {
+                                        connect: { id: customFieldId },
                                     },
-                                    update: { value },
-                                    create: {
-                                        value,
-                                        customField: {
-                                            connect: { id: customFieldId },
-                                        },
-                                    },
-                                }),
-                            ),
+                                })),
                         };
                     }
 
