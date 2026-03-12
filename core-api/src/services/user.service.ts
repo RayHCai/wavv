@@ -90,20 +90,31 @@ export class UserService {
                     {
                         userId: existingUser.id,
                         clerkId: params.clerkId,
+                        wasDeleted: !!existingUser.deletedAt,
                     },
                 );
 
-                // Sync the clerkId if it changed (e.g. re-authenticated via a different OAuth provider)
-                if (existingUser.clerkId !== params.clerkId) {
+                // Sync the clerkId if it changed and/or restore a soft-deleted user
+                const needsUpdate =
+                    existingUser.clerkId !== params.clerkId ||
+                    existingUser.deletedAt !== null;
+                if (needsUpdate) {
                     await prisma.user.update({
                         where: { id: existingUser.id },
-                        data: { clerkId: params.clerkId },
+                        data: {
+                            clerkId: params.clerkId,
+                            deletedAt: null,
+                        },
                     });
                 }
 
                 return {
                     organization: existingUser.organization,
-                    user: { ...existingUser, clerkId: params.clerkId },
+                    user: {
+                        ...existingUser,
+                        clerkId: params.clerkId,
+                        deletedAt: null,
+                    },
                     workspace: null,
                 };
             }
