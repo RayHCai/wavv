@@ -4,10 +4,25 @@ export interface MemberInvitationTemplateParams {
     organizationName?: string;
 }
 
+function escapeHtml(str: string): string {
+    return str
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
 export function renderMemberInvitationEmail(
     params: MemberInvitationTemplateParams,
 ): string {
-    const { inviteUrl, inviterName, organizationName } = params;
+    const inviteUrl = encodeURI(params.inviteUrl);
+    const inviterName = params.inviterName
+        ? escapeHtml(params.inviterName)
+        : undefined;
+    const organizationName = params.organizationName
+        ? escapeHtml(params.organizationName)
+        : undefined;
 
     return `
 <!DOCTYPE html>

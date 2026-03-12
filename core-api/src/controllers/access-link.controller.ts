@@ -71,8 +71,6 @@ export class AccessLinkController {
                 organizationId,
             });
 
-            console.log(accessLink);
-
             return ResponseUtil.success(res, accessLink, 201);
         }
         catch (error) {
@@ -391,8 +389,6 @@ export class AccessLinkController {
                 lastName,
                 clerkId,
             };
-
-            console.log('accepting link: ', clerkId, accessLink.type);
 
             // Call the appropriate service method based on link type
             const result =

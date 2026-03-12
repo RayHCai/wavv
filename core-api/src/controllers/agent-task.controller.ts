@@ -13,7 +13,7 @@ export class AgentTaskController {
      * Auth: requireUserAuth
      */
     static async createAgentTask(req: ServiceAuthRequest, res: Response) {
-        const { prompt, context, userId, organizationId } = req.body;
+        const { prompt, context } = req.body;
 
         if (!prompt || typeof prompt !== 'string') {
             return ResponseUtil.error(
@@ -24,36 +24,13 @@ export class AgentTaskController {
             );
         }
 
-        // Support both authenticated and unauthenticated requests
-        let createdById: string;
-        let orgId: string;
+        const user = await UserService.findUserByClerkId(req.clerkUserId!);
+        if (!user) {
+            return ResponseUtil.error(res, 'User not found', 404, 'NOT_FOUND');
+        }
 
-        if (req.clerkUserId) {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
-            createdById = user.id;
-            orgId = user.organizationId;
-        }
-        else {
-            // TODO: temporary — accept userId and organizationId from body
-            if (!userId || !organizationId) {
-                return ResponseUtil.error(
-                    res,
-                    'Missing required fields: userId and organizationId (required when unauthenticated)',
-                    400,
-                    'VALIDATION_ERROR',
-                );
-            }
-            createdById = userId;
-            orgId = organizationId;
-        }
+        const createdById = user.id;
+        const orgId = user.organizationId;
 
         // Create the agent task (includes scoped token generation)
         const agentTask = await AgentTaskService.createAgentTask({

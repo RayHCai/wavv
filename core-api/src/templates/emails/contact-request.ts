@@ -5,10 +5,22 @@ export interface ContactRequestTemplateParams {
     message?: string;
 }
 
+function escapeHtml(str: string): string {
+    return str
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
 export function renderContactRequestEmail(
     params: ContactRequestTemplateParams,
 ): string {
-    const { name, email, organization, message } = params;
+    const name = escapeHtml(params.name);
+    const email = escapeHtml(params.email);
+    const organization = escapeHtml(params.organization);
+    const message = params.message ? escapeHtml(params.message) : undefined;
 
     return `
 <!DOCTYPE html>

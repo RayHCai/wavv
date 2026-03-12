@@ -13,8 +13,12 @@ router.get(
     asyncHandler(AgentTaskController.getAgentTasks),
 );
 
-// TODO: temporarily open (no auth) for testing
-router.post('/', asyncHandler(AgentTaskController.createAgentTask));
+router.post(
+    '/',
+    authenticate,
+    requireAuth('user'),
+    asyncHandler(AgentTaskController.createAgentTask),
+);
 
 router.get(
     '/:id',
