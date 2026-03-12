@@ -109,20 +109,23 @@ export class CustomFieldController {
                 );
             }
 
-            const customField = await CustomFieldService.createCustomField({
-                name,
-                description,
-                defaultValue,
-                dataType,
-                customOptions,
-                color,
-                required,
-                multiple,
-                order,
-                width,
-                projectId,
-                createdById: user.id,
-            });
+            const customField = await CustomFieldService.createCustomField(
+                {
+                    name,
+                    description,
+                    defaultValue,
+                    dataType,
+                    customOptions,
+                    color,
+                    required,
+                    multiple,
+                    order,
+                    width,
+                    projectId,
+                    createdById: user.id,
+                },
+                { userId: user.id, organizationId: user.organizationId! },
+            );
 
             return ResponseUtil.success(res, customField, 201);
         }
@@ -361,18 +364,22 @@ export class CustomFieldController {
                 );
             }
 
-            const customField = await CustomFieldService.updateCustomField(id, {
-                name,
-                description,
-                defaultValue,
-                dataType,
-                customOptions,
-                color,
-                required,
-                multiple,
-                order,
-                width,
-            });
+            const customField = await CustomFieldService.updateCustomField(
+                id,
+                {
+                    name,
+                    description,
+                    defaultValue,
+                    dataType,
+                    customOptions,
+                    color,
+                    required,
+                    multiple,
+                    order,
+                    width,
+                },
+                { userId: user.id, organizationId: user.organizationId! },
+            );
 
             return ResponseUtil.success(res, customField);
         }
@@ -441,7 +448,10 @@ export class CustomFieldController {
                 );
             }
 
-            await CustomFieldService.deleteCustomField(id);
+            await CustomFieldService.deleteCustomField(id, {
+                userId: user.id,
+                organizationId: user.organizationId!,
+            });
 
             return ResponseUtil.success(res, {
                 message: 'Custom field deleted successfully',

@@ -6,10 +6,18 @@ export type ActionType =
     | 'CREATED'
     | 'UPDATED'
     | 'DELETED'
+    | 'ARCHIVED'
+    | 'RESOLVED'
     | 'MEMBER_ADDED'
     | 'MEMBER_REMOVED'
     | 'MEMBER_ROLE_CHANGED';
-export type ActionEntityType = 'TASK' | 'PROJECT' | 'WORKSPACE';
+export type ActionEntityType =
+    | 'TASK'
+    | 'PROJECT'
+    | 'WORKSPACE'
+    | 'COMMENT'
+    | 'CUSTOM_FIELD'
+    | 'ORGANIZATION';
 
 export type ActionChanges = Record<string, { from: any; to: any }>;
 

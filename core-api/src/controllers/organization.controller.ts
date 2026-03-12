@@ -142,12 +142,26 @@ export class OrganizationController {
                 );
             }
 
+            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            if (!user) {
+                return ResponseUtil.error(
+                    res,
+                    'User not found',
+                    404,
+                    'USER_NOT_FOUND',
+                );
+            }
+
             const organization =
-                await OrganizationService.updateOrganizationDetails(id, {
-                    industry,
-                    size,
-                    description,
-                });
+                await OrganizationService.updateOrganizationDetails(
+                    id,
+                    {
+                        industry,
+                        size,
+                        description,
+                    },
+                    { userId: user.id, organizationId: id },
+                );
 
             return ResponseUtil.success(res, organization);
         }
@@ -199,11 +213,20 @@ export class OrganizationController {
                 );
             }
 
+            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            if (!user) {
+                return ResponseUtil.error(
+                    res,
+                    'User not found',
+                    404,
+                    'USER_NOT_FOUND',
+                );
+            }
+
             const organization = await OrganizationService.renameOrganization(
                 id,
-                {
-                    name: name.trim(),
-                },
+                { name: name.trim() },
+                { userId: user.id, organizationId: id },
             );
 
             return ResponseUtil.success(res, organization);
@@ -331,9 +354,20 @@ export class OrganizationController {
                 );
             }
 
+            const actor = await UserService.findUserByClerkId(req.clerkUserId);
+            if (!actor) {
+                return ResponseUtil.error(
+                    res,
+                    'User not found',
+                    404,
+                    'USER_NOT_FOUND',
+                );
+            }
+
             const user = await OrganizationService.removeUserFromOrganization(
                 id,
                 userId,
+                { userId: actor.id, organizationId: id },
             );
 
             return ResponseUtil.success(res, user);
@@ -362,10 +396,6 @@ export class OrganizationController {
         }
     }
 
-    /**
-     * Update a member's role in an organization
-     * PATCH /api/v1/organizations/:id/users/:userId/role
-     */
     /**
      * Update shell limits for an organization
      * PATCH /api/v1/organizations/:id/limits
@@ -454,10 +484,21 @@ export class OrganizationController {
                 );
             }
 
+            const actor = await UserService.findUserByClerkId(req.clerkUserId);
+            if (!actor) {
+                return ResponseUtil.error(
+                    res,
+                    'User not found',
+                    404,
+                    'USER_NOT_FOUND',
+                );
+            }
+
             const result = await OrganizationService.updateMemberRole(
                 id,
                 userId,
                 role,
+                { userId: actor.id, organizationId: id },
             );
 
             return ResponseUtil.success(res, result);

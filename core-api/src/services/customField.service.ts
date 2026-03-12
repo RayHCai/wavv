@@ -1,6 +1,13 @@
+import { Prisma, DataType, CustomField } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { logger } from '../utils/logger';
-import { DataType, CustomField } from '@prisma/client';
+import { ActionService } from './action.service';
+import {
+    computeChanges,
+    computeCreateChanges,
+    computeDeleteChanges,
+} from '../utils/action-helpers';
+import { ActorContext } from '../types';
 
 export interface CreateCustomFieldParams {
     name: string;
@@ -34,44 +41,80 @@ export class CustomFieldService {
     /**
      * Create a new custom field
      */
-    static async createCustomField(params: CreateCustomFieldParams) {
+    static async createCustomField(
+        params: CreateCustomFieldParams,
+        actor?: ActorContext,
+    ) {
         try {
-            const customField = await prisma.customField.create({
-                data: {
-                    name: params.name,
-                    description: params.description,
-                    defaultValue: params.defaultValue,
-                    dataType: params.dataType,
-                    customOptions: params.customOptions ?? [],
-                    color: params.color,
-                    required: params.required ?? false,
-                    multiple: params.multiple ?? false,
-                    order: params.order ?? 0,
-                    width: params.width ?? 150,
-                    project: {
-                        connect: { id: params.projectId },
-                    },
-                    createdBy: {
-                        connect: { id: params.createdById },
-                    },
-                },
-                include: {
-                    project: {
-                        select: {
-                            id: true,
-                            name: true,
+            const customField = await prisma.$transaction(
+                async (tx: Prisma.TransactionClient) => {
+                    const newField = await tx.customField.create({
+                        data: {
+                            name: params.name,
+                            description: params.description,
+                            defaultValue: params.defaultValue,
+                            dataType: params.dataType,
+                            customOptions: params.customOptions ?? [],
+                            color: params.color,
+                            required: params.required ?? false,
+                            multiple: params.multiple ?? false,
+                            order: params.order ?? 0,
+                            width: params.width ?? 150,
+                            project: {
+                                connect: { id: params.projectId },
+                            },
+                            createdBy: {
+                                connect: { id: params.createdById },
+                            },
                         },
-                    },
-                    createdBy: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
+                        include: {
+                            project: {
+                                select: {
+                                    id: true,
+                                    name: true,
+                                },
+                            },
+                            createdBy: {
+                                select: {
+                                    id: true,
+                                    email: true,
+                                    firstName: true,
+                                    lastName: true,
+                                },
+                            },
                         },
-                    },
+                    });
+
+                    if (actor) {
+                        await ActionService.createAction(
+                            {
+                                type: 'CREATED',
+                                entityType: 'CUSTOM_FIELD',
+                                entityId: newField.id,
+                                changes: computeCreateChanges(
+                                    {
+                                        name: params.name,
+                                        dataType: params.dataType,
+                                        required: params.required ?? false,
+                                        projectId: params.projectId,
+                                    },
+                                    [
+                                        'name',
+                                        'dataType',
+                                        'required',
+                                        'projectId',
+                                    ],
+                                ),
+                                userId: actor.userId,
+                                organizationId: actor.organizationId,
+                            },
+                            tx,
+                        );
+                    }
+
+                    return newField;
                 },
-            });
+            );
 
             logger.info('Created new custom field', {
                 customFieldId: customField.id,
@@ -172,44 +215,89 @@ export class CustomFieldService {
     static async updateCustomField(
         customFieldId: string,
         params: UpdateCustomFieldParams,
+        actor?: ActorContext,
     ) {
         try {
-            const data: any = {};
-
-            if (params.name !== undefined) data.name = params.name;
-            if (params.description !== undefined)
-                data.description = params.description;
-            if (params.defaultValue !== undefined)
-                data.defaultValue = params.defaultValue;
-            if (params.dataType !== undefined) data.dataType = params.dataType;
-            if (params.customOptions !== undefined)
-                data.customOptions = params.customOptions;
-            if (params.color !== undefined) data.color = params.color;
-            if (params.required !== undefined) data.required = params.required;
-            if (params.multiple !== undefined) data.multiple = params.multiple;
-            if (params.order !== undefined) data.order = params.order;
-            if (params.width !== undefined) data.width = params.width;
-
-            const customField = await prisma.customField.update({
-                where: { id: customFieldId },
-                data,
-                include: {
-                    project: {
+            const customField = await prisma.$transaction(
+                async (tx: Prisma.TransactionClient) => {
+                    const previousField = await tx.customField.findUnique({
+                        where: { id: customFieldId },
                         select: {
-                            id: true,
                             name: true,
+                            description: true,
+                            dataType: true,
+                            required: true,
+                            color: true,
+                            order: true,
                         },
-                    },
-                    createdBy: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
+                    });
+
+                    const data: any = {};
+                    if (params.name !== undefined) data.name = params.name;
+                    if (params.description !== undefined)
+                        data.description = params.description;
+                    if (params.defaultValue !== undefined)
+                        data.defaultValue = params.defaultValue;
+                    if (params.dataType !== undefined)
+                        data.dataType = params.dataType;
+                    if (params.customOptions !== undefined)
+                        data.customOptions = params.customOptions;
+                    if (params.color !== undefined) data.color = params.color;
+                    if (params.required !== undefined)
+                        data.required = params.required;
+                    if (params.multiple !== undefined)
+                        data.multiple = params.multiple;
+                    if (params.order !== undefined) data.order = params.order;
+                    if (params.width !== undefined) data.width = params.width;
+
+                    const updated = await tx.customField.update({
+                        where: { id: customFieldId },
+                        data,
+                        include: {
+                            project: {
+                                select: {
+                                    id: true,
+                                    name: true,
+                                },
+                            },
+                            createdBy: {
+                                select: {
+                                    id: true,
+                                    email: true,
+                                    firstName: true,
+                                    lastName: true,
+                                },
+                            },
                         },
-                    },
+                    });
+
+                    if (actor && previousField) {
+                        const changes = computeChanges(previousField, params, [
+                            'name',
+                            'description',
+                            'dataType',
+                            'required',
+                            'color',
+                            'order',
+                        ]);
+                        if (changes) {
+                            await ActionService.createAction(
+                                {
+                                    type: 'UPDATED',
+                                    entityType: 'CUSTOM_FIELD',
+                                    entityId: customFieldId,
+                                    changes,
+                                    userId: actor.userId,
+                                    organizationId: actor.organizationId,
+                                },
+                                tx,
+                            );
+                        }
+                    }
+
+                    return updated;
                 },
-            });
+            );
 
             logger.info('Updated custom field', { customFieldId, params });
 
@@ -228,10 +316,38 @@ export class CustomFieldService {
     /**
      * Delete a custom field
      */
-    static async deleteCustomField(customFieldId: string) {
+    static async deleteCustomField(
+        customFieldId: string,
+        actor?: ActorContext,
+    ) {
         try {
-            await prisma.customField.delete({
-                where: { id: customFieldId },
+            await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+                const existingField = await tx.customField.findUnique({
+                    where: { id: customFieldId },
+                    select: { name: true, dataType: true, projectId: true },
+                });
+
+                if (actor && existingField) {
+                    await ActionService.createAction(
+                        {
+                            type: 'DELETED',
+                            entityType: 'CUSTOM_FIELD',
+                            entityId: customFieldId,
+                            changes: computeDeleteChanges(existingField, [
+                                'name',
+                                'dataType',
+                                'projectId',
+                            ]),
+                            userId: actor.userId,
+                            organizationId: actor.organizationId,
+                        },
+                        tx,
+                    );
+                }
+
+                await tx.customField.delete({
+                    where: { id: customFieldId },
+                });
             });
 
             logger.info('Deleted custom field', { customFieldId });

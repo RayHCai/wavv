@@ -673,7 +673,10 @@ export class TaskController {
                 );
             }
 
-            const task = await TaskService.attachFile(id, documentId);
+            const task = await TaskService.attachFile(id, documentId, {
+                userId: user.id,
+                organizationId: user.organizationId!,
+            });
 
             return ResponseUtil.success(res, task);
         }
@@ -760,7 +763,10 @@ export class TaskController {
                 );
             }
 
-            const task = await TaskService.removeFile(id, documentId);
+            const task = await TaskService.removeFile(id, documentId, {
+                userId: user.id,
+                organizationId: user.organizationId!,
+            });
 
             return ResponseUtil.success(res, task);
         }
@@ -851,6 +857,7 @@ export class TaskController {
             const task = await TaskService.changeDueDate(
                 id,
                 dueAt ? new Date(dueAt) : null,
+                { userId: user.id, organizationId: user.organizationId! },
             );
 
             return ResponseUtil.success(res, task);
@@ -938,7 +945,10 @@ export class TaskController {
                 );
             }
 
-            const copiedTask = await TaskService.copyTask(id);
+            const copiedTask = await TaskService.copyTask(id, undefined, {
+                userId: user.id,
+                organizationId: user.organizationId!,
+            });
 
             return ResponseUtil.success(res, copiedTask, 201);
         }

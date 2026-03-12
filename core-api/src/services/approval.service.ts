@@ -5,6 +5,8 @@ import {
     ApprovalActionType,
     WorkflowStepType,
 } from '@prisma/client';
+import { ActionService } from './action.service';
+import { ActorContext } from '@/types';
 
 export interface ApprovalChainEntry {
     role: 'PREPARER' | 'REVIEWER';
@@ -174,8 +176,15 @@ export class ApprovalService {
             customFieldId: string;
             order: number;
         }>,
+        actor?: ActorContext,
     ) {
         return prisma.$transaction(async (tx) => {
+            const previousSteps = await tx.approvalWorkflowStep.findMany({
+                where: { projectId },
+                select: { type: true, customFieldId: true, order: true },
+                orderBy: { order: 'asc' },
+            });
+
             await tx.approvalWorkflowStep.deleteMany({
                 where: { projectId },
             });
@@ -189,6 +198,32 @@ export class ApprovalService {
                     })),
                 });
             }
+
+            if (actor) {
+                const project = await tx.project.findUnique({
+                    where: { id: projectId },
+                    select: { organizationId: true },
+                });
+                if (project) {
+                    await ActionService.createAction(
+                        {
+                            type: 'UPDATED',
+                            entityType: 'PROJECT',
+                            entityId: projectId,
+                            changes: {
+                                approvalWorkflow: {
+                                    from: previousSteps,
+                                    to: steps,
+                                },
+                            },
+                            userId: actor.userId,
+                            organizationId: project.organizationId,
+                        },
+                        tx,
+                    );
+                }
+            }
+
             return tx.approvalWorkflowStep.findMany({
                 where: { projectId },
                 include: {

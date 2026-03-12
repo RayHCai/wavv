@@ -587,7 +587,10 @@ export class ProjectController {
                 );
             }
 
-            const project = await ProjectService.archiveProject(id);
+            const project = await ProjectService.archiveProject(id, {
+                userId: user.id,
+                organizationId: user.organizationId,
+            });
             return ResponseUtil.success(res, project);
         }
         catch (error) {
@@ -850,8 +853,21 @@ export class ProjectController {
         const { id } = req.params;
 
         try {
+            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            if (!user) {
+                return ResponseUtil.error(
+                    res,
+                    'User not found',
+                    404,
+                    'NOT_FOUND',
+                );
+            }
+
             // Note: Permission check (PROJECT_EDIT) is handled by middleware
-            const copiedProject = await ProjectService.copyProject(id);
+            const copiedProject = await ProjectService.copyProject(id, {
+                userId: user.id,
+                organizationId: user.organizationId,
+            });
 
             if (!copiedProject) {
                 return ResponseUtil.error(

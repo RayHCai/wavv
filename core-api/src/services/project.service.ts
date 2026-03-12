@@ -478,13 +478,40 @@ export class ProjectService {
     /**
      * Archive (soft-delete) a project
      */
-    static async archiveProject(projectId: string) {
+    static async archiveProject(projectId: string, actor?: ActorContext) {
         try {
-            const project = await prisma.project.update({
-                where: { id: projectId },
-                data: { isArchived: true },
-                include: PROJECT_INCLUDE,
-            });
+            const project = await prisma.$transaction(
+                async (tx: Prisma.TransactionClient) => {
+                    const projectData = await tx.project.findUnique({
+                        where: { id: projectId },
+                        select: { name: true, organizationId: true },
+                    });
+
+                    const updated = await tx.project.update({
+                        where: { id: projectId },
+                        data: { isArchived: true },
+                        include: PROJECT_INCLUDE,
+                    });
+
+                    if (actor && projectData) {
+                        await ActionService.createAction(
+                            {
+                                type: 'ARCHIVED',
+                                entityType: 'PROJECT',
+                                entityId: projectId,
+                                changes: {
+                                    isArchived: { from: false, to: true },
+                                },
+                                userId: actor.userId,
+                                organizationId: actor.organizationId,
+                            },
+                            tx,
+                        );
+                    }
+
+                    return updated;
+                },
+            );
 
             logger.info('Archived project', { projectId });
             return project;
@@ -823,7 +850,7 @@ export class ProjectService {
      * Copies: name (with prefix), description, customFields, memberships, tasks
      * Does NOT copy: accessLinks
      */
-    static async copyProject(projectId: string) {
+    static async copyProject(projectId: string, actor?: ActorContext) {
         try {
             const originalProject = await prisma.project.findUnique({
                 where: { id: projectId },
@@ -947,6 +974,20 @@ export class ProjectService {
                     },
                 },
             });
+
+            if (actor) {
+                await ActionService.createAction({
+                    type: 'CREATED',
+                    entityType: 'PROJECT',
+                    entityId: copiedProject.newProject.id,
+                    changes: {
+                        copiedFrom: { from: null, to: projectId },
+                        name: { from: null, to: copiedProject.newProject.name },
+                    },
+                    userId: actor.userId,
+                    organizationId: originalProject.organizationId,
+                });
+            }
 
             logger.info('Copied project', {
                 originalProjectId: projectId,

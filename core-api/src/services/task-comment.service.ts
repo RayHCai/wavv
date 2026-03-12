@@ -1,5 +1,13 @@
+import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/utils/logger';
+import { ActionService } from './action.service';
+import {
+    computeChanges,
+    computeCreateChanges,
+    computeDeleteChanges,
+} from '@/utils/action-helpers';
+import { ActorContext } from '@/types';
 
 export interface CreateTaskCommentParams {
     comment: string;
@@ -32,46 +40,85 @@ export class TaskCommentService {
     /**
      * Create a new comment (including replies)
      */
-    static async createComment(params: CreateTaskCommentParams) {
+    static async createComment(
+        params: CreateTaskCommentParams,
+        actor?: ActorContext,
+    ) {
         try {
-            const comment = await prisma.taskComment.create({
-                data: {
-                    comment: params.comment,
-                    parentTask: {
-                        connect: { id: params.parentTaskId },
-                    },
-                    createdBy: {
-                        connect: { id: params.createdById },
-                    },
-                    ...(params.parentCommentId && {
-                        parentComment: {
-                            connect: { id: params.parentCommentId },
+            const comment = await prisma.$transaction(
+                async (tx: Prisma.TransactionClient) => {
+                    const newComment = await tx.taskComment.create({
+                        data: {
+                            comment: params.comment,
+                            parentTask: {
+                                connect: { id: params.parentTaskId },
+                            },
+                            createdBy: {
+                                connect: { id: params.createdById },
+                            },
+                            ...(params.parentCommentId && {
+                                parentComment: {
+                                    connect: { id: params.parentCommentId },
+                                },
+                            }),
+                            ...(params.linkedFileIds &&
+                                params.linkedFileIds.length > 0 && {
+                                linkedFiles: {
+                                    connect: params.linkedFileIds.map(
+                                        (id) => ({
+                                            id,
+                                        }),
+                                    ),
+                                },
+                            }),
                         },
-                    }),
-                    ...(params.linkedFileIds &&
-                        params.linkedFileIds.length > 0 && {
-                        linkedFiles: {
-                            connect: params.linkedFileIds.map((id) => ({
-                                id,
-                            })),
+                        include: {
+                            createdBy: {
+                                select: COMMENT_USER_SELECT,
+                            },
+                            linkedFiles: {
+                                select: LINKED_FILES_SELECT,
+                            },
+                            parentComment: {
+                                select: {
+                                    id: true,
+                                    comment: true,
+                                },
+                            },
                         },
-                    }),
+                    });
+
+                    if (actor) {
+                        await ActionService.createAction(
+                            {
+                                type: 'CREATED',
+                                entityType: 'COMMENT',
+                                entityId: newComment.id,
+                                changes: computeCreateChanges(
+                                    {
+                                        comment: params.comment,
+                                        parentTaskId: params.parentTaskId,
+                                        ...(params.parentCommentId && {
+                                            parentCommentId:
+                                                params.parentCommentId,
+                                        }),
+                                    },
+                                    [
+                                        'comment',
+                                        'parentTaskId',
+                                        'parentCommentId',
+                                    ],
+                                ),
+                                userId: actor.userId,
+                                organizationId: actor.organizationId,
+                            },
+                            tx,
+                        );
+                    }
+
+                    return newComment;
                 },
-                include: {
-                    createdBy: {
-                        select: COMMENT_USER_SELECT,
-                    },
-                    linkedFiles: {
-                        select: LINKED_FILES_SELECT,
-                    },
-                    parentComment: {
-                        select: {
-                            id: true,
-                            comment: true,
-                        },
-                    },
-                },
-            });
+            );
 
             logger.info('Created new task comment', {
                 commentId: comment.id,
@@ -257,27 +304,21 @@ export class TaskCommentService {
     static async updateComment(
         commentId: string,
         params: UpdateTaskCommentParams,
+        actor?: ActorContext,
     ) {
         try {
-            const comment = await prisma.taskComment.update({
-                where: { id: commentId },
-                data: {
-                    comment: params.comment,
-                },
-                include: {
-                    createdBy: {
-                        select: COMMENT_USER_SELECT,
-                    },
-                    linkedFiles: {
-                        select: LINKED_FILES_SELECT,
-                    },
-                    parentComment: {
-                        select: {
-                            id: true,
-                            comment: true,
+            const comment = await prisma.$transaction(
+                async (tx: Prisma.TransactionClient) => {
+                    const previousComment = await tx.taskComment.findUnique({
+                        where: { id: commentId },
+                        select: { comment: true },
+                    });
+
+                    const updated = await tx.taskComment.update({
+                        where: { id: commentId },
+                        data: {
+                            comment: params.comment,
                         },
-                    },
-                    replies: {
                         include: {
                             createdBy: {
                                 select: COMMENT_USER_SELECT,
@@ -285,13 +326,52 @@ export class TaskCommentService {
                             linkedFiles: {
                                 select: LINKED_FILES_SELECT,
                             },
+                            parentComment: {
+                                select: {
+                                    id: true,
+                                    comment: true,
+                                },
+                            },
+                            replies: {
+                                include: {
+                                    createdBy: {
+                                        select: COMMENT_USER_SELECT,
+                                    },
+                                    linkedFiles: {
+                                        select: LINKED_FILES_SELECT,
+                                    },
+                                },
+                                orderBy: {
+                                    createdAt: 'asc',
+                                },
+                            },
                         },
-                        orderBy: {
-                            createdAt: 'asc',
-                        },
-                    },
+                    });
+
+                    if (actor && previousComment) {
+                        const changes = computeChanges(
+                            previousComment,
+                            { comment: params.comment },
+                            ['comment'],
+                        );
+                        if (changes) {
+                            await ActionService.createAction(
+                                {
+                                    type: 'UPDATED',
+                                    entityType: 'COMMENT',
+                                    entityId: commentId,
+                                    changes,
+                                    userId: actor.userId,
+                                    organizationId: actor.organizationId,
+                                },
+                                tx,
+                            );
+                        }
+                    }
+
+                    return updated;
                 },
-            });
+            );
 
             logger.info('Updated task comment', { commentId, params });
 
@@ -310,10 +390,34 @@ export class TaskCommentService {
     /**
      * Delete a comment (and all replies if it's a parent comment)
      */
-    static async deleteComment(commentId: string) {
+    static async deleteComment(commentId: string, actor?: ActorContext) {
         try {
-            await prisma.taskComment.delete({
-                where: { id: commentId },
+            await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+                const existingComment = await tx.taskComment.findUnique({
+                    where: { id: commentId },
+                    select: { comment: true, parentTaskId: true },
+                });
+
+                if (actor && existingComment) {
+                    await ActionService.createAction(
+                        {
+                            type: 'DELETED',
+                            entityType: 'COMMENT',
+                            entityId: commentId,
+                            changes: computeDeleteChanges(existingComment, [
+                                'comment',
+                                'parentTaskId',
+                            ]),
+                            userId: actor.userId,
+                            organizationId: actor.organizationId,
+                        },
+                        tx,
+                    );
+                }
+
+                await tx.taskComment.delete({
+                    where: { id: commentId },
+                });
             });
 
             logger.info('Deleted task comment', { commentId });
@@ -331,28 +435,22 @@ export class TaskCommentService {
         commentId: string,
         resolved: boolean,
         userId: string,
+        actor?: ActorContext,
     ) {
         try {
-            const comment = await prisma.taskComment.update({
-                where: { id: commentId },
-                data: {
-                    resolved,
-                    resolvedById: resolved ? userId : null,
-                },
-                include: {
-                    createdBy: {
-                        select: COMMENT_USER_SELECT,
-                    },
-                    linkedFiles: {
-                        select: LINKED_FILES_SELECT,
-                    },
-                    parentComment: {
-                        select: {
-                            id: true,
-                            comment: true,
+            const comment = await prisma.$transaction(
+                async (tx: Prisma.TransactionClient) => {
+                    const previousComment = await tx.taskComment.findUnique({
+                        where: { id: commentId },
+                        select: { resolved: true },
+                    });
+
+                    const updated = await tx.taskComment.update({
+                        where: { id: commentId },
+                        data: {
+                            resolved,
+                            resolvedById: resolved ? userId : null,
                         },
-                    },
-                    replies: {
                         include: {
                             createdBy: {
                                 select: COMMENT_USER_SELECT,
@@ -360,13 +458,54 @@ export class TaskCommentService {
                             linkedFiles: {
                                 select: LINKED_FILES_SELECT,
                             },
+                            parentComment: {
+                                select: {
+                                    id: true,
+                                    comment: true,
+                                },
+                            },
+                            replies: {
+                                include: {
+                                    createdBy: {
+                                        select: COMMENT_USER_SELECT,
+                                    },
+                                    linkedFiles: {
+                                        select: LINKED_FILES_SELECT,
+                                    },
+                                },
+                                orderBy: {
+                                    createdAt: 'asc',
+                                },
+                            },
                         },
-                        orderBy: {
-                            createdAt: 'asc',
-                        },
-                    },
+                    });
+
+                    if (
+                        actor &&
+                        previousComment &&
+                        previousComment.resolved !== resolved
+                    ) {
+                        await ActionService.createAction(
+                            {
+                                type: 'RESOLVED',
+                                entityType: 'COMMENT',
+                                entityId: commentId,
+                                changes: {
+                                    resolved: {
+                                        from: previousComment.resolved,
+                                        to: resolved,
+                                    },
+                                },
+                                userId: actor.userId,
+                                organizationId: actor.organizationId,
+                            },
+                            tx,
+                        );
+                    }
+
+                    return updated;
                 },
-            });
+            );
 
             logger.info('Set comment resolved status', { commentId, resolved });
 
@@ -385,29 +524,21 @@ export class TaskCommentService {
     /**
      * Link files to a comment
      */
-    static async linkFiles(commentId: string, documentIds: string[]) {
+    static async linkFiles(
+        commentId: string,
+        documentIds: string[],
+        actor?: ActorContext,
+    ) {
         try {
-            const comment = await prisma.taskComment.update({
-                where: { id: commentId },
-                data: {
-                    linkedFiles: {
-                        connect: documentIds.map((id) => ({ id })),
-                    },
-                },
-                include: {
-                    createdBy: {
-                        select: COMMENT_USER_SELECT,
-                    },
-                    linkedFiles: {
-                        select: LINKED_FILES_SELECT,
-                    },
-                    parentComment: {
-                        select: {
-                            id: true,
-                            comment: true,
+            const comment = await prisma.$transaction(
+                async (tx: Prisma.TransactionClient) => {
+                    const updated = await tx.taskComment.update({
+                        where: { id: commentId },
+                        data: {
+                            linkedFiles: {
+                                connect: documentIds.map((id) => ({ id })),
+                            },
                         },
-                    },
-                    replies: {
                         include: {
                             createdBy: {
                                 select: COMMENT_USER_SELECT,
@@ -415,13 +546,50 @@ export class TaskCommentService {
                             linkedFiles: {
                                 select: LINKED_FILES_SELECT,
                             },
+                            parentComment: {
+                                select: {
+                                    id: true,
+                                    comment: true,
+                                },
+                            },
+                            replies: {
+                                include: {
+                                    createdBy: {
+                                        select: COMMENT_USER_SELECT,
+                                    },
+                                    linkedFiles: {
+                                        select: LINKED_FILES_SELECT,
+                                    },
+                                },
+                                orderBy: {
+                                    createdAt: 'asc',
+                                },
+                            },
                         },
-                        orderBy: {
-                            createdAt: 'asc',
-                        },
-                    },
+                    });
+
+                    if (actor) {
+                        await ActionService.createAction(
+                            {
+                                type: 'UPDATED',
+                                entityType: 'COMMENT',
+                                entityId: commentId,
+                                changes: {
+                                    linkedFiles: {
+                                        from: null,
+                                        to: documentIds,
+                                    },
+                                },
+                                userId: actor.userId,
+                                organizationId: actor.organizationId,
+                            },
+                            tx,
+                        );
+                    }
+
+                    return updated;
                 },
-            });
+            );
 
             logger.info('Linked files to comment', { commentId, documentIds });
 
@@ -440,29 +608,21 @@ export class TaskCommentService {
     /**
      * Unlink a file from a comment
      */
-    static async unlinkFile(commentId: string, documentId: string) {
+    static async unlinkFile(
+        commentId: string,
+        documentId: string,
+        actor?: ActorContext,
+    ) {
         try {
-            const comment = await prisma.taskComment.update({
-                where: { id: commentId },
-                data: {
-                    linkedFiles: {
-                        disconnect: { id: documentId },
-                    },
-                },
-                include: {
-                    createdBy: {
-                        select: COMMENT_USER_SELECT,
-                    },
-                    linkedFiles: {
-                        select: LINKED_FILES_SELECT,
-                    },
-                    parentComment: {
-                        select: {
-                            id: true,
-                            comment: true,
+            const comment = await prisma.$transaction(
+                async (tx: Prisma.TransactionClient) => {
+                    const updated = await tx.taskComment.update({
+                        where: { id: commentId },
+                        data: {
+                            linkedFiles: {
+                                disconnect: { id: documentId },
+                            },
                         },
-                    },
-                    replies: {
                         include: {
                             createdBy: {
                                 select: COMMENT_USER_SELECT,
@@ -470,13 +630,47 @@ export class TaskCommentService {
                             linkedFiles: {
                                 select: LINKED_FILES_SELECT,
                             },
+                            parentComment: {
+                                select: {
+                                    id: true,
+                                    comment: true,
+                                },
+                            },
+                            replies: {
+                                include: {
+                                    createdBy: {
+                                        select: COMMENT_USER_SELECT,
+                                    },
+                                    linkedFiles: {
+                                        select: LINKED_FILES_SELECT,
+                                    },
+                                },
+                                orderBy: {
+                                    createdAt: 'asc',
+                                },
+                            },
                         },
-                        orderBy: {
-                            createdAt: 'asc',
-                        },
-                    },
+                    });
+
+                    if (actor) {
+                        await ActionService.createAction(
+                            {
+                                type: 'UPDATED',
+                                entityType: 'COMMENT',
+                                entityId: commentId,
+                                changes: {
+                                    linkedFile: { from: documentId, to: null },
+                                },
+                                userId: actor.userId,
+                                organizationId: actor.organizationId,
+                            },
+                            tx,
+                        );
+                    }
+
+                    return updated;
                 },
-            });
+            );
 
             logger.info('Unlinked file from comment', {
                 commentId,

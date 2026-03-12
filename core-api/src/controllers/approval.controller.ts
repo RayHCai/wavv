@@ -171,6 +171,7 @@ export class ApprovalController {
                     ...s,
                     type: s.type as import('@prisma/client').WorkflowStepType,
                 })),
+                { userId: user.id, organizationId: user.organizationId! },
             );
             return ResponseUtil.success(res, result);
         }

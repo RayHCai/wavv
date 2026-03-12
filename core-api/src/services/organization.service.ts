@@ -1,6 +1,9 @@
+import { Prisma, OrganizationRole } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/utils/logger';
-import { OrganizationRole } from '@prisma/client';
+import { ActionService } from './action.service';
+import { computeChanges, computeDeleteChanges } from '@/utils/action-helpers';
+import { ActorContext } from '@/types';
 
 export interface CreateOrganizationParams {
     name: string;
@@ -125,16 +128,53 @@ export class OrganizationService {
     static async updateOrganizationDetails(
         organizationId: string,
         params: UpdateOrganizationDetailsParams,
+        actor?: ActorContext,
     ) {
         try {
-            const organization = await prisma.organization.update({
-                where: { id: organizationId },
-                data: {
-                    industry: params.industry,
-                    size: params.size,
-                    description: params.description,
+            const organization = await prisma.$transaction(
+                async (tx: Prisma.TransactionClient) => {
+                    const previousOrg = await tx.organization.findUnique({
+                        where: { id: organizationId },
+                        select: {
+                            industry: true,
+                            size: true,
+                            description: true,
+                        },
+                    });
+
+                    const updated = await tx.organization.update({
+                        where: { id: organizationId },
+                        data: {
+                            industry: params.industry,
+                            size: params.size,
+                            description: params.description,
+                        },
+                    });
+
+                    if (actor && previousOrg) {
+                        const changes = computeChanges(previousOrg, params, [
+                            'industry',
+                            'size',
+                            'description',
+                        ]);
+                        if (changes) {
+                            await ActionService.createAction(
+                                {
+                                    type: 'UPDATED',
+                                    entityType: 'ORGANIZATION',
+                                    entityId: organizationId,
+                                    changes,
+                                    userId: actor.userId,
+                                    organizationId,
+                                },
+                                tx,
+                            );
+                        }
+                    }
+
+                    return updated;
                 },
-            });
+            );
 
             logger.info('Updated organization details', { organizationId });
 
@@ -155,36 +195,69 @@ export class OrganizationService {
     static async renameOrganization(
         organizationId: string,
         params: UpdateOrganizationParams,
+        actor?: ActorContext,
     ) {
         try {
-            const organization = await prisma.organization.update({
-                where: { id: organizationId },
-                data: {
-                    name: params.name,
-                },
-                include: {
-                    users: {
-                        where: { deletedAt: null },
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                            organizationRole: true,
-                            createdAt: true,
+            const organization = await prisma.$transaction(
+                async (tx: Prisma.TransactionClient) => {
+                    const previousOrg = await tx.organization.findUnique({
+                        where: { id: organizationId },
+                        select: { name: true },
+                    });
+
+                    const updated = await tx.organization.update({
+                        where: { id: organizationId },
+                        data: {
+                            name: params.name,
                         },
-                    },
-                    _count: {
-                        select: {
-                            documents: true,
+                        include: {
                             users: {
                                 where: { deletedAt: null },
+                                select: {
+                                    id: true,
+                                    email: true,
+                                    firstName: true,
+                                    lastName: true,
+                                    organizationRole: true,
+                                    createdAt: true,
+                                },
                             },
-                            chatConversations: true,
+                            _count: {
+                                select: {
+                                    documents: true,
+                                    users: {
+                                        where: { deletedAt: null },
+                                    },
+                                    chatConversations: true,
+                                },
+                            },
                         },
-                    },
+                    });
+
+                    if (actor && previousOrg) {
+                        const changes = computeChanges(
+                            previousOrg,
+                            { name: params.name },
+                            ['name'],
+                        );
+                        if (changes) {
+                            await ActionService.createAction(
+                                {
+                                    type: 'UPDATED',
+                                    entityType: 'ORGANIZATION',
+                                    entityId: organizationId,
+                                    changes,
+                                    userId: actor.userId,
+                                    organizationId,
+                                },
+                                tx,
+                            );
+                        }
+                    }
+
+                    return updated;
                 },
-            });
+            );
 
             logger.info('Renamed organization', {
                 organizationId,
@@ -265,26 +338,56 @@ export class OrganizationService {
     static async removeUserFromOrganization(
         organizationId: string,
         userId: string,
+        actor?: ActorContext,
     ) {
         try {
-            const user = await prisma.user.findFirst({
-                where: {
-                    id: userId,
-                    organizationId,
-                    deletedAt: null,
+            const updatedUser = await prisma.$transaction(
+                async (tx: Prisma.TransactionClient) => {
+                    const user = await tx.user.findFirst({
+                        where: { id: userId, organizationId, deletedAt: null },
+                        select: {
+                            email: true,
+                            firstName: true,
+                            lastName: true,
+                            organizationRole: true,
+                        },
+                    });
+
+                    if (!user) {
+                        throw new Error(
+                            'User not found or does not belong to this organization',
+                        );
+                    }
+
+                    const updated = await tx.user.update({
+                        where: { id: userId },
+                        data: { deletedAt: new Date() },
+                    });
+
+                    if (actor) {
+                        await ActionService.createAction(
+                            {
+                                type: 'MEMBER_REMOVED',
+                                entityType: 'ORGANIZATION',
+                                entityId: organizationId,
+                                changes: computeDeleteChanges(
+                                    {
+                                        userId,
+                                        email: user.email,
+                                        organizationRole: user.organizationRole,
+                                    },
+                                    ['userId', 'email', 'organizationRole'],
+                                ),
+                                userId: actor.userId,
+                                organizationId,
+                            },
+                            tx,
+                        );
+                    }
+
+                    return updated;
                 },
-            });
-
-            if (!user) {
-                throw new Error(
-                    'User not found or does not belong to this organization',
-                );
-            }
-
-            const updatedUser = await prisma.user.update({
-                where: { id: userId },
-                data: { deletedAt: new Date() },
-            });
+            );
 
             logger.info('Removed user from organization', {
                 organizationId,
@@ -310,33 +413,59 @@ export class OrganizationService {
         organizationId: string,
         userId: string,
         role: OrganizationRole,
+        actor?: ActorContext,
     ) {
         try {
-            const user = await prisma.user.findFirst({
-                where: {
-                    id: userId,
-                    organizationId,
-                    deletedAt: null,
-                },
-            });
+            const updatedUser = await prisma.$transaction(
+                async (tx: Prisma.TransactionClient) => {
+                    const user = await tx.user.findFirst({
+                        where: { id: userId, organizationId, deletedAt: null },
+                        select: { organizationRole: true },
+                    });
 
-            if (!user) {
-                throw new Error(
-                    'User not found or does not belong to this organization',
-                );
-            }
+                    if (!user) {
+                        throw new Error(
+                            'User not found or does not belong to this organization',
+                        );
+                    }
 
-            const updatedUser = await prisma.user.update({
-                where: { id: userId },
-                data: { organizationRole: role },
-                select: {
-                    id: true,
-                    email: true,
-                    firstName: true,
-                    lastName: true,
-                    organizationRole: true,
+                    const updated = await tx.user.update({
+                        where: { id: userId },
+                        data: { organizationRole: role },
+                        select: {
+                            id: true,
+                            email: true,
+                            firstName: true,
+                            lastName: true,
+                            organizationRole: true,
+                        },
+                    });
+
+                    if (actor && user.organizationRole !== role) {
+                        await ActionService.createAction(
+                            {
+                                type: 'MEMBER_ROLE_CHANGED',
+                                entityType: 'ORGANIZATION',
+                                entityId: organizationId,
+                                changes: {
+                                    member: {
+                                        from: {
+                                            userId,
+                                            role: user.organizationRole,
+                                        },
+                                        to: { userId, role },
+                                    },
+                                },
+                                userId: actor.userId,
+                                organizationId,
+                            },
+                            tx,
+                        );
+                    }
+
+                    return updated;
                 },
-            });
+            );
 
             logger.info('Updated member role', {
                 organizationId,

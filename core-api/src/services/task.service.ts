@@ -435,17 +435,43 @@ export class TaskService {
     /**
      * Attach a file to a task
      */
-    static async attachFile(taskId: string, documentId: string) {
+    static async attachFile(
+        taskId: string,
+        documentId: string,
+        actor?: ActorContext,
+    ) {
         try {
-            const task = await prisma.task.update({
-                where: { id: taskId },
-                data: {
-                    linkedFiles: {
-                        connect: { id: documentId },
-                    },
+            const task = await prisma.$transaction(
+                async (tx: Prisma.TransactionClient) => {
+                    const updated = await tx.task.update({
+                        where: { id: taskId },
+                        data: {
+                            linkedFiles: {
+                                connect: { id: documentId },
+                            },
+                        },
+                        include: TASK_INCLUDE,
+                    });
+
+                    if (actor) {
+                        await ActionService.createAction(
+                            {
+                                type: 'UPDATED',
+                                entityType: 'TASK',
+                                entityId: taskId,
+                                changes: {
+                                    linkedFile: { from: null, to: documentId },
+                                },
+                                userId: actor.userId,
+                                organizationId: actor.organizationId,
+                            },
+                            tx,
+                        );
+                    }
+
+                    return updated;
                 },
-                include: TASK_INCLUDE,
-            });
+            );
 
             logger.info('Attached file to task', { taskId, documentId });
 
@@ -464,17 +490,43 @@ export class TaskService {
     /**
      * Remove a file from a task
      */
-    static async removeFile(taskId: string, documentId: string) {
+    static async removeFile(
+        taskId: string,
+        documentId: string,
+        actor?: ActorContext,
+    ) {
         try {
-            const task = await prisma.task.update({
-                where: { id: taskId },
-                data: {
-                    linkedFiles: {
-                        disconnect: { id: documentId },
-                    },
+            const task = await prisma.$transaction(
+                async (tx: Prisma.TransactionClient) => {
+                    const updated = await tx.task.update({
+                        where: { id: taskId },
+                        data: {
+                            linkedFiles: {
+                                disconnect: { id: documentId },
+                            },
+                        },
+                        include: TASK_INCLUDE,
+                    });
+
+                    if (actor) {
+                        await ActionService.createAction(
+                            {
+                                type: 'UPDATED',
+                                entityType: 'TASK',
+                                entityId: taskId,
+                                changes: {
+                                    linkedFile: { from: documentId, to: null },
+                                },
+                                userId: actor.userId,
+                                organizationId: actor.organizationId,
+                            },
+                            tx,
+                        );
+                    }
+
+                    return updated;
                 },
-                include: TASK_INCLUDE,
-            });
+            );
 
             logger.info('Removed file from task', { taskId, documentId });
 
@@ -493,13 +545,49 @@ export class TaskService {
     /**
      * Change task due date
      */
-    static async changeDueDate(taskId: string, dueAt: Date | null) {
+    static async changeDueDate(
+        taskId: string,
+        dueAt: Date | null,
+        actor?: ActorContext,
+    ) {
         try {
-            const task = await prisma.task.update({
-                where: { id: taskId },
-                data: { dueAt },
-                include: TASK_INCLUDE,
-            });
+            const task = await prisma.$transaction(
+                async (tx: Prisma.TransactionClient) => {
+                    const previousTask = await tx.task.findUnique({
+                        where: { id: taskId },
+                        select: { dueAt: true },
+                    });
+
+                    const updated = await tx.task.update({
+                        where: { id: taskId },
+                        data: { dueAt },
+                        include: TASK_INCLUDE,
+                    });
+
+                    if (actor && previousTask) {
+                        const changes = computeChanges(
+                            previousTask,
+                            { dueAt },
+                            ['dueAt'],
+                        );
+                        if (changes) {
+                            await ActionService.createAction(
+                                {
+                                    type: 'UPDATED',
+                                    entityType: 'TASK',
+                                    entityId: taskId,
+                                    changes,
+                                    userId: actor.userId,
+                                    organizationId: actor.organizationId,
+                                },
+                                tx,
+                            );
+                        }
+                    }
+
+                    return updated;
+                },
+            );
 
             logger.info('Changed task due date', { taskId, dueAt });
 
@@ -524,6 +612,7 @@ export class TaskService {
             targetProjectId?: string;
             customFieldMapping?: Map<string, string>;
         },
+        actor?: ActorContext,
     ) {
         try {
             const originalTask = await prisma.task.findUnique({
@@ -596,6 +685,26 @@ export class TaskService {
                 },
                 include: TASK_INCLUDE,
             });
+
+            if (actor) {
+                const project = await prisma.project.findUnique({
+                    where: { id: targetProjectId },
+                    select: { organizationId: true },
+                });
+                if (project) {
+                    await ActionService.createAction({
+                        type: 'CREATED',
+                        entityType: 'TASK',
+                        entityId: copiedTask.id,
+                        changes: {
+                            copiedFrom: { from: null, to: taskId },
+                            name: { from: null, to: copiedTask.name },
+                        },
+                        userId: actor.userId,
+                        organizationId: project.organizationId,
+                    });
+                }
+            }
 
             logger.info('Copied task', {
                 originalTaskId: taskId,

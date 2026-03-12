@@ -106,13 +106,16 @@ export class TaskCommentController {
                 }
             }
 
-            const newComment = await TaskCommentService.createComment({
-                comment,
-                parentTaskId: taskId,
-                parentCommentId,
-                createdById: user.id,
-                linkedFileIds,
-            });
+            const newComment = await TaskCommentService.createComment(
+                {
+                    comment,
+                    parentTaskId: taskId,
+                    parentCommentId,
+                    createdById: user.id,
+                    linkedFileIds,
+                },
+                { userId: user.id, organizationId: user.organizationId! },
+            );
 
             const proj = await ProjectService.getProjectById(projectId);
             const taskWithWatchers = await prisma.taskWatcher.findMany({
@@ -453,9 +456,11 @@ export class TaskCommentController {
                 );
             }
 
-            const updatedComment = await TaskCommentService.updateComment(id, {
-                comment,
-            });
+            const updatedComment = await TaskCommentService.updateComment(
+                id,
+                { comment },
+                { userId: user.id, organizationId: user.organizationId! },
+            );
 
             return ResponseUtil.success(res, updatedComment);
         }
@@ -559,7 +564,10 @@ export class TaskCommentController {
                 );
             }
 
-            await TaskCommentService.deleteComment(id);
+            await TaskCommentService.deleteComment(id, {
+                userId: user.id,
+                organizationId: user.organizationId!,
+            });
 
             return ResponseUtil.success(res, {
                 message: 'Comment deleted successfully',
@@ -681,6 +689,7 @@ export class TaskCommentController {
                 id,
                 resolved,
                 user.id,
+                { userId: user.id, organizationId: user.organizationId! },
             );
 
             return ResponseUtil.success(res, updatedComment);
@@ -800,6 +809,7 @@ export class TaskCommentController {
             const updatedComment = await TaskCommentService.linkFiles(
                 id,
                 documentIds,
+                { userId: user.id, organizationId: user.organizationId! },
             );
 
             return ResponseUtil.success(res, updatedComment);
@@ -908,6 +918,7 @@ export class TaskCommentController {
             const updatedComment = await TaskCommentService.unlinkFile(
                 id,
                 documentId,
+                { userId: user.id, organizationId: user.organizationId! },
             );
 
             return ResponseUtil.success(res, updatedComment);
