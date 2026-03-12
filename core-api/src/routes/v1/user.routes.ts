@@ -1,7 +1,7 @@
 import { Router } from 'express';
 
 import { UserController } from '@/controllers/user.controller';
-import { authenticate, requireAuth, loadAuthContext } from '@/middleware';
+import { authenticate, requireAuth } from '@/middleware';
 import { asyncHandler } from '@/utils/asyncHandler';
 
 const router = Router();
@@ -11,7 +11,6 @@ router.get(
     '/me',
     authenticate,
     requireAuth('user'),
-    loadAuthContext,
     asyncHandler(UserController.getMe),
 );
 router.patch(

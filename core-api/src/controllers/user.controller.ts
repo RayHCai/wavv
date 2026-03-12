@@ -25,7 +25,7 @@ export class UserController {
         if (!user) {
             return ResponseUtil.error(
                 res,
-                'User not found. Please create a user account first.',
+                'User not found. Please complete onboarding.',
                 404,
                 'USER_NOT_FOUND',
             );
