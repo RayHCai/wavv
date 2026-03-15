@@ -77,11 +77,20 @@ export class TaskService {
         try {
             const task = await prisma.$transaction(
                 async (tx: Prisma.TransactionClient) => {
+                    // Atomically claim the next task number for this project
+                    const updatedProject = await tx.project.update({
+                        where: { id: params.projectId },
+                        data: { nextTaskNumber: { increment: 1 } },
+                        select: { nextTaskNumber: true },
+                    });
+                    const taskNumber = updatedProject.nextTaskNumber - 1;
+
                     const taskData: any = {
                         name: params.name,
                         slug: generateSlug(params.name),
                         description: params.description,
                         dueAt: params.dueAt,
+                        taskNumber,
                         approvalStatus: ApprovalStatus.IN_PREPARATION,
                         project: {
                             connect: { id: params.projectId },

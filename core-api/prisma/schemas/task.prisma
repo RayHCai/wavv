@@ -8,6 +8,9 @@ model Task {
   sectionId String?
   section   Section? @relation(fields: [sectionId], references: [id], onDelete: SetNull)
 
+  // Auto-incremented task number per project (e.g. WAV-001)
+  taskNumber Int?
+
   // Order within section (or project if no section)
   order Int @default(0)
 

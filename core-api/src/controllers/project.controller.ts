@@ -89,30 +89,13 @@ export class ProjectController {
             }
 
             // Create default custom fields for the project
-            await Promise.all([
-                CustomFieldService.createCustomField({
-                    name: 'AssignedTo',
-                    dataType: DataType.USER,
-                    required: true,
-                    projectId: project.id,
-                    createdById: user.id,
-                }),
-                CustomFieldService.createCustomField({
-                    name: 'Status',
-                    dataType: 'CUSTOM' as DataType,
-                    required: true,
-                    customOptions: ['To Do', 'In Progress', 'Done'],
-                    projectId: project.id,
-                    createdById: user.id,
-                }),
-                CustomFieldService.createCustomField({
-                    name: 'Primary Reviewer',
-                    dataType: DataType.USER,
-                    required: true,
-                    projectId: project.id,
-                    createdById: user.id,
-                }),
-            ]);
+            await CustomFieldService.createCustomField({
+                name: 'Preparer',
+                dataType: DataType.USER,
+                required: true,
+                projectId: project.id,
+                createdById: user.id,
+            });
 
             const allUsers = (project.memberships ?? []).map(
                 (m: any) => m.user,
