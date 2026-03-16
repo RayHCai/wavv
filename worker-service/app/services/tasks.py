@@ -1784,6 +1784,15 @@ def _load_and_split_chunks(
 
     docling_json = load_docling_json(file_path)
 
+    # Fix filename if it has a .json extension (from Docling JSON S3 key)
+    if filename and filename.lower().endswith('.json'):
+        stem = Path(filename).stem
+        # Infer original extension from Docling JSON content type
+        metadata_dict = docling_json.get('metadata', {})
+        is_excel = 'sheets' in metadata_dict or 'sheet_names' in metadata_dict
+        ext = '.xlsx' if is_excel else '.pdf'
+        filename = f'{stem}{ext}'
+
     # Extract document metadata using LLM before chunking
     metadata = run_async(extract_document_metadata(docling_json, filename))
     if filename:
