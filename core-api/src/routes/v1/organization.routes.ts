@@ -71,13 +71,12 @@ router.delete(
     asyncHandler(OrganizationController.deleteOrganization),
 );
 
-// Get all members of an organization
+// Get all members of an organization (any member can view, needed for member picker)
 router.get(
     '/:id/members',
     authenticate,
     requireAuth('user'),
     loadAuthContext,
-    requireOrgAdmin(),
     asyncHandler(OrganizationController.getMembers),
 );
 
