@@ -475,10 +475,10 @@ export class OrganizationController {
                 );
             }
 
-            if (role !== 'ADMIN' && role !== 'MEMBER') {
+            if (role !== 'ADMIN' && role !== 'MEMBER' && role !== 'GUEST') {
                 return ResponseUtil.error(
                     res,
-                    'Role must be ADMIN or MEMBER',
+                    'Role must be ADMIN, MEMBER, or GUEST',
                     400,
                     'VALIDATION_ERROR',
                 );

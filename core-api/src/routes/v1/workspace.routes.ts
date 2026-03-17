@@ -7,6 +7,7 @@ import {
     requireAuth,
     loadAuthContext,
     requireWorkspaceAccess,
+    requireOrgMember,
     resolveWorkspaceParam,
 } from '@/middleware';
 import { asyncHandler } from '@/utils/asyncHandler';
@@ -24,6 +25,8 @@ router.post(
     '/',
     authenticate,
     requireAuth('user'),
+    loadAuthContext,
+    requireOrgMember(),
     asyncHandler(WorkspaceController.createWorkspace),
 );
 router.get(

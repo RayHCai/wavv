@@ -7,6 +7,7 @@ import {
     requireAuth,
     loadAuthContext,
     requireProjectAccess,
+    requireProjectNotLocked,
     resolveProjectParam,
     resolveTaskParam,
 } from '@/middleware';
@@ -32,6 +33,7 @@ router.post(
     loadAuthContext,
     resolveProjectParam('projectId'),
     requireProjectAccess('member', 'projectId'),
+    requireProjectNotLocked('projectId'),
     asyncHandler(TaskController.createTask),
 );
 
@@ -74,6 +76,7 @@ router.patch(
     loadAuthContext,
     resolveProjectParam('projectId'),
     requireProjectAccess('member', 'projectId'),
+    requireProjectNotLocked('projectId'),
     asyncHandler(TaskController.reorderTasks),
 );
 
@@ -87,6 +90,7 @@ router.post(
     resolveProjectParam('projectId'),
     resolveTaskParam('id', 'projectId'),
     requireProjectAccess('member', 'projectId'),
+    requireProjectNotLocked('projectId'),
     asyncHandler(TaskController.copyTask),
 );
 
@@ -99,6 +103,7 @@ router.patch(
     resolveProjectParam('projectId'),
     resolveTaskParam('id', 'projectId'),
     requireProjectAccess('member', 'projectId'),
+    requireProjectNotLocked('projectId'),
     asyncHandler(TaskController.changeDueDate),
 );
 
@@ -123,6 +128,7 @@ router.post(
     resolveProjectParam('projectId'),
     resolveTaskParam('id', 'projectId'),
     requireProjectAccess('member', 'projectId'),
+    requireProjectNotLocked('projectId'),
     asyncHandler(TaskController.attachFile),
 );
 
@@ -134,6 +140,7 @@ router.delete(
     resolveProjectParam('projectId'),
     resolveTaskParam('id', 'projectId'),
     requireProjectAccess('member', 'projectId'),
+    requireProjectNotLocked('projectId'),
     asyncHandler(TaskController.removeFile),
 );
 
@@ -180,6 +187,7 @@ router.patch(
     resolveProjectParam('projectId'),
     resolveTaskParam('id', 'projectId'),
     requireProjectAccess('member', 'projectId'),
+    requireProjectNotLocked('projectId'),
     asyncHandler(TaskController.updateTask),
 );
 
@@ -191,6 +199,7 @@ router.delete(
     resolveProjectParam('projectId'),
     resolveTaskParam('id', 'projectId'),
     requireProjectAccess('full', 'projectId'),
+    requireProjectNotLocked('projectId'),
     asyncHandler(TaskController.deleteTask),
 );
 

@@ -421,6 +421,103 @@ export function resolveTaskParam(
 }
 
 /**
+ * Middleware: require the user to be an organization member (ADMIN or MEMBER).
+ * Blocks GUEST org role from performing the action.
+ */
+export function requireOrgMember() {
+    return async (
+        req: ServiceAuthRequest,
+        _res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            if (req.isServiceAuth) {
+                next();
+                return;
+            }
+
+            if (!req.authContext) {
+                throw new UnauthorizedError(
+                    'Auth context not loaded. Ensure loadAuthContext middleware is applied.',
+                );
+            }
+
+            if (req.authContext.organizationRole === 'GUEST') {
+                logger.warn('Org member access denied (guest)', {
+                    userId: req.authContext.userId,
+                    organizationRole: req.authContext.organizationRole,
+                });
+                throw new ForbiddenError(
+                    'Guest users cannot perform this action',
+                );
+            }
+
+            next();
+        }
+        catch (error) {
+            if (
+                error instanceof UnauthorizedError ||
+                error instanceof ForbiddenError
+            ) {
+                next(error);
+            }
+            else {
+                next(new ForbiddenError('Permission check failed'));
+            }
+        }
+    };
+}
+
+/**
+ * Middleware: require the project to not be locked.
+ * Blocks all write operations on locked projects.
+ */
+export function requireProjectNotLocked(projectIdParam: string = 'projectId') {
+    return async (
+        req: ServiceAuthRequest,
+        _res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            if (req.isServiceAuth) {
+                next();
+                return;
+            }
+
+            const projectId = req.params[projectIdParam];
+            if (!projectId) {
+                next();
+                return;
+            }
+
+            const project = await prisma.project.findUnique({
+                where: { id: projectId },
+                select: { isLocked: true },
+            });
+
+            if (project?.isLocked) {
+                throw new ForbiddenError(
+                    'This project is locked. Only the Project Manager can unlock it.',
+                );
+            }
+
+            next();
+        }
+        catch (error) {
+            if (error instanceof ForbiddenError) {
+                next(error);
+            }
+            else {
+                logger.error('Error checking project lock status', {
+                    error: error instanceof Error ? error.message : error,
+                });
+                next(new ForbiddenError('Permission check failed'));
+            }
+        }
+    };
+}
+
+/**
  * Middleware: require the user to be an organization admin.
  */
 export function requireOrgAdmin() {

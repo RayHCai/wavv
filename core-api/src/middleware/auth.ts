@@ -197,6 +197,7 @@ export async function loadAuthContext(
             clerkId: string;
             organizationId: string;
             organizationRole: any;
+            guestExpiresAt: Date | null;
         } | null = null;
 
         if (req.isAgentAuth && req.agentTask) {
@@ -208,6 +209,7 @@ export async function loadAuthContext(
                     clerkId: true,
                     organizationId: true,
                     organizationRole: true,
+                    guestExpiresAt: true,
                 },
             });
 
@@ -228,6 +230,7 @@ export async function loadAuthContext(
                     clerkId: true,
                     organizationId: true,
                     organizationRole: true,
+                    guestExpiresAt: true,
                 },
             });
 
@@ -237,6 +240,15 @@ export async function loadAuthContext(
                     'User record not found. Please complete onboarding.',
                 );
             }
+        }
+
+        // Check guest expiry
+        if (
+            user.organizationRole === 'GUEST' &&
+            user.guestExpiresAt &&
+            user.guestExpiresAt < new Date()
+        ) {
+            throw new UnauthorizedError('Guest access has expired');
         }
 
         // Fetch workspace memberships

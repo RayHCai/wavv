@@ -879,4 +879,104 @@ export class ProjectController {
             );
         }
     }
+
+    /**
+     * Lock a project (Project Manager only)
+     * PATCH /api/v1/projects/:id/lock
+     */
+    static async lockProject(req: ServiceAuthRequest, res: Response) {
+        if (!req.clerkUserId) {
+            return ResponseUtil.error(
+                res,
+                'User not authenticated',
+                401,
+                'UNAUTHORIZED',
+            );
+        }
+
+        const { id } = req.params;
+
+        try {
+            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            if (!user) {
+                return ResponseUtil.error(
+                    res,
+                    'User not found',
+                    404,
+                    'NOT_FOUND',
+                );
+            }
+
+            const project = await ProjectService.lockProject(id, {
+                userId: user.id,
+                organizationId: user.organizationId,
+            });
+
+            return ResponseUtil.success(res, formatProject(project));
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            logger.error('Failed to lock project', {
+                error: errorMessage,
+                projectId: id,
+            });
+            return ResponseUtil.error(
+                res,
+                `Failed to lock project: ${errorMessage}`,
+                500,
+                'INTERNAL_SERVER_ERROR',
+            );
+        }
+    }
+
+    /**
+     * Unlock a project (Project Manager only)
+     * PATCH /api/v1/projects/:id/unlock
+     */
+    static async unlockProject(req: ServiceAuthRequest, res: Response) {
+        if (!req.clerkUserId) {
+            return ResponseUtil.error(
+                res,
+                'User not authenticated',
+                401,
+                'UNAUTHORIZED',
+            );
+        }
+
+        const { id } = req.params;
+
+        try {
+            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            if (!user) {
+                return ResponseUtil.error(
+                    res,
+                    'User not found',
+                    404,
+                    'NOT_FOUND',
+                );
+            }
+
+            const project = await ProjectService.unlockProject(id, {
+                userId: user.id,
+                organizationId: user.organizationId,
+            });
+
+            return ResponseUtil.success(res, formatProject(project));
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            logger.error('Failed to unlock project', {
+                error: errorMessage,
+                projectId: id,
+            });
+            return ResponseUtil.error(
+                res,
+                `Failed to unlock project: ${errorMessage}`,
+                500,
+                'INTERNAL_SERVER_ERROR',
+            );
+        }
+    }
 }

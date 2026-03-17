@@ -1,6 +1,7 @@
 enum OrganizationRole {
   ADMIN
   MEMBER
+  GUEST
 }
 
 enum MembershipRole {
@@ -38,6 +39,7 @@ model Organization {
   subscription        Subscription?
   actions             Action[]
   agentTasks          AgentTask[]
+  guestRequests       GuestRequest[]
 
   @@map("organizations")
 }
@@ -66,7 +68,8 @@ model User {
   firstName String @default("")
   lastName  String @default("")
 
-  deletedAt DateTime?
+  deletedAt      DateTime?
+  guestExpiresAt DateTime?
 
   // Organization relation (required)
   organizationId   String
@@ -95,6 +98,8 @@ model User {
   approvalActions        ApprovalAction[]
   actions                Action[]
   agentTasks             AgentTask[]            @relation("AgentTaskCreatedBy")
+  createdGuestRequests   GuestRequest[]         @relation("GuestRequestCreatedBy")
+  reviewedGuestRequests  GuestRequest[]         @relation("GuestRequestReviewedBy")
 
   @@index([organizationId])
   @@index([deletedAt])

@@ -20,6 +20,7 @@ import serviceJobRoutes from './service-job.routes';
 import signupRequestRoutes from './signup-request.routes';
 import taxLibraryDocumentRoutes from './tax-library-document.routes';
 import agentTaskRoutes from './agent-task.routes';
+import guestRequestRoutes from './guest-request.routes';
 
 const router = Router();
 
@@ -40,6 +41,7 @@ router.use('/chats', chatRoutes);
 router.use('/chunks', chunkRoutes);
 router.use('/access-links', accessLinkRoutes);
 router.use('/agent-tasks', agentTaskRoutes);
+router.use('/guest-requests', guestRequestRoutes);
 router.use('/dashboard', dashboardRoutes);
 router.use('/jobs', serviceJobRoutes);
 router.use('/signup-requests', signupRequestRoutes);

@@ -431,13 +431,24 @@ export class OrganizationService {
 
                     const updated = await tx.user.update({
                         where: { id: userId },
-                        data: { organizationRole: role },
+                        data: {
+                            organizationRole: role,
+                            // Set guest expiry when changing to GUEST, clear when promoting
+                            guestExpiresAt:
+                                role === 'GUEST'
+                                    ? new Date(
+                                        Date.now() +
+                                              3 * 30 * 24 * 60 * 60 * 1000,
+                                    )
+                                    : null,
+                        },
                         select: {
                             id: true,
                             email: true,
                             firstName: true,
                             lastName: true,
                             organizationRole: true,
+                            guestExpiresAt: true,
                         },
                     });
 

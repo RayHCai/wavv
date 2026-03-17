@@ -32,6 +32,8 @@ model Project {
   description String?
   order           Int     @default(0)
   isArchived      Boolean @default(false)
+  isLocked        Boolean @default(false)
+  lockedAt        DateTime?
   nextTaskNumber  Int     @default(1)
 
   // Organization relation
@@ -54,6 +56,7 @@ model Project {
   accessLinks           AccessLink[]
   approvalWorkflowSteps ApprovalWorkflowStep[]
   chatConversations     ChatConversation[]
+  guestRequests         GuestRequest[]
 
   // Timestamps
   createdAt DateTime @default(now())

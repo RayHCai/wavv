@@ -6,6 +6,8 @@ export {
     requireProjectAccess,
     requireWorkspaceAccess,
     requireOrgAdmin,
+    requireOrgMember,
+    requireProjectNotLocked,
     resolveWorkspaceParam,
     resolveProjectParam,
     resolveTaskParam,

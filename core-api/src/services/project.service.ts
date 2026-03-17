@@ -1027,4 +1027,40 @@ export class ProjectService {
             throw error;
         }
     }
+
+    static async lockProject(projectId: string, actor: ActorContext) {
+        const project = await prisma.project.update({
+            where: { id: projectId },
+            data: { isLocked: true, lockedAt: new Date() },
+            include: PROJECT_INCLUDE,
+        });
+
+        await ActionService.createAction({
+            type: 'PROJECT_LOCKED',
+            entityType: 'PROJECT',
+            entityId: projectId,
+            changes: { isLocked: { from: false, to: true } },
+            ...actor,
+        });
+
+        return project;
+    }
+
+    static async unlockProject(projectId: string, actor: ActorContext) {
+        const project = await prisma.project.update({
+            where: { id: projectId },
+            data: { isLocked: false, lockedAt: null },
+            include: PROJECT_INCLUDE,
+        });
+
+        await ActionService.createAction({
+            type: 'PROJECT_UNLOCKED',
+            entityType: 'PROJECT',
+            entityId: projectId,
+            changes: { isLocked: { from: true, to: false } },
+            ...actor,
+        });
+
+        return project;
+    }
 }

@@ -10,7 +10,9 @@ export type ActionType =
     | 'RESOLVED'
     | 'MEMBER_ADDED'
     | 'MEMBER_REMOVED'
-    | 'MEMBER_ROLE_CHANGED';
+    | 'MEMBER_ROLE_CHANGED'
+    | 'PROJECT_LOCKED'
+    | 'PROJECT_UNLOCKED';
 export type ActionEntityType =
     | 'TASK'
     | 'PROJECT'

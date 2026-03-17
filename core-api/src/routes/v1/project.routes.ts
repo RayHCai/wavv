@@ -10,6 +10,7 @@ import {
     loadAuthContext,
     requireProjectAccess,
     requireWorkspaceAccess,
+    requireOrgMember,
     resolveWorkspaceParam,
     resolveProjectParam,
 } from '@/middleware';
@@ -41,6 +42,8 @@ router.post(
     '/',
     authenticate,
     requireAuth('user'),
+    loadAuthContext,
+    requireOrgMember(),
     asyncHandler(ProjectController.createProject),
 );
 router.get(
@@ -130,7 +133,7 @@ router.post(
     requireAuth('user'),
     loadAuthContext,
     resolveProjectParam('projectId'),
-    requireProjectAccess('member', 'projectId'),
+    requireProjectAccess('full', 'projectId'),
     asyncHandler(CustomFieldController.createCustomField),
 );
 
@@ -150,7 +153,7 @@ router.patch(
     requireAuth('user'),
     loadAuthContext,
     resolveProjectParam('projectId'),
-    requireProjectAccess('member', 'projectId'),
+    requireProjectAccess('full', 'projectId'),
     asyncHandler(CustomFieldController.updateCustomField),
 );
 
@@ -160,7 +163,7 @@ router.delete(
     requireAuth('user'),
     loadAuthContext,
     resolveProjectParam('projectId'),
-    requireProjectAccess('member', 'projectId'),
+    requireProjectAccess('full', 'projectId'),
     asyncHandler(CustomFieldController.deleteCustomField),
 );
 
@@ -202,7 +205,7 @@ router.put(
     requireAuth('user'),
     loadAuthContext,
     resolveProjectParam('projectId'),
-    requireProjectAccess('member', 'projectId'),
+    requireProjectAccess('full', 'projectId'),
     asyncHandler(ApprovalController.setWorkflow),
 );
 
@@ -226,6 +229,28 @@ router.patch(
     resolveProjectParam('id'),
     requireProjectAccess('member', 'id'),
     asyncHandler(ProjectController.reorderProject),
+);
+
+// Lock project (Project Manager only)
+router.patch(
+    '/:id/lock',
+    authenticate,
+    requireAuth('user'),
+    loadAuthContext,
+    resolveProjectParam('id'),
+    requireProjectAccess('full', 'id'),
+    asyncHandler(ProjectController.lockProject),
+);
+
+// Unlock project (Project Manager only)
+router.patch(
+    '/:id/unlock',
+    authenticate,
+    requireAuth('user'),
+    loadAuthContext,
+    resolveProjectParam('id'),
+    requireProjectAccess('full', 'id'),
+    asyncHandler(ProjectController.unlockProject),
 );
 
 export default router;
