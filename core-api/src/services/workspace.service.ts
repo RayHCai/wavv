@@ -449,9 +449,9 @@ export class WorkspaceService {
     }
 
     /**
-     * Get all workspaces for a user (via memberships)
+     * Get all workspaces for a user (via memberships, or all org workspaces for admins)
      */
-    static async getUserWorkspaces(userId: string) {
+    static async getUserWorkspaces(userId: string, organizationRole?: string) {
         try {
             const user = await prisma.user.findUnique({
                 where: { id: userId },
@@ -481,12 +481,14 @@ export class WorkspaceService {
                 }
             }
 
+            // Admins see all workspaces in their organization
+            const whereClause =
+                organizationRole === 'ADMIN' && user?.organizationId
+                    ? { organizationId: user.organizationId }
+                    : { memberships: { some: { userId } } };
+
             const workspaces = await prisma.workspace.findMany({
-                where: {
-                    memberships: {
-                        some: { userId },
-                    },
-                },
+                where: whereClause,
                 include: {
                     ...MEMBERSHIP_INCLUDE,
                     projects: {

@@ -534,6 +534,28 @@ export class ProjectService {
         try {
             const project = await prisma.$transaction(
                 async (tx: Prisma.TransactionClient) => {
+                    // Ensure user is also a member of the parent workspace
+                    const proj = await tx.project.findUnique({
+                        where: { id: projectId },
+                        select: { workspaceId: true },
+                    });
+                    if (proj?.workspaceId) {
+                        await tx.workspaceMembership.upsert({
+                            where: {
+                                userId_workspaceId: {
+                                    userId,
+                                    workspaceId: proj.workspaceId,
+                                },
+                            },
+                            update: {},
+                            create: {
+                                userId,
+                                workspaceId: proj.workspaceId,
+                                role: MembershipRole.GUEST,
+                            },
+                        });
+                    }
+
                     // Check if membership already exists (to detect add vs role change)
                     const existing = await tx.projectMembership.findUnique({
                         where: { userId_projectId: { userId, projectId } },

@@ -218,6 +218,7 @@ export class WorkspaceController {
 
             const workspaces = await WorkspaceService.getUserWorkspaces(
                 user.id,
+                user.organizationRole,
             );
 
             return ResponseUtil.success(res, workspaces.map(formatWorkspace));
