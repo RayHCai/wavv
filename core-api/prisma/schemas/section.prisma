@@ -10,7 +10,7 @@ model Section {
 
   // Created by
   createdById String
-  createdBy   User @relation("SectionCreatedBy", fields: [createdById], references: [id])
+  createdBy   User @relation("SectionCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
 
   // Tasks in this section
   tasks Task[]

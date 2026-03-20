@@ -25,11 +25,11 @@ model GuestRequest {
 
   // Who submitted the request
   requestedById String
-  requestedBy   User @relation("GuestRequestCreatedBy", fields: [requestedById], references: [id])
+  requestedBy   User @relation("GuestRequestCreatedBy", fields: [requestedById], references: [id], onDelete: Cascade)
 
   // Who approved/rejected
   reviewedById String?
-  reviewedBy   User?    @relation("GuestRequestReviewedBy", fields: [reviewedById], references: [id])
+  reviewedBy   User?    @relation("GuestRequestReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
   reviewedAt   DateTime?
 
   createdAt DateTime @default(now())

@@ -34,11 +34,11 @@ model Document {
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   createdById String?
-  createdBy   User?   @relation(fields: [createdById], references: [id])
+  createdBy   User?   @relation(fields: [createdById], references: [id], onDelete: SetNull)
 
   // Optional SharePoint site relation
   sharepointSiteId String?
-  sharepointSite   SelectedSharePointSite? @relation(fields: [sharepointSiteId], references: [id])
+  sharepointSite   SelectedSharePointSite? @relation(fields: [sharepointSiteId], references: [id], onDelete: SetNull)
 
   // Document source
   source DocumentSource

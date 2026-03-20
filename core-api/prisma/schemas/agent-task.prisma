@@ -22,7 +22,7 @@ model AgentTask {
 
   // Created by (user relation)
   createdById String
-  createdBy   User @relation("AgentTaskCreatedBy", fields: [createdById], references: [id])
+  createdBy   User @relation("AgentTaskCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
 
   // Organization scope
   organizationId String

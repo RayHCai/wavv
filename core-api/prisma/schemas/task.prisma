@@ -20,7 +20,7 @@ model Task {
 
   // Created by
   createdById String
-  createdBy   User @relation("TaskCreatedBy", fields: [createdById], references: [id])
+  createdBy   User @relation("TaskCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
 
   // Linked files relation (many-to-many)
   linkedFiles Document[] @relation("TaskLinkedFiles")
@@ -84,7 +84,7 @@ model TaskComment {
   // Resolved status
   resolved     Boolean @default(false)
   resolvedById String?
-  resolvedBy   User?   @relation("CommentResolvedBy", fields: [resolvedById], references: [id])
+  resolvedBy   User?   @relation("CommentResolvedBy", fields: [resolvedById], references: [id], onDelete: SetNull)
 
   // Reactions
   reactions TaskCommentReaction[]

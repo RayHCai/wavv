@@ -46,7 +46,7 @@ model Project {
 
   // Created by
   createdById String
-  createdBy   User @relation("ProjectCreatedBy", fields: [createdById], references: [id])
+  createdBy   User @relation("ProjectCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
 
   // Relations
   memberships           ProjectMembership[]

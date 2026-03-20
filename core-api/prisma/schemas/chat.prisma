@@ -4,7 +4,7 @@ model ChatConversation {
 
   // Creator (optional — null when created by an agent)
   createdById String?
-  createdBy   User?  @relation(fields: [createdById], references: [id])
+  createdBy   User?  @relation(fields: [createdById], references: [id], onDelete: Cascade)
 
   // Agent task (optional — set when created by an agent)
   agentTaskId String?
@@ -12,7 +12,7 @@ model ChatConversation {
 
   // Organization
   organizationId String
-  organization   Organization @relation(fields: [organizationId], references: [id])
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   // Optional context scope
   taskId      String?
@@ -46,7 +46,7 @@ model ChatMessage {
 
   // Who sent this message (optional — null when sent by an agent)
   createdById String?
-  createdBy   User?  @relation(fields: [createdById], references: [id])
+  createdBy   User?  @relation(fields: [createdById], references: [id], onDelete: Cascade)
 
   // Agent task (optional — set when sent by an agent)
   agentTaskId String?

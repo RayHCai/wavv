@@ -31,7 +31,7 @@ model Action {
 
   // Who made the change
   userId     String
-  user       User @relation(fields: [userId], references: [id])
+  user       User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   // Organization scoping for activity feeds
   organizationId String
