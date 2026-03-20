@@ -137,6 +137,15 @@ router.get(
     asyncHandler(DocumentController.getOcrDocumentDownloadUrlById),
 );
 
+// Search documents within the user's organization
+router.get(
+    '/search',
+    authenticate,
+    requireAuth('user'),
+    loadAuthContext,
+    asyncHandler(DocumentController.searchDocuments),
+);
+
 // Get all documents for an organization (requires user auth)
 router.get(
     '/organization/:organizationId',

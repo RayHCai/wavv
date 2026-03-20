@@ -22,6 +22,57 @@ export interface CreateDocumentParams {
 }
 
 export class DocumentService {
+    /**
+     * Search documents within an organization by name (case-insensitive partial match).
+     * Returns only READY documents by default.
+     */
+    static async searchDocuments(
+        organizationId: string,
+        query: string,
+        options: { limit?: number; statusFilter?: DocumentStatus[] } = {},
+    ) {
+        const { limit = 20, statusFilter = [DocumentStatus.READY] } = options;
+        try {
+            const documents = await prisma.document.findMany({
+                where: {
+                    organizationId,
+                    deletedAt: null,
+                    status: { in: statusFilter },
+                    OR: [
+                        {
+                            originalName: {
+                                contains: query,
+                                mode: 'insensitive',
+                            },
+                        },
+                        { filename: { contains: query, mode: 'insensitive' } },
+                    ],
+                },
+                select: {
+                    id: true,
+                    filename: true,
+                    originalName: true,
+                    filesize: true,
+                    mimeType: true,
+                    status: true,
+                    source: true,
+                    createdAt: true,
+                },
+                orderBy: { createdAt: 'desc' },
+                take: limit,
+            });
+            return documents;
+        }
+        catch (error) {
+            logger.error('Error searching documents', {
+                error,
+                organizationId,
+                query,
+            });
+            throw error;
+        }
+    }
+
     static async findDocumentByFilename(filename: string, userId: string) {
         try {
             const document = await prisma.document.findFirst({

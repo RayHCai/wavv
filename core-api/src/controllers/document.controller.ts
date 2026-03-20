@@ -783,6 +783,45 @@ export class DocumentController {
         }
     }
 
+    /**
+     * Search documents within the user's organization
+     * GET /api/v1/documents/search?q=term&limit=20
+     */
+    static async searchDocuments(
+        req: ServiceAuthRequest,
+        res: Response,
+    ): Promise<void> {
+        if (!req.authContext) {
+            ResponseUtil.error(
+                res,
+                'Auth context required',
+                401,
+                'UNAUTHORIZED',
+            );
+            return;
+        }
+
+        const query = (req.query.q as string) || '';
+        const limit = Math.min(
+            parseInt((req.query.limit as string) || '20', 10),
+            50,
+        );
+
+        try {
+            const documents = await DocumentService.searchDocuments(
+                req.authContext.organizationId,
+                query,
+                { limit },
+            );
+
+            ResponseUtil.success(res, documents);
+        }
+        catch (error) {
+            logger.error('Error searching documents', { error });
+            ResponseUtil.error(res, 'Error searching documents', 500);
+        }
+    }
+
     static async getOrganizationDocuments(
         req: ServiceAuthRequest,
         res: Response,
