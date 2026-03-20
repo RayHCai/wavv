@@ -15,4 +15,5 @@ export {
     getWorkspaceAccess,
     hasProjectAccess,
     hasWorkspaceAccess,
+    requireSuperAdmin,
 } from './permissions';

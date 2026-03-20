@@ -7,6 +7,7 @@ import {
 } from '@/utils/errors';
 import { logger } from '@/utils/logger';
 import { prisma } from '@/lib/prisma';
+import { config } from '@/config/env';
 
 const ACCESS_HIERARCHY: AccessLevel[] = ['none', 'guest', 'member', 'full'];
 
@@ -545,6 +546,59 @@ export function requireOrgAdmin() {
                 });
                 throw new ForbiddenError(
                     'This action requires organization admin access',
+                );
+            }
+
+            next();
+        }
+        catch (error) {
+            if (
+                error instanceof UnauthorizedError ||
+                error instanceof ForbiddenError
+            ) {
+                next(error);
+            }
+            else {
+                next(new ForbiddenError('Permission check failed'));
+            }
+        }
+    };
+}
+
+/**
+ * Middleware: require the user to be a super-admin.
+ * Checks the user's Clerk ID against the SUPER_ADMIN_CLERK_IDS env var.
+ * Must be placed after authenticate + loadAuthContext.
+ */
+export function requireSuperAdmin() {
+    return async (
+        req: ServiceAuthRequest,
+        _res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            if (req.isServiceAuth) {
+                next();
+                return;
+            }
+
+            if (!req.authContext || !req.clerkUserId) {
+                throw new UnauthorizedError(
+                    'Auth context not loaded. Ensure loadAuthContext middleware is applied.',
+                );
+            }
+
+            const superAdminIds = config.admin.superAdminClerkIds;
+            if (
+                superAdminIds.length === 0 ||
+                !superAdminIds.includes(req.clerkUserId)
+            ) {
+                logger.warn('Super admin access denied', {
+                    userId: req.authContext.userId,
+                    clerkUserId: req.clerkUserId,
+                });
+                throw new ForbiddenError(
+                    'This action requires super-admin access',
                 );
             }
 

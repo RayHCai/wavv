@@ -197,4 +197,11 @@ export const config = {
         baseUrl: env.AGENT_ORCHESTRATOR_SERVICE_URL,
         serviceSecret: env.AGENT_ORCHESTRATOR_SERVICE_SECRET,
     },
+    admin: {
+        /** Comma-separated list of Clerk user IDs that are super-admins */
+        superAdminClerkIds: (process.env.SUPER_ADMIN_CLERK_IDS || '')
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean),
+    },
 };
