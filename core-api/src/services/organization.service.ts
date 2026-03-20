@@ -317,6 +317,7 @@ export class OrganizationService {
                     firstName: true,
                     lastName: true,
                     organizationRole: true,
+                    guestExpiresAt: true,
                     createdAt: true,
                 },
             });
