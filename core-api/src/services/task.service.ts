@@ -674,26 +674,39 @@ export class TaskService {
                 );
 
             // Copied tasks start fresh in IN_PREPARATION
-            const copiedTask = await prisma.task.create({
-                data: {
-                    name: `Copy of ${originalTask.name}`,
-                    description: originalTask.description,
-                    dueAt: originalTask.dueAt,
-                    createdById: originalTask.createdById,
-                    projectId: targetProjectId,
-                    linkedFiles: {
-                        connect: originalTask.linkedFiles.map(
-                            (file: { id: string }) => ({
-                                id: file.id,
-                            }),
-                        ),
-                    },
-                    customFieldValues: {
-                        create: customFieldValuesCreate,
-                    },
+            // Atomically claim the next task number for the target project
+            const copiedTask = await prisma.$transaction(
+                async (tx: Prisma.TransactionClient) => {
+                    const updatedProject = await tx.project.update({
+                        where: { id: targetProjectId },
+                        data: { nextTaskNumber: { increment: 1 } },
+                        select: { nextTaskNumber: true },
+                    });
+                    const taskNumber = updatedProject.nextTaskNumber - 1;
+
+                    return tx.task.create({
+                        data: {
+                            name: `Copy of ${originalTask.name}`,
+                            description: originalTask.description,
+                            dueAt: originalTask.dueAt,
+                            createdById: originalTask.createdById,
+                            projectId: targetProjectId,
+                            taskNumber,
+                            linkedFiles: {
+                                connect: originalTask.linkedFiles.map(
+                                    (file: { id: string }) => ({
+                                        id: file.id,
+                                    }),
+                                ),
+                            },
+                            customFieldValues: {
+                                create: customFieldValuesCreate,
+                            },
+                        },
+                        include: TASK_INCLUDE,
+                    });
                 },
-                include: TASK_INCLUDE,
-            });
+            );
 
             if (actor) {
                 const project = await prisma.project.findUnique({
