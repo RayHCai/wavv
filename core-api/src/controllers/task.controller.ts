@@ -10,6 +10,15 @@ import { logger } from '../utils/logger';
 import { triggerNotification } from '../lib/knock';
 import { prisma } from '../lib/prisma';
 
+/**
+ * Parse a date-only string (YYYY-MM-DD) or ISO datetime string into a Date at noon UTC.
+ * Using noon UTC prevents timezone-related off-by-one errors when clients display the date.
+ */
+function parseDateToNoonUTC(dateStr: string): Date {
+    const datePart = dateStr.split('T')[0];
+    return new Date(`${datePart}T12:00:00.000Z`);
+}
+
 export class TaskController {
     /**
      * Create a new task
@@ -128,7 +137,7 @@ export class TaskController {
                 name,
                 description,
                 projectId,
-                dueAt: dueAt ? new Date(dueAt) : undefined,
+                dueAt: dueAt ? parseDateToNoonUTC(dueAt) : undefined,
                 customFields,
                 sectionId,
                 createdById: user.id,
@@ -379,7 +388,7 @@ export class TaskController {
                     name,
                     description,
                     dueAt: dueAt
-                        ? new Date(dueAt)
+                        ? parseDateToNoonUTC(dueAt)
                         : dueAt === null
                             ? null
                             : undefined,
@@ -856,7 +865,7 @@ export class TaskController {
 
             const task = await TaskService.changeDueDate(
                 id,
-                dueAt ? new Date(dueAt) : null,
+                dueAt ? parseDateToNoonUTC(dueAt) : null,
                 { userId: user.id, organizationId: user.organizationId! },
             );
 
