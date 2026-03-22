@@ -45,6 +45,7 @@ import {
     Search,
     Activity,
     UserCheck,
+    Bot,
 } from 'lucide-react';
 import {
     Popover,
@@ -90,6 +91,12 @@ import {
 } from '@/components/ui/dialog';
 import Link from 'next/link';
 import { Input } from '@/components/ui/input';
+import {
+    Sheet,
+    SheetContent,
+    SheetHeader,
+    SheetTitle,
+} from '@/components/ui/sheet';
 
 // ─── Helper: compact relative timestamps ──────────────────────────────────────
 function formatRelativeTime(date: Date): string {
@@ -704,6 +711,7 @@ export function TaskDetailView({
     const [rejectDialogOpen, setRejectDialogOpen] = useState(false);
     const [rejectNote, setRejectNote] = useState('');
     const [activityLogOpen, setActivityLogOpen] = useState(false);
+    const [agentPanelOpen, setAgentPanelOpen] = useState(false);
     const effectiveApprovalStatus =
         localApprovalStatus ?? task.approvalStatus ?? 'IN_PREPARATION';
     const newThreadInputRef = useRef<RichEditorHandle>(null);
@@ -1560,6 +1568,13 @@ export function TaskDetailView({
                                 )}
                                 <DropdownMenuSeparator />
                                 <DropdownMenuItem
+                                    onClick={() => setAgentPanelOpen(true)}
+                                >
+                                    <Bot className="h-4 w-4 mr-2" />
+                                    Run Agent
+                                </DropdownMenuItem>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem
                                     onClick={() => {
                                         const url = `${window.location.origin}${window.location.pathname}?taskId=${task.id}`;
                                         navigator.clipboard
@@ -2019,15 +2034,6 @@ export function TaskDetailView({
                         )}
                     </div>
                 </div>
-
-                {/* ── Agent Workflows Section ────────────────────────── */}
-                <div className="px-8 py-5 border-t border-dashboard-borderLight">
-                    <AgentTaskPanel
-                        taskId={task.id}
-                        taskName={task.name}
-                        projectId={task.projectId}
-                    />
-                </div>
             </div>
 
             {/* ── Upload Dialog ─────────────────────────────────────────────── */}
@@ -2351,6 +2357,22 @@ export function TaskDetailView({
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
+
+            {/* ── Agent Workflows Sheet ────────────────────────────────── */}
+            <Sheet open={agentPanelOpen} onOpenChange={setAgentPanelOpen}>
+                <SheetContent className="sm:max-w-lg overflow-y-auto">
+                    <SheetHeader>
+                        <SheetTitle>Agent Workflows</SheetTitle>
+                    </SheetHeader>
+                    <div className="pt-4">
+                        <AgentTaskPanel
+                            taskId={task.id}
+                            taskName={task.name}
+                            projectId={task.projectId}
+                        />
+                    </div>
+                </SheetContent>
+            </Sheet>
         </div>
     );
 }
