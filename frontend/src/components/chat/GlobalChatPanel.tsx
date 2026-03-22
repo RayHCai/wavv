@@ -12,6 +12,7 @@ import {
     Loader2,
     Maximize2,
     MapPin,
+    SquarePen,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import ReactMarkdown from 'react-markdown';
@@ -53,6 +54,7 @@ interface MessageEntry {
     createdAt: string;
 }
 
+/** Floating action button to toggle the chat side panel */
 export function GlobalChatFab() {
     const { isOpen, toggleChat } = useChatPanel();
 
@@ -69,6 +71,7 @@ export function GlobalChatFab() {
                                 ? 'bg-muted text-muted-foreground hover:bg-muted/80'
                                 : 'bg-[var(--accent)] text-white hover:bg-accent-light hover:scale-105',
                         )}
+                        aria-label={isOpen ? 'Close chat' : 'Open chat'}
                     >
                         {isOpen ? (
                             <X className="h-5 w-5" />
@@ -85,16 +88,28 @@ export function GlobalChatFab() {
     );
 }
 
+/**
+ * Chat panel content. Renders the chat UI filling its parent container.
+ * On desktop, the parent is a ResizablePanel. On mobile, the parent is a
+ * full-screen overlay wrapper.
+ */
 export function GlobalChatPanel() {
     const router = useRouter();
     const { getToken } = useAuth();
-    const { isOpen, closeChat, pageContext } = useChatPanel();
+    const {
+        isOpen,
+        closeChat,
+        pageContext,
+        activeConversationId,
+        startNewChat,
+    } = useChatPanel();
 
     const [messages, setMessages] = useState<MessageEntry[]>([]);
     const [conversationId, setConversationId] = useState<string | null>(null);
     const [input, setInput] = useState('');
     const [isSending, setIsSending] = useState(false);
     const [isPending, setIsPending] = useState(false);
+    const [isLoadingConversation, setIsLoadingConversation] = useState(false);
     const [externalSearch, setExternalSearch] = useState(false);
     const scrollRef = useRef<HTMLDivElement>(null);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -115,13 +130,57 @@ export function GlobalChatPanel() {
         }
     }, [messages]);
 
-    // Reset conversation when panel is closed
+    // Cleanup polling when panel closes
     useEffect(() => {
         if (!isOpen) {
-            // Cleanup polling when panel closes
             cancelPollRef.current?.();
         }
     }, [isOpen]);
+
+    // Load conversation when activeConversationId changes
+    useEffect(() => {
+        if (!activeConversationId) return;
+        if (conversationId === activeConversationId) return;
+
+        let cancelled = false;
+
+        const loadConversation = async () => {
+            setIsLoadingConversation(true);
+            try {
+                const token = await getToken();
+                if (!token || cancelled) return;
+
+                const response = await chatApi.getChat(
+                    token,
+                    activeConversationId,
+                );
+                if (cancelled) return;
+
+                if (response.data) {
+                    setConversationId(activeConversationId);
+                    setMessages(
+                        response.data.messages.map((m: ChatMessage) => ({
+                            id: m.id,
+                            message: m.message,
+                            response: m.response,
+                            createdAt: m.createdAt,
+                        })),
+                    );
+                }
+            } catch {
+                toast.error('Failed to load conversation');
+            } finally {
+                if (!cancelled) {
+                    setIsLoadingConversation(false);
+                }
+            }
+        };
+
+        loadConversation();
+        return () => {
+            cancelled = true;
+        };
+    }, [activeConversationId, conversationId, getToken]);
 
     const handleSend = useCallback(async () => {
         if (!input.trim() || isSending || isPending) return;
@@ -166,7 +225,6 @@ export function GlobalChatPanel() {
 
                 if (!response.data.response) {
                     setIsPending(true);
-                    // Poll for response
                     const fullConv = await chatApi.getChat(
                         token,
                         response.data.id,
@@ -206,7 +264,6 @@ export function GlobalChatPanel() {
                 }
             } else {
                 // Add message to existing conversation
-                // Optimistic update
                 const optimisticEntry: MessageEntry = {
                     id: `opt-${Date.now()}`,
                     message: text,
@@ -311,14 +368,13 @@ export function GlobalChatPanel() {
         setConversationId(null);
         setIsPending(false);
         setInput('');
+        startNewChat();
     };
 
-    if (!isOpen) return null;
-
     return (
-        <div className="fixed bottom-20 right-5 z-50 w-96 h-[520px] bg-background border border-border rounded-xl shadow-2xl flex flex-col overflow-hidden animate-in fade-in slide-in-from-bottom-4 duration-200">
+        <div className="flex flex-col h-full bg-background border-l border-border">
             {/* Header */}
-            <div className="flex items-center justify-between px-4 py-3 border-b bg-muted/30">
+            <div className="flex items-center justify-between px-4 py-3 border-b bg-muted/30 shrink-0">
                 <div className="flex items-center gap-2">
                     <div className="flex items-center justify-center h-6 w-6 rounded-md bg-[var(--accent)] text-white">
                         <Bot className="h-3.5 w-3.5" />
@@ -338,7 +394,7 @@ export function GlobalChatPanel() {
                                         className="h-7 w-7"
                                         onClick={handleNewChat}
                                     >
-                                        <MessageSquare className="h-3.5 w-3.5" />
+                                        <SquarePen className="h-3.5 w-3.5" />
                                     </Button>
                                 </TooltipTrigger>
                                 <TooltipContent>
@@ -369,6 +425,7 @@ export function GlobalChatPanel() {
                         size="icon"
                         className="h-7 w-7"
                         onClick={closeChat}
+                        aria-label="Close chat panel"
                     >
                         <X className="h-3.5 w-3.5" />
                     </Button>
@@ -376,8 +433,8 @@ export function GlobalChatPanel() {
             </div>
 
             {/* Context badge */}
-            {pageContext.type !== 'general' && (
-                <div className="px-4 py-1.5 border-b bg-muted/20">
+            {pageContext.type !== 'general' && !conversationId && (
+                <div className="px-4 py-1.5 border-b bg-muted/20 shrink-0">
                     <Badge
                         variant="secondary"
                         className="text-[10px] gap-1 font-normal"
@@ -392,7 +449,14 @@ export function GlobalChatPanel() {
             {/* Messages */}
             <ScrollArea className="flex-1" ref={scrollRef}>
                 <div className="p-4 space-y-3">
-                    {messages.length === 0 && (
+                    {isLoadingConversation ? (
+                        <div className="flex flex-col items-center justify-center py-12">
+                            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+                            <p className="text-xs text-muted-foreground mt-2">
+                                Loading conversation...
+                            </p>
+                        </div>
+                    ) : messages.length === 0 ? (
                         <div className="flex flex-col items-center justify-center py-12 text-center">
                             <div className="h-10 w-10 rounded-full bg-muted flex items-center justify-center mb-3">
                                 <MessageSquare className="h-5 w-5 text-muted-foreground" />
@@ -406,53 +470,53 @@ export function GlobalChatPanel() {
                                     : 'Start a conversation'}
                             </p>
                         </div>
-                    )}
-
-                    {messages.map((msg) => (
-                        <div key={msg.id} className="space-y-2">
-                            {/* User message */}
-                            <div className="flex justify-end">
-                                <div className="max-w-[80%] px-3 py-2 rounded-xl rounded-br-sm bg-[var(--accent)] text-white text-xs leading-relaxed">
-                                    {msg.message}
+                    ) : (
+                        messages.map((msg) => (
+                            <div key={msg.id} className="space-y-2">
+                                {/* User message */}
+                                <div className="flex justify-end">
+                                    <div className="max-w-[80%] px-3 py-2 rounded-xl rounded-br-sm bg-[var(--accent)] text-white text-xs leading-relaxed">
+                                        {msg.message}
+                                    </div>
                                 </div>
+
+                                {/* Assistant response */}
+                                {msg.response !== null ? (
+                                    <div className="flex gap-2">
+                                        <div className="h-5 w-5 rounded-md bg-muted flex items-center justify-center shrink-0 mt-0.5">
+                                            <Bot className="h-3 w-3 text-muted-foreground" />
+                                        </div>
+                                        <div className="prose prose-sm dark:prose-invert max-w-none text-xs leading-relaxed [&_p]:mb-1.5 [&_p:last-child]:mb-0 [&_ul]:my-1 [&_li]:my-0">
+                                            <ReactMarkdown
+                                                remarkPlugins={[remarkGfm]}
+                                            >
+                                                {msg.response}
+                                            </ReactMarkdown>
+                                        </div>
+                                    </div>
+                                ) : isPending ? (
+                                    <div className="flex gap-2 items-center">
+                                        <div className="h-5 w-5 rounded-md bg-muted flex items-center justify-center shrink-0">
+                                            <Bot className="h-3 w-3 text-muted-foreground" />
+                                        </div>
+                                        <div className="flex items-center gap-1.5">
+                                            <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />
+                                            <span className="text-xs text-muted-foreground">
+                                                Thinking...
+                                            </span>
+                                        </div>
+                                    </div>
+                                ) : null}
                             </div>
-
-                            {/* Assistant response */}
-                            {msg.response !== null ? (
-                                <div className="flex gap-2">
-                                    <div className="h-5 w-5 rounded-md bg-muted flex items-center justify-center shrink-0 mt-0.5">
-                                        <Bot className="h-3 w-3 text-muted-foreground" />
-                                    </div>
-                                    <div className="prose prose-sm dark:prose-invert max-w-none text-xs leading-relaxed [&_p]:mb-1.5 [&_p:last-child]:mb-0 [&_ul]:my-1 [&_li]:my-0">
-                                        <ReactMarkdown
-                                            remarkPlugins={[remarkGfm]}
-                                        >
-                                            {msg.response}
-                                        </ReactMarkdown>
-                                    </div>
-                                </div>
-                            ) : isPending ? (
-                                <div className="flex gap-2 items-center">
-                                    <div className="h-5 w-5 rounded-md bg-muted flex items-center justify-center shrink-0">
-                                        <Bot className="h-3 w-3 text-muted-foreground" />
-                                    </div>
-                                    <div className="flex items-center gap-1.5">
-                                        <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />
-                                        <span className="text-xs text-muted-foreground">
-                                            Thinking...
-                                        </span>
-                                    </div>
-                                </div>
-                            ) : null}
-                        </div>
-                    ))}
+                        ))
+                    )}
                 </div>
             </ScrollArea>
 
             <Separator />
 
             {/* Input area */}
-            <div className="p-3">
+            <div className="p-3 shrink-0">
                 <div className="flex items-end gap-2 bg-muted/30 border border-border rounded-lg px-2 py-1.5 focus-within:border-[var(--accent)] transition-colors">
                     <Toggle
                         pressed={externalSearch}

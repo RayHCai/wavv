@@ -20,6 +20,7 @@ import {
     Home,
     Search,
 } from 'lucide-react';
+import { useChatPanel } from '@/contexts/ChatPanelContext';
 import {
     workspaceApi,
     projectApi,
@@ -50,6 +51,7 @@ export function UniversalSearch() {
     const [isLoading, setIsLoading] = useState(false);
     const router = useRouter();
     const { getToken } = useAuth();
+    const { openChat, startNewChat } = useChatPanel();
 
     // Keyboard shortcut: Cmd+K / Ctrl+K
     useEffect(() => {
@@ -204,7 +206,11 @@ export function UniversalSearch() {
                                         All Workspaces
                                     </CommandItem>
                                     <CommandItem
-                                        onSelect={() => navigate('/chats/new')}
+                                        onSelect={() => {
+                                            setOpen(false);
+                                            setQuery('');
+                                            startNewChat();
+                                        }}
                                     >
                                         <MessageSquare className="mr-2 h-4 w-4 text-muted-foreground" />
                                         New Chat
@@ -301,11 +307,11 @@ export function UniversalSearch() {
                                                 <CommandItem
                                                     key={chat.id}
                                                     value={`chat-${chat.id}-${chat.message}`}
-                                                    onSelect={() =>
-                                                        navigate(
-                                                            `/chats/${chat.id}`,
-                                                        )
-                                                    }
+                                                    onSelect={() => {
+                                                        setOpen(false);
+                                                        setQuery('');
+                                                        openChat(chat.id);
+                                                    }}
                                                 >
                                                     <MessageSquare className="mr-2 h-4 w-4 text-muted-foreground" />
                                                     <span className="truncate max-w-sm">

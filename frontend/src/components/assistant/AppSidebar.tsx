@@ -73,6 +73,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useSidebarRefresh } from '@/contexts/SidebarContext';
+import { useChatPanel } from '@/contexts/ChatPanelContext';
 import {
     workspaceApi,
     chatApi,
@@ -267,9 +268,15 @@ export function AppSidebar() {
         fetchChats();
     }, [refreshTrigger]);
 
-    const handleChatClick = (chatId: string) => router.push(`/chats/${chatId}`);
+    const {
+        openChat,
+        startNewChat,
+        isOpen: isChatOpen,
+        activeConversationId,
+    } = useChatPanel();
+    const handleChatClick = (chatId: string) => openChat(chatId);
     const handleNewChat = () => {
-        router.push('/chats/new');
+        startNewChat();
     };
     const handleWorkspaceClick = (id: string) =>
         router.push(`/workspaces/${id}`);
@@ -1087,8 +1094,11 @@ export function AppSidebar() {
                                                                     )
                                                                 }
                                                                 isActive={
+                                                                    (isChatOpen &&
+                                                                        activeConversationId ===
+                                                                            chat.id) ||
                                                                     pathname ===
-                                                                    `/chats/${chat.id}`
+                                                                        `/chats/${chat.id}`
                                                                 }
                                                                 tooltip={label.slice(
                                                                     0,
