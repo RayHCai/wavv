@@ -691,9 +691,11 @@ export function AppSidebar() {
                                                 expandedWorkspaces.has(
                                                     workspace.id,
                                                 );
+                                            const wsSegment = `/workspaces/${workspaceUrlSegment(workspace)}`;
                                             const isWorkspaceActive =
-                                                pathname?.includes(
-                                                    `/workspaces/${workspaceUrlSegment(workspace)}`,
+                                                pathname === wsSegment ||
+                                                pathname?.startsWith(
+                                                    `${wsSegment}/`,
                                                 );
                                             const projects =
                                                 workspaceProjects[
