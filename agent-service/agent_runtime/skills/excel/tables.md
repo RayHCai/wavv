@@ -1,0 +1,99 @@
+# Table Understanding
+
+> **TLDR:** Navigate complex Excel workbook layouts — multi-sheet structures, merged cells, variable header rows, column-per-state vs row-per-state orientations. Use when a workbook's structure is unknown or non-standard.
+
+## When to Activate
+
+- The workbook has multiple sheets and you need to identify the relevant one
+- Headers are not in row 1 (common in compliance workpapers)
+- The layout uses column-per-state, row-per-state, or mixed orientations
+- Merged cells, hidden rows/columns, or non-standard formatting is present
+- You receive a `fuzzy_match_header` result with low similarity scores
+
+## Approach
+
+### Step 1 — Survey the Workbook
+
+Always start by listing all sheets to understand scope:
+
+```python
+from excel_toolkit import sheet_names
+sheets = sheet_names(path)
+# Returns: ["Summary", "State Detail", "Federal", "Adjustments"]
+```
+
+### Step 2 — Identify Layout Orientation
+
+Read the first 15 rows of a sheet to detect the layout pattern:
+
+```python
+from excel_toolkit import cell_range
+preview = cell_range(path, sheet, "A1:Z15")
+```
+
+Look for these common patterns:
+
+| Pattern | Signal | Example |
+|---------|--------|---------|
+| Column-per-state | State abbreviations in header row | `A1="Line Item", B1="NY", C1="CT", D1="CA"` |
+| Row-per-state | State names in column A, metrics in header | `A2="New York", B1="Gross Income", C1="Deductions"` |
+| Nested headers | Multi-row headers with merged cells | `A1="Income", A2="Federal", B2="State"` |
+| Summary + detail | One summary sheet referencing detail sheets | `=Detail!D15` formulas in summary cells |
+
+### Step 3 — Locate the Header Row
+
+When headers aren't in row 1, use `fuzzy_match_header` without specifying `header_row` — it auto-scans rows 1–15:
+
+```python
+from excel_toolkit import fuzzy_match_header
+matches = fuzzy_match_header(path, sheet, "Connecticut")
+# The 'header_row' field in results tells you which row was used
+```
+
+If auto-scan fails, examine the preview from Step 2 to visually identify the header row, then pass it explicitly:
+
+```python
+matches = fuzzy_match_header(path, sheet, "Connecticut", header_row=8)
+```
+
+### Step 4 — Handle Non-Standard Layouts
+
+**Row-per-state layout:** When states are in rows instead of columns, adapt the extraction:
+
+```python
+# Find the state row
+from excel_toolkit import cell_range
+data = cell_range(path, sheet, "A1:A100")
+state_row = next(i+1 for i, row in enumerate(data) if row[0] and "Connecticut" in str(row[0]))
+
+# Read that row's values
+row_data = cell_range(path, sheet, f"A{state_row}:Z{state_row}")
+```
+
+**Multi-sheet references:** When a summary cell contains a formula referencing another sheet, use `trace_formula` to follow the chain:
+
+```python
+from excel_toolkit import trace_formula
+result = trace_formula(path, "Summary", "D15")
+# If formula is "=Detail!D15", precedents will reference the Detail sheet
+```
+
+### Step 5 — Validate Structure
+
+Before extracting data, confirm:
+1. The column/row you identified actually contains numeric values
+2. The label column aligns with the data column (no off-by-one from merged cells)
+3. The data range doesn't extend into totals or subtotals you need to exclude
+
+## Tools Required
+
+- `python3` — run excel_toolkit functions
+- `file_excel` — direct cell reads for spot-checks
+- `extract_excel_data` — automated pipeline (handles common layouts)
+
+## Guardrails
+
+- Never assume headers are in row 1 — always verify
+- When `fuzzy_match_header` returns multiple matches, prefer the one with highest similarity and confirm by reading a few data cells
+- If a workbook uses merged cells, the value lives in the top-left cell of the merge range — adjacent cells read as `None`
+- Record the discovered layout (orientation, header row, column mapping) in evidence so subsequent steps don't re-discover it

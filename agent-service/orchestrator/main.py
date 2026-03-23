@@ -1,13 +1,3 @@
-"""
-Orchestrator — FastAPI entry point.
-
-Responsibilities (does NOT run agent logic):
-  - Input sanitization
-  - Task classification (structured tool-use)
-  - RBAC validation
-  - Dispatch to agent-runtime via task queue
-  - Task status polling endpoint
-"""
 from __future__ import annotations
 
 import logging
@@ -23,7 +13,7 @@ logging.basicConfig(level=logging.INFO)
 
 app = FastAPI(
     title='Wavv Orchestrator',
-    description='Lightweight orchestrator — classifies, validates, and dispatches tasks to agent-runtime.',
+    description='Lightweight orchestrator — sanitizes and dispatches tasks to agent-runtime.',
     version='0.1.0',
 )
 

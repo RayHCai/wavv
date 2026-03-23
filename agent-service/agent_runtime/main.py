@@ -1,16 +1,3 @@
-"""
-Agent Runtime — container entry point.
-
-In production this process:
-  1. Connects to the task queue (env: TASK_QUEUE_URL).
-  2. Blocks waiting for a single TaskRequest.
-  3. Runs the full agent lifecycle.
-  4. Posts the TaskResult back to the orchestrator result store.
-  5. Exits (the container is ephemeral — one task per container).
-
-For local development / testing the task can be provided via stdin JSON
-or the TASK_PAYLOAD environment variable.
-"""
 from __future__ import annotations
 
 import json
@@ -32,11 +19,6 @@ logger = logging.getLogger(__name__)
 QUEUE_KEY = 'wavv:tasks'
 RESULT_KEY_PREFIX = 'wavv:result:'
 RESULT_TTL = 86_400  # seconds (24 h)
-
-
-# ---------------------------------------------------------------------------
-# Queue consumer
-# ---------------------------------------------------------------------------
 
 
 def _consume_from_queue() -> TaskRequest:
@@ -73,9 +55,7 @@ def _consume_from_queue() -> TaskRequest:
     return TaskRequest(**json.loads(raw))
 
 
-# ---------------------------------------------------------------------------
 # Result writer
-# ---------------------------------------------------------------------------
 
 
 def _post_result(result: dict, task_id: str) -> None:
@@ -97,16 +77,12 @@ def _post_result(result: dict, task_id: str) -> None:
     sys.stdout.write(json.dumps(result, default=str) + '\n')
 
 
-# ---------------------------------------------------------------------------
 # Entry point
-# ---------------------------------------------------------------------------
 
 
 def main() -> None:
     task = _consume_from_queue()
-    logger.info(
-        'Agent runtime starting | task_id=%s type=%s', task.task_id, task.task_type
-    )
+    logger.info('Agent runtime starting | task_id=%s', task.task_id)
 
     result = run_task(task)
 

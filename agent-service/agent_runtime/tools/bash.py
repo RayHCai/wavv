@@ -1,13 +1,3 @@
-"""
-Sandboxed CLI/Bash tool.
-
-Safety measures
----------------
-- Command allow-list (only explicitly permitted executables).
-- Hard timeout to prevent runaway processes.
-- No network access inside the sandbox (enforced at container level; flagged here).
-- Working directory constrained to a per-task temp directory.
-"""
 from __future__ import annotations
 
 import shlex
@@ -15,9 +5,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-# ---------------------------------------------------------------------------
 # Configuration
-# ---------------------------------------------------------------------------
 
 ALLOWED_COMMANDS: set[str] = {
     'python3',
@@ -46,9 +34,7 @@ class BashToolError(RuntimeError):
     """Raised when a command is rejected or fails fatally."""
 
 
-# ---------------------------------------------------------------------------
 # Tool
-# ---------------------------------------------------------------------------
 
 
 def run_command(
@@ -100,9 +86,7 @@ def run_command(
     }
 
 
-# ---------------------------------------------------------------------------
 # Anthropic tool schema (used when registering with the agent)
-# ---------------------------------------------------------------------------
 
 TOOL_SCHEMA: dict = {
     'name': 'bash',

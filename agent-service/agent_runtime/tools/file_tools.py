@@ -1,17 +1,8 @@
-"""
-File manipulation tools — Excel, Word, PDF.
-
-Each tool exposes:
-  - A Python function used by executor.py
-  - A TOOL_SCHEMA dict for registering with the Anthropic messages API
-"""
 from __future__ import annotations
 
 from typing import Any
 
-# ---------------------------------------------------------------------------
 # Excel (openpyxl)
-# ---------------------------------------------------------------------------
 
 
 def read_excel(path: str, sheet: str | None = None) -> dict:
@@ -94,9 +85,7 @@ EXCEL_WRITE_SCHEMA: dict = {
 }
 
 
-# ---------------------------------------------------------------------------
 # Word (python-docx)
-# ---------------------------------------------------------------------------
 
 
 def read_word(path: str) -> dict:
@@ -145,9 +134,7 @@ WORD_WRITE_SCHEMA: dict = {
 }
 
 
-# ---------------------------------------------------------------------------
 # PDF (pypdf)
-# ---------------------------------------------------------------------------
 
 
 def read_pdf(path: str) -> dict:
@@ -178,9 +165,7 @@ PDF_READ_SCHEMA: dict = {
 }
 
 
-# ---------------------------------------------------------------------------
 # Tool registry (used by executor to dispatch tool calls)
-# ---------------------------------------------------------------------------
 
 TOOL_FUNCTIONS: dict[str, Any] = {
     'file_excel_read': read_excel,

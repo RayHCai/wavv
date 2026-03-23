@@ -1,51 +1,94 @@
-"""
-Pre-defined output JSON Schemas per task type.
-The validator in agent-runtime uses these to check agent output before returning.
-"""
-from shared.constants import TaskType
-
 # Each value is a JSON Schema dict that TaskResult.output must satisfy.
 SKILL_OUTPUT_SCHEMAS: dict[str, dict] = {
-    TaskType.SPREADSHEET_ANALYSIS: {
+    'tax_notice_creation': {
         'type': 'object',
-        'required': ['summary', 'rows_processed'],
+        'required': [
+            'plan',
+            'analysis',
+            'calculation_trail',
+            'supporting_documents',
+            'response_letter',
+            'confidence_score',
+            'requires_human_review',
+            'requires_attorney_review',
+            'attorney_review_notes',
+            'missing_documents',
+        ],
         'properties': {
-            'summary': {'type': 'string'},
-            'rows_processed': {'type': 'integer'},
-            'insights': {'type': 'array', 'items': {'type': 'string'}},
+            'plan': {
+                'type': 'array',
+                'items': {'type': 'string'},
+            },
+            'analysis': {
+                'type': 'object',
+                'required': [
+                    'notice_type',
+                    'challenged_line_item',
+                    'challenged_amount',
+                    'tax_year',
+                    'response_deadline',
+                    'key_issues',
+                ],
+                'properties': {
+                    'notice_type': {'type': 'string'},
+                    'challenged_line_item': {'type': 'string'},
+                    'challenged_amount': {'type': 'number'},
+                    'tax_year': {'type': 'string'},
+                    'response_deadline': {'type': 'string'},
+                    'key_issues': {
+                        'type': 'array',
+                        'items': {'type': 'string'},
+                    },
+                },
+            },
+            'calculation_trail': {
+                'type': 'object',
+                'required': [
+                    'source_document_id',
+                    'sheet',
+                    'cell_reference',
+                    'formula',
+                    'component_values',
+                ],
+                'properties': {
+                    'source_document_id': {'type': 'string'},
+                    'sheet': {'type': 'string'},
+                    'cell_reference': {'type': 'string'},
+                    'formula': {'type': 'string'},
+                    'component_values': {
+                        'type': 'array',
+                        'items': {
+                            'type': 'object',
+                            'required': ['cell', 'value', 'label'],
+                            'properties': {
+                                'cell': {'type': 'string'},
+                                'value': {'type': 'number'},
+                                'label': {'type': 'string'},
+                            },
+                        },
+                    },
+                },
+            },
+            'supporting_documents': {
+                'type': 'array',
+                'items': {'type': 'string'},
+            },
+            'response_letter': {'type': 'string'},
+            'confidence_score': {
+                'type': 'number',
+                'minimum': 0,
+                'maximum': 1,
+            },
+            'requires_human_review': {'type': 'boolean'},
+            'requires_attorney_review': {'type': 'boolean'},
+            'attorney_review_notes': {
+                'type': 'array',
+                'items': {'type': 'string'},
+            },
+            'missing_documents': {
+                'type': 'array',
+                'items': {'type': 'string'},
+            },
         },
-        'additionalProperties': True,
-    },
-    TaskType.DOCUMENT_GENERATION: {
-        'type': 'object',
-        'required': ['document_path'],
-        'properties': {
-            'document_path': {'type': 'string'},
-            'page_count': {'type': 'integer'},
-        },
-        'additionalProperties': True,
-    },
-    TaskType.PDF_EXTRACTION: {
-        'type': 'object',
-        'required': ['text'],
-        'properties': {
-            'text': {'type': 'string'},
-            'metadata': {'type': 'object'},
-        },
-        'additionalProperties': True,
-    },
-    TaskType.BASH_AUTOMATION: {
-        'type': 'object',
-        'required': ['exit_code', 'stdout'],
-        'properties': {
-            'exit_code': {'type': 'integer'},
-            'stdout': {'type': 'string'},
-            'stderr': {'type': 'string'},
-        },
-        'additionalProperties': True,
-    },
-    TaskType.GENERIC: {
-        'type': 'object',
-        'additionalProperties': True,
     },
 }
