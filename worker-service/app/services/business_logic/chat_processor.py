@@ -1294,7 +1294,7 @@ async def _assemble_context_window(
     # Sort parent contexts by tax_year (desc), then doc_type
     sorted_contexts = sorted(
         parent_contexts,
-        key=lambda pc: (pc.tax_year, pc.doc_type),
+        key=lambda pc: (pc.tax_year or 0, pc.doc_type or ''),
         reverse=True,
     )
 
