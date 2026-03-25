@@ -3442,19 +3442,6 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                                   </Button>
                                                                               </DropdownMenuTrigger>
                                                                               <DropdownMenuContent align="end">
-                                                                                  <DropdownMenuItem
-                                                                                      onClick={(
-                                                                                          e,
-                                                                                      ) => {
-                                                                                          e.stopPropagation();
-                                                                                          toast.info(
-                                                                                              'Task notifications coming soon',
-                                                                                          );
-                                                                                      }}
-                                                                                  >
-                                                                                      <Bell className="h-4 w-4 mr-2" />
-                                                                                      Notify
-                                                                                  </DropdownMenuItem>
                                                                                   {!readOnly && (
                                                                                       <>
                                                                                           <DropdownMenuSeparator />

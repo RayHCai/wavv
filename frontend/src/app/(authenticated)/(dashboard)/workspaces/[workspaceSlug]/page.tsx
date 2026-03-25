@@ -14,7 +14,6 @@ import {
     ArrowLeft,
     MoreHorizontal,
     Plus,
-    Download,
     Users,
     Edit2,
     Trash2,
@@ -162,15 +161,13 @@ export default function WorkspaceDetailsPage() {
             const fetchedProjects = projectsResponse.data || [];
             setProjects(fetchedProjects);
 
-            // Fetch tasks for all projects
-            const allTasks: Task[] = [];
-            for (const project of fetchedProjects) {
-                const tasksResponse = await taskApi.getTasksByProject(
-                    token,
-                    project.id,
-                );
-                allTasks.push(...(tasksResponse.data || []));
-            }
+            // Fetch tasks for all projects in parallel
+            const taskResponses = await Promise.all(
+                fetchedProjects.map((project) =>
+                    taskApi.getTasksByProject(token, project.id),
+                ),
+            );
+            const allTasks: Task[] = taskResponses.flatMap((r) => r.data || []);
             setTasks(allTasks);
             setFilteredTasks(allTasks);
             setCached(cacheKey, {
@@ -275,8 +272,8 @@ export default function WorkspaceDetailsPage() {
     const handleDeleteWorkspace = async () => {
         if (!workspace) return;
 
-        if (workspace.name === 'My Workspace') {
-            toast.error("Cannot delete 'My Workspace'");
+        if (workspace.isPersonal) {
+            toast.error('Cannot delete your personal workspace');
             return;
         }
 
@@ -311,9 +308,7 @@ export default function WorkspaceDetailsPage() {
         }
     };
 
-    const handleExportWorkspace = () => {
-        toast.info('Export functionality coming soon!');
-    };
+    // Export workspace removed - not yet implemented
 
     if (isLoading) {
         return (
@@ -440,10 +435,6 @@ export default function WorkspaceDetailsPage() {
                             >
                                 <Users className="mr-2 h-4 w-4" />
                                 Manage Members
-                            </DropdownMenuItem>
-                            <DropdownMenuItem onClick={handleExportWorkspace}>
-                                <Download className="mr-2 h-4 w-4" />
-                                Export Data
                             </DropdownMenuItem>
                             <DropdownMenuSeparator />
                             <DropdownMenuItem

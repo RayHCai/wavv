@@ -1,6 +1,12 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, {
+    useState,
+    useEffect,
+    useRef,
+    useCallback,
+    useMemo,
+} from 'react';
 import { useAuth } from '@clerk/nextjs';
 import { useUser as useDbUser } from '@/contexts/UserContext';
 import { useRouter, usePathname } from 'next/navigation';
@@ -67,9 +73,8 @@ import {
     GripVertical,
     Archive,
     SquarePen,
-    FileSpreadsheet,
-    RotateCw,
     Search,
+    Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useSidebarRefresh } from '@/contexts/SidebarContext';
@@ -198,6 +203,27 @@ export function AppSidebar() {
     const [chatsExpanded, setChatsExpanded] = useState(true);
     const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
 
+    // Resolve which single workspace ID is active from the current URL.
+    // This prevents multiple personal workspaces (all mapping to 'my-workspace')
+    // from all appearing highlighted when an admin views all org workspaces.
+    const activeWorkspaceIdFromUrl = useMemo(() => {
+        if (!pathname?.startsWith('/workspaces/')) return null;
+        const urlSegment = pathname.split('/')[2];
+        if (!urlSegment) return null;
+
+        if (urlSegment === 'my-workspace') {
+            // Only match the first personal workspace (the current user's own)
+            return workspaces.find((ws) => ws.isPersonal)?.id ?? null;
+        }
+
+        // Match by slug or id
+        return (
+            workspaces.find(
+                (ws) => ws.slug === urlSegment || ws.id === urlSegment,
+            )?.id ?? null
+        );
+    }, [pathname, workspaces]);
+
     const sensors = useSensors(
         useSensor(PointerSensor, {
             activationConstraint: { distance: 6 },
@@ -277,6 +303,20 @@ export function AppSidebar() {
     const handleChatClick = (chatId: string) => openChat(chatId);
     const handleNewChat = () => {
         startNewChat();
+    };
+    const handleDeleteChat = async (chatId: string) => {
+        try {
+            const token = await getTokenRef.current();
+            if (!token) return;
+            await chatApi.deleteChat(token, chatId);
+            setChats((prev) => prev.filter((c) => c.id !== chatId));
+            if (activeConversationId === chatId) {
+                startNewChat();
+            }
+            toast.success('Chat deleted');
+        } catch {
+            toast.error('Failed to delete chat');
+        }
     };
     const handleWorkspaceClick = (id: string) =>
         router.push(`/workspaces/${id}`);
@@ -691,12 +731,9 @@ export function AppSidebar() {
                                                 expandedWorkspaces.has(
                                                     workspace.id,
                                                 );
-                                            const wsSegment = `/workspaces/${workspaceUrlSegment(workspace)}`;
                                             const isWorkspaceActive =
-                                                pathname === wsSegment ||
-                                                pathname?.startsWith(
-                                                    `${wsSegment}/`,
-                                                );
+                                                activeWorkspaceIdFromUrl ===
+                                                workspace.id;
                                             const projects =
                                                 workspaceProjects[
                                                     workspace.id
@@ -782,30 +819,6 @@ export function AppSidebar() {
                                                                                     Search
                                                                                     Archived
                                                                                     Project
-                                                                                </DropdownMenuItem>
-                                                                                <DropdownMenuSeparator />
-                                                                                <DropdownMenuItem
-                                                                                    onClick={() =>
-                                                                                        toast.info(
-                                                                                            'Import from Excel is coming soon',
-                                                                                        )
-                                                                                    }
-                                                                                >
-                                                                                    <FileSpreadsheet className="h-4 w-4 mr-2" />
-                                                                                    Import
-                                                                                    from
-                                                                                    Excel
-                                                                                </DropdownMenuItem>
-                                                                                <DropdownMenuItem
-                                                                                    onClick={() =>
-                                                                                        toast.info(
-                                                                                            'Recurring Projects is coming soon',
-                                                                                        )
-                                                                                    }
-                                                                                >
-                                                                                    <RotateCw className="h-4 w-4 mr-2" />
-                                                                                    Recurring
-                                                                                    Projects
                                                                                 </DropdownMenuItem>
                                                                             </DropdownMenuContent>
                                                                         </DropdownMenu>
@@ -968,30 +981,6 @@ export function AppSidebar() {
                                                                                         Archived
                                                                                         Project
                                                                                     </DropdownMenuItem>
-                                                                                    <DropdownMenuSeparator />
-                                                                                    <DropdownMenuItem
-                                                                                        onClick={() =>
-                                                                                            toast.info(
-                                                                                                'Import from Excel is coming soon',
-                                                                                            )
-                                                                                        }
-                                                                                    >
-                                                                                        <FileSpreadsheet className="h-4 w-4 mr-2" />
-                                                                                        Import
-                                                                                        from
-                                                                                        Excel
-                                                                                    </DropdownMenuItem>
-                                                                                    <DropdownMenuItem
-                                                                                        onClick={() =>
-                                                                                            toast.info(
-                                                                                                'Recurring Projects is coming soon',
-                                                                                            )
-                                                                                        }
-                                                                                    >
-                                                                                        <RotateCw className="h-4 w-4 mr-2" />
-                                                                                        Recurring
-                                                                                        Projects
-                                                                                    </DropdownMenuItem>
                                                                                 </DropdownMenuContent>
                                                                             </DropdownMenu>
                                                                         </SidebarMenuItem>
@@ -1106,7 +1095,7 @@ export function AppSidebar() {
                                                                     0,
                                                                     40,
                                                                 )}
-                                                                className="text-[12.5px] font-normal cursor-pointer rounded-sm"
+                                                                className="text-[12.5px] font-normal cursor-pointer rounded-sm group/chat"
                                                             >
                                                                 <MessageSquare className="h-3.5 w-3.5 shrink-0" />
                                                                 <span className="truncate tracking-tight">
@@ -1119,6 +1108,20 @@ export function AppSidebar() {
                                                                           '…'
                                                                         : label}
                                                                 </span>
+                                                                <button
+                                                                    onClick={(
+                                                                        e,
+                                                                    ) => {
+                                                                        e.stopPropagation();
+                                                                        handleDeleteChat(
+                                                                            chat.id,
+                                                                        );
+                                                                    }}
+                                                                    className="ml-auto opacity-0 group-hover/chat:opacity-100 hover:text-destructive transition-opacity shrink-0"
+                                                                    aria-label="Delete chat"
+                                                                >
+                                                                    <Trash2 className="h-3 w-3" />
+                                                                </button>
                                                             </SidebarMenuButton>
                                                         </SidebarMenuItem>
                                                     );

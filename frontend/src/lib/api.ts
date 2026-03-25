@@ -1504,12 +1504,6 @@ export const accessLinkApi = {
             clerkId: string;
         },
     ) => {
-        console.log(`[API] POST /api/v1/access-links/${linkId}/accept`, {
-            endpoint: `/api/v1/access-links/${linkId}/accept`,
-            method: 'POST',
-            data,
-            hasToken: !!token,
-        });
         const response = await apiRequest<{ message: string }>(
             `/api/v1/access-links/${linkId}/accept`,
             {
@@ -1517,10 +1511,6 @@ export const accessLinkApi = {
                 token,
                 body: JSON.stringify(data),
             },
-        );
-        console.log(
-            `[API] POST /api/v1/access-links/${linkId}/accept - Response:`,
-            response,
         );
         return response;
     },
@@ -1756,6 +1746,16 @@ export const chatApi = {
                 body: JSON.stringify({ message, externalSearchEnabled }),
             },
         );
+    },
+
+    deleteChat: async (
+        token: string,
+        chatId: string,
+    ): Promise<ApiResponse<{ message: string }>> => {
+        return apiRequest<{ message: string }>(`/api/v1/chats/${chatId}`, {
+            method: 'DELETE',
+            token,
+        });
     },
 
     createChat: async (

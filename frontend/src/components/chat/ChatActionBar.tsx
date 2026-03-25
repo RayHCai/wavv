@@ -1,6 +1,6 @@
 'use client';
 
-import { Copy, Share2, Download } from 'lucide-react';
+import { Copy, Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
     Tooltip,
@@ -24,10 +24,6 @@ export function ChatActionBar({ content, className }: ChatActionBarProps) {
             console.error('Failed to copy:', error);
             toast.error('Failed to copy');
         }
-    };
-
-    const handleShare = () => {
-        toast.info('Share feature coming soon');
     };
 
     const handleExport = () => {
@@ -64,22 +60,6 @@ export function ChatActionBar({ content, className }: ChatActionBarProps) {
                     </TooltipTrigger>
                     <TooltipContent side="top">
                         <p>Copy to clipboard</p>
-                    </TooltipContent>
-                </Tooltip>
-
-                <Tooltip>
-                    <TooltipTrigger asChild>
-                        <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            onClick={handleShare}
-                            className="h-8 w-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-all"
-                        >
-                            <Share2 className="h-4 w-4" />
-                        </Button>
-                    </TooltipTrigger>
-                    <TooltipContent side="top">
-                        <p>Share</p>
                     </TooltipContent>
                 </Tooltip>
 

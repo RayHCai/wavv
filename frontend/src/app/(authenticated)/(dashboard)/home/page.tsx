@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth, useUser } from '@clerk/nextjs';
 import { dashboardApi, type RecentItem, type DashboardTask } from '@/lib/api';
@@ -19,6 +19,8 @@ export default function HomePage() {
     const router = useRouter();
     const { getToken } = useAuth();
     const { user } = useUser();
+    const getTokenRef = useRef(getToken);
+    getTokenRef.current = getToken;
 
     const [data, setData] = useState<DashboardData>(
         () =>
@@ -33,7 +35,7 @@ export default function HomePage() {
     useEffect(() => {
         const fetchAll = async () => {
             try {
-                const token = await getToken();
+                const token = await getTokenRef.current();
                 if (!token) return;
 
                 const [recent, tasks, calendar] = await Promise.all([
@@ -56,7 +58,7 @@ export default function HomePage() {
             }
         };
         fetchAll();
-    }, [getToken]);
+    }, []);
 
     const handleTaskClick = (task: DashboardTask) => {
         router.push(

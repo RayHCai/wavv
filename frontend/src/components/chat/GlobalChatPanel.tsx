@@ -13,6 +13,7 @@ import {
     Maximize2,
     MapPin,
     SquarePen,
+    Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import ReactMarkdown from 'react-markdown';
@@ -126,7 +127,12 @@ export function GlobalChatPanel() {
     // Auto-scroll to bottom
     useEffect(() => {
         if (scrollRef.current) {
-            scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+            const viewport = scrollRef.current.querySelector(
+                '[data-slot="scroll-area-viewport"]',
+            );
+            if (viewport) {
+                viewport.scrollTop = viewport.scrollHeight;
+            }
         }
     }, [messages]);
 
@@ -371,6 +377,19 @@ export function GlobalChatPanel() {
         startNewChat();
     };
 
+    const handleDeleteChat = async () => {
+        if (!conversationId) return;
+        try {
+            const token = await getToken();
+            if (!token) return;
+            await chatApi.deleteChat(token, conversationId);
+            toast.success('Chat deleted');
+            handleNewChat();
+        } catch {
+            toast.error('Failed to delete chat');
+        }
+    };
+
     return (
         <div className="flex flex-col h-full bg-background border-l border-border">
             {/* Header */}
@@ -386,21 +405,38 @@ export function GlobalChatPanel() {
                 <div className="flex items-center gap-1">
                     {conversationId && (
                         <TooltipProvider delayDuration={300}>
-                            <Tooltip>
-                                <TooltipTrigger asChild>
-                                    <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        className="h-7 w-7"
-                                        onClick={handleNewChat}
-                                    >
-                                        <SquarePen className="h-3.5 w-3.5" />
-                                    </Button>
-                                </TooltipTrigger>
-                                <TooltipContent>
-                                    <p>New chat</p>
-                                </TooltipContent>
-                            </Tooltip>
+                            <div className="flex items-center gap-0.5">
+                                <Tooltip>
+                                    <TooltipTrigger asChild>
+                                        <Button
+                                            variant="ghost"
+                                            size="icon"
+                                            className="h-7 w-7"
+                                            onClick={handleNewChat}
+                                        >
+                                            <SquarePen className="h-3.5 w-3.5" />
+                                        </Button>
+                                    </TooltipTrigger>
+                                    <TooltipContent>
+                                        <p>New chat</p>
+                                    </TooltipContent>
+                                </Tooltip>
+                                <Tooltip>
+                                    <TooltipTrigger asChild>
+                                        <Button
+                                            variant="ghost"
+                                            size="icon"
+                                            className="h-7 w-7 hover:text-destructive"
+                                            onClick={handleDeleteChat}
+                                        >
+                                            <Trash2 className="h-3.5 w-3.5" />
+                                        </Button>
+                                    </TooltipTrigger>
+                                    <TooltipContent>
+                                        <p>Delete chat</p>
+                                    </TooltipContent>
+                                </Tooltip>
+                            </div>
                         </TooltipProvider>
                     )}
                     <TooltipProvider delayDuration={300}>

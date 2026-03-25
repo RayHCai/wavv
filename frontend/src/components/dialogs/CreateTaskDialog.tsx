@@ -56,7 +56,7 @@ export function CreateTaskDialog({
         initialValues: {
             name: '',
             description: '',
-            dueDate: new Date(),
+            dueDate: undefined,
         },
         validate: (values): Record<string, string> | null => {
             if (!values.name.trim()) {
