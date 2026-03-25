@@ -150,6 +150,7 @@ interface TaskListProps {
     onDeleteSection?: (sectionId: string) => void;
     hiddenColumns?: Set<string>;
     readOnly?: boolean;
+    isProjectOwner?: boolean;
 }
 
 const STATUS_COL_WIDTH = 140;
@@ -690,6 +691,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
             onDeleteSection,
             hiddenColumns,
             readOnly = false,
+            isProjectOwner = false,
         },
         ref,
     ) => {
@@ -3520,9 +3522,26 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                                               isLastStep;
                                                                                           const canRejectRow =
                                                                                               isActiveReviewer;
+                                                                                          const isFinalReviewer =
+                                                                                              reviewers.length >
+                                                                                                  0 &&
+                                                                                              !!reviewers[
+                                                                                                  reviewers.length -
+                                                                                                      1
+                                                                                              ]
+                                                                                                  ?.user &&
+                                                                                              reviewers[
+                                                                                                  reviewers.length -
+                                                                                                      1
+                                                                                              ]
+                                                                                                  .user!
+                                                                                                  .id ===
+                                                                                                  currentUser?.id;
                                                                                           const canReopenRow =
                                                                                               effStatus ===
-                                                                                              'COMPLETED';
+                                                                                                  'COMPLETED' &&
+                                                                                              (isProjectOwner ||
+                                                                                                  isFinalReviewer);
 
                                                                                           return (
                                                                                               <>

@@ -656,6 +656,7 @@ interface TaskDetailViewProps {
     customFields?: CustomField[];
     projectMembers?: User[];
     workspaceMembers?: User[];
+    isProjectOwner?: boolean;
 }
 
 // ─── TaskDetailView ────────────────────────────────────────────────────────────
@@ -673,6 +674,7 @@ export function TaskDetailView({
     customFields = [],
     projectMembers = [],
     workspaceMembers = [],
+    isProjectOwner = false,
 }: TaskDetailViewProps) {
     const { getToken } = useAuth();
     const { user } = useUser();
@@ -688,6 +690,7 @@ export function TaskDetailView({
             : null;
     const formattedTaskId = formatTaskId(task.taskNumber);
     const [comments, setComments] = useState<Comment[]>([]);
+    const openCommentsCount = comments.filter((c) => !c.resolved).length;
     const [isLoadingComments, setIsLoadingComments] = useState(false);
     const [uploadDialogOpen, setUploadDialogOpen] = useState(false);
     const [isUploading, setIsUploading] = useState(false);
@@ -878,7 +881,16 @@ export function TaskDetailView({
     const canForward = isCurrentUserActiveReviewer && !isLastReviewerStep;
     // Only the last reviewer can approve (which completes the task)
     const canApprove = isCurrentUserActiveReviewer && isLastReviewerStep;
+    const hasUnresolvedComments = canApprove && openCommentsCount > 0;
     const canReject = isCurrentUserActiveReviewer;
+    // Only the final reviewer or project owner can reopen a completed task
+    const isFinalReviewer =
+        reviewerChain.length > 0 &&
+        !!reviewerChain[reviewerChain.length - 1]?.user &&
+        reviewerChain[reviewerChain.length - 1].user!.id === user?.id;
+    const canReopen =
+        effectiveApprovalStatus === 'COMPLETED' &&
+        (isProjectOwner || isFinalReviewer);
 
     // Name inline edit state
     const [nameValue, setNameValue] = useState(task.name);
@@ -1027,8 +1039,6 @@ export function TaskDetailView({
             setIsEditingName(false);
         }
     };
-
-    const openCommentsCount = comments.filter((c) => !c.resolved).length;
 
     const loadComments = useCallback(
         async (showLoading = false) => {
@@ -1489,13 +1499,26 @@ export function TaskDetailView({
                         {canApprove && (
                             <Button
                                 size="sm"
-                                className="cursor-pointer bg-green-600 hover:bg-green-700 text-white"
+                                className="cursor-pointer bg-green-600 hover:bg-green-700 text-white disabled:opacity-50 disabled:cursor-not-allowed"
                                 onClick={handleSubmitTask}
-                                disabled={isApprovalLoading}
+                                disabled={
+                                    isApprovalLoading || hasUnresolvedComments
+                                }
+                                title={
+                                    hasUnresolvedComments
+                                        ? `Resolve all ${openCommentsCount} comment thread${openCommentsCount > 1 ? 's' : ''} before approving`
+                                        : undefined
+                                }
                             >
                                 <CheckCircle2 className="h-3.5 w-3.5 mr-1.5" />
                                 Approve
                             </Button>
+                        )}
+                        {hasUnresolvedComments && (
+                            <span className="text-xs text-amber-600">
+                                {openCommentsCount} unresolved thread
+                                {openCommentsCount > 1 ? 's' : ''}
+                            </span>
                         )}
                         {canReject && (
                             <Button
@@ -1509,7 +1532,7 @@ export function TaskDetailView({
                                 Reject
                             </Button>
                         )}
-                        {effectiveApprovalStatus === 'COMPLETED' && (
+                        {canReopen && (
                             <Button
                                 size="sm"
                                 variant="outline"
@@ -1608,11 +1631,16 @@ export function TaskDetailView({
                                         <DropdownMenuSeparator />
                                         <DropdownMenuItem
                                             onClick={handleSubmitTask}
-                                            disabled={isApprovalLoading}
+                                            disabled={
+                                                isApprovalLoading ||
+                                                hasUnresolvedComments
+                                            }
                                             className="text-green-600 focus:text-green-600"
                                         >
                                             <CheckCircle2 className="h-4 w-4 mr-2" />
-                                            Approve
+                                            {hasUnresolvedComments
+                                                ? `Approve (${openCommentsCount} unresolved)`
+                                                : 'Approve'}
                                         </DropdownMenuItem>
                                     </>
                                 )}
@@ -1628,7 +1656,7 @@ export function TaskDetailView({
                                         Reject
                                     </DropdownMenuItem>
                                 )}
-                                {effectiveApprovalStatus === 'COMPLETED' && (
+                                {canReopen && (
                                     <DropdownMenuItem
                                         onClick={handleReopenTask}
                                         disabled={isApprovalLoading}

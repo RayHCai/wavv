@@ -976,6 +976,7 @@ export function ProjectDetailView({
                     ).values(),
                 )}
                 workspaceMembers={workspaceMembers}
+                isProjectOwner={isProjectManager}
             />
         );
     }
@@ -1620,6 +1621,7 @@ export function ProjectDetailView({
                                     onDeleteSection={handleDeleteSection}
                                     onTasksRemoved={onTasksRemoved}
                                     readOnly={isArchived}
+                                    isProjectOwner={isProjectManager}
                                 />
                             </div>
                         )}
