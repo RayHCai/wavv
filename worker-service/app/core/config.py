@@ -117,6 +117,10 @@ class Settings(BaseSettings):
     HYBRID_SEARCH_TOP_K: int = 30
     RERANK_TOP_K: int = 10
 
+    # Chat Response Parameters
+    MAX_CONTEXT_TOKENS: int = 8000
+    LLM_MAX_RESPONSE_TOKENS: int = 4000
+
     # Structured KV Extraction (P5)
     KV_EXTRACTION_MODEL: str = 'claude-haiku-4-5-20251001'
     KV_EXTRACTION_MAX_TOKENS: int = 4096

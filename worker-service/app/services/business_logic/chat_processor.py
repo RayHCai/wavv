@@ -20,7 +20,6 @@ logger = structlog.get_logger()
 # Constants
 CHUNK_LEVEL_TEXT = 2  # Level 2 chunks are the primary retrieval units
 REDIS_CACHE_TTL = 3600  # 1 hour cache for embeddings
-MAX_CONTEXT_TOKENS = 8000  # Maximum tokens for context window
 TEMPERATURE = 0.2  # Low temperature for factual queries
 
 # LLM Prompts
@@ -47,6 +46,7 @@ Core rules:
 4. Do NOT quote documents verbatim unless an exact phrase or label is required.
 5. Do NOT add background or educational explanations unless explicitly asked.
 6. Prefer concrete facts (amounts, dates, entities, form names, limits) over general statements.
+7. EVERY reference to a document chunk MUST include a citation. No exceptions. If you state a fact from a document, cite it.
 
 Completeness rule:
 - When the question lists multiple items, provide an overview answer first, then structure the details so each item has its own clearly labeled section.
@@ -58,10 +58,14 @@ Clear, neutral, and concise."""
 
 DOCUMENT_ONLY_CITATION_RULES = """
 Citation rules:
-- Every factual statement must be supported by a citation in the form [ID: chunk_id].
+- Every factual statement derived from a document MUST include a citation in the form [ID: chunk_id].
+- This is mandatory, not optional. If you reference, quote, paraphrase, or rely on any document chunk, you MUST cite it.
 - Place citations at the end of the bullet or sentence that uses the information.
-- If any part of the question is not covered in the provided documents, state exactly:
-  "I don't have that information in your documents."
+- When the answer is NOT found in the documents, distinguish precisely:
+  - If the data genuinely does not appear anywhere: "I don't have that information in your documents."
+  - If the data appears but is unlabeled, ambiguous, or cannot be confirmed: "I found [value/data] in [document], but it appears unlabeled/ambiguous — I cannot confirm what it represents." Then cite the chunk where it appears.
+  - If partial information exists (e.g., related figures but not the exact one asked about): state what you did find, cite it, and clarify what is missing.
+  - Never say "I don't have that information" when the data IS present but merely unclear. That is a precision error.
 - Do NOT use any knowledge outside of the provided documents."""
 
 
@@ -70,7 +74,8 @@ You have two sources of information for this query:
 
 SOURCE 1 - User Documents:
 These are the user's actual tax/financial documents. When referencing
-these, cite as [DOC: chunk_id].
+these, you MUST cite as [DOC: chunk_id]. Every factual claim drawn
+from a document chunk requires a citation — this is mandatory.
 
 SOURCE 2 - Your Tax Knowledge:
 Your knowledge of US federal and state tax law, including statutes,
@@ -112,7 +117,13 @@ How to use these sources:
    genuinely cannot address the question. If you know the tax law
    but the documents don't have relevant data, answer the tax law
    question and note what additional user-specific information
-   would be needed to fully apply it."""
+   would be needed to fully apply it.
+7. Be precise about what is and isn't in the documents:
+   - If data appears but is unlabeled or ambiguous, say so — do NOT
+     say "I don't have that information" when the value IS present
+     but merely unclear or unconfirmed.
+   - If partial information exists, state what you found (with
+     citations) and clarify exactly what is missing."""
 
 
 def build_system_prompt(include_external_research: bool) -> str:
@@ -1197,32 +1208,88 @@ def _count_tokens(text: str) -> int:
     return len(encoding.encode(text))
 
 
+def _classify_chunks(
+    all_chunks: list[ChunkCandidate],
+    reranked_chunk_ids: set[str],
+) -> tuple[list[ChunkCandidate], list[ChunkCandidate]]:
+    """Classify chunks into reranked hits and adjacent siblings, sorted for assembly.
+
+    Returns:
+        Tuple of (hits sorted by score desc, adjacent sorted by page order).
+    """
+    hit_pages: set[int] = set()
+    hits: list[ChunkCandidate] = []
+    others: list[ChunkCandidate] = []
+
+    for chunk in all_chunks:
+        if chunk.chunk_id in reranked_chunk_ids:
+            hits.append(chunk)
+            if chunk.page_number is not None:
+                hit_pages.add(chunk.page_number)
+        else:
+            others.append(chunk)
+
+    # Adjacent = siblings within ±1 page of any hit
+    adjacent: list[ChunkCandidate] = [
+        chunk
+        for chunk in others
+        if any(abs((chunk.page_number or 0) - hp) <= 1 for hp in hit_pages)
+    ]
+
+    hits.sort(key=lambda c: c.score, reverse=True)
+    adjacent.sort(key=lambda c: c.page_number if c.page_number else 0)
+
+    return hits, adjacent
+
+
+def _build_section_label(parent_context: ParentContext) -> str:
+    """Build the bracketed section label for a parent context."""
+    label = f'[Section: {parent_context.doc_type}'
+    if parent_context.section_header:
+        label += f', {parent_context.section_header}'
+    label += ']'
+    return label
+
+
 async def _assemble_context_window(
     parent_contexts: list[ParentContext],
-    max_tokens: int = MAX_CONTEXT_TOKENS,
+    reranked_chunk_ids: set[str],
+    max_tokens: int | None = None,
 ) -> str:
     """
     Step 7: Assemble context window with token tracking.
 
-    Orders chunks by document, section, and page number.
-    Formats each chunk with source metadata.
-    Truncates least relevant chunks if context exceeds limit.
+    Uses relevance-aware assembly: reranked hits get priority,
+    then adjacent siblings (page ±1) fill remaining budget. Parent
+    (Level 1) content is prepended per section for summary context.
 
     Args:
         parent_contexts: List of parent contexts with expanded chunks
-        max_tokens: Maximum tokens for context window
+        reranked_chunk_ids: Chunk IDs that the reranker scored (priority)
+        max_tokens: Maximum tokens for context window (default from settings)
 
     Returns:
         Formatted context string with source metadata
     """
+    if max_tokens is None:
+        max_tokens = settings.MAX_CONTEXT_TOKENS
+
     logger.info(
         'assembling_context_window',
         num_parent_contexts=len(parent_contexts),
+        num_reranked_ids=len(reranked_chunk_ids),
         max_tokens=max_tokens,
     )
 
-    context_parts = []
+    context_parts: list[str] = []
     total_tokens = 0
+    budget_exceeded = False
+
+    # Truncation tracking
+    total_available = 0
+    total_included = 0
+    reranked_available = 0
+    reranked_included = 0
 
     # Sort parent contexts by tax_year (desc), then doc_type
     sorted_contexts = sorted(
@@ -1231,62 +1298,90 @@ async def _assemble_context_window(
         reverse=True,
     )
 
+    def _try_add_text(text: str) -> bool:
+        """Try to add text to context, return False if budget exceeded."""
+        nonlocal total_tokens, budget_exceeded
+        tokens = _count_tokens(text)
+        if total_tokens + tokens > max_tokens:
+            budget_exceeded = True
+            return False
+        context_parts.append(text)
+        total_tokens += tokens
+        return True
+
     for parent_context in sorted_contexts:
-        # Sort child chunks by page number
-        sorted_chunks = sorted(
-            parent_context.child_chunks,
-            key=lambda c: c.page_number if c.page_number else 0,
-        )
+        if budget_exceeded:
+            break
 
-        for chunk in sorted_chunks:
-            # Format chunk with metadata
-            source_info = f'[Source: {chunk.doc_type}'
-            if chunk.original_filename:
-                source_info += f', File: {chunk.original_filename}'
-            if chunk.entity_name:
-                source_info += f', Entity: {chunk.entity_name}'
-            source_info += f', Tax Year: {chunk.tax_year}'
-            if chunk.filer_code:
-                source_info += f', Filer: {chunk.filer_code}'
-            if chunk.binder_code:
-                source_info += f', Binder: {chunk.binder_code}'
-            if chunk.page_number:
-                source_info += f', Page: {chunk.page_number}'
-            if chunk.section_header:
-                source_info += f', Section: {chunk.section_header}'
-            if chunk.is_table:
-                source_info += ', (Table)'
-            source_info += f', ID: {chunk.chunk_id}]'
-
-            chunk_text = f'{source_info}\n{chunk.content}\n'
-
-            # Check token count
-            chunk_tokens = _count_tokens(chunk_text)
-
-            if total_tokens + chunk_tokens > max_tokens:
-                logger.info(
-                    'context_window_limit_reached',
-                    total_tokens=total_tokens,
-                    max_tokens=max_tokens,
-                )
+        # Prepend parent (Level 1) content as section context
+        if parent_context.parent_content:
+            section_label = _build_section_label(parent_context)
+            parent_text = f'{section_label}\n{parent_context.parent_content}\n'
+            if not _try_add_text(parent_text):
                 break
 
-            context_parts.append(chunk_text)
-            total_tokens += chunk_tokens
+        hits, adjacent = _classify_chunks(
+            parent_context.child_chunks,
+            reranked_chunk_ids,
+        )
+        total_available += len(hits) + len(adjacent)
+        reranked_available += len(hits)
 
-        # Break outer loop if we've hit the limit
-        if total_tokens >= max_tokens:
-            break
+        # Add chunks in priority order: reranked hits first, then adjacent
+        for chunk in hits + adjacent:
+            if _try_add_text(_format_chunk(chunk)):
+                total_included += 1
+                if chunk.chunk_id in reranked_chunk_ids:
+                    reranked_included += 1
+            else:
+                break
+
+    num_truncated = total_available - total_included
+    num_reranked_truncated = reranked_available - reranked_included
 
     context = '\n---\n'.join(context_parts)
 
     logger.info(
         'context_window_assembled',
         total_tokens=total_tokens,
-        num_chunks_included=len(context_parts),
+        max_tokens=max_tokens,
+        num_chunks_included=total_included,
+        num_chunks_truncated=num_truncated,
+        num_reranked_chunks_truncated=num_reranked_truncated,
+        num_parent_sections=len(parent_contexts),
     )
 
+    if num_reranked_truncated > 0:
+        logger.warning(
+            'reranked_chunks_truncated',
+            num_reranked_truncated=num_reranked_truncated,
+            total_tokens=total_tokens,
+            max_tokens=max_tokens,
+        )
+
     return context
+
+
+def _format_chunk(chunk: ChunkCandidate) -> str:
+    """Format a chunk with source metadata header for the context window."""
+    source_info = f'[Source: {chunk.doc_type}'
+    if chunk.original_filename:
+        source_info += f', File: {chunk.original_filename}'
+    if chunk.entity_name:
+        source_info += f', Entity: {chunk.entity_name}'
+    source_info += f', Tax Year: {chunk.tax_year}'
+    if chunk.filer_code:
+        source_info += f', Filer: {chunk.filer_code}'
+    if chunk.binder_code:
+        source_info += f', Binder: {chunk.binder_code}'
+    if chunk.page_number:
+        source_info += f', Page: {chunk.page_number}'
+    if chunk.section_header:
+        source_info += f', Section: {chunk.section_header}'
+    if chunk.is_table:
+        source_info += ', (Table)'
+    source_info += f', ID: {chunk.chunk_id}]'
+    return f'{source_info}\n{chunk.content}\n'
 
 
 async def _generate_claude_sonnet_response(
@@ -1320,7 +1415,7 @@ async def _generate_claude_sonnet_response(
     async with anthropic.AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY) as client:
         response = await client.messages.create(
             model='claude-sonnet-4-20250514',
-            max_tokens=1000,
+            max_tokens=settings.LLM_MAX_RESPONSE_TOKENS,
             system=system_prompt,
             messages=messages,
         )
@@ -1431,6 +1526,7 @@ async def _parse_and_format_response(
     # Map citation IDs to metadata
     sources = []
     seen_sources = set()
+    unmatched_citations: list[str] = []
 
     for cid in citation_ids:
         chunk_id = cid.strip()
@@ -1450,11 +1546,21 @@ async def _parse_and_format_response(
             }
             sources.append(source_entry)
             seen_sources.add(chunk_id)
+        elif chunk_id not in seen_sources:
+            unmatched_citations.append(chunk_id)
+
+    if unmatched_citations:
+        logger.warning(
+            'unmatched_citation_ids',
+            num_unmatched=len(unmatched_citations),
+            unmatched_ids=unmatched_citations[:10],
+        )
 
     logger.info(
         'response_formatted',
         num_citations=len(citation_ids),
         num_unique_sources=len(sources),
+        num_unmatched_citations=len(unmatched_citations),
     )
 
     return {
@@ -1933,7 +2039,7 @@ async def process_chat(
         reranked_candidates = await _rerank_candidates(
             query=message,
             candidates=candidates,
-            top_k=10,  # Select top 10 after re-ranking
+            top_k=20,  # Select top 20 after re-ranking
         )
 
         # Step 6: Expand to parent context (small-to-big retrieval)
@@ -1958,9 +2064,10 @@ async def process_chat(
             )
 
         # Step 7: Assemble context window with token tracking
+        reranked_chunk_ids = {c.chunk_id for c in reranked_candidates}
         context = await _assemble_context_window(
             parent_contexts=parent_contexts,
-            max_tokens=MAX_CONTEXT_TOKENS,
+            reranked_chunk_ids=reranked_chunk_ids,
         )
 
         # P5: Append structured data lookup results if applicable
