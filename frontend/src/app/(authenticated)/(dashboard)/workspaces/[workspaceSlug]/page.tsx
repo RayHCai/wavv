@@ -79,9 +79,6 @@ export default function WorkspaceDetailsPage() {
     const [tasks, setTasks] = useState<Task[]>(
         () => getCached<WorkspacePageData>(cacheKey)?.tasks ?? [],
     );
-    const [filteredTasks, setFilteredTasks] = useState<Task[]>(
-        () => getCached<WorkspacePageData>(cacheKey)?.tasks ?? [],
-    );
     const [isLoading, setIsLoading] = useState(() => !getCached(cacheKey));
     const [showCreateProjectDialog, setShowCreateProjectDialog] = useState(
         searchParams.get('createProject') === 'true',
@@ -169,7 +166,6 @@ export default function WorkspaceDetailsPage() {
             );
             const allTasks: Task[] = taskResponses.flatMap((r) => r.data || []);
             setTasks(allTasks);
-            setFilteredTasks(allTasks);
             setCached(cacheKey, {
                 workspace: fetchedWorkspace,
                 projects: fetchedProjects,
@@ -467,7 +463,7 @@ export default function WorkspaceDetailsPage() {
                 <div className="flex-1 overflow-auto px-6 pb-6 pt-4">
                     <ProjectListView
                         projects={projects}
-                        tasks={filteredTasks}
+                        tasks={tasks}
                         allTasks={tasks}
                         onRefresh={handleSuccess}
                     />

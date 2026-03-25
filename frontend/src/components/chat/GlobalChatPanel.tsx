@@ -107,6 +107,10 @@ export function GlobalChatPanel() {
 
     const [messages, setMessages] = useState<MessageEntry[]>([]);
     const [conversationId, setConversationId] = useState<string | null>(null);
+    const [conversationContext, setConversationContext] = useState<{
+        type: string;
+        label?: string;
+    } | null>(null);
     const [input, setInput] = useState('');
     const [isSending, setIsSending] = useState(false);
     const [isPending, setIsPending] = useState(false);
@@ -172,6 +176,16 @@ export function GlobalChatPanel() {
                             createdAt: m.createdAt,
                         })),
                     );
+                    // Derive context from loaded conversation
+                    if (response.data.taskId) {
+                        setConversationContext({ type: 'task' });
+                    } else if (response.data.projectId) {
+                        setConversationContext({ type: 'project' });
+                    } else if (response.data.workspaceId) {
+                        setConversationContext({ type: 'workspace' });
+                    } else {
+                        setConversationContext(null);
+                    }
                 }
             } catch {
                 toast.error('Failed to load conversation');
@@ -372,6 +386,7 @@ export function GlobalChatPanel() {
         cancelPollRef.current?.();
         setMessages([]);
         setConversationId(null);
+        setConversationContext(null);
         setIsPending(false);
         setInput('');
         startNewChat();
@@ -468,16 +483,21 @@ export function GlobalChatPanel() {
                 </div>
             </div>
 
-            {/* Context badge */}
-            {pageContext.type !== 'general' && !conversationId && (
+            {/* Context badge — show for new chats (from page) or loaded conversations */}
+            {((!conversationId && pageContext.type !== 'general') ||
+                conversationContext) && (
                 <div className="px-4 py-1.5 border-b bg-muted/20 shrink-0">
                     <Badge
                         variant="secondary"
                         className="text-[10px] gap-1 font-normal"
                     >
                         <MapPin className="h-2.5 w-2.5" />
-                        {contextLabel(pageContext.type)}
-                        {pageContext.label && `: ${pageContext.label}`}
+                        {conversationContext
+                            ? contextLabel(conversationContext.type)
+                            : contextLabel(pageContext.type)}
+                        {!conversationContext &&
+                            pageContext.label &&
+                            `: ${pageContext.label}`}
                     </Badge>
                 </div>
             )}

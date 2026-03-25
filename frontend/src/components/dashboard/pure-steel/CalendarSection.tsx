@@ -11,7 +11,12 @@ export interface CalendarEvent {
     endTime?: string;
     date: Date;
     type: 'deadline' | 'task' | 'meeting' | 'internal';
-    status?: 'review' | 'pending' | 'in-progress' | 'complete' | 'urgent';
+    status?:
+        | 'review'
+        | 'in-preparation'
+        | 'in-progress'
+        | 'complete'
+        | 'urgent';
 }
 
 interface CalendarSectionProps {

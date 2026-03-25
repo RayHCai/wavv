@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { ArrowUp, ArrowDown, Minus, ClipboardList } from 'lucide-react';
+import { ClipboardList } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { StatusBadge, type Status } from './StatusBadge';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
@@ -15,19 +15,12 @@ import {
 } from '@/components/ui/table';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Empty } from '@/components/ui/empty';
-import {
-    Tooltip,
-    TooltipTrigger,
-    TooltipContent,
-} from '@/components/ui/tooltip';
 
 export interface Task {
     id: string;
     clientName: string;
     formType: string;
-    priority: 'high' | 'medium' | 'low';
     status: Status;
-    dueDate: Date;
 }
 
 interface TaskTableProps {
@@ -39,54 +32,6 @@ interface TaskTableProps {
 
 type TabType = 'all' | 'my-tasks' | 'overdue';
 
-const PRIORITY_CONFIG = {
-    high: {
-        icon: ArrowUp,
-        color: 'text-[#e05252]',
-        label: 'High',
-    },
-    medium: {
-        icon: Minus,
-        color: 'text-[#b5880a]',
-        label: 'Medium',
-    },
-    low: {
-        icon: ArrowDown,
-        color: 'text-(--dashboard-text-steel-alt-800aint)',
-        label: 'Low',
-    },
-};
-
-function formatDueDate(date: Date): string {
-    const now = new Date();
-    const diffTime = date.getTime() - now.getTime();
-    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-
-    if (diffDays < 0) {
-        return `${Math.abs(diffDays)}d overdue`;
-    } else if (diffDays === 0) {
-        return 'Today';
-    } else if (diffDays === 1) {
-        return 'Tomorrow';
-    } else if (diffDays <= 7) {
-        return `${diffDays}d`;
-    } else {
-        return date.toLocaleDateString('en-US', {
-            month: 'short',
-            day: 'numeric',
-        });
-    }
-}
-
-function formatFullDate(date: Date): string {
-    return date.toLocaleDateString('en-US', {
-        weekday: 'long',
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric',
-    });
-}
-
 export function TaskTable({
     tasks,
     onTaskClick,
@@ -97,27 +42,18 @@ export function TaskTable({
 
     // Filter tasks based on active tab
     const filteredTasks = useMemo(() => {
-        const now = new Date();
-        now.setHours(0, 0, 0, 0);
-
         switch (activeTab) {
             case 'my-tasks':
                 // TODO: Filter by assigned user when user data is available
                 return tasks;
             case 'overdue':
-                return tasks.filter((task) => task.dueDate < now);
+                // TODO: Filter overdue tasks when due date tracking is added
+                return tasks;
             case 'all':
             default:
                 return tasks;
         }
     }, [tasks, activeTab]);
-
-    // Sort by due date (closest first)
-    const sortedTasks = useMemo(() => {
-        return [...filteredTasks].sort(
-            (a, b) => a.dueDate.getTime() - b.dueDate.getTime(),
-        );
-    }, [filteredTasks]);
 
     const triggerClass = cn(
         'relative px-3 py-1.5 font-sans text-xs rounded-none border-0 h-auto',
@@ -178,12 +114,6 @@ export function TaskTable({
                                     <TableHead className="px-4.5 py-2 h-auto font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted w-auto">
                                         Client &amp; Form
                                     </TableHead>
-                                    <TableHead className="px-0 py-2 h-auto font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted w-18">
-                                        Priority
-                                    </TableHead>
-                                    <TableHead className="px-0 py-2 h-auto font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted w-20.25">
-                                        Due Date
-                                    </TableHead>
                                     <TableHead className="px-0 py-2 h-auto font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted w-27">
                                         Status
                                     </TableHead>
@@ -203,19 +133,13 @@ export function TaskTable({
                                                 </div>
                                             </TableCell>
                                             <TableCell className="px-0 py-2">
-                                                <Skeleton className="h-2.5 w-2.5 bg-dashboard-border" />
-                                            </TableCell>
-                                            <TableCell className="px-0 py-2">
-                                                <Skeleton className="h-2.5 w-10 bg-dashboard-border" />
-                                            </TableCell>
-                                            <TableCell className="px-0 py-2">
                                                 <Skeleton className="h-4 w-16 rounded-full bg-dashboard-border" />
                                             </TableCell>
                                         </TableRow>
                                     ))
-                                ) : sortedTasks.length === 0 ? (
+                                ) : filteredTasks.length === 0 ? (
                                     <TableRow className="hover:bg-transparent border-0">
-                                        <TableCell colSpan={4} className="p-0">
+                                        <TableCell colSpan={2} className="p-0">
                                             <Empty
                                                 icon={
                                                     <ClipboardList className="w-5 h-5" />
@@ -227,102 +151,38 @@ export function TaskTable({
                                         </TableCell>
                                     </TableRow>
                                 ) : (
-                                    sortedTasks.map((task) => {
-                                        const PriorityIcon =
-                                            PRIORITY_CONFIG[task.priority].icon;
-                                        const isOverdue =
-                                            task.dueDate < new Date();
+                                    filteredTasks.map((task) => (
+                                        <TableRow
+                                            key={task.id}
+                                            onClick={() => onTaskClick?.(task)}
+                                            className={cn(
+                                                'border-b border-dashboard-border-light last:border-0',
+                                                'transition-colors duration-150',
+                                                'hover:bg-accent-row-hover',
+                                                'cursor-pointer',
+                                            )}
+                                        >
+                                            {/* Client & Form */}
+                                            <TableCell className="px-4.5 py-2">
+                                                <div className="flex flex-col gap-0.5">
+                                                    <span className="font-sans text-[12px] font-[450] text-dashboard-text-primary">
+                                                        {task.clientName}
+                                                    </span>
+                                                    <span className="font-sans text-[10px] font-normal text-dashboard-text-muted">
+                                                        {task.formType}
+                                                    </span>
+                                                </div>
+                                            </TableCell>
 
-                                        return (
-                                            <Tooltip key={task.id}>
-                                                <TooltipTrigger asChild>
-                                                    <TableRow
-                                                        onClick={() =>
-                                                            onTaskClick?.(task)
-                                                        }
-                                                        className={cn(
-                                                            'border-b border-dashboard-border-light last:border-0',
-                                                            'transition-colors duration-150',
-                                                            'hover:bg-accent-row-hover',
-                                                            'cursor-pointer',
-                                                        )}
-                                                    >
-                                                        {/* Client & Form */}
-                                                        <TableCell className="px-4.5 py-2">
-                                                            <div className="flex flex-col gap-0.5">
-                                                                <span className="font-sans text-[12px] font-[450] text-dashboard-text-primary">
-                                                                    {
-                                                                        task.clientName
-                                                                    }
-                                                                </span>
-                                                                <span className="font-sans text-[10px] font-normal text-dashboard-text-muted">
-                                                                    {
-                                                                        task.formType
-                                                                    }
-                                                                </span>
-                                                            </div>
-                                                        </TableCell>
-
-                                                        {/* Priority */}
-                                                        <TableCell className="px-0 py-2">
-                                                            <PriorityIcon
-                                                                className={cn(
-                                                                    'w-2.5 h-2.5',
-                                                                    PRIORITY_CONFIG[
-                                                                        task
-                                                                            .priority
-                                                                    ].color,
-                                                                )}
-                                                                strokeWidth={3}
-                                                            />
-                                                        </TableCell>
-
-                                                        {/* Due Date */}
-                                                        <TableCell className="px-0 py-2">
-                                                            <span
-                                                                className={cn(
-                                                                    'font-sans text-[10px] font-light',
-                                                                    isOverdue
-                                                                        ? 'text-status-urgent'
-                                                                        : 'text-dashboard-text-muted',
-                                                                )}
-                                                            >
-                                                                {formatDueDate(
-                                                                    task.dueDate,
-                                                                )}
-                                                            </span>
-                                                        </TableCell>
-
-                                                        {/* Status */}
-                                                        <TableCell className="px-0 py-2">
-                                                            <StatusBadge
-                                                                status={
-                                                                    task.status
-                                                                }
-                                                                size="sm"
-                                                            />
-                                                        </TableCell>
-                                                    </TableRow>
-                                                </TooltipTrigger>
-                                                <TooltipContent
-                                                    side="top"
-                                                    className="font-sans text-xs"
-                                                >
-                                                    <span className="font-medium">
-                                                        Due:
-                                                    </span>{' '}
-                                                    {formatFullDate(
-                                                        task.dueDate,
-                                                    )}
-                                                    {isOverdue && (
-                                                        <span className="ml-1 text-[#e05252]">
-                                                            (overdue)
-                                                        </span>
-                                                    )}
-                                                </TooltipContent>
-                                            </Tooltip>
-                                        );
-                                    })
+                                            {/* Status */}
+                                            <TableCell className="px-0 py-2">
+                                                <StatusBadge
+                                                    status={task.status}
+                                                    size="sm"
+                                                />
+                                            </TableCell>
+                                        </TableRow>
+                                    ))
                                 )}
                             </TableBody>
                         </Table>

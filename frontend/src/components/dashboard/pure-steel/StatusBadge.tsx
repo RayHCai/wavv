@@ -5,7 +5,7 @@ import { Badge } from '@/components/ui/badge';
 
 export type Status =
     | 'review'
-    | 'pending'
+    | 'in-preparation'
     | 'in-progress'
     | 'complete'
     | 'urgent';
@@ -31,8 +31,8 @@ const statusConfig: Record<
         color: 'text-[var(--status-review)]',
         bgColor: 'bg-[var(--status-review-bg)]',
     },
-    pending: {
-        label: 'Pending',
+    'in-preparation': {
+        label: 'In Preparation',
         color: 'text-[var(--status-pending)]',
         bgColor: 'bg-[var(--status-pending-bg)]',
     },

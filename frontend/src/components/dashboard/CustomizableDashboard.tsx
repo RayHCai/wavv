@@ -333,13 +333,11 @@ export function CustomizableDashboard({
                 id: t.id,
                 clientName: t.project.name,
                 formType: t.name || 'Task',
-                priority: 'medium' as const,
                 status: (t.approvalStatus === 'COMPLETED'
                     ? 'complete'
                     : t.approvalStatus === 'IN_REVIEW'
                       ? 'review'
-                      : 'pending') as Task['status'],
-                dueDate: t.dueAt ? parseDateOnly(t.dueAt) : new Date(),
+                      : 'in-preparation') as Task['status'],
             })),
         [data.tasks],
     );
@@ -355,7 +353,7 @@ export function CustomizableDashboard({
                     ? 'complete'
                     : t.approvalStatus === 'IN_REVIEW'
                       ? 'review'
-                      : 'pending') as CalendarEvent['status'],
+                      : 'in-preparation') as CalendarEvent['status'],
             })),
         [data.calendar],
     );

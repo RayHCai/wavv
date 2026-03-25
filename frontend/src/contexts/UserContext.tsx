@@ -80,7 +80,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
             setError(error);
             // USER_NOT_FOUND is expected for users who haven't completed
             // onboarding yet — the guard will redirect them; don't show a toast
-            if ((error as any).code !== 'USER_NOT_FOUND') {
+            if (!('code' in error) || error.code !== 'USER_NOT_FOUND') {
                 toast.error('Failed to load user information');
             }
         } finally {

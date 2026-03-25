@@ -40,7 +40,6 @@ export function CreateTaskDialog({
                 name: string;
                 description?: string;
                 dueAt?: string;
-                status?: 'PENDING' | 'IN_PROGRESS' | 'IN_REVIEW' | 'COMPLETED';
             },
         ) => taskApi.createTask(token, projectId, data),
         successMessage: 'Task created successfully',
