@@ -51,7 +51,7 @@ function DashboardContent({ children }: { children: React.ReactNode }) {
             <UniversalSearch />
 
             {/* Desktop: resizable panel layout */}
-            <div className="hidden md:flex flex-1 min-h-0">
+            <div className="hidden md:flex flex-1 min-h-0 min-w-0 w-full overflow-hidden">
                 <ResizablePanelGroup orientation="horizontal">
                     <ResizablePanel defaultSize={70} minSize={40}>
                         <div className="h-full overflow-auto">{children}</div>

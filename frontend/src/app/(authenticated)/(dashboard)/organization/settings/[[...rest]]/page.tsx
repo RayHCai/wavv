@@ -598,9 +598,11 @@ export default function SettingsPage() {
                 {/* Tab Content */}
                 <div className="w-full pl-6 pr-6 py-6 pb-12 relative z-[1]">
                     <div className="max-w-[900px] mx-auto">
-                        <div>
-                            {activeTab === 'documents' &&
-                                (selectedDocumentId ? (
+                        <div className="grid [&>div]:col-start-1 [&>div]:row-start-1">
+                            <div
+                                className={`transition-opacity duration-200 ease-out ${activeTab === 'documents' ? 'opacity-100 z-[1]' : 'opacity-0 pointer-events-none'}`}
+                            >
+                                {selectedDocumentId ? (
                                     <DocumentDetailView
                                         documentId={selectedDocumentId}
                                         onBack={() =>
@@ -640,9 +642,12 @@ export default function SettingsPage() {
                                             setSelectedDocumentId(id)
                                         }
                                     />
-                                ))}
+                                )}
+                            </div>
 
-                            {activeTab === 'users' && (
+                            <div
+                                className={`transition-opacity duration-200 ease-out ${activeTab === 'users' ? 'opacity-100 z-[1]' : 'opacity-0 pointer-events-none'}`}
+                            >
                                 <UsersTab
                                     members={members}
                                     isLoadingMembers={isLoadingMembers}
@@ -665,9 +670,11 @@ export default function SettingsPage() {
                                     inviteSuccess={inviteSuccess}
                                     handleInviteMember={handleInviteMember}
                                 />
-                            )}
+                            </div>
 
-                            {activeTab === 'sharepoint' && (
+                            <div
+                                className={`transition-opacity duration-200 ease-out ${activeTab === 'sharepoint' ? 'opacity-100 z-[1]' : 'opacity-0 pointer-events-none'}`}
+                            >
                                 <SharePointTab
                                     sites={sites}
                                     selectedSiteIds={selectedSiteIds}
@@ -678,20 +685,24 @@ export default function SettingsPage() {
                                     handleSaveSites={handleSaveSites}
                                     loadSharePointData={loadSharePointData}
                                 />
-                            )}
+                            </div>
 
-                            {activeTab === 'organization' && (
+                            <div
+                                className={`transition-opacity duration-200 ease-out ${activeTab === 'organization' ? 'opacity-100 z-[1]' : 'opacity-0 pointer-events-none'}`}
+                            >
                                 <OrganizationTab
                                     organizationId={organizationId}
                                 />
-                            )}
+                            </div>
 
-                            {activeTab === 'taxlibrary' && (
+                            <div
+                                className={`transition-opacity duration-200 ease-out ${activeTab === 'taxlibrary' ? 'opacity-100 z-[1]' : 'opacity-0 pointer-events-none'}`}
+                            >
                                 <TaxLibraryTab
                                     organizationId={organizationId}
                                     getToken={getToken}
                                 />
-                            )}
+                            </div>
                         </div>
                     </div>
                 </div>

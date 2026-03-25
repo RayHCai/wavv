@@ -1108,7 +1108,9 @@ export function AppSidebar() {
                                                                           '…'
                                                                         : label}
                                                                 </span>
-                                                                <button
+                                                                <div
+                                                                    role="button"
+                                                                    tabIndex={0}
                                                                     onClick={(
                                                                         e,
                                                                     ) => {
@@ -1117,11 +1119,26 @@ export function AppSidebar() {
                                                                             chat.id,
                                                                         );
                                                                     }}
-                                                                    className="ml-auto opacity-0 group-hover/chat:opacity-100 hover:text-destructive transition-opacity shrink-0"
+                                                                    onKeyDown={(
+                                                                        e,
+                                                                    ) => {
+                                                                        if (
+                                                                            e.key ===
+                                                                                'Enter' ||
+                                                                            e.key ===
+                                                                                ' '
+                                                                        ) {
+                                                                            e.stopPropagation();
+                                                                            handleDeleteChat(
+                                                                                chat.id,
+                                                                            );
+                                                                        }
+                                                                    }}
+                                                                    className="ml-auto opacity-0 group-hover/chat:opacity-100 hover:text-destructive transition-opacity shrink-0 cursor-pointer"
                                                                     aria-label="Delete chat"
                                                                 >
                                                                     <Trash2 className="h-3 w-3" />
-                                                                </button>
+                                                                </div>
                                                             </SidebarMenuButton>
                                                         </SidebarMenuItem>
                                                     );

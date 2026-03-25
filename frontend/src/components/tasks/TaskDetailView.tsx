@@ -39,6 +39,7 @@ import {
     Strikethrough,
     ChevronDown,
     Bell,
+    X,
     XCircle,
     Link2,
     Library,
@@ -690,6 +691,7 @@ export function TaskDetailView({
     const [isLoadingComments, setIsLoadingComments] = useState(false);
     const [uploadDialogOpen, setUploadDialogOpen] = useState(false);
     const [isUploading, setIsUploading] = useState(false);
+    const [stagedFiles, setStagedFiles] = useState<File[]>([]);
     const [linkedFiles, setLinkedFiles] = useState<Document[]>(
         task.linkedFiles ?? [],
     );
@@ -728,14 +730,27 @@ export function TaskDetailView({
     }, [workspaceMembers, projectMembers]);
 
     // ── Attachment handlers ───────────────────────────────────────────────────
-    const handleUploadFile = async (files: File[]) => {
-        if (!user?.organizationId || !projectId || files.length === 0) return;
+    const addStagedFiles = (files: File[]) => {
+        setStagedFiles((prev) => {
+            const existingNames = new Set(prev.map((f) => f.name));
+            const newFiles = files.filter((f) => !existingNames.has(f.name));
+            return [...prev, ...newFiles];
+        });
+    };
+
+    const removeStagedFile = (index: number) => {
+        setStagedFiles((prev) => prev.filter((_, i) => i !== index));
+    };
+
+    const handleUploadStagedFiles = async () => {
+        if (!user?.organizationId || !projectId || stagedFiles.length === 0)
+            return;
         setIsUploading(true);
         let successCount = 0;
         try {
             const token = await getToken();
             if (!token) return;
-            for (const file of files) {
+            for (const file of stagedFiles) {
                 try {
                     const documentId = await documentApi.uploadForTask(
                         token,
@@ -755,7 +770,10 @@ export function TaskDetailView({
                     toast.error(`Failed to upload ${file.name}`);
                 }
             }
-            if (successCount > 0) setUploadDialogOpen(false);
+            if (successCount > 0) {
+                setStagedFiles([]);
+                setUploadDialogOpen(false);
+            }
         } catch {
             toast.error('Failed to upload files');
         } finally {
@@ -850,10 +868,16 @@ export function TaskDetailView({
         !!preparerEntry?.user && preparerEntry.user.id === user?.id;
     const isCurrentUserActiveReviewer =
         !!activeReviewerEntry?.user && activeReviewerEntry.user.id === user?.id;
-    // Anyone can submit from IN_PREPARATION (backend enforces this); highlight for preparer
+    // Only the assigned preparer can submit from IN_PREPARATION
     const canSubmit =
-        effectiveApprovalStatus === 'IN_PREPARATION' &&
-        (!preparerEntry?.user || isCurrentUserPreparer);
+        effectiveApprovalStatus === 'IN_PREPARATION' && isCurrentUserPreparer;
+    // Active reviewer can forward to next reviewer (not the last step)
+    const isLastReviewerStep =
+        task.currentStepIndex >= reviewerChain.length &&
+        reviewerChain.length > 0;
+    const canForward = isCurrentUserActiveReviewer && !isLastReviewerStep;
+    // Only the last reviewer can approve (which completes the task)
+    const canApprove = isCurrentUserActiveReviewer && isLastReviewerStep;
     const canReject = isCurrentUserActiveReviewer;
 
     // Name inline edit state
@@ -1448,7 +1472,29 @@ export function TaskDetailView({
                                 disabled={isApprovalLoading}
                             >
                                 <Send className="h-3.5 w-3.5 mr-1.5" />
-                                Submit
+                                Submit for Review
+                            </Button>
+                        )}
+                        {canForward && (
+                            <Button
+                                size="sm"
+                                className="cursor-pointer bg-accent-blue hover:bg-accent-light text-white"
+                                onClick={handleSubmitTask}
+                                disabled={isApprovalLoading}
+                            >
+                                <Send className="h-3.5 w-3.5 mr-1.5" />
+                                Forward
+                            </Button>
+                        )}
+                        {canApprove && (
+                            <Button
+                                size="sm"
+                                className="cursor-pointer bg-green-600 hover:bg-green-700 text-white"
+                                onClick={handleSubmitTask}
+                                disabled={isApprovalLoading}
+                            >
+                                <CheckCircle2 className="h-3.5 w-3.5 mr-1.5" />
+                                Approve
                             </Button>
                         )}
                         {canReject && (
@@ -1541,7 +1587,32 @@ export function TaskDetailView({
                                             disabled={isApprovalLoading}
                                         >
                                             <Send className="h-4 w-4 mr-2" />
-                                            Submit
+                                            Submit for Review
+                                        </DropdownMenuItem>
+                                    </>
+                                )}
+                                {canForward && (
+                                    <>
+                                        <DropdownMenuSeparator />
+                                        <DropdownMenuItem
+                                            onClick={handleSubmitTask}
+                                            disabled={isApprovalLoading}
+                                        >
+                                            <Send className="h-4 w-4 mr-2" />
+                                            Forward
+                                        </DropdownMenuItem>
+                                    </>
+                                )}
+                                {canApprove && (
+                                    <>
+                                        <DropdownMenuSeparator />
+                                        <DropdownMenuItem
+                                            onClick={handleSubmitTask}
+                                            disabled={isApprovalLoading}
+                                            className="text-green-600 focus:text-green-600"
+                                        >
+                                            <CheckCircle2 className="h-4 w-4 mr-2" />
+                                            Approve
                                         </DropdownMenuItem>
                                     </>
                                 )}
@@ -2041,12 +2112,15 @@ export function TaskDetailView({
                 open={uploadDialogOpen}
                 onOpenChange={(open) => {
                     setUploadDialogOpen(open);
-                    if (!open && threadStateBeforeUpload.current) {
-                        threadStateBeforeUpload.current = false;
-                        setIsCreatingThread(true);
-                        requestAnimationFrame(() =>
-                            newThreadInputRef.current?.focus(),
-                        );
+                    if (!open) {
+                        setStagedFiles([]);
+                        if (threadStateBeforeUpload.current) {
+                            threadStateBeforeUpload.current = false;
+                            setIsCreatingThread(true);
+                            requestAnimationFrame(() =>
+                                newThreadInputRef.current?.focus(),
+                            );
+                        }
                     }
                 }}
             >
@@ -2058,15 +2132,24 @@ export function TaskDetailView({
                         </DialogDescription>
                     </DialogHeader>
                     <div
-                        className="py-10 flex flex-col items-center justify-center border-2 border-dashed border-dashboard-border rounded-lg cursor-pointer hover:border-accent-blue/40 hover:bg-accent-subtle/20 transition-colors"
+                        className={cn(
+                            'flex flex-col items-center justify-center border-2 border-dashed border-dashboard-border rounded-lg cursor-pointer hover:border-accent-blue/40 hover:bg-accent-subtle/20 transition-colors',
+                            stagedFiles.length > 0 ? 'py-4' : 'py-10',
+                        )}
                         onClick={() =>
                             !isUploading && fileInputRef.current?.click()
                         }
-                        onDragOver={(e) => e.preventDefault()}
+                        onDragOver={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                        }}
                         onDrop={(e) => {
                             e.preventDefault();
-                            const files = Array.from(e.dataTransfer.files);
-                            if (files.length > 0) handleUploadFile(files);
+                            e.stopPropagation();
+                            if (!isUploading) {
+                                const files = Array.from(e.dataTransfer.files);
+                                if (files.length > 0) addStagedFiles(files);
+                            }
                         }}
                     >
                         <input
@@ -2076,29 +2159,50 @@ export function TaskDetailView({
                             className="hidden"
                             onChange={(e) => {
                                 const files = Array.from(e.target.files ?? []);
-                                if (files.length > 0) handleUploadFile(files);
+                                if (files.length > 0) addStagedFiles(files);
                                 e.target.value = '';
                             }}
                         />
-                        {isUploading ? (
-                            <>
-                                <div className="h-8 w-8 rounded-full border-2 border-accent-blue border-t-transparent animate-spin mb-3" />
-                                <p className="text-sm text-dashboard-text-muted">
-                                    Uploading…
-                                </p>
-                            </>
-                        ) : (
-                            <>
-                                <Upload className="h-8 w-8 text-dashboard-text-muted mb-3" />
-                                <p className="text-sm font-medium text-dashboard-text-body">
-                                    Click or drag files here
-                                </p>
-                                <p className="text-xs text-dashboard-text-muted mt-1">
-                                    Any file type supported
-                                </p>
-                            </>
-                        )}
+                        <Upload className="h-6 w-6 text-dashboard-text-muted mb-2" />
+                        <p className="text-sm font-medium text-dashboard-text-body">
+                            Click or drag files here
+                        </p>
+                        <p className="text-xs text-dashboard-text-muted mt-1">
+                            Any file type supported
+                        </p>
                     </div>
+
+                    {/* Staged file list */}
+                    {stagedFiles.length > 0 && (
+                        <div className="flex flex-col gap-1.5 max-h-48 overflow-y-auto">
+                            {stagedFiles.map((file, idx) => (
+                                <div
+                                    key={`${file.name}-${idx}`}
+                                    className="flex items-center gap-2 px-3 py-2 rounded-lg border border-dashboard-border bg-muted/20"
+                                >
+                                    <FileText className="h-3.5 w-3.5 text-dashboard-text-muted shrink-0" />
+                                    <span className="text-xs text-dashboard-text-body truncate flex-1">
+                                        {file.name}
+                                    </span>
+                                    <span className="text-[10px] text-dashboard-text-muted shrink-0">
+                                        {(file.size / 1024).toFixed(0)} KB
+                                    </span>
+                                    {!isUploading && (
+                                        <button
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                removeStagedFile(idx);
+                                            }}
+                                            className="shrink-0 text-dashboard-text-muted hover:text-destructive transition-colors cursor-pointer"
+                                        >
+                                            <X className="h-3.5 w-3.5" />
+                                        </button>
+                                    )}
+                                </div>
+                            ))}
+                        </div>
+                    )}
+
                     <DialogFooter>
                         <Button
                             variant="outline"
@@ -2106,6 +2210,19 @@ export function TaskDetailView({
                             disabled={isUploading}
                         >
                             Cancel
+                        </Button>
+                        <Button
+                            onClick={handleUploadStagedFiles}
+                            disabled={stagedFiles.length === 0 || isUploading}
+                        >
+                            {isUploading ? (
+                                <>
+                                    <div className="h-3.5 w-3.5 rounded-full border-2 border-white border-t-transparent animate-spin mr-2" />
+                                    Uploading…
+                                </>
+                            ) : (
+                                `Upload ${stagedFiles.length > 0 ? `${stagedFiles.length} file${stagedFiles.length > 1 ? 's' : ''}` : ''}`
+                            )}
                         </Button>
                     </DialogFooter>
                 </DialogContent>

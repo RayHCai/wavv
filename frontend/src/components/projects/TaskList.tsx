@@ -3442,76 +3442,189 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                                   </Button>
                                                                               </DropdownMenuTrigger>
                                                                               <DropdownMenuContent align="end">
-                                                                                  {!readOnly && (
-                                                                                      <>
-                                                                                          <DropdownMenuSeparator />
-                                                                                          <DropdownMenuItem
-                                                                                              disabled={
-                                                                                                  (optimisticApprovalStatus[
-                                                                                                      task
-                                                                                                          .id
-                                                                                                  ] ??
-                                                                                                      task.approvalStatus) !==
-                                                                                                  'IN_PREPARATION'
-                                                                                              }
-                                                                                              onClick={(
-                                                                                                  e,
-                                                                                              ) => {
-                                                                                                  e.stopPropagation();
-                                                                                                  handleSubmitTask(
-                                                                                                      task,
+                                                                                  {!readOnly &&
+                                                                                      (() => {
+                                                                                          const effStatus =
+                                                                                              optimisticApprovalStatus[
+                                                                                                  task
+                                                                                                      .id
+                                                                                              ] ??
+                                                                                              task.approvalStatus;
+                                                                                          const chain =
+                                                                                              task.approvalChain ??
+                                                                                              [];
+                                                                                          const reviewers =
+                                                                                              chain
+                                                                                                  .filter(
+                                                                                                      (
+                                                                                                          e,
+                                                                                                      ) =>
+                                                                                                          e.role ===
+                                                                                                          'REVIEWER',
+                                                                                                  )
+                                                                                                  .sort(
+                                                                                                      (
+                                                                                                          a,
+                                                                                                          b,
+                                                                                                      ) =>
+                                                                                                          (a.stepOrder ??
+                                                                                                              0) -
+                                                                                                          (b.stepOrder ??
+                                                                                                              0),
                                                                                                   );
-                                                                                              }}
-                                                                                          >
-                                                                                              <Send className="h-4 w-4 mr-2" />
-                                                                                              Submit
-                                                                                          </DropdownMenuItem>
-                                                                                          <DropdownMenuItem
-                                                                                              disabled={
-                                                                                                  (optimisticApprovalStatus[
-                                                                                                      task
-                                                                                                          .id
-                                                                                                  ] ??
-                                                                                                      task.approvalStatus) !==
-                                                                                                  'IN_REVIEW'
-                                                                                              }
-                                                                                              onClick={(
-                                                                                                  e,
-                                                                                              ) => {
-                                                                                                  e.stopPropagation();
-                                                                                                  handleRejectTask(
-                                                                                                      task,
-                                                                                                  );
-                                                                                              }}
-                                                                                          >
-                                                                                              <XCircle className="h-4 w-4 mr-2" />
-                                                                                              Reject
-                                                                                          </DropdownMenuItem>
-                                                                                          <DropdownMenuItem
-                                                                                              disabled={
-                                                                                                  (optimisticApprovalStatus[
-                                                                                                      task
-                                                                                                          .id
-                                                                                                  ] ??
-                                                                                                      task.approvalStatus) ===
-                                                                                                  'IN_PREPARATION'
-                                                                                              }
-                                                                                              onClick={(
-                                                                                                  e,
-                                                                                              ) => {
-                                                                                                  e.stopPropagation();
-                                                                                                  handleReopenTask(
-                                                                                                      task,
-                                                                                                  );
-                                                                                              }}
-                                                                                          >
-                                                                                              <RefreshCw className="h-4 w-4 mr-2" />
-                                                                                              Reopen
-                                                                                              Task
-                                                                                          </DropdownMenuItem>
-                                                                                          <DropdownMenuSeparator />
-                                                                                      </>
-                                                                                  )}
+                                                                                          const preparerEntry =
+                                                                                              chain.find(
+                                                                                                  (
+                                                                                                      e,
+                                                                                                  ) =>
+                                                                                                      e.role ===
+                                                                                                      'PREPARER',
+                                                                                              );
+                                                                                          const activeReviewer =
+                                                                                              effStatus ===
+                                                                                                  'IN_REVIEW' &&
+                                                                                              task.currentStepIndex >
+                                                                                                  0
+                                                                                                  ? reviewers[
+                                                                                                        task.currentStepIndex -
+                                                                                                            1
+                                                                                                    ]
+                                                                                                  : null;
+                                                                                          const isPreparer =
+                                                                                              !!preparerEntry?.user &&
+                                                                                              preparerEntry
+                                                                                                  .user
+                                                                                                  .id ===
+                                                                                                  currentUser?.id;
+                                                                                          const isActiveReviewer =
+                                                                                              !!activeReviewer?.user &&
+                                                                                              activeReviewer
+                                                                                                  .user
+                                                                                                  .id ===
+                                                                                                  currentUser?.id;
+                                                                                          const isLastStep =
+                                                                                              task.currentStepIndex >=
+                                                                                                  reviewers.length &&
+                                                                                              reviewers.length >
+                                                                                                  0;
+
+                                                                                          const canSubmitRow =
+                                                                                              effStatus ===
+                                                                                                  'IN_PREPARATION' &&
+                                                                                              isPreparer;
+                                                                                          const canForwardRow =
+                                                                                              isActiveReviewer &&
+                                                                                              !isLastStep;
+                                                                                          const canApproveRow =
+                                                                                              isActiveReviewer &&
+                                                                                              isLastStep;
+                                                                                          const canRejectRow =
+                                                                                              isActiveReviewer;
+                                                                                          const canReopenRow =
+                                                                                              effStatus ===
+                                                                                              'COMPLETED';
+
+                                                                                          return (
+                                                                                              <>
+                                                                                                  {canSubmitRow && (
+                                                                                                      <>
+                                                                                                          <DropdownMenuSeparator />
+                                                                                                          <DropdownMenuItem
+                                                                                                              onClick={(
+                                                                                                                  e,
+                                                                                                              ) => {
+                                                                                                                  e.stopPropagation();
+                                                                                                                  handleSubmitTask(
+                                                                                                                      task,
+                                                                                                                  );
+                                                                                                              }}
+                                                                                                          >
+                                                                                                              <Send className="h-4 w-4 mr-2" />
+                                                                                                              Submit
+                                                                                                              for
+                                                                                                              Review
+                                                                                                          </DropdownMenuItem>
+                                                                                                      </>
+                                                                                                  )}
+                                                                                                  {canForwardRow && (
+                                                                                                      <>
+                                                                                                          <DropdownMenuSeparator />
+                                                                                                          <DropdownMenuItem
+                                                                                                              onClick={(
+                                                                                                                  e,
+                                                                                                              ) => {
+                                                                                                                  e.stopPropagation();
+                                                                                                                  handleSubmitTask(
+                                                                                                                      task,
+                                                                                                                  );
+                                                                                                              }}
+                                                                                                          >
+                                                                                                              <Send className="h-4 w-4 mr-2" />
+                                                                                                              Forward
+                                                                                                          </DropdownMenuItem>
+                                                                                                      </>
+                                                                                                  )}
+                                                                                                  {canApproveRow && (
+                                                                                                      <>
+                                                                                                          <DropdownMenuSeparator />
+                                                                                                          <DropdownMenuItem
+                                                                                                              onClick={(
+                                                                                                                  e,
+                                                                                                              ) => {
+                                                                                                                  e.stopPropagation();
+                                                                                                                  handleSubmitTask(
+                                                                                                                      task,
+                                                                                                                  );
+                                                                                                              }}
+                                                                                                              className="text-green-600 focus:text-green-600"
+                                                                                                          >
+                                                                                                              <CheckCircle2 className="h-4 w-4 mr-2" />
+                                                                                                              Approve
+                                                                                                          </DropdownMenuItem>
+                                                                                                      </>
+                                                                                                  )}
+                                                                                                  {canRejectRow && (
+                                                                                                      <DropdownMenuItem
+                                                                                                          onClick={(
+                                                                                                              e,
+                                                                                                          ) => {
+                                                                                                              e.stopPropagation();
+                                                                                                              handleRejectTask(
+                                                                                                                  task,
+                                                                                                              );
+                                                                                                          }}
+                                                                                                          className="text-red-600 focus:text-red-600"
+                                                                                                      >
+                                                                                                          <XCircle className="h-4 w-4 mr-2" />
+                                                                                                          Reject
+                                                                                                      </DropdownMenuItem>
+                                                                                                  )}
+                                                                                                  {canReopenRow && (
+                                                                                                      <DropdownMenuItem
+                                                                                                          onClick={(
+                                                                                                              e,
+                                                                                                          ) => {
+                                                                                                              e.stopPropagation();
+                                                                                                              handleReopenTask(
+                                                                                                                  task,
+                                                                                                              );
+                                                                                                          }}
+                                                                                                      >
+                                                                                                          <RefreshCw className="h-4 w-4 mr-2" />
+                                                                                                          Reopen
+                                                                                                          Task
+                                                                                                      </DropdownMenuItem>
+                                                                                                  )}
+                                                                                                  {(canSubmitRow ||
+                                                                                                      canForwardRow ||
+                                                                                                      canApproveRow ||
+                                                                                                      canRejectRow ||
+                                                                                                      canReopenRow) && (
+                                                                                                      <DropdownMenuSeparator />
+                                                                                                  )}
+                                                                                              </>
+                                                                                          );
+                                                                                      })()}
                                                                                   <DropdownMenuItem
                                                                                       onClick={(
                                                                                           e,
@@ -3695,16 +3808,27 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                       }
                                                                   }}
                                                               >
-                                                                  <span className="text-sm font-medium text-dashboard-text-primary truncate block hover:text-accent-blue transition-colors">
-                                                                      {(optimisticTaskNames[
-                                                                          task
-                                                                              .id
-                                                                      ] ??
-                                                                          task.name) || (
-                                                                          <span className="text-muted-foreground/50 italic font-normal">
-                                                                              Untitled
+                                                                  <span className="text-sm font-medium text-dashboard-text-primary truncate flex items-center gap-1.5 hover:text-accent-blue transition-colors">
+                                                                      {formatTaskId(
+                                                                          task.taskNumber,
+                                                                      ) && (
+                                                                          <span className="text-[10px] font-mono text-muted-foreground/60 shrink-0">
+                                                                              {formatTaskId(
+                                                                                  task.taskNumber,
+                                                                              )}
                                                                           </span>
                                                                       )}
+                                                                      <span className="truncate">
+                                                                          {(optimisticTaskNames[
+                                                                              task
+                                                                                  .id
+                                                                          ] ??
+                                                                              task.name) || (
+                                                                              <span className="text-muted-foreground/50 italic font-normal">
+                                                                                  Untitled
+                                                                              </span>
+                                                                          )}
+                                                                      </span>
                                                                   </span>
                                                               </button>
                                                           )}
@@ -3797,76 +3921,189 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                       <Bell className="h-4 w-4 mr-2" />
                                                                       Notify
                                                                   </DropdownMenuItem>
-                                                                  {!readOnly && (
-                                                                      <>
-                                                                          <DropdownMenuSeparator />
-                                                                          <DropdownMenuItem
-                                                                              disabled={
-                                                                                  (optimisticApprovalStatus[
-                                                                                      task
-                                                                                          .id
-                                                                                  ] ??
-                                                                                      task.approvalStatus) !==
-                                                                                  'IN_PREPARATION'
-                                                                              }
-                                                                              onClick={(
-                                                                                  e,
-                                                                              ) => {
-                                                                                  e.stopPropagation();
-                                                                                  handleSubmitTask(
-                                                                                      task,
+                                                                  {!readOnly &&
+                                                                      (() => {
+                                                                          const effStatus =
+                                                                              optimisticApprovalStatus[
+                                                                                  task
+                                                                                      .id
+                                                                              ] ??
+                                                                              task.approvalStatus;
+                                                                          const chain =
+                                                                              task.approvalChain ??
+                                                                              [];
+                                                                          const reviewers =
+                                                                              chain
+                                                                                  .filter(
+                                                                                      (
+                                                                                          e,
+                                                                                      ) =>
+                                                                                          e.role ===
+                                                                                          'REVIEWER',
+                                                                                  )
+                                                                                  .sort(
+                                                                                      (
+                                                                                          a,
+                                                                                          b,
+                                                                                      ) =>
+                                                                                          (a.stepOrder ??
+                                                                                              0) -
+                                                                                          (b.stepOrder ??
+                                                                                              0),
                                                                                   );
-                                                                              }}
-                                                                          >
-                                                                              <Send className="h-4 w-4 mr-2" />
-                                                                              Submit
-                                                                          </DropdownMenuItem>
-                                                                          <DropdownMenuItem
-                                                                              disabled={
-                                                                                  (optimisticApprovalStatus[
-                                                                                      task
-                                                                                          .id
-                                                                                  ] ??
-                                                                                      task.approvalStatus) !==
-                                                                                  'IN_REVIEW'
-                                                                              }
-                                                                              onClick={(
-                                                                                  e,
-                                                                              ) => {
-                                                                                  e.stopPropagation();
-                                                                                  handleRejectTask(
-                                                                                      task,
-                                                                                  );
-                                                                              }}
-                                                                          >
-                                                                              <XCircle className="h-4 w-4 mr-2" />
-                                                                              Reject
-                                                                          </DropdownMenuItem>
-                                                                          <DropdownMenuItem
-                                                                              disabled={
-                                                                                  (optimisticApprovalStatus[
-                                                                                      task
-                                                                                          .id
-                                                                                  ] ??
-                                                                                      task.approvalStatus) ===
-                                                                                  'IN_PREPARATION'
-                                                                              }
-                                                                              onClick={(
-                                                                                  e,
-                                                                              ) => {
-                                                                                  e.stopPropagation();
-                                                                                  handleReopenTask(
-                                                                                      task,
-                                                                                  );
-                                                                              }}
-                                                                          >
-                                                                              <RefreshCw className="h-4 w-4 mr-2" />
-                                                                              Reopen
-                                                                              Task
-                                                                          </DropdownMenuItem>
-                                                                          <DropdownMenuSeparator />
-                                                                      </>
-                                                                  )}
+                                                                          const preparerEntry =
+                                                                              chain.find(
+                                                                                  (
+                                                                                      e,
+                                                                                  ) =>
+                                                                                      e.role ===
+                                                                                      'PREPARER',
+                                                                              );
+                                                                          const activeReviewer =
+                                                                              effStatus ===
+                                                                                  'IN_REVIEW' &&
+                                                                              task.currentStepIndex >
+                                                                                  0
+                                                                                  ? reviewers[
+                                                                                        task.currentStepIndex -
+                                                                                            1
+                                                                                    ]
+                                                                                  : null;
+                                                                          const isPreparer =
+                                                                              !!preparerEntry?.user &&
+                                                                              preparerEntry
+                                                                                  .user
+                                                                                  .id ===
+                                                                                  currentUser?.id;
+                                                                          const isActiveReviewer =
+                                                                              !!activeReviewer?.user &&
+                                                                              activeReviewer
+                                                                                  .user
+                                                                                  .id ===
+                                                                                  currentUser?.id;
+                                                                          const isLastStep =
+                                                                              task.currentStepIndex >=
+                                                                                  reviewers.length &&
+                                                                              reviewers.length >
+                                                                                  0;
+
+                                                                          const canSubmitRow =
+                                                                              effStatus ===
+                                                                                  'IN_PREPARATION' &&
+                                                                              isPreparer;
+                                                                          const canForwardRow =
+                                                                              isActiveReviewer &&
+                                                                              !isLastStep;
+                                                                          const canApproveRow =
+                                                                              isActiveReviewer &&
+                                                                              isLastStep;
+                                                                          const canRejectRow =
+                                                                              isActiveReviewer;
+                                                                          const canReopenRow =
+                                                                              effStatus ===
+                                                                              'COMPLETED';
+
+                                                                          return (
+                                                                              <>
+                                                                                  {canSubmitRow && (
+                                                                                      <>
+                                                                                          <DropdownMenuSeparator />
+                                                                                          <DropdownMenuItem
+                                                                                              onClick={(
+                                                                                                  e,
+                                                                                              ) => {
+                                                                                                  e.stopPropagation();
+                                                                                                  handleSubmitTask(
+                                                                                                      task,
+                                                                                                  );
+                                                                                              }}
+                                                                                          >
+                                                                                              <Send className="h-4 w-4 mr-2" />
+                                                                                              Submit
+                                                                                              for
+                                                                                              Review
+                                                                                          </DropdownMenuItem>
+                                                                                      </>
+                                                                                  )}
+                                                                                  {canForwardRow && (
+                                                                                      <>
+                                                                                          <DropdownMenuSeparator />
+                                                                                          <DropdownMenuItem
+                                                                                              onClick={(
+                                                                                                  e,
+                                                                                              ) => {
+                                                                                                  e.stopPropagation();
+                                                                                                  handleSubmitTask(
+                                                                                                      task,
+                                                                                                  );
+                                                                                              }}
+                                                                                          >
+                                                                                              <Send className="h-4 w-4 mr-2" />
+                                                                                              Forward
+                                                                                          </DropdownMenuItem>
+                                                                                      </>
+                                                                                  )}
+                                                                                  {canApproveRow && (
+                                                                                      <>
+                                                                                          <DropdownMenuSeparator />
+                                                                                          <DropdownMenuItem
+                                                                                              onClick={(
+                                                                                                  e,
+                                                                                              ) => {
+                                                                                                  e.stopPropagation();
+                                                                                                  handleSubmitTask(
+                                                                                                      task,
+                                                                                                  );
+                                                                                              }}
+                                                                                              className="text-green-600 focus:text-green-600"
+                                                                                          >
+                                                                                              <CheckCircle2 className="h-4 w-4 mr-2" />
+                                                                                              Approve
+                                                                                          </DropdownMenuItem>
+                                                                                      </>
+                                                                                  )}
+                                                                                  {canRejectRow && (
+                                                                                      <DropdownMenuItem
+                                                                                          onClick={(
+                                                                                              e,
+                                                                                          ) => {
+                                                                                              e.stopPropagation();
+                                                                                              handleRejectTask(
+                                                                                                  task,
+                                                                                              );
+                                                                                          }}
+                                                                                          className="text-red-600 focus:text-red-600"
+                                                                                      >
+                                                                                          <XCircle className="h-4 w-4 mr-2" />
+                                                                                          Reject
+                                                                                      </DropdownMenuItem>
+                                                                                  )}
+                                                                                  {canReopenRow && (
+                                                                                      <DropdownMenuItem
+                                                                                          onClick={(
+                                                                                              e,
+                                                                                          ) => {
+                                                                                              e.stopPropagation();
+                                                                                              handleReopenTask(
+                                                                                                  task,
+                                                                                              );
+                                                                                          }}
+                                                                                      >
+                                                                                          <RefreshCw className="h-4 w-4 mr-2" />
+                                                                                          Reopen
+                                                                                          Task
+                                                                                      </DropdownMenuItem>
+                                                                                  )}
+                                                                                  {(canSubmitRow ||
+                                                                                      canForwardRow ||
+                                                                                      canApproveRow ||
+                                                                                      canRejectRow ||
+                                                                                      canReopenRow) && (
+                                                                                      <DropdownMenuSeparator />
+                                                                                  )}
+                                                                              </>
+                                                                          );
+                                                                      })()}
                                                                   <DropdownMenuItem
                                                                       onClick={(
                                                                           e,
