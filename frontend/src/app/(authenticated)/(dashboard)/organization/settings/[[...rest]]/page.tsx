@@ -246,22 +246,22 @@ export default function SettingsPage() {
         switch (status) {
             case 'READY':
                 return (
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-semibold bg-[#eef0f3] text-[#4e5d74] dark:bg-gray-800 dark:text-gray-400">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-semibold bg-dashboard-border-light text-dashboard-text-body dark:bg-gray-800 dark:text-gray-400">
                         Ready
                     </span>
                 );
             case 'UPLOADING':
                 return (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-semibold bg-[#dce1e8] text-[#6b7a94] dark:bg-gray-700 dark:text-gray-400">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#6b7a94] dark:bg-gray-400 animate-pulse" />
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-semibold bg-dashboard-border text-dashboard-text-muted dark:bg-gray-700 dark:text-gray-400">
+                        <span className="w-1.5 h-1.5 rounded-full bg-dashboard-text-muted dark:bg-gray-400 animate-pulse" />
                         Uploading
                     </span>
                 );
             case 'PROCESSING':
             case 'EMBEDDING':
                 return (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-semibold bg-[#dce1e8] text-[#6b7a94] dark:bg-gray-700 dark:text-gray-400">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#6b7a94] dark:bg-gray-400 animate-pulse" />
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-semibold bg-dashboard-border text-dashboard-text-muted dark:bg-gray-700 dark:text-gray-400">
+                        <span className="w-1.5 h-1.5 rounded-full bg-dashboard-text-muted dark:bg-gray-400 animate-pulse" />
                         Processing
                     </span>
                 );
@@ -272,20 +272,20 @@ export default function SettingsPage() {
             case 'FAILED_PROCESSING':
             case 'FAILED_EMBEDDING':
                 return (
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-semibold bg-[#272f3b]10 text-[#272f3b] dark:bg-red-900/30 dark:text-red-400">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-semibold bg-dashboard-text-primary/10 text-dashboard-text-primary dark:bg-red-900/30 dark:text-red-400">
                         Error
                     </span>
                 );
             case 'DELETING':
             case 'DELETED':
                 return (
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-semibold bg-[#eef0f3] text-[#4e5d74] dark:bg-gray-800 dark:text-gray-400">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-semibold bg-dashboard-border-light text-dashboard-text-body dark:bg-gray-800 dark:text-gray-400">
                         {status === 'DELETING' ? 'Deleting' : 'Deleted'}
                     </span>
                 );
             default:
                 return (
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-semibold bg-[#eef0f3] text-[#4e5d74] dark:bg-gray-800 dark:text-gray-400">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-semibold bg-dashboard-border-light text-dashboard-text-body dark:bg-gray-800 dark:text-gray-400">
                         {status}
                     </span>
                 );
@@ -559,67 +559,9 @@ export default function SettingsPage() {
             permission="ORG_EDIT"
             redirectTo="/home"
         >
-            <style jsx>{`
-                @keyframes fadeUp {
-                    from {
-                        opacity: 0;
-                        transform: translateY(8px);
-                    }
-                    to {
-                        opacity: 1;
-                        transform: translateY(0);
-                    }
-                }
-
-                @keyframes fadeSlideIn {
-                    from {
-                        opacity: 0;
-                        transform: translateY(10px);
-                    }
-                    to {
-                        opacity: 1;
-                        transform: translateY(0);
-                    }
-                }
-
-                .fade-up-1 {
-                    animation: fadeUp 400ms cubic-bezier(0.23, 1, 0.32, 1)
-                        forwards;
-                }
-
-                .fade-up-2 {
-                    animation: fadeUp 400ms cubic-bezier(0.23, 1, 0.32, 1) 120ms
-                        forwards;
-                    opacity: 0;
-                }
-
-                .fade-up-3 {
-                    animation: fadeUp 400ms cubic-bezier(0.23, 1, 0.32, 1) 180ms
-                        forwards;
-                    opacity: 0;
-                }
-
-                .section-header-anim {
-                    animation: fadeUp 450ms cubic-bezier(0.23, 1, 0.32, 1) 60ms
-                        forwards;
-                    opacity: 0;
-                }
-
-                .tab-content-enter {
-                    animation: fadeSlideIn 350ms cubic-bezier(0.23, 1, 0.32, 1)
-                        forwards;
-                }
-            `}</style>
-
-            <div className="h-full overflow-auto bg-[#f8f9fa] dark:bg-gray-950 relative">
-                {/* Background gradient */}
-                <div className="fixed inset-0 opacity-20 pointer-events-none">
-                    <div className="absolute w-[55%] h-[40%] top-[20%] left-[30%] bg-[#dce1e8] rounded-full blur-3xl" />
-                    <div className="absolute w-[40%] h-[30%] top-[70%] left-[75%] bg-[#dce1e8]/60 rounded-full blur-3xl" />
-                </div>
-
+            <div className="h-full overflow-auto bg-dashboard-bg dark:bg-gray-950 relative">
                 {/* Top Tab Bar */}
-                <header className="sticky top-0 z-10 flex items-center justify-center h-[43px] bg-white/95 dark:bg-gray-900/95 backdrop-blur-xl border-b border-[#dce1e8]/60 dark:border-gray-800/60">
+                <header className="sticky top-0 z-10 flex items-center justify-center h-[43px] bg-[rgba(245,245,243,0.85)] dark:bg-gray-900/95 backdrop-blur-xl border-b border-dashboard-border dark:border-gray-800/60">
                     <nav className="relative flex items-stretch gap-1">
                         {tabs.map((tab) => (
                             <button
@@ -630,8 +572,8 @@ export default function SettingsPage() {
                                 onClick={() => setActiveTab(tab.id)}
                                 className={`relative flex items-center gap-2 px-5 py-2 text-[11px] font-medium transition-all duration-300 ease-out cursor-pointer rounded-lg ${
                                     activeTab === tab.id
-                                        ? 'text-[#272f3b] dark:text-gray-50 bg-[#f8f9fa]/50 dark:bg-gray-800/50'
-                                        : 'text-[#8d9ab0] dark:text-gray-400 hover:text-[#4e5d74] dark:hover:text-gray-300 hover:bg-[#f8f9fa]/30 dark:hover:bg-gray-800/30'
+                                        ? 'text-dashboard-text-primary dark:text-gray-50 bg-dashboard-bg/50 dark:bg-gray-800/50'
+                                        : 'text-dashboard-text-muted dark:text-gray-400 hover:text-dashboard-text-body dark:hover:text-gray-300 hover:bg-dashboard-bg/30 dark:hover:bg-gray-800/30'
                                 }`}
                             >
                                 <span
@@ -644,7 +586,7 @@ export default function SettingsPage() {
                         ))}
                         {/* Sliding active indicator */}
                         <div
-                            className="absolute bottom-0 h-[2px] bg-linear-to-r from-[#3a4557] to-[#272f3b] dark:from-gray-100 dark:to-gray-50 rounded-full transition-all duration-500 ease-out shadow-[0_0_12px_rgba(58,69,87,0.35)] dark:shadow-[0_0_12px_rgba(255,255,255,0.25)]"
+                            className="absolute bottom-0 h-[2px] bg-linear-to-r from-accent to-dashboard-text-primary dark:from-gray-100 dark:to-gray-50 rounded-full transition-all duration-500 ease-out shadow-[0_0_12px_rgba(90,127,154,0.35)] dark:shadow-[0_0_12px_rgba(255,255,255,0.25)]"
                             style={{
                                 left: `${indicatorStyle.left + indicatorStyle.width * 0.15}px`,
                                 width: `${indicatorStyle.width * 0.7}px`,
@@ -656,7 +598,7 @@ export default function SettingsPage() {
                 {/* Tab Content */}
                 <div className="w-full pl-6 pr-6 py-6 pb-12 relative z-[1]">
                     <div className="max-w-[900px] mx-auto">
-                        <div key={activeTab} className="tab-content-enter">
+                        <div key={activeTab} className="animate-fade-up">
                             {activeTab === 'documents' &&
                                 (selectedDocumentId ? (
                                     <DocumentDetailView
@@ -841,14 +783,14 @@ function DocumentsTab({
         if (['xls', 'xlsx', 'csv'].includes(ext)) {
             return {
                 icon: Table,
-                color: '#4e5d74',
-                bg: '#4e5d7412',
+                color: 'var(--dashboard-text-body)',
+                bg: 'var(--accent-subtle)',
             };
         }
         return {
             icon: FileText,
-            color: '#6b7a94',
-            bg: '#6b7a9410',
+            color: 'var(--dashboard-text-muted)',
+            bg: 'var(--accent-subtle)',
         };
     };
 
@@ -861,37 +803,37 @@ function DocumentsTab({
     return (
         <>
             {/* Section Header */}
-            <div className="mb-5 section-header-anim">
-                <h2 className="text-lg font-serif text-[#272f3b] dark:text-gray-100 tracking-tight mb-1">
+            <div className="mb-5 animate-fade-up">
+                <h2 className="text-lg font-serif text-dashboard-text-primary dark:text-gray-100 tracking-tight mb-1">
                     Document Management
                 </h2>
-                <p className="text-[11px] text-[#8d9ab0] dark:text-gray-400">
+                <p className="text-[11px] text-dashboard-text-muted dark:text-gray-400">
                     View and manage documents uploaded to your organization
                 </p>
             </div>
 
             {/* Documents List Card */}
-            <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-[0_1px_3px_rgba(14,17,23,0.04),0_4px_16px_rgba(14,17,23,0.03)] overflow-hidden fade-up-1">
+            <div className="bg-dashboard-surface dark:bg-gray-900 rounded-2xl shadow-[0_1px_3px_rgba(14,17,23,0.04),0_4px_16px_rgba(14,17,23,0.03)] overflow-hidden animate-fade-up animate-delay-100">
                 {/* Card Header */}
-                <div className="px-5 py-4 border-b border-[#eef0f3] dark:border-gray-800">
+                <div className="px-5 py-4 border-b border-dashboard-border-light dark:border-gray-800">
                     {/* Search and Filter */}
                     <div className="flex items-center gap-2">
                         <div className="relative flex-1">
-                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#8d9ab0]" />
+                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-dashboard-text-muted" />
                             <Input
                                 placeholder="Search documents..."
                                 value={documentSearch}
                                 onChange={(e) =>
                                     setDocumentSearch(e.target.value)
                                 }
-                                className="pl-9 h-8 rounded-md border border-[#dce1e8] dark:border-gray-700 text-[11px] focus:border-[#b8c1ce] focus:ring-1 focus:ring-[#b8c1ce]/20 bg-white dark:bg-gray-900"
+                                className="pl-9 h-8 rounded-md border border-dashboard-border dark:border-gray-700 text-[11px] focus:border-dashboard-text-faint focus:ring-1 focus:ring-dashboard-text-faint/20 bg-dashboard-surface dark:bg-gray-900"
                             />
                         </div>
                         <Select
                             value={statusFilter}
                             onValueChange={setStatusFilter}
                         >
-                            <SelectTrigger className="w-[120px] h-8 rounded-md border border-[#dce1e8] dark:border-gray-700 text-[11px] bg-white dark:bg-gray-900">
+                            <SelectTrigger className="w-[120px] h-8 rounded-md border border-dashboard-border dark:border-gray-700 text-[11px] bg-dashboard-surface dark:bg-gray-900">
                                 <div className="flex items-center gap-1.5">
                                     <Filter className="h-3 w-3" />
                                     <SelectValue />
@@ -924,11 +866,11 @@ function DocumentsTab({
                 {/* Card Content */}
                 <div className="p-1.5">
                     {!organizationId ? (
-                        <div className="text-center py-12 text-[#8d9ab0] dark:text-gray-400 text-[11px]">
+                        <div className="text-center py-12 text-dashboard-text-muted dark:text-gray-400 text-[11px]">
                             <p>Unable to load organization information.</p>
                         </div>
                     ) : isLoadingDocuments ? null : documents.length === 0 ? (
-                        <div className="text-center py-12 text-[#8d9ab0] dark:text-gray-400">
+                        <div className="text-center py-12 text-dashboard-text-muted dark:text-gray-400">
                             <FileText className="h-10 w-10 mx-auto mb-2.5 opacity-40" />
                             <p className="text-[11px]">
                                 No documents found in your organization.
@@ -974,7 +916,7 @@ function DocumentsTab({
 
                             if (filteredDocuments.length === 0) {
                                 return (
-                                    <div className="text-center py-12 text-[#8d9ab0] dark:text-gray-400">
+                                    <div className="text-center py-12 text-dashboard-text-muted dark:text-gray-400">
                                         <Search className="h-10 w-10 mx-auto mb-2.5 opacity-40" />
                                         <p className="text-[11px]">
                                             No documents match your search or
@@ -987,17 +929,17 @@ function DocumentsTab({
                             return (
                                 <div className="overflow-hidden">
                                     {/* Table Header */}
-                                    <div className="grid grid-cols-[240px_140px_80px_1fr] gap-3 px-5 py-2.5 border-b border-[#eef0f3] dark:border-gray-800">
-                                        <div className="text-[8.5px] font-bold uppercase tracking-wider text-[#8d9ab0] dark:text-gray-400">
+                                    <div className="grid grid-cols-[240px_140px_80px_1fr] gap-3 px-5 py-2.5 border-b border-dashboard-border-light dark:border-gray-800">
+                                        <div className="text-[8.5px] font-bold uppercase tracking-wider text-dashboard-text-muted dark:text-gray-400">
                                             Name
                                         </div>
-                                        <div className="text-[8.5px] font-bold uppercase tracking-wider text-[#8d9ab0] dark:text-gray-400">
+                                        <div className="text-[8.5px] font-bold uppercase tracking-wider text-dashboard-text-muted dark:text-gray-400">
                                             Source
                                         </div>
-                                        <div className="text-[8.5px] font-bold uppercase tracking-wider text-[#8d9ab0] dark:text-gray-400">
+                                        <div className="text-[8.5px] font-bold uppercase tracking-wider text-dashboard-text-muted dark:text-gray-400">
                                             Size
                                         </div>
-                                        <div className="text-[8.5px] font-bold uppercase tracking-wider text-[#8d9ab0] dark:text-gray-400">
+                                        <div className="text-[8.5px] font-bold uppercase tracking-wider text-dashboard-text-muted dark:text-gray-400">
                                             Status
                                         </div>
                                     </div>
@@ -1017,7 +959,7 @@ function DocumentsTab({
                                                     onClick={() =>
                                                         onDocumentClick(doc.id)
                                                     }
-                                                    className="grid grid-cols-[240px_140px_80px_1fr] gap-3 items-center px-5 py-3.5 border-b border-[#eef0f3]66 dark:border-gray-800/40 hover:bg-[#f8f9fa] dark:hover:bg-gray-800/30 transition-colors cursor-pointer"
+                                                    className="grid grid-cols-[240px_140px_80px_1fr] gap-3 items-center px-5 py-3.5 border-b border-dashboard-border-light/40 dark:border-gray-800/40 hover:bg-accent-hover dark:hover:bg-gray-800/30 transition-colors cursor-pointer"
                                                 >
                                                     {/* File Name */}
                                                     <div className="flex items-center gap-3 min-w-0">
@@ -1035,7 +977,7 @@ function DocumentsTab({
                                                         </div>
                                                         <div className="min-w-0">
                                                             <div
-                                                                className="text-[11px] font-semibold text-[#272f3b] dark:text-gray-100 truncate"
+                                                                className="text-[11px] font-semibold text-dashboard-text-primary dark:text-gray-100 truncate"
                                                                 title={
                                                                     doc.originalName
                                                                 }
@@ -1044,7 +986,7 @@ function DocumentsTab({
                                                                     doc.originalName
                                                                 }
                                                             </div>
-                                                            <div className="text-[9px] text-[#8d9ab0] dark:text-gray-400 mt-0.5">
+                                                            <div className="text-[9px] text-dashboard-text-muted dark:text-gray-400 mt-0.5">
                                                                 {getFileType(
                                                                     doc.originalName,
                                                                 )}
@@ -1054,13 +996,13 @@ function DocumentsTab({
 
                                                     {/* Source */}
                                                     <div className="flex items-center gap-1.5 min-w-0">
-                                                        <span className="text-[#8d9ab0] dark:text-gray-400 shrink-0">
+                                                        <span className="text-dashboard-text-muted dark:text-gray-400 shrink-0">
                                                             <Database
                                                                 size={11}
                                                             />
                                                         </span>
                                                         <span
-                                                            className="text-[10px] font-medium text-[#6b7a94] dark:text-gray-400 truncate"
+                                                            className="text-[10px] font-medium text-dashboard-text-muted dark:text-gray-400 truncate"
                                                             title={
                                                                 doc
                                                                     .sharepointSite
@@ -1075,7 +1017,7 @@ function DocumentsTab({
                                                     </div>
 
                                                     {/* Size */}
-                                                    <div className="text-[10px] text-[#6b7a94] dark:text-gray-400 font-medium">
+                                                    <div className="text-[10px] text-dashboard-text-muted dark:text-gray-400 font-medium">
                                                         {formatFileSize(
                                                             doc.filesize,
                                                         )}
@@ -1114,7 +1056,7 @@ function DocumentsTab({
                                                                         retryingDocumentId ===
                                                                         doc.id
                                                                     }
-                                                                    className="rounded-md h-7 px-2.5 hover:bg-[#eef0f3] dark:hover:bg-gray-800 cursor-pointer text-[10px]"
+                                                                    className="rounded-md h-7 px-2.5 hover:bg-dashboard-border-light dark:hover:bg-gray-800 cursor-pointer text-[10px]"
                                                                 >
                                                                     {retryingDocumentId ===
                                                                     doc.id ? (
@@ -1162,7 +1104,7 @@ function DocumentsTab({
                                                                             retryingDocumentId ===
                                                                             doc.id
                                                                         }
-                                                                        className="rounded-md h-7 px-2.5 hover:bg-[#eef0f3] dark:hover:bg-gray-800 cursor-pointer text-[10px]"
+                                                                        className="rounded-md h-7 px-2.5 hover:bg-dashboard-border-light dark:hover:bg-gray-800 cursor-pointer text-[10px]"
                                                                     >
                                                                         {retryingDocumentId ===
                                                                         doc.id ? (
@@ -1306,14 +1248,14 @@ function DocumentDetailView({
                 );
             case 'IN_PROGRESS':
                 return (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-semibold bg-[#dce1e8] text-[#6b7a94] dark:bg-gray-700 dark:text-gray-400">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#6b7a94] dark:bg-gray-400 animate-pulse" />
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-semibold bg-dashboard-border text-dashboard-text-muted dark:bg-gray-700 dark:text-gray-400">
+                        <span className="w-1.5 h-1.5 rounded-full bg-dashboard-text-muted dark:bg-gray-400 animate-pulse" />
                         In Progress
                     </span>
                 );
             case 'PENDING':
                 return (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-semibold bg-[#eef0f3] text-[#8d9ab0] dark:bg-gray-800 dark:text-gray-400">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-semibold bg-dashboard-border-light text-dashboard-text-muted dark:bg-gray-800 dark:text-gray-400">
                         <Clock size={10} />
                         Pending
                     </span>
@@ -1327,7 +1269,7 @@ function DocumentDetailView({
                 );
             default:
                 return (
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-semibold bg-[#eef0f3] text-[#4e5d74] dark:bg-gray-800 dark:text-gray-400">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-semibold bg-dashboard-border-light text-dashboard-text-body dark:bg-gray-800 dark:text-gray-400">
                         {status}
                     </span>
                 );
@@ -1346,7 +1288,7 @@ function DocumentDetailView({
         };
         return (
             <span
-                className={`inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-semibold ${colors[phase] || 'bg-[#eef0f3] text-[#4e5d74]'}`}
+                className={`inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-semibold ${colors[phase] || 'bg-dashboard-border-light text-dashboard-text-body'}`}
             >
                 {phase.charAt(0) + phase.slice(1).toLowerCase()}
             </span>
@@ -1356,9 +1298,17 @@ function DocumentDetailView({
     const getFileIcon = (fileName: string) => {
         const ext = fileName.split('.').pop()?.toLowerCase() || '';
         if (['xls', 'xlsx', 'csv'].includes(ext)) {
-            return { icon: Table, color: '#4e5d74', bg: '#4e5d7412' };
+            return {
+                icon: Table,
+                color: 'var(--dashboard-text-body)',
+                bg: 'var(--accent-subtle)',
+            };
         }
-        return { icon: FileText, color: '#6b7a94', bg: '#6b7a9410' };
+        return {
+            icon: FileText,
+            color: 'var(--dashboard-text-muted)',
+            bg: 'var(--accent-subtle)',
+        };
     };
 
     const getFileType = (fileName: string) => {
@@ -1384,12 +1334,12 @@ function DocumentDetailView({
             <div className="space-y-5">
                 <button
                     onClick={onBack}
-                    className="flex items-center gap-2 text-[11px] font-medium text-[#6b7a94] dark:text-gray-400 hover:text-[#272f3b] dark:hover:text-gray-200 transition-colors cursor-pointer"
+                    className="flex items-center gap-2 text-[11px] font-medium text-dashboard-text-muted dark:text-gray-400 hover:text-dashboard-text-primary dark:hover:text-gray-200 transition-colors cursor-pointer"
                 >
                     <ArrowLeft size={14} />
                     Back to Documents
                 </button>
-                <div className="text-center py-12 text-[#8d9ab0] dark:text-gray-400">
+                <div className="text-center py-12 text-dashboard-text-muted dark:text-gray-400">
                     <AlertCircle className="h-10 w-10 mx-auto mb-2.5 opacity-40" />
                     <p className="text-[11px]">Document not found.</p>
                 </div>
@@ -1413,18 +1363,18 @@ function DocumentDetailView({
         document.status === 'EMBEDDING';
 
     return (
-        <div className="space-y-5 section-header-anim">
+        <div className="space-y-5 animate-fade-up">
             {/* Back Button */}
             <button
                 onClick={onBack}
-                className="flex items-center gap-2 text-[11px] font-medium text-[#6b7a94] dark:text-gray-400 hover:text-[#272f3b] dark:hover:text-gray-200 transition-colors cursor-pointer"
+                className="flex items-center gap-2 text-[11px] font-medium text-dashboard-text-muted dark:text-gray-400 hover:text-dashboard-text-primary dark:hover:text-gray-200 transition-colors cursor-pointer"
             >
                 <ArrowLeft size={14} />
                 Back to Documents
             </button>
 
             {/* Document Info Card */}
-            <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-[0_1px_3px_rgba(14,17,23,0.04),0_4px_16px_rgba(14,17,23,0.03)] overflow-hidden fade-up-1">
+            <div className="bg-dashboard-surface dark:bg-gray-900 rounded-2xl shadow-[0_1px_3px_rgba(14,17,23,0.04),0_4px_16px_rgba(14,17,23,0.03)] overflow-hidden animate-fade-up animate-delay-100">
                 <div className="px-5 py-5">
                     <div className="flex items-start gap-4">
                         <div
@@ -1437,18 +1387,18 @@ function DocumentDetailView({
                             <FileIconComponent size={20} />
                         </div>
                         <div className="flex-1 min-w-0">
-                            <h2 className="text-[14px] font-semibold text-[#272f3b] dark:text-gray-100 truncate">
+                            <h2 className="text-[14px] font-semibold text-dashboard-text-primary dark:text-gray-100 truncate">
                                 {document.originalName}
                             </h2>
                             <div className="flex items-center gap-3 mt-1.5 flex-wrap">
-                                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-[#f0f1f4] text-[#6b7a94] dark:bg-gray-800 dark:text-gray-400">
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-accent-subtle text-dashboard-text-muted dark:bg-gray-800 dark:text-gray-400">
                                     {getFileType(document.originalName)}
                                 </span>
                                 {getStatusBadge(document.status)}
-                                <span className="text-[10px] text-[#8d9ab0] dark:text-gray-400">
+                                <span className="text-[10px] text-dashboard-text-muted dark:text-gray-400">
                                     {formatFileSize(document.filesize)}
                                 </span>
-                                <span className="text-[10px] text-[#8d9ab0] dark:text-gray-400 flex items-center gap-1">
+                                <span className="text-[10px] text-dashboard-text-muted dark:text-gray-400 flex items-center gap-1">
                                     <Clock size={10} />
                                     {formatDate(document.createdAt)}
                                 </span>
@@ -1466,7 +1416,7 @@ function DocumentDetailView({
                                     disabled={
                                         retryingDocumentId === document.id
                                     }
-                                    className="rounded-md h-7 px-2.5 bg-[#f5f6f8] hover:bg-[#eef0f3] dark:bg-gray-800/50 dark:hover:bg-gray-800 cursor-pointer text-[10px]"
+                                    className="rounded-md h-7 px-2.5 bg-accent-subtle hover:bg-accent-subtle dark:bg-gray-800/50 dark:hover:bg-gray-800 cursor-pointer text-[10px]"
                                 >
                                     {retryingDocumentId === document.id ? (
                                         <>
@@ -1498,7 +1448,7 @@ function DocumentDetailView({
                                                 retryingDocumentId ===
                                                 document.id
                                             }
-                                            className="rounded-md h-7 px-2.5 bg-[#f5f6f8] hover:bg-[#eef0f3] dark:bg-gray-800/50 dark:hover:bg-gray-800 cursor-pointer text-[10px]"
+                                            className="rounded-md h-7 px-2.5 bg-accent-subtle hover:bg-accent-subtle dark:bg-gray-800/50 dark:hover:bg-gray-800 cursor-pointer text-[10px]"
                                         >
                                             {retryingDocumentId ===
                                             document.id ? (
@@ -1529,7 +1479,7 @@ function DocumentDetailView({
                                                 retryingDocumentId ===
                                                 document.id
                                             }
-                                            className="rounded-md h-7 px-2.5 bg-[#f5f6f8] hover:bg-[#eef0f3] dark:bg-gray-800/50 dark:hover:bg-gray-800 cursor-pointer text-[10px]"
+                                            className="rounded-md h-7 px-2.5 bg-accent-subtle hover:bg-accent-subtle dark:bg-gray-800/50 dark:hover:bg-gray-800 cursor-pointer text-[10px]"
                                         >
                                             {retryingDocumentId ===
                                             document.id ? (
@@ -1557,24 +1507,27 @@ function DocumentDetailView({
 
             {/* Jobs Section */}
             <div>
-                <h3 className="text-lg font-serif text-[#272f3b] dark:text-gray-100 tracking-tight mb-1">
+                <h3 className="text-lg font-serif text-dashboard-text-primary dark:text-gray-100 tracking-tight mb-1">
                     Processing Jobs
                 </h3>
-                <p className="text-[11px] text-[#8d9ab0] dark:text-gray-400 mb-4">
+                <p className="text-[11px] text-dashboard-text-muted dark:text-gray-400 mb-4">
                     All jobs associated with this document
                 </p>
             </div>
 
-            <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-[0_1px_3px_rgba(14,17,23,0.04),0_4px_16px_rgba(14,17,23,0.03)] overflow-hidden fade-up-1">
+            <div className="bg-dashboard-surface dark:bg-gray-900 rounded-2xl shadow-[0_1px_3px_rgba(14,17,23,0.04),0_4px_16px_rgba(14,17,23,0.03)] overflow-hidden animate-fade-up animate-delay-100">
                 {/* Jobs Header */}
-                <div className="px-5 py-4 border-b border-[#eef0f3] dark:border-gray-800 flex items-center justify-between">
+                <div className="px-5 py-4 border-b border-dashboard-border-light dark:border-gray-800 flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                        <Briefcase size={14} className="text-[#6b7a94]" />
-                        <span className="text-[11px] font-semibold text-[#272f3b] dark:text-gray-100">
+                        <Briefcase
+                            size={14}
+                            className="text-dashboard-text-muted"
+                        />
+                        <span className="text-[11px] font-semibold text-dashboard-text-primary dark:text-gray-100">
                             Jobs
                         </span>
                         {!isLoadingJobs && (
-                            <span className="text-[10px] text-[#8d9ab0] dark:text-gray-400">
+                            <span className="text-[10px] text-dashboard-text-muted dark:text-gray-400">
                                 ({jobs.length})
                             </span>
                         )}
@@ -1596,7 +1549,7 @@ function DocumentDetailView({
                 {/* Jobs Content */}
                 <div className="p-1.5">
                     {isLoadingJobs ? null : jobs.length === 0 ? (
-                        <div className="text-center py-12 text-[#8d9ab0] dark:text-gray-400">
+                        <div className="text-center py-12 text-dashboard-text-muted dark:text-gray-400">
                             <Briefcase className="h-10 w-10 mx-auto mb-2.5 opacity-40" />
                             <p className="text-[11px]">
                                 No jobs found for this document.
@@ -1605,14 +1558,14 @@ function DocumentDetailView({
                     ) : (
                         <div className="overflow-hidden">
                             {/* Table Header */}
-                            <div className="grid grid-cols-[1fr_140px_100px_120px] gap-3 px-5 py-2.5 border-b border-[#eef0f3] dark:border-gray-800">
-                                <div className="text-[8.5px] font-bold uppercase tracking-wider text-[#8d9ab0] dark:text-gray-400">
+                            <div className="grid grid-cols-[1fr_140px_100px_120px] gap-3 px-5 py-2.5 border-b border-dashboard-border-light dark:border-gray-800">
+                                <div className="text-[8.5px] font-bold uppercase tracking-wider text-dashboard-text-muted dark:text-gray-400">
                                     Job
                                 </div>
-                                <div className="text-[8.5px] font-bold uppercase tracking-wider text-[#8d9ab0] dark:text-gray-400">
+                                <div className="text-[8.5px] font-bold uppercase tracking-wider text-dashboard-text-muted dark:text-gray-400">
                                     Phase
                                 </div>
-                                <div className="text-[8.5px] font-bold uppercase tracking-wider text-[#8d9ab0] dark:text-gray-400">
+                                <div className="text-[8.5px] font-bold uppercase tracking-wider text-dashboard-text-muted dark:text-gray-400">
                                     Status
                                 </div>
                                 <button
@@ -1621,7 +1574,7 @@ function DocumentDetailView({
                                             prev === 'desc' ? 'asc' : 'desc',
                                         )
                                     }
-                                    className="flex items-center gap-1 text-[8.5px] font-bold uppercase tracking-wider text-[#8d9ab0] dark:text-gray-400 hover:text-[#272f3b] dark:hover:text-gray-200 transition-colors cursor-pointer"
+                                    className="flex items-center gap-1 text-[8.5px] font-bold uppercase tracking-wider text-dashboard-text-muted dark:text-gray-400 hover:text-dashboard-text-primary dark:hover:text-gray-200 transition-colors cursor-pointer"
                                 >
                                     Date
                                     {jobSortOrder === 'desc' ? (
@@ -1655,7 +1608,7 @@ function DocumentDetailView({
                                         return (
                                             <div key={job.id}>
                                                 <div
-                                                    className={`grid grid-cols-[1fr_140px_100px_120px] gap-3 items-center px-5 py-3.5 border-b border-[#eef0f3]66 dark:border-gray-800/40 hover:bg-[#f8f9fa] dark:hover:bg-gray-800/30 transition-colors ${hasChildren ? 'cursor-pointer' : ''}`}
+                                                    className={`grid grid-cols-[1fr_140px_100px_120px] gap-3 items-center px-5 py-3.5 border-b border-dashboard-border-light66 dark:border-gray-800/40 hover:bg-accent-hover dark:hover:bg-gray-800/30 transition-colors ${hasChildren ? 'cursor-pointer' : ''}`}
                                                     onClick={
                                                         hasChildren
                                                             ? () =>
@@ -1668,7 +1621,7 @@ function DocumentDetailView({
                                                     {/* Task Name & Description */}
                                                     <div className="flex items-center gap-2.5 min-w-0">
                                                         {hasChildren && (
-                                                            <span className="shrink-0 text-[#8d9ab0]">
+                                                            <span className="shrink-0 text-dashboard-text-muted">
                                                                 {isExpanded ? (
                                                                     <ChevronDown
                                                                         size={
@@ -1685,18 +1638,18 @@ function DocumentDetailView({
                                                             </span>
                                                         )}
                                                         <div className="min-w-0">
-                                                            <div className="text-[11px] font-semibold text-[#272f3b] dark:text-gray-100 truncate">
+                                                            <div className="text-[11px] font-semibold text-dashboard-text-primary dark:text-gray-100 truncate">
                                                                 {job.jobName}
                                                             </div>
                                                             <div
-                                                                className="text-[9px] text-[#8d9ab0] dark:text-gray-400 mt-0.5 truncate"
+                                                                className="text-[9px] text-dashboard-text-muted dark:text-gray-400 mt-0.5 truncate"
                                                                 title={
                                                                     job.description
                                                                 }
                                                             >
                                                                 {isChildJob ? (
                                                                     <>
-                                                                        <span className="text-[#6b7a94] dark:text-gray-500">
+                                                                        <span className="text-dashboard-text-muted dark:text-gray-500">
                                                                             Parent:{' '}
                                                                         </span>
                                                                         {
@@ -1727,7 +1680,7 @@ function DocumentDetailView({
                                                     </div>
 
                                                     {/* Date */}
-                                                    <div className="text-[10px] text-[#6b7a94] dark:text-gray-400 font-medium">
+                                                    <div className="text-[10px] text-dashboard-text-muted dark:text-gray-400 font-medium">
                                                         {formatDate(
                                                             job.createdAt,
                                                         )}
@@ -1736,16 +1689,16 @@ function DocumentDetailView({
 
                                                 {/* Expanded Child Jobs */}
                                                 {hasChildren && isExpanded && (
-                                                    <div className="bg-[#f8f9fa]/60 dark:bg-gray-800/20 border-b border-[#eef0f3]66 dark:border-gray-800/40">
+                                                    <div className="bg-dashboard-bg/60 dark:bg-gray-800/20 border-b border-dashboard-border-light66 dark:border-gray-800/40">
                                                         {job.childJobs.map(
                                                             (child) => (
                                                                 <div
                                                                     key={
                                                                         child.id
                                                                     }
-                                                                    className="grid grid-cols-[1fr_140px_100px_120px] gap-3 items-center pl-12 pr-5 py-2.5 border-b border-[#eef0f3]33 dark:border-gray-800/20 last:border-b-0"
+                                                                    className="grid grid-cols-[1fr_140px_100px_120px] gap-3 items-center pl-12 pr-5 py-2.5 border-b border-dashboard-border-light33 dark:border-gray-800/20 last:border-b-0"
                                                                 >
-                                                                    <div className="text-[10px] text-[#6b7a94] dark:text-gray-400 truncate">
+                                                                    <div className="text-[10px] text-dashboard-text-muted dark:text-gray-400 truncate">
                                                                         {
                                                                             child.jobName
                                                                         }
@@ -1756,7 +1709,7 @@ function DocumentDetailView({
                                                                             child.status,
                                                                         )}
                                                                     </div>
-                                                                    <div className="text-[10px] text-[#6b7a94] dark:text-gray-400 font-medium">
+                                                                    <div className="text-[10px] text-dashboard-text-muted dark:text-gray-400 font-medium">
                                                                         {formatDate(
                                                                             child.createdAt,
                                                                         )}
@@ -1840,27 +1793,27 @@ function UsersTab({
     return (
         <>
             {/* Team Members Card */}
-            <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-[0_1px_3px_rgba(14,17,23,0.04),0_4px_16px_rgba(14,17,23,0.03)] overflow-hidden fade-up-1">
+            <div className="bg-dashboard-surface dark:bg-gray-900 rounded-2xl shadow-[0_1px_3px_rgba(14,17,23,0.04),0_4px_16px_rgba(14,17,23,0.03)] overflow-hidden animate-fade-up animate-delay-100">
                 {/* Search Bar */}
-                <div className="px-5 py-4 border-b border-[#eef0f3] dark:border-gray-800">
+                <div className="px-5 py-4 border-b border-dashboard-border-light dark:border-gray-800">
                     <div className="relative">
-                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#8d9ab0]" />
+                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-dashboard-text-muted" />
                         <Input
                             placeholder="Search members..."
                             value={memberSearch}
                             onChange={(e) => setMemberSearch(e.target.value)}
-                            className="pl-9 h-9 rounded-xl border-[1.5px] border-[#dce1e8] dark:border-gray-700 text-[11px] focus:border-[#b8c1ce] focus:ring-1 focus:ring-[#b8c1ce]/20"
+                            className="pl-9 h-9 rounded-xl border-[1.5px] border-dashboard-border dark:border-gray-700 text-[11px] focus:border-dashboard-text-faint focus:ring-1 focus:ring-dashboard-text-faint/20"
                         />
                     </div>
                 </div>
 
                 {/* Card Content */}
                 {!organizationId ? (
-                    <div className="text-center py-12 text-[#8d9ab0] dark:text-gray-400 text-[11px]">
+                    <div className="text-center py-12 text-dashboard-text-muted dark:text-gray-400 text-[11px]">
                         <p>Unable to load organization information.</p>
                     </div>
                 ) : isLoadingMembers ? null : filteredMembers.length === 0 ? (
-                    <div className="text-center py-12 text-[#8d9ab0] dark:text-gray-400">
+                    <div className="text-center py-12 text-dashboard-text-muted dark:text-gray-400">
                         <Users className="h-10 w-10 mx-auto mb-2.5 opacity-40" />
                         <p className="text-[11px]">
                             {memberSearch
@@ -1887,12 +1840,12 @@ function UsersTab({
                             return (
                                 <div
                                     key={member.id}
-                                    className="flex items-center justify-between p-4 rounded-xl hover:bg-[#f8f9fa]/50 dark:hover:bg-gray-800/30 transition-colors"
+                                    className="flex items-center justify-between p-4 rounded-xl hover:bg-accent-hover/50 dark:hover:bg-gray-800/30 transition-colors"
                                 >
                                     {/* Left: Avatar + Info */}
                                     <div className="flex items-center gap-3 flex-1 min-w-0">
                                         {/* Circular Avatar */}
-                                        <div className="h-10 w-10 rounded-full bg-[#272f3b] dark:bg-gray-700 flex items-center justify-center shrink-0">
+                                        <div className="h-10 w-10 rounded-full bg-dashboard-text-primary dark:bg-gray-700 flex items-center justify-center shrink-0">
                                             <span className="text-[11px] font-bold text-white dark:text-gray-200">
                                                 {initials}
                                             </span>
@@ -1901,33 +1854,33 @@ function UsersTab({
                                         {/* Name and Email + Badge + Status */}
                                         <div className="flex-1 min-w-0">
                                             <div className="flex items-center gap-2 mb-1">
-                                                <div className="text-[12px] font-semibold text-[#272f3b] dark:text-gray-100 truncate">
+                                                <div className="text-[12px] font-semibold text-dashboard-text-primary dark:text-gray-100 truncate">
                                                     {member.firstName &&
                                                     member.lastName
                                                         ? `${member.firstName} ${member.lastName}`
                                                         : member.email}
                                                 </div>
                                                 {isMe && (
-                                                    <span className="inline-flex items-center px-2 py-0.5 rounded text-[9px] font-bold bg-[#eef0f3] text-[#6b7a94] dark:bg-gray-800 dark:text-gray-400 uppercase">
+                                                    <span className="inline-flex items-center px-2 py-0.5 rounded text-[9px] font-bold bg-accent-subtle text-dashboard-text-muted dark:bg-gray-800 dark:text-gray-400 uppercase">
                                                         YOU
                                                     </span>
                                                 )}
                                             </div>
-                                            <div className="text-[11px] text-[#8d9ab0] dark:text-gray-400 truncate">
+                                            <div className="text-[11px] text-dashboard-text-muted dark:text-gray-400 truncate">
                                                 {member.email}
                                             </div>
                                             <div className="flex items-center gap-2 mt-1.5">
                                                 {/* Status Dot + Text */}
                                                 <div className="flex items-center gap-1.5">
                                                     <span className="w-1.5 h-1.5 rounded-full bg-green-500"></span>
-                                                    <span className="text-[10px] text-[#6b7a94] dark:text-gray-400">
+                                                    <span className="text-[10px] text-dashboard-text-muted dark:text-gray-400">
                                                         Active
                                                     </span>
                                                 </div>
-                                                <span className="text-[#dce1e8] dark:text-gray-700">
+                                                <span className="text-dashboard-border dark:text-gray-700">
                                                     •
                                                 </span>
-                                                <span className="text-[10px] text-[#6b7a94] dark:text-gray-400">
+                                                <span className="text-[10px] text-dashboard-text-muted dark:text-gray-400">
                                                     {new Date(
                                                         member.createdAt,
                                                     ).toLocaleDateString()}
@@ -1948,7 +1901,7 @@ function UsersTab({
                                             }
                                             disabled={isMe || isUpdating}
                                         >
-                                            <SelectTrigger className="w-[140px] h-8 rounded-lg border-[#dce1e8] dark:border-gray-700 text-[11px]">
+                                            <SelectTrigger className="w-[140px] h-8 rounded-lg border-dashboard-border dark:border-gray-700 text-[11px]">
                                                 <SelectValue>
                                                     {isUpdating ? (
                                                         <div className="flex items-center gap-1.5">
@@ -1958,7 +1911,7 @@ function UsersTab({
                                                             </span>
                                                         </div>
                                                     ) : (
-                                                        <span className="text-[11px] font-medium text-[#272f3b] dark:text-gray-100">
+                                                        <span className="text-[11px] font-medium text-dashboard-text-primary dark:text-gray-100">
                                                             {memberRole ===
                                                             'ADMIN'
                                                                 ? 'Admin'
@@ -1995,7 +1948,7 @@ function UsersTab({
                                                     ? 'You cannot remove yourself'
                                                     : 'Remove member'
                                             }
-                                            className="rounded-lg hover:bg-[#eef0f3] dark:hover:bg-gray-800 h-8 w-8"
+                                            className="rounded-lg hover:bg-accent-subtle dark:hover:bg-gray-800 h-8 w-8"
                                         >
                                             <Trash2 className="h-3.5 w-3.5" />
                                         </Button>
@@ -2008,7 +1961,7 @@ function UsersTab({
             </div>
 
             {/* Invite Members Card */}
-            <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-[0_1px_3px_rgba(14,17,23,0.04),0_4px_16px_rgba(14,17,23,0.03)] overflow-hidden fade-up-2 mt-4">
+            <div className="bg-dashboard-surface dark:bg-gray-900 rounded-2xl shadow-[0_1px_3px_rgba(14,17,23,0.04),0_4px_16px_rgba(14,17,23,0.03)] overflow-hidden animate-fade-up animate-delay-140 mt-4">
                 <div className="p-5">
                     {inviteSuccess && (
                         <div className="mb-3 p-2.5 rounded-xl bg-green-50 dark:bg-green-900/20 text-green-600 dark:text-green-400 text-[11px] flex items-center gap-1.5">
@@ -2018,22 +1971,22 @@ function UsersTab({
                     )}
 
                     {!organizationId ? (
-                        <div className="text-center py-10 text-[#8d9ab0] dark:text-gray-400 text-[11px]">
+                        <div className="text-center py-10 text-dashboard-text-muted dark:text-gray-400 text-[11px]">
                             <p>Unable to load organization information.</p>
                         </div>
                     ) : (
                         <div className="flex items-start gap-4">
                             {/* Mail Icon */}
-                            <div className="w-12 h-12 rounded-xl bg-[#f8f9fa] dark:bg-gray-800 flex items-center justify-center shrink-0">
-                                <Mail className="h-5 w-5 text-[#6b7a94] dark:text-gray-400" />
+                            <div className="w-12 h-12 rounded-xl bg-dashboard-bg dark:bg-gray-800 flex items-center justify-center shrink-0">
+                                <Mail className="h-5 w-5 text-dashboard-text-muted dark:text-gray-400" />
                             </div>
 
                             {/* Content */}
                             <div className="flex-1 min-w-0">
-                                <h3 className="text-[13px] font-semibold text-[#272f3b] dark:text-gray-100 mb-1">
+                                <h3 className="text-[13px] font-semibold text-dashboard-text-primary dark:text-gray-100 mb-1">
                                     Invite a team member
                                 </h3>
-                                <p className="text-[11px] text-[#8d9ab0] dark:text-gray-400 mb-3">
+                                <p className="text-[11px] text-dashboard-text-muted dark:text-gray-400 mb-3">
                                     They'll receive a link to join your
                                     organization
                                 </p>
@@ -2050,7 +2003,7 @@ function UsersTab({
                                                     e.target.value,
                                                 )
                                             }
-                                            className="flex-1 h-9 rounded-xl border-[1.5px] border-[#dce1e8] dark:border-gray-700 text-[11px]"
+                                            className="flex-1 h-9 rounded-xl border-[1.5px] border-dashboard-border dark:border-gray-700 text-[11px]"
                                         />
                                         <Input
                                             type="text"
@@ -2061,7 +2014,7 @@ function UsersTab({
                                                     e.target.value,
                                                 )
                                             }
-                                            className="flex-1 h-9 rounded-xl border-[1.5px] border-[#dce1e8] dark:border-gray-700 text-[11px]"
+                                            className="flex-1 h-9 rounded-xl border-[1.5px] border-dashboard-border dark:border-gray-700 text-[11px]"
                                         />
                                     </div>
                                     <div className="flex items-center gap-2">
@@ -2072,7 +2025,7 @@ function UsersTab({
                                             onChange={(e) =>
                                                 setInviteEmail(e.target.value)
                                             }
-                                            className="flex-1 h-9 rounded-xl border-[1.5px] border-[#dce1e8] dark:border-gray-700 text-[11px]"
+                                            className="flex-1 h-9 rounded-xl border-[1.5px] border-dashboard-border dark:border-gray-700 text-[11px]"
                                             required
                                         />
                                         <Button
@@ -2267,28 +2220,28 @@ function OrganizationTab({ organizationId }: OrganizationTabProps) {
     return (
         <>
             {/* Section Header */}
-            <div className="mb-5 section-header-anim">
-                <h2 className="text-lg font-serif text-[#272f3b] dark:text-gray-100 tracking-tight mb-1">
+            <div className="mb-5 animate-fade-up">
+                <h2 className="text-lg font-serif text-dashboard-text-primary dark:text-gray-100 tracking-tight mb-1">
                     Organization
                 </h2>
-                <p className="text-[11px] text-[#8d9ab0] dark:text-gray-400">
+                <p className="text-[11px] text-dashboard-text-muted dark:text-gray-400">
                     General settings for your organization
                 </p>
             </div>
 
             {/* Organization Name Card */}
-            <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-[0_1px_3px_rgba(14,17,23,0.04),0_4px_16px_rgba(14,17,23,0.03)] overflow-hidden fade-up-1 mb-4">
-                <div className="px-5 py-4 border-b border-[#eef0f3] dark:border-gray-800">
-                    <h3 className="text-[12px] font-semibold text-[#272f3b] dark:text-gray-100 mb-0.5">
+            <div className="bg-dashboard-surface dark:bg-gray-900 rounded-2xl shadow-[0_1px_3px_rgba(14,17,23,0.04),0_4px_16px_rgba(14,17,23,0.03)] overflow-hidden animate-fade-up animate-delay-100 mb-4">
+                <div className="px-5 py-4 border-b border-dashboard-border-light dark:border-gray-800">
+                    <h3 className="text-[12px] font-semibold text-dashboard-text-primary dark:text-gray-100 mb-0.5">
                         Organization Name
                     </h3>
-                    <p className="text-[10px] text-[#8d9ab0] dark:text-gray-400">
+                    <p className="text-[10px] text-dashboard-text-muted dark:text-gray-400">
                         The display name for your organization
                     </p>
                 </div>
                 <div className="p-5">
                     {isLoading ? (
-                        <div className="flex items-center gap-2 text-[#8d9ab0]">
+                        <div className="flex items-center gap-2 text-dashboard-text-muted">
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
                             <span className="text-[11px]">Loading...</span>
                         </div>
@@ -2297,7 +2250,7 @@ function OrganizationTab({ organizationId }: OrganizationTabProps) {
                             <Input
                                 value={nameInput}
                                 onChange={(e) => setNameInput(e.target.value)}
-                                className="h-8 text-[11px] rounded-lg border-[1.5px] border-[#dce1e8] dark:border-gray-700 focus:border-[#b8c1ce] focus:ring-1 focus:ring-[#b8c1ce]/20 max-w-xs"
+                                className="h-8 text-[11px] rounded-lg border-[1.5px] border-dashboard-border dark:border-gray-700 focus:border-dashboard-text-faint focus:ring-1 focus:ring-dashboard-text-faint/20 max-w-xs"
                                 onKeyDown={(e) => {
                                     if (e.key === 'Enter') handleRename();
                                     if (e.key === 'Escape') handleCancelEdit();
@@ -2332,12 +2285,12 @@ function OrganizationTab({ organizationId }: OrganizationTabProps) {
                         </div>
                     ) : (
                         <div className="flex items-center gap-3">
-                            <span className="text-[13px] font-medium text-[#272f3b] dark:text-gray-100">
+                            <span className="text-[13px] font-medium text-dashboard-text-primary dark:text-gray-100">
                                 {displayName}
                             </span>
                             <button
                                 onClick={() => setIsEditing(true)}
-                                className="text-[#8d9ab0] hover:text-[#272f3b] dark:hover:text-gray-100 transition-colors cursor-pointer"
+                                className="text-dashboard-text-muted hover:text-dashboard-text-primary dark:hover:text-gray-100 transition-colors cursor-pointer"
                             >
                                 <Pencil className="h-3.5 w-3.5" />
                             </button>
@@ -2348,50 +2301,50 @@ function OrganizationTab({ organizationId }: OrganizationTabProps) {
 
             {/* Organization Details Card */}
             {!isLoading && orgDetails && (
-                <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-[0_1px_3px_rgba(14,17,23,0.04),0_4px_16px_rgba(14,17,23,0.03)] overflow-hidden fade-up-2">
-                    <div className="px-5 py-4 border-b border-[#eef0f3] dark:border-gray-800">
-                        <h3 className="text-[12px] font-semibold text-[#272f3b] dark:text-gray-100 mb-0.5">
+                <div className="bg-dashboard-surface dark:bg-gray-900 rounded-2xl shadow-[0_1px_3px_rgba(14,17,23,0.04),0_4px_16px_rgba(14,17,23,0.03)] overflow-hidden animate-fade-up animate-delay-140">
+                    <div className="px-5 py-4 border-b border-dashboard-border-light dark:border-gray-800">
+                        <h3 className="text-[12px] font-semibold text-dashboard-text-primary dark:text-gray-100 mb-0.5">
                             Details
                         </h3>
-                        <p className="text-[10px] text-[#8d9ab0] dark:text-gray-400">
+                        <p className="text-[10px] text-dashboard-text-muted dark:text-gray-400">
                             Information about your organization
                         </p>
                     </div>
-                    <div className="divide-y divide-[#eef0f3] dark:divide-gray-800">
+                    <div className="divide-y divide-dashboard-border-light dark:divide-gray-800">
                         <div className="flex items-center justify-between px-5 py-3">
-                            <span className="text-[11px] text-[#8d9ab0] dark:text-gray-400">
+                            <span className="text-[11px] text-dashboard-text-muted dark:text-gray-400">
                                 Organization ID
                             </span>
-                            <span className="text-[11px] text-[#272f3b] dark:text-gray-300 font-mono">
+                            <span className="text-[11px] text-dashboard-text-primary dark:text-gray-300 font-mono">
                                 {organizationId}
                             </span>
                         </div>
                         {memberCount !== undefined && (
                             <div className="flex items-center justify-between px-5 py-3">
-                                <span className="text-[11px] text-[#8d9ab0] dark:text-gray-400">
+                                <span className="text-[11px] text-dashboard-text-muted dark:text-gray-400">
                                     Members
                                 </span>
-                                <span className="text-[11px] text-[#272f3b] dark:text-gray-300">
+                                <span className="text-[11px] text-dashboard-text-primary dark:text-gray-300">
                                     {memberCount}
                                 </span>
                             </div>
                         )}
                         {documentCount !== undefined && (
                             <div className="flex items-center justify-between px-5 py-3">
-                                <span className="text-[11px] text-[#8d9ab0] dark:text-gray-400">
+                                <span className="text-[11px] text-dashboard-text-muted dark:text-gray-400">
                                     Documents
                                 </span>
-                                <span className="text-[11px] text-[#272f3b] dark:text-gray-300">
+                                <span className="text-[11px] text-dashboard-text-primary dark:text-gray-300">
                                     {documentCount}
                                 </span>
                             </div>
                         )}
                         {createdAt && (
                             <div className="flex items-center justify-between px-5 py-3">
-                                <span className="text-[11px] text-[#8d9ab0] dark:text-gray-400">
+                                <span className="text-[11px] text-dashboard-text-muted dark:text-gray-400">
                                     Created
                                 </span>
-                                <span className="text-[11px] text-[#272f3b] dark:text-gray-300">
+                                <span className="text-[11px] text-dashboard-text-primary dark:text-gray-300">
                                     {new Date(createdAt).toLocaleDateString(
                                         'en-US',
                                         {
@@ -2409,13 +2362,13 @@ function OrganizationTab({ organizationId }: OrganizationTabProps) {
 
             {/* Shell Limits Card */}
             {!isLoading && orgDetails && (
-                <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-[0_1px_3px_rgba(14,17,23,0.04),0_4px_16px_rgba(14,17,23,0.03)] overflow-hidden fade-up-3 mt-4">
-                    <div className="flex items-center justify-between px-5 py-4 border-b border-[#eef0f3] dark:border-gray-800">
+                <div className="bg-dashboard-surface dark:bg-gray-900 rounded-2xl shadow-[0_1px_3px_rgba(14,17,23,0.04),0_4px_16px_rgba(14,17,23,0.03)] overflow-hidden animate-fade-up animate-delay-160 mt-4">
+                    <div className="flex items-center justify-between px-5 py-4 border-b border-dashboard-border-light dark:border-gray-800">
                         <div>
-                            <h3 className="text-[12px] font-semibold text-[#272f3b] dark:text-gray-100 mb-0.5">
+                            <h3 className="text-[12px] font-semibold text-dashboard-text-primary dark:text-gray-100 mb-0.5">
                                 Shell Limits
                             </h3>
-                            <p className="text-[10px] text-[#8d9ab0] dark:text-gray-400">
+                            <p className="text-[10px] text-dashboard-text-muted dark:text-gray-400">
                                 Maximum resources allowed for this organization
                                 (leave blank for unlimited)
                             </p>
@@ -2423,20 +2376,20 @@ function OrganizationTab({ organizationId }: OrganizationTabProps) {
                         {!isEditingLimits && (
                             <button
                                 onClick={() => setIsEditingLimits(true)}
-                                className="text-[#8d9ab0] hover:text-[#272f3b] dark:hover:text-gray-100 transition-colors cursor-pointer"
+                                className="text-dashboard-text-muted hover:text-dashboard-text-primary dark:hover:text-gray-100 transition-colors cursor-pointer"
                             >
                                 <Pencil className="h-3.5 w-3.5" />
                             </button>
                         )}
                     </div>
-                    <div className="divide-y divide-[#eef0f3] dark:divide-gray-800">
+                    <div className="divide-y divide-dashboard-border-light dark:divide-gray-800">
                         {/* Users limit row */}
                         <div className="flex items-center justify-between px-5 py-3 gap-4">
                             <div>
-                                <span className="text-[11px] text-[#8d9ab0] dark:text-gray-400">
+                                <span className="text-[11px] text-dashboard-text-muted dark:text-gray-400">
                                     Users
                                 </span>
-                                <span className="ml-2 text-[10px] text-[#b8c1ce] dark:text-gray-600">
+                                <span className="ml-2 text-[10px] text-dashboard-text-faint dark:text-gray-600">
                                     {memberCount ?? 0} used
                                 </span>
                             </div>
@@ -2449,10 +2402,10 @@ function OrganizationTab({ organizationId }: OrganizationTabProps) {
                                     onChange={(e) =>
                                         setUserLimitInput(e.target.value)
                                     }
-                                    className="w-28 h-7 text-[11px] rounded-lg border-[1.5px] border-[#dce1e8] dark:border-gray-700"
+                                    className="w-28 h-7 text-[11px] rounded-lg border-[1.5px] border-dashboard-border dark:border-gray-700"
                                 />
                             ) : (
-                                <span className="text-[11px] text-[#272f3b] dark:text-gray-300">
+                                <span className="text-[11px] text-dashboard-text-primary dark:text-gray-300">
                                     {orgDetails.userLimit !== null &&
                                     orgDetails.userLimit !== undefined
                                         ? orgDetails.userLimit
@@ -2464,10 +2417,10 @@ function OrganizationTab({ organizationId }: OrganizationTabProps) {
                         {/* Documents limit row */}
                         <div className="flex items-center justify-between px-5 py-3 gap-4">
                             <div>
-                                <span className="text-[11px] text-[#8d9ab0] dark:text-gray-400">
+                                <span className="text-[11px] text-dashboard-text-muted dark:text-gray-400">
                                     Documents
                                 </span>
-                                <span className="ml-2 text-[10px] text-[#b8c1ce] dark:text-gray-600">
+                                <span className="ml-2 text-[10px] text-dashboard-text-faint dark:text-gray-600">
                                     {documentCount ?? 0} used
                                 </span>
                             </div>
@@ -2480,10 +2433,10 @@ function OrganizationTab({ organizationId }: OrganizationTabProps) {
                                     onChange={(e) =>
                                         setDocumentLimitInput(e.target.value)
                                     }
-                                    className="w-28 h-7 text-[11px] rounded-lg border-[1.5px] border-[#dce1e8] dark:border-gray-700"
+                                    className="w-28 h-7 text-[11px] rounded-lg border-[1.5px] border-dashboard-border dark:border-gray-700"
                                 />
                             ) : (
-                                <span className="text-[11px] text-[#272f3b] dark:text-gray-300">
+                                <span className="text-[11px] text-dashboard-text-primary dark:text-gray-300">
                                     {orgDetails.documentLimit !== null &&
                                     orgDetails.documentLimit !== undefined
                                         ? orgDetails.documentLimit
@@ -2495,10 +2448,10 @@ function OrganizationTab({ organizationId }: OrganizationTabProps) {
                         {/* Chats limit row */}
                         <div className="flex items-center justify-between px-5 py-3 gap-4">
                             <div>
-                                <span className="text-[11px] text-[#8d9ab0] dark:text-gray-400">
+                                <span className="text-[11px] text-dashboard-text-muted dark:text-gray-400">
                                     Chats
                                 </span>
-                                <span className="ml-2 text-[10px] text-[#b8c1ce] dark:text-gray-600">
+                                <span className="ml-2 text-[10px] text-dashboard-text-faint dark:text-gray-600">
                                     {chatCount ?? 0} used
                                 </span>
                             </div>
@@ -2511,10 +2464,10 @@ function OrganizationTab({ organizationId }: OrganizationTabProps) {
                                     onChange={(e) =>
                                         setChatLimitInput(e.target.value)
                                     }
-                                    className="w-28 h-7 text-[11px] rounded-lg border-[1.5px] border-[#dce1e8] dark:border-gray-700"
+                                    className="w-28 h-7 text-[11px] rounded-lg border-[1.5px] border-dashboard-border dark:border-gray-700"
                                 />
                             ) : (
-                                <span className="text-[11px] text-[#272f3b] dark:text-gray-300">
+                                <span className="text-[11px] text-dashboard-text-primary dark:text-gray-300">
                                     {orgDetails.chatLimit !== null &&
                                     orgDetails.chatLimit !== undefined
                                         ? orgDetails.chatLimit
@@ -2525,7 +2478,7 @@ function OrganizationTab({ organizationId }: OrganizationTabProps) {
                     </div>
 
                     {isEditingLimits && (
-                        <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-[#eef0f3] dark:border-gray-800">
+                        <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-dashboard-border-light dark:border-gray-800">
                             <Button
                                 size="sm"
                                 variant="ghost"
@@ -2579,24 +2532,24 @@ function SharePointTab({
     return (
         <>
             {/* Section Header */}
-            <div className="mb-5 section-header-anim">
-                <h2 className="text-lg font-serif text-[#272f3b] dark:text-gray-100 tracking-tight mb-1">
+            <div className="mb-5 animate-fade-up">
+                <h2 className="text-lg font-serif text-dashboard-text-primary dark:text-gray-100 tracking-tight mb-1">
                     SharePoint Integration
                 </h2>
-                <p className="text-[11px] text-[#8d9ab0] dark:text-gray-400">
+                <p className="text-[11px] text-dashboard-text-muted dark:text-gray-400">
                     Configure SharePoint sites for AI auditing
                 </p>
             </div>
 
             {/* SharePoint Sites Card */}
-            <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-[0_1px_3px_rgba(14,17,23,0.04),0_4px_16px_rgba(14,17,23,0.03)] overflow-hidden fade-up-1">
+            <div className="bg-dashboard-surface dark:bg-gray-900 rounded-2xl shadow-[0_1px_3px_rgba(14,17,23,0.04),0_4px_16px_rgba(14,17,23,0.03)] overflow-hidden animate-fade-up animate-delay-100">
                 {/* Card Header */}
-                <div className="flex items-center justify-between px-5 py-4 border-b border-[#eef0f3] dark:border-gray-800">
+                <div className="flex items-center justify-between px-5 py-4 border-b border-dashboard-border-light dark:border-gray-800">
                     <div>
-                        <h3 className="text-[12px] font-semibold text-[#272f3b] dark:text-gray-100 mb-0.5">
+                        <h3 className="text-[12px] font-semibold text-dashboard-text-primary dark:text-gray-100 mb-0.5">
                             SharePoint Sites
                         </h3>
-                        <p className="text-[10px] text-[#8d9ab0] dark:text-gray-400">
+                        <p className="text-[10px] text-dashboard-text-muted dark:text-gray-400">
                             Select which sites are available for AI auditing
                         </p>
                     </div>
@@ -2623,7 +2576,7 @@ function SharePointTab({
                     )}
 
                     {isLoadingSites ? null : sites.length === 0 ? (
-                        <div className="text-center py-10 text-[#8d9ab0] dark:text-gray-400 text-[11px]">
+                        <div className="text-center py-10 text-dashboard-text-muted dark:text-gray-400 text-[11px]">
                             <p>
                                 No SharePoint sites found. Make sure you have
                                 access to SharePoint sites.
@@ -2638,8 +2591,8 @@ function SharePointTab({
                                         key={site.id}
                                         className={`p-3 rounded-xl cursor-pointer transition-all duration-200 ${
                                             isSelected
-                                                ? 'bg-[#eef0f3]/60 dark:bg-gray-800'
-                                                : 'hover:bg-[#f8f9fa] dark:hover:bg-gray-800/50'
+                                                ? 'bg-accent-subtle/60 dark:bg-gray-800'
+                                                : 'hover:bg-accent-hover dark:hover:bg-gray-800/50'
                                         }`}
                                         onClick={() => toggleSite(site.id)}
                                     >
@@ -2648,8 +2601,8 @@ function SharePointTab({
                                                 <div
                                                     className={`h-4 w-4 rounded-full border-2 flex items-center justify-center transition-all duration-200 ${
                                                         isSelected
-                                                            ? 'border-[#3a4557] bg-[#3a4557] dark:border-gray-100 dark:bg-gray-100'
-                                                            : 'border-[#b8c1ce] dark:border-gray-600'
+                                                            ? 'border-accent bg-accent dark:border-gray-100 dark:bg-gray-100'
+                                                            : 'border-dashboard-text-faint dark:border-gray-600'
                                                     }`}
                                                 >
                                                     {isSelected && (
@@ -2658,11 +2611,11 @@ function SharePointTab({
                                                 </div>
                                             </div>
                                             <div className="flex-1 min-w-0">
-                                                <h4 className="text-[11px] font-semibold text-[#272f3b] dark:text-gray-100">
+                                                <h4 className="text-[11px] font-semibold text-dashboard-text-primary dark:text-gray-100">
                                                     {site.displayName ||
                                                         site.name}
                                                 </h4>
-                                                <p className="text-[10px] text-[#8d9ab0] dark:text-gray-400 truncate mt-0.5">
+                                                <p className="text-[10px] text-dashboard-text-muted dark:text-gray-400 truncate mt-0.5">
                                                     {site.webUrl}
                                                 </p>
                                             </div>
@@ -2676,8 +2629,8 @@ function SharePointTab({
 
                 {/* Card Footer */}
                 {sites.length > 0 && (
-                    <div className="flex items-center justify-between px-5 py-3 border-t border-[#eef0f3] dark:border-gray-800">
-                        <span className="text-[10px] text-[#8d9ab0] dark:text-gray-400 font-medium">
+                    <div className="flex items-center justify-between px-5 py-3 border-t border-dashboard-border-light dark:border-gray-800">
+                        <span className="text-[10px] text-dashboard-text-muted dark:text-gray-400 font-medium">
                             {selectedSiteIds.size} site
                             {selectedSiteIds.size !== 1 ? 's' : ''} selected
                         </span>
