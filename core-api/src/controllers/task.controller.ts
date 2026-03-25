@@ -5,6 +5,7 @@ import { TaskService } from '../services/task.service';
 import { ProjectService } from '../services/project.service';
 import { UserService } from '../services/user.service';
 import { CustomFieldService } from '../services/customField.service';
+import { ApprovalService } from '../services/approval.service';
 import { ResponseUtil } from '../utils/response';
 import { logger } from '../utils/logger';
 import { triggerNotification } from '../lib/knock';
@@ -233,7 +234,10 @@ export class TaskController {
                 );
             }
 
-            return ResponseUtil.success(res, task);
+            const approvalChain =
+                await ApprovalService.computeApprovalChain(id);
+
+            return ResponseUtil.success(res, { ...task, approvalChain });
         }
         catch (error) {
             const errorMessage =
@@ -298,7 +302,15 @@ export class TaskController {
 
             const tasks = await TaskService.getTasksByProject(projectId);
 
-            return ResponseUtil.success(res, tasks);
+            const tasksWithChains = await Promise.all(
+                tasks.map(async (task) => {
+                    const approvalChain =
+                        await ApprovalService.computeApprovalChain(task.id);
+                    return { ...task, approvalChain };
+                }),
+            );
+
+            return ResponseUtil.success(res, tasksWithChains);
         }
         catch (error) {
             const errorMessage =
