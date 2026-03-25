@@ -57,8 +57,10 @@ select = [
 ignore = [
     "E501",   # line too long (handled by formatter)
     "TRY003", # avoid specifying long messages outside exception class
+    "PLR0912", # too many branches (complex config/dispatch functions)
     "PLR0913", # too many arguments to function call
     "ISC001", # conflicts with ruff formatter
+    "PLC0415", # lazy imports are intentional (optional deps, circular avoidance)
 ]
 
 [tool.ruff.lint.flake8-quotes]

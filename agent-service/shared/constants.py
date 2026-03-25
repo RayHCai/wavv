@@ -1,20 +1,4 @@
-from enum import StrEnum
-
-
-# Complexity levels (drives model routing)
-class Complexity(StrEnum):
-    LOW = 'low'
-    MEDIUM = 'medium'
-    HIGH = 'high'
-
-
-# LLM call budget — complexity multipliers applied to SkillConfig.max_llm_calls
-COMPLEXITY_BUDGET_MULTIPLIERS: dict[str, float] = {
-    Complexity.LOW: 5.0,
-    Complexity.MEDIUM: 10.0,
-    Complexity.HIGH: 20.0,
-}
-MAX_LLM_CALLS_CEILING = 500  # absolute safety cap regardless of skill/complexity
+MAX_LLM_CALLS_CEILING = 500  # absolute safety cap
 
 
 # Tool names (used in allowed_tools lists)
@@ -41,3 +25,4 @@ class TaskStatus:
     RUNNING = 'running'
     COMPLETED = 'completed'
     FAILED = 'failed'
+    FAILED_EVALUATION = 'failed_evaluation'

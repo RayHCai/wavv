@@ -9,6 +9,15 @@
 - You need to confirm a filed amount by checking the original return
 - Context documents don't contain the specific data point you need
 
+## IMPORTANT — Check Before Using RAG
+
+If document IDs are already provided in the input context, **do NOT use RAG**. Instead:
+1. Get the download URL via the OCR/document download tool
+2. Download the file with `download_file`
+3. Parse it with the appropriate file tool (`extract_excel_data`, `python3`, etc.)
+
+RAG (create_conversation) is ONLY for discovering documents whose IDs you don't have. Using RAG on a known document ID wastes budget and returns chunked approximations instead of full file content.
+
 ## Approach
 
 ### Step 1 — Construct a Dimension-Based Query
@@ -30,18 +39,18 @@ Build your search query using the four tax document coordinates:
 
 ### Step 2 — Interpret the RAG Response
 
-RAG responses contain citations with `[ID: <chunk_id>]`. These are **automatically resolved** — the full source text is appended to the tool result under "Resolved source document chunks". Use this content directly for grounded analysis. No manual chunk retrieval calls needed.
+RAG responses contain citations with `[ID: <hex_id>]`. To get the full source text behind a citation, look for a chunk or source retrieval tool in your available MCP tools and call it with the hex ID. Only resolve citations when you need to verify specific values or need more context than the RAG summary provides. See the Research overview skill for the full citation investigation workflow.
 
-### Step 3 — Graduated Retry on Partial Results
+### Step 3 — Graduated Retry
 
 | Attempt | Query Strategy |
 |---------|---------------|
 | 1st | Primary dimension-based query |
-| 2nd (if `[RAG_PARTIAL]`) | Reformulate — swap abbreviation/full name, change document type term |
-| 3rd (if still `[RAG_PARTIAL]`) | Broaden — drop one dimension (e.g. remove jurisdiction) |
+| 2nd (if insufficient) | Reformulate — swap abbreviation/full name, change document type term |
+| 3rd (if still insufficient) | Broaden — drop one dimension (e.g. remove jurisdiction) |
 | After 3 failures | Record gap via `update_evidence` → `add_gap` |
 
-**Important:** If the first search returns `[RAG_NOT_FOUND]`, stop immediately. The data is not in the system. Do NOT create additional conversations.
+If the response clearly indicates the information is not in the system, stop immediately — do not create additional conversations.
 
 ### Step 4 — Download and Verify
 
@@ -83,6 +92,6 @@ Use these budgets wisely. Precise queries on the first attempt save budget for d
 ## Guardrails
 
 - Never assert a value based solely on RAG chunk content when the original file can be downloaded and inspected programmatically
-- Never create duplicate or near-duplicate queries (Jaccard similarity ≥ 0.7 triggers dedup)
+- Do not repeat substantially similar queries — the system detects near-duplicates and returns cached results. Formulate genuinely different queries when retrying.
 - Always record search failures as gaps — do not silently skip missing data
 - Respect conversation budgets — do not create unnecessary MCP conversations

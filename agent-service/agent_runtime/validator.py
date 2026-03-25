@@ -42,8 +42,8 @@ def _coerce_to_object(output: Any) -> Any:
 def validate_output(output: Any, skill: SkillConfig) -> None:
     """
     Validate *output* against the JSON Schema defined in *skill.output_schema*.
-    Falls back to the pre-defined schema from SKILL_OUTPUT_SCHEMAS if the
-    skill carries an empty output_schema.
+    Validates against the dynamically generated schema from the metrics
+    generator.  Skips validation if the skill carries an empty output_schema.
 
     Raises OutputValidationError if validation fails.
     """

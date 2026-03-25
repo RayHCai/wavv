@@ -97,3 +97,82 @@ Before extracting data, confirm:
 - When `fuzzy_match_header` returns multiple matches, prefer the one with highest similarity and confirm by reading a few data cells
 - If a workbook uses merged cells, the value lives in the top-left cell of the merge range — adjacent cells read as `None`
 - Record the discovered layout (orientation, header row, column mapping) in evidence so subsequent steps don't re-discover it
+
+## Edge Cases
+
+### Hidden Rows and Columns
+
+Compliance workpapers often hide detail rows or columns to simplify the printed view. Hidden rows/columns still contain data and formulas that may be critical to the analysis.
+
+**Detection:**
+
+```python
+from openpyxl import load_workbook
+wb = load_workbook(path)
+ws = wb[sheet]
+
+# Find hidden rows
+hidden_rows = [row for row in range(1, ws.max_row + 1) if ws.row_dimensions[row].hidden]
+
+# Find hidden columns
+from openpyxl.utils import get_column_letter
+hidden_cols = [
+    get_column_letter(col)
+    for col in range(1, ws.max_column + 1)
+    if ws.column_dimensions[get_column_letter(col)].hidden
+]
+```
+
+**Handling:**
+- Always check for hidden rows/columns before extraction — extracted data may be incomplete without them
+- `cell_range()` reads ALL cells including hidden ones (correct behavior)
+- When reporting results, note which data came from hidden rows/columns — the reviewer may need this context
+- If hidden rows contain subtotals or detail breakdowns, include them in the analysis
+
+### Named Ranges
+
+Tax workpapers frequently use named ranges for key values (e.g., `FederalTaxableIncome`, `ApportionmentFactor`, `TotalCredits`).
+
+**Discovery:**
+
+```python
+wb = load_workbook(path)
+for name in wb.defined_names.definedNameList:
+    for sheet_title, cell_range in name.destinations:
+        print(f"{name.name} → {sheet_title}!{cell_range}")
+```
+
+**Handling:**
+- When `trace_formula()` encounters a named range, it resolves the reference automatically
+- If you need to find a specific value (e.g., federal taxable income), searching named ranges FIRST can save multiple `fuzzy_match_header` calls
+- Named ranges are workbook-scoped by default but can be sheet-scoped — check both levels
+- Record discovered named ranges in the scratch pad for reference in subsequent steps
+
+### Data Validation Dropdowns
+
+State apportionment workpapers commonly use dropdowns for jurisdiction selection, filing method, and apportionment formula type (e.g., three-factor, single sales factor).
+
+**Detection:**
+
+```python
+ws = wb[sheet]
+for dv in ws.data_validations.dataValidation:
+    print(f"Cells: {dv.sqref}, Type: {dv.type}, Values: {dv.formula1}")
+```
+
+**Handling:**
+- Dropdown selections affect which formulas activate — always read the selected value BEFORE interpreting dependent cells
+- Common dropdowns in tax workpapers:
+  - State abbreviation selectors (determines which column/row to populate)
+  - "Yes/No" compliance flags (determines if a section applies)
+  - Filing method (separate/combined/consolidated)
+  - Apportionment formula type (three-factor/single sales factor)
+- If a dropdown value is empty or unexpected, record it as a potential issue in evidence
+
+### Print Area Artifacts
+
+Workpapers set print areas that may not cover all data columns. Data outside the print area is still valid and may contain critical supporting detail.
+
+- If extraction seems to miss columns, check the print area: `ws.print_area`
+- Always use the full column range (A to the actual max column via `ws.max_column`), not just the print area range
+- Print areas sometimes exclude notes/comments columns that contain important context

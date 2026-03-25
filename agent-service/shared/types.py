@@ -7,7 +7,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field, PrivateAttr
 
-from shared.constants import Complexity, TaskStatus
+from shared.constants import TaskStatus
 
 # Core task envelope (orchestrator → agent-runtime)
 
@@ -18,14 +18,6 @@ class TaskRequest(BaseModel):
     task_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     agent_task_id: str = Field(..., description='External task ID from the caller')
     auth_token: str = Field(..., description='Scoped auth token for this task')
-    complexity: str = Field(
-        default=Complexity.LOW,
-        description='Classified complexity level (low/medium/high)',
-    )
-    complexity_signals: list[str] = Field(
-        default_factory=list,
-        description='Lexical signals that informed the complexity rating',
-    )
     allowed_tools: list[str] = Field(
         default_factory=list,
         description='Subset of ToolName.* the agent is allowed to use',
@@ -113,41 +105,114 @@ class ContextManifestEntry(BaseModel):
     )
 
 
-# Default model routing map — keyed by phase and complexity.
-# Re-plan always uses Opus; analysis sub-agent uses Opus at medium+.
+# Default model routing map — keyed by phase.
 
-DEFAULT_MODEL_ROUTING: dict[str, dict[str, str]] = {
-    'plan': {
-        Complexity.LOW: 'claude-sonnet-4-6',
-        Complexity.MEDIUM: 'claude-sonnet-4-6',
-        Complexity.HIGH: 'claude-opus-4-6',
-    },
-    'execute': {
-        Complexity.LOW: 'claude-sonnet-4-6',
-        Complexity.MEDIUM: 'claude-sonnet-4-6',
-        Complexity.HIGH: 'claude-sonnet-4-6',
-    },
-    'analyze': {
-        Complexity.LOW: 'claude-sonnet-4-6',
-        Complexity.MEDIUM: 'claude-opus-4-6',
-        Complexity.HIGH: 'claude-opus-4-6',
-    },
-    'draft': {
-        Complexity.LOW: 'claude-sonnet-4-6',
-        Complexity.MEDIUM: 'claude-sonnet-4-6',
-        Complexity.HIGH: 'claude-sonnet-4-6',
-    },
-    'evaluate': {
-        Complexity.LOW: 'claude-sonnet-4-6',
-        Complexity.MEDIUM: 'claude-sonnet-4-6',
-        Complexity.HIGH: 'claude-opus-4-6',
-    },
-    'replan': {
-        Complexity.LOW: 'claude-opus-4-6',
-        Complexity.MEDIUM: 'claude-opus-4-6',
-        Complexity.HIGH: 'claude-opus-4-6',
-    },
+DEFAULT_MODEL_ROUTING: dict[str, str] = {
+    'plan': 'claude-opus-4-6',
+    'execute': 'claude-sonnet-4-6',
+    'analyze': 'claude-sonnet-4-6',
+    'draft': 'claude-sonnet-4-6',
+    'evaluate': 'claude-sonnet-4-6',
+    'replan': 'claude-opus-4-6',
 }
+
+
+# ---------------------------------------------------------------------------
+# Skill runtime configuration models
+# ---------------------------------------------------------------------------
+# These types represent per-skill configuration overrides.  All fields are
+# Optional so the merge chain can distinguish "not set" from "set to a
+# value".  See agent_runtime/skill_config.py for the merge logic.
+
+
+class ExecutionLimits(BaseModel):
+    """Execution limit overrides declared by a skill."""
+
+    max_tool_rounds: int | None = None
+    timeout_seconds: int | None = None
+    max_mcp_calls: int | None = None
+    max_query_tool_calls: int | None = None
+    context_budget_chars: int | None = None
+    checkpoint_interval: int | None = None
+    tool_result_limit: int | None = None
+    reasoning_summary_limit: int | None = None
+    max_tokens: int | None = None
+
+
+class EvaluationConfig(BaseModel):
+    """Per-skill evaluation overrides."""
+
+    passing_score: int | None = None
+    exclude_base_rules: list[str] = Field(
+        default_factory=list,
+        description='General rule IDs to disable (e.g. ["G1"] to skip citation check)',
+    )
+    additional_rules: list[dict[str, Any]] = Field(
+        default_factory=list,
+        description='Extra skill-specific evaluation rules',
+    )
+    max_eval_retries: int | None = None
+
+
+class PlannerConfig(BaseModel):
+    """Per-skill planner token budgets."""
+
+    plan_max_tokens: int | None = None
+    replan_max_tokens: int | None = None
+    prior_output_truncation: int | None = None
+    plan_min_length: int | None = None
+    plan_min_words: int | None = None
+
+
+class NudgeConfig(BaseModel):
+    """Per-skill nudge and retry heuristics."""
+
+    output_threshold: int | None = None
+    repetition_window: int | None = None
+    repetition_count: int | None = None
+    cooldown: int | None = None
+    expected_repetitive_tools: list[str] = Field(default_factory=list)
+    dedup_mode: str | None = Field(
+        default=None,
+        description="'aggressive' | 'moderate' | 'off'",
+    )
+
+
+class OutputSchemaConfig(BaseModel):
+    """Per-skill output schema overrides."""
+
+    exclude_base: list[str] = Field(
+        default_factory=list,
+        description='Base fields to exclude from output schema (e.g. ["confidence_score"])',
+    )
+
+
+class ToolDeclaration(BaseModel):
+    """Tool metadata declared by a skill."""
+
+    name: str
+    primary_input: str | None = None
+    capabilities: list[str] = Field(default_factory=list)
+
+
+class SkillFrontmatter(BaseModel):
+    """Unified skill runtime configuration.
+
+    All fields are optional — missing fields inherit from defaults via the
+    merge chain (global defaults → task overrides → runtime caps).
+    """
+
+    execution: ExecutionLimits = Field(default_factory=ExecutionLimits)
+    models: dict[str, str] = Field(
+        default_factory=dict,
+        description='Per-phase model overrides (plan, execute, evaluate, classify, etc.)',
+    )
+    evaluation: EvaluationConfig = Field(default_factory=EvaluationConfig)
+    planner: PlannerConfig = Field(default_factory=PlannerConfig)
+    nudge: NudgeConfig = Field(default_factory=NudgeConfig)
+    output_schema: OutputSchemaConfig = Field(default_factory=OutputSchemaConfig)
+    tools: list[ToolDeclaration] = Field(default_factory=list)
+    required_tools: list[str] = Field(default_factory=list)
 
 
 # Skill configuration (loaded by agent-runtime)
@@ -167,25 +232,23 @@ class SkillConfig(BaseModel):
     )
     max_steps: int = 10
     model: str = 'claude-sonnet-4-6'
-    model_routing: dict[str, dict[str, str]] = Field(
+    model_routing: dict[str, str] = Field(
         default_factory=lambda: dict(DEFAULT_MODEL_ROUTING),
-        description='Model selection map keyed by phase (plan/execute/analyze/draft/evaluate/replan) and complexity (low/medium/high)',
+        description='Model selection map keyed by phase (plan/execute/analyze/draft/evaluate/replan)',
     )
     execution_budget: ExecutionBudget = Field(default_factory=ExecutionBudget)
     max_llm_calls: int = Field(
-        default=25,
-        description='Base LLM call budget for this skill (scaled by complexity multiplier)',
+        default=100,
+        description='LLM call budget for this skill',
     )
-    min_complexity: str | None = Field(
-        default=None,
-        description='Minimum complexity floor for this skill. If set, the task complexity '
-        'will be raised to at least this level.',
+    frontmatter: SkillFrontmatter = Field(
+        default_factory=SkillFrontmatter,
+        description='Merged runtime configuration (global defaults + task overrides)',
     )
 
-    def resolve_model(self, phase: str, complexity: str) -> str:
-        """Return the model ID for a given phase and complexity level."""
-        phase_map = self.model_routing.get(phase, {})
-        return phase_map.get(complexity, self.model)
+    def resolve_model(self, phase: str) -> str:
+        """Return the model ID for a given phase."""
+        return self.model_routing.get(phase, self.model)
 
 
 # Plan produced by the planning step
@@ -233,7 +296,7 @@ class PlanStep(BaseModel):
 
 class AgentPlan(BaseModel):
     task_id: str
-    steps: list[PlanStep]
+    plan_text: str = Field(default='', description='Free-form execution strategy')
 
 
 # Step execution result
@@ -305,7 +368,7 @@ class EvidenceEntry(BaseModel):
     field_path: str = Field(
         description=(
             'Dot-delimited path into the output schema this evidence populates. '
-            'E.g. "analysis.challenged_amount", "calculation_trail.component_values[0].value"'
+            'E.g. "results.total_value", "summary.key_finding", "methodology.data_sources[0]"'
         )
     )
     value: Any = Field(description='The extracted value (string, number, list, dict)')
@@ -572,6 +635,155 @@ class EvidenceLedger(BaseModel):
         return '\n'.join(lines) if lines else '(no evidence recorded)'
 
 
+# Scratch pad — free-form markdown workspace for agent reasoning
+
+
+class ScratchPadVersion(BaseModel):
+    """A single versioned snapshot of the scratch pad content."""
+
+    version: int = Field(description='Auto-incrementing version number')
+    content: str = Field(description='Full scratch pad content at this version')
+    step_number: int = Field(description='Step that produced this version')
+    timestamp: datetime = Field(default_factory=datetime.utcnow)
+
+
+class ScratchPad(BaseModel):
+    """Persistent markdown scratch pad for agent reasoning and working notes.
+
+    Thread-safe: ``write()`` and ``append()`` use an internal lock so parallel
+    steps can safely share a single scratch pad instance.
+    """
+
+    content: str = Field(default='', description='Current scratch pad markdown content')
+    versions: list[ScratchPadVersion] = Field(
+        default_factory=list,
+        description='Full version history — every write/append creates a snapshot',
+    )
+    _version_counter: int = PrivateAttr(default=0)
+    _lock: threading.Lock = PrivateAttr(default_factory=threading.Lock)
+
+    def write(self, content: str, step_number: int) -> int:
+        """Replace entire scratch pad content. Returns version number."""
+        with self._lock:
+            self._version_counter += 1
+            self.content = content
+            self.versions.append(
+                ScratchPadVersion(
+                    version=self._version_counter,
+                    content=content,
+                    step_number=step_number,
+                )
+            )
+            return self._version_counter
+
+    def append(self, text: str, step_number: int) -> int:
+        """Append text to the scratch pad. Returns version number."""
+        with self._lock:
+            self._version_counter += 1
+            self.content = self.content + '\n' + text if self.content else text
+            self.versions.append(
+                ScratchPadVersion(
+                    version=self._version_counter,
+                    content=self.content,
+                    step_number=step_number,
+                )
+            )
+            return self._version_counter
+
+    def read(self) -> str:
+        """Return current scratch pad content."""
+        return self.content
+
+
+# Evaluation metrics — generated pre-planning to define success criteria
+
+
+class EvaluationRule(BaseModel):
+    """A single evaluation rule or success criterion."""
+
+    rule_id: str = Field(
+        description='Short unique identifier for this rule (e.g. "R1")'
+    )
+    category: str = Field(
+        description=(
+            'Category: "task_specific" for rules derived from the task prompt, '
+            '"plan_derived" for rules derived from the execution plan, '
+            'or "general" for universal quality mandates'
+        )
+    )
+    description: str = Field(
+        description='Human-readable description of what this rule checks'
+    )
+    check_instruction: str = Field(
+        description='Precise instruction for the evaluator LLM on how to verify this rule'
+    )
+    severity: str = Field(
+        default='required',
+        description=(
+            '"required" (must pass unless agent provides reasoning) or '
+            '"advisory" (should pass but lower weight)'
+        ),
+    )
+
+
+class EvaluationMetrics(BaseModel):
+    """Pre-computed success criteria generated before planning begins.
+
+    Contains task-specific expectations and general quality mandates.
+    The evaluator uses these as the scoring rubric for the final output.
+    """
+
+    task_summary: str = Field(
+        description='One-sentence summary of what a correct output looks like'
+    )
+    rules: list[EvaluationRule] = Field(
+        default_factory=list,
+        description='Ordered list of evaluation rules (task-specific + general)',
+    )
+    expected_output_schema: dict[str, Any] = Field(
+        default_factory=dict,
+        description=(
+            'Dynamically generated JSON Schema describing the expected output '
+            'structure for this task. Produced by the metrics generator LLM '
+            'based on the task description and context.'
+        ),
+    )
+
+    def to_prompt(self) -> str:
+        """Render the metrics as a prompt block for the evaluator."""
+        lines = [f'## Evaluation Rubric\n\nExpected output: {self.task_summary}\n']
+        if self.expected_output_schema:
+            import json
+
+            lines.append('### Expected Output Schema\n')
+            lines.append(
+                f'```json\n{json.dumps(self.expected_output_schema, indent=2)}\n```\n'
+            )
+        lines.append('### Rules\n')
+        for r in self.rules:
+            tag = 'REQUIRED' if r.severity == 'required' else 'ADVISORY'
+            lines.append(
+                f'- **[{r.rule_id}]** ({tag} — {r.category}): {r.description}\n'
+                f'  Check: {r.check_instruction}'
+            )
+        return '\n'.join(lines)
+
+
+class RuleResult(BaseModel):
+    """Evaluation result for a single rule."""
+
+    rule_id: str = Field(description='The rule ID being evaluated')
+    passed: bool = Field(description='Whether the output satisfies this rule')
+    reasoning: str = Field(description='Why this rule passed or failed')
+    agent_bypass_accepted: bool = Field(
+        default=False,
+        description=(
+            'True if the rule technically failed but the agent provided '
+            'acceptable reasoning for bypassing it'
+        ),
+    )
+
+
 # Self-evaluation result (produced by the evaluator after execution)
 
 
@@ -587,11 +799,16 @@ class SelfEvaluation(BaseModel):
         default_factory=list,
         description='Per-step execution details for re-planning context',
     )
-    recommended_complexity: str | None = Field(
-        default=None,
+    rule_results: list[RuleResult] = Field(
+        default_factory=list,
+        description='Per-rule evaluation results from the metrics-based evaluation',
+    )
+    skill_gaps: list[dict] = Field(
+        default_factory=list,
         description=(
-            'If set, the evaluator recommends upgrading task complexity '
-            'to this level for re-planning (e.g. "medium" or "high")'
+            'Missing capabilities or tools that limited output quality. '
+            'Each entry has: gap_description, impact (high/medium/low), '
+            'affected_rules (list of rule IDs), suggested_capability.'
         ),
     )
 

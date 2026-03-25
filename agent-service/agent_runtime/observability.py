@@ -1,13 +1,61 @@
 from __future__ import annotations
 
+import json as _json
 import logging
 from collections.abc import Generator
 from contextlib import contextmanager, suppress
 from typing import Any
 
+from detect_secrets.plugins.aws import AWSKeyDetector
+from detect_secrets.plugins.basic_auth import BasicAuthDetector
+from detect_secrets.plugins.jwt import JwtTokenDetector
+
 from shared.observability import get_langfuse_client
 
 logger = logging.getLogger(__name__)
+
+
+# ---------------------------------------------------------------------------
+# Credential sanitization (powered by detect-secrets)
+# ---------------------------------------------------------------------------
+
+_DETECTORS = [
+    AWSKeyDetector(),
+    BasicAuthDetector(),
+    JwtTokenDetector(),
+]
+
+
+def _sanitize_string(text: str) -> str:
+    """Scrub known credential patterns from a string using detect-secrets."""
+    for detector in _DETECTORS:
+        for secret_value in detector.analyze_string(text):
+            if secret_value and secret_value in text:
+                label = detector.secret_type.upper().replace(' ', '_')
+                text = text.replace(secret_value, f'[{label}_REDACTED]')
+    return text
+
+
+def _sanitize_value(value: Any) -> Any:
+    """Recursively sanitize credentials from a value before it reaches Langfuse.
+
+    Handles strings, dicts, lists, and Pydantic model dicts.
+    """
+    if isinstance(value, str):
+        return _sanitize_string(value)
+    if isinstance(value, dict):
+        return {k: _sanitize_value(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_sanitize_value(item) for item in value]
+    # For other types, try string conversion and check for credentials
+    try:
+        text = _json.dumps(value, default=str)
+        sanitized = _sanitize_string(text)
+        if sanitized != text:
+            return _json.loads(sanitized)
+    except (TypeError, ValueError):
+        pass
+    return value
 
 
 # Helpers
@@ -77,9 +125,9 @@ class AgentTracer:
             node.generation(
                 name=name,
                 model=model,
-                input=prompt,
-                output=response,
-                metadata=metadata or {},
+                input=_sanitize_value(prompt),
+                output=_sanitize_value(response),
+                metadata=_sanitize_value(metadata) if metadata else {},
             )
         except Exception as exc:
             logger.debug('Langfuse llm_call error: %s', exc)
@@ -103,11 +151,11 @@ class AgentTracer:
             node = parent if parent is not None else self._trace
             child = node.span(
                 name=f'tool:{tool}',
-                input=inputs,
+                input=_sanitize_value(inputs),
                 metadata={'error': error} if error else {},
                 level='ERROR' if error else 'DEFAULT',
             )
-            child.end(output=output)
+            child.end(output=_sanitize_value(output))
         except Exception as exc:
             logger.debug('Langfuse tool_call error: %s', exc)
 
@@ -135,9 +183,9 @@ class AgentTracer:
         child = None
         try:
             node = parent if parent is not None else self._trace
-            child = node.span(name=f'tool:{tool}', input=inputs)
+            child = node.span(name=f'tool:{tool}', input=_sanitize_value(inputs))
             yield handle
-            child.end(output=handle.output)
+            child.end(output=_sanitize_value(handle.output))
         except Exception:
             if child:
                 with suppress(Exception):
@@ -167,7 +215,35 @@ class AgentTracer:
                 with suppress(Exception):
                     span.end()
 
-    def finish(self, status: str = 'completed', output: Any = None) -> None:
+    def update_span(
+        self,
+        span: Any,
+        output: Any = None,
+        metadata: dict | None = None,
+    ) -> None:
+        """Attach parsed output or metadata to a span after it completes.
+
+        Safe to call with span=None (tracing disabled).
+        """
+        if span is None:
+            return
+        try:
+            kwargs: dict[str, Any] = {}
+            if output is not None:
+                kwargs['output'] = _sanitize_value(output)
+            if metadata:
+                kwargs['metadata'] = _sanitize_value(metadata)
+            if kwargs:
+                span.update(**kwargs)
+        except Exception as exc:
+            logger.debug('Langfuse update_span error: %s', exc)
+
+    def finish(
+        self,
+        status: str = 'completed',
+        output: Any = None,
+        metadata: dict | None = None,
+    ) -> None:
         """Finalise the trace and shut down the Langfuse client.
 
         Uses ``shutdown()`` instead of ``flush()`` to guarantee all queued
@@ -176,7 +252,13 @@ class AgentTracer:
         if self._trace is None:
             return
         try:
-            self._trace.update(output=output, metadata={'final_status': status})
+            final_metadata = {'final_status': status}
+            if metadata:
+                final_metadata.update(metadata)
+            self._trace.update(
+                output=_sanitize_value(output),
+                metadata=_sanitize_value(final_metadata),
+            )
         except Exception as exc:
             logger.warning('Langfuse trace.update error: %s', exc)
         finally:

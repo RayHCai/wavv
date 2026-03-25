@@ -16,8 +16,8 @@
 Use the MCP search tool to find the compliance workpaper for the relevant entity, jurisdiction, form type, and tax year. Use short, dimension-based queries:
 
 - `"{entity_name}" "{state}" "{tax_year}" workpaper`
-- If `[RAG_PARTIAL]`: try ONE reformulation (e.g. swap abbreviation for full state name)
-- If `[RAG_NOT_FOUND]` or two failures: flag in `missing_documents`, set `requires_human_review: true`
+- If the result is insufficient: try ONE reformulation (e.g. swap abbreviation for full state name)
+- If the information is clearly not available or two failures: flag in `missing_documents`, set `requires_human_review: true`
 
 Download the file with `download_file` once found.
 

@@ -1,3 +1,17 @@
+"""Metrics-based output evaluation.
+
+Evaluates the agent's final output against the pre-computed
+``EvaluationMetrics`` rubric.  Evaluation happens only at the end
+of an agent run (not per-step).
+
+Rules can be bypassed if the agent output includes reasoning in the
+``rule_bypass_reasoning`` field — the evaluator LLM has discretion
+to accept or reject that reasoning.
+
+Skill gap detection: when output quality is low, the evaluator
+identifies missing capabilities that may have caused the issue.
+"""
+
 from __future__ import annotations
 
 import logging
@@ -6,10 +20,12 @@ from typing import Any
 import anthropic
 
 from agent_runtime.observability import AgentTracer
-from shared.constants import Complexity
+from agent_runtime.prompt_loader import load_prompt
 from shared.types import (
     CallBudget,
+    EvaluationMetrics,
     EvidenceLedger,
+    RuleResult,
     SelfEvaluation,
     SkillConfig,
     StepResult,
@@ -19,26 +35,28 @@ from shared.types import (
 logger = logging.getLogger(__name__)
 _client = anthropic.Anthropic()
 
-_MIN_RESPONSE_LETTER_LEN = 100
-_LOW_CONFIDENCE_THRESHOLD = 0.5
 _STEP_DETAIL_TRUNCATE_LEN = 500
 _PASSING_SCORE = 7
 
-# Structured tool schema for evaluation
+# Structured tool schema for metrics-based evaluation
 
 _EVALUATE_TOOL: dict = {
     'name': 'submit_evaluation',
     'description': (
-        'Submit a structured self-evaluation of the agent output. '
-        'Set passed=true only if the output fully satisfies the task requirements.'
+        'Submit a structured evaluation of the agent output against the '
+        'evaluation rubric. Evaluate each rule individually, then provide '
+        'an overall pass/fail and score.'
     ),
     'input_schema': {
         'type': 'object',
-        'required': ['passed', 'score', 'feedback'],
+        'required': ['passed', 'score', 'feedback', 'rule_results'],
         'properties': {
             'passed': {
                 'type': 'boolean',
-                'description': 'True if the output meets all task requirements.',
+                'description': (
+                    'True if the output meets all required rules (or has '
+                    'acceptable reasoning for any bypassed rules).'
+                ),
             },
             'score': {
                 'type': 'integer',
@@ -48,26 +66,96 @@ _EVALUATE_TOOL: dict = {
             },
             'feedback': {
                 'type': 'string',
-                'description': 'Detailed feedback explaining the evaluation.',
+                'description': 'Detailed feedback explaining the overall evaluation.',
+            },
+            'rule_results': {
+                'type': 'array',
+                'items': {
+                    'type': 'object',
+                    'required': ['rule_id', 'passed', 'reasoning'],
+                    'properties': {
+                        'rule_id': {
+                            'type': 'string',
+                            'description': 'The rule ID being evaluated.',
+                        },
+                        'passed': {
+                            'type': 'boolean',
+                            'description': 'Whether the output satisfies this rule.',
+                        },
+                        'reasoning': {
+                            'type': 'string',
+                            'description': 'Why this rule passed or failed.',
+                        },
+                        'agent_bypass_accepted': {
+                            'type': 'boolean',
+                            'description': (
+                                'True if the rule technically failed but the agent '
+                                'provided acceptable reasoning in its '
+                                'rule_bypass_reasoning field. Only set to true if '
+                                "the agent's reasoning is sound and justified."
+                            ),
+                        },
+                    },
+                },
+                'description': (
+                    'One result per rule in the rubric. Every rule must have '
+                    'a corresponding result.'
+                ),
             },
             'issues': {
                 'type': 'array',
                 'items': {'type': 'string'},
                 'description': (
-                    'Specific, actionable issues that should be addressed in a re-plan. '
-                    'You MUST provide at least one concrete issue for each point below '
-                    'a passing score of 7. E.g., if score=4, provide at least 3 issues. '
-                    'Each issue should describe what went wrong AND what to do differently. '
-                    'Example: "Agent located workpaper but never executed openpyxl extraction".'
+                    'Specific, actionable issues for re-planning. Provide at '
+                    'least one concrete issue for each failed required rule.'
                 ),
             },
-            'recommended_complexity': {
-                'type': ['string', 'null'],
-                'enum': ['low', 'medium', 'high', None],
+            'skill_gaps': {
+                'type': 'array',
+                'items': {
+                    'type': 'object',
+                    'required': ['gap_description', 'impact'],
+                    'properties': {
+                        'gap_description': {
+                            'type': 'string',
+                            'description': (
+                                'Description of the missing capability or skill. '
+                                'E.g. "No tool available to parse PDF tables", '
+                                '"Cannot perform multi-year tax calculations".'
+                            ),
+                        },
+                        'impact': {
+                            'type': 'string',
+                            'enum': ['high', 'medium', 'low'],
+                            'description': (
+                                'How much this gap affected the output quality. '
+                                'high = directly caused a rule failure, '
+                                'medium = degraded quality but not fatal, '
+                                'low = minor limitation.'
+                            ),
+                        },
+                        'affected_rules': {
+                            'type': 'array',
+                            'items': {'type': 'string'},
+                            'description': (
+                                'Rule IDs that were affected by this skill gap.'
+                            ),
+                        },
+                        'suggested_capability': {
+                            'type': 'string',
+                            'description': (
+                                'What capability or tool would address this gap. '
+                                'E.g. "Structured PDF table extraction tool", '
+                                '"Multi-period tax computation engine".'
+                            ),
+                        },
+                    },
+                },
                 'description': (
-                    'If the output quality is poor and the task seems more complex '
-                    'than initially assessed, recommend upgrading complexity. '
-                    'null means no upgrade needed.'
+                    'Identify missing skills, tools, or capabilities that '
+                    'prevented the agent from producing higher-quality output. '
+                    'Only include when the score is below 7 or rules failed '
+                    'due to capability limitations rather than execution errors.'
                 ),
             },
         },
@@ -82,6 +170,9 @@ def structural_evaluation(output: Any, skill: SkillConfig) -> list[str]:
     """
     Rule-based structural checks on agent output.
 
+    Only checks generic structural properties — required fields from the
+    dynamically generated output schema. No task-type-specific logic.
+
     Returns a list of issues found.  Empty list means structural checks passed.
     """
     issues: list[str] = []
@@ -94,43 +185,15 @@ def structural_evaluation(output: Any, skill: SkillConfig) -> list[str]:
         issues.append(f'Output is not a dict (got {type(output).__name__})')
         return issues
 
-    # Check required fields from schema
+    # Check required fields from schema (dynamically generated)
     schema = skill.output_schema
+    if not schema:
+        return issues  # no schema — skip structural checks
+
     required = schema.get('required', [])
     for field in required:
         if field not in output:
             issues.append(f'Required field {field!r} is missing')
-
-    # Specific content checks for known output structures
-    response_letter = output.get('response_letter')
-    if (
-        isinstance(response_letter, str)
-        and len(response_letter) < _MIN_RESPONSE_LETTER_LEN
-    ):
-        issues.append('response_letter is too short (< 100 chars)')
-
-    if output.get('confidence_score') is None and 'confidence_score' in required:
-        issues.append('confidence_score is missing')
-
-    analysis = output.get('analysis')
-    if isinstance(analysis, dict) and not analysis.get('notice_type'):
-        issues.append('analysis.notice_type is missing')
-
-    # Consistency checks
-    if output.get('requires_attorney_review') and not output.get(
-        'attorney_review_notes'
-    ):
-        issues.append(
-            'requires_attorney_review is true but attorney_review_notes is empty'
-        )
-
-    confidence = output.get('confidence_score')
-    if (
-        isinstance(confidence, int | float)
-        and confidence < _LOW_CONFIDENCE_THRESHOLD
-        and not output.get('requires_human_review')
-    ):
-        issues.append('Low confidence but requires_human_review is false')
 
     return issues
 
@@ -180,14 +243,26 @@ def _ledger_coverage_check(
                 f'but output has {current!r}'
             )
 
-    # Check that gaps are flagged via missing_documents or requires_human_review
+    # Check that gaps are acknowledged somewhere in the output
     if evidence_ledger.gaps:
-        missing_docs = output.get('missing_documents', [])
-        needs_review = output.get('requires_human_review', False)
-        if not missing_docs and not needs_review:
+        # Look for any indication that the output acknowledges unresolved gaps
+        # (e.g. requires_human_review, missing_documents, or any gap-related field)
+        output_str = str(output).lower()
+        has_review_flag = output.get('requires_human_review', False)
+        has_gap_acknowledgement = (
+            has_review_flag
+            or bool(output.get('missing_documents'))
+            or bool(output.get('missing_data'))
+            or bool(output.get('limitations'))
+            or bool(output.get('gaps'))
+            or 'missing' in output_str
+            or 'unavailable' in output_str
+            or 'not found' in output_str
+        )
+        if not has_gap_acknowledgement:
             issues.append(
                 f'Evidence ledger has {len(evidence_ledger.gaps)} unresolved gaps '
-                f'but output does not flag missing_documents or requires_human_review'
+                f'but output does not acknowledge missing information or flag for review'
             )
 
     return issues
@@ -214,30 +289,28 @@ def _build_step_detail(r: StepResult) -> str:
     return ' '.join(parts)
 
 
-def _build_per_step_feedback(step_results: list[StepResult]) -> list[str]:
-    """Build per-step feedback listing only problematic steps."""
-    feedback: list[str] = []
-    for r in step_results:
-        if not r.success:
-            feedback.append(
-                f'Step {r.step_number} FAILED: {r.error or "unknown error"}'
-            )
-        elif r.skipped_mcp:
-            feedback.append(
-                f'Step {r.step_number}: MCP call was skipped (non-required) — '
-                f'output may be incomplete'
-            )
-        elif r.output is None or (isinstance(r.output, str) and not r.output.strip()):
-            feedback.append(
-                f'Step {r.step_number}: completed but produced empty output'
-            )
-    return feedback
+# Extract agent bypass reasoning from output
 
 
-# 7b. LLM substantive evaluation
+def _extract_bypass_reasoning(output: Any) -> dict[str, str]:
+    """Extract the rule_bypass_reasoning field from the agent output.
+
+    Returns a dict mapping rule IDs to reasoning strings.
+    Returns empty dict if not present or not a valid dict.
+    """
+    if not isinstance(output, dict):
+        return {}
+    raw = output.get('rule_bypass_reasoning')
+    if not isinstance(raw, dict):
+        return {}
+    # Validate: keys should be strings, values should be strings
+    return {str(k): str(v) for k, v in raw.items() if isinstance(k, str) and v}
 
 
-def evaluate(  # noqa: PLR0912
+# Metrics-based evaluation
+
+
+def evaluate(  # noqa: PLR0915
     task: TaskRequest,
     skill: SkillConfig,
     output: Any,
@@ -245,19 +318,29 @@ def evaluate(  # noqa: PLR0912
     tracer: AgentTracer,
     parent_span: Any = None,
     call_budget: CallBudget | None = None,
-    budget_exceeded: bool = False,
+    _budget_exceeded: bool = False,
     evidence_ledger: EvidenceLedger | None = None,
+    evaluation_metrics: EvaluationMetrics | None = None,
+    passing_score: int | None = None,
 ) -> SelfEvaluation:
-    """
-    Evaluate agent output: first structural checks, then LLM substantive review.
+    """Evaluate agent output against the pre-computed evaluation metrics.
 
-    Structural checks catch obvious failures cheaply without an LLM call.
-    LLM evaluation only runs if structural checks pass, focusing the model
-    on quality rather than structure.
+    Flow:
+    1. Deterministic structural checks (no LLM).
+    2. Evidence ledger coverage check (no LLM).
+    3. Extract agent's ``rule_bypass_reasoning`` from output.
+    4. LLM evaluation against the metrics rubric — each rule is evaluated
+       individually, and bypass reasoning is presented for the LLM to judge.
+    5. Skill gap detection when output quality is low.
 
-    When *evidence_ledger* is provided, a coverage check verifies that
-    high-confidence entries appear in the output and gaps are flagged.
+    Parameters
+    ----------
+    evaluation_metrics:
+        The pre-computed rubric from ``metrics_generator.generate_metrics()``.
+        If None, falls back to a generic evaluation prompt.
     """
+    effective_passing_score = passing_score or _PASSING_SCORE
+
     # 7a. Structural validation first
     structural_issues = structural_evaluation(output, skill)
     if structural_issues:
@@ -284,34 +367,67 @@ def evaluate(  # noqa: PLR0912
                 len(ledger_coverage_issues),
             )
 
-    # 7b. LLM substantive evaluation
-    model = skill.resolve_model('evaluate', task.complexity)
+    # 7a''. Extract agent bypass reasoning from output
+    bypass_reasoning = _extract_bypass_reasoning(output)
+    if bypass_reasoning:
+        logger.info(
+            'Task %s | agent provided bypass reasoning for rules: %s',
+            task.task_id,
+            list(bypass_reasoning.keys()),
+        )
+
+    # 7b. LLM evaluation against metrics rubric
+    model = skill.resolve_model('evaluate')
 
     step_summary = '\n'.join(_build_step_detail(r) for r in step_results)
-    per_step_feedback = _build_per_step_feedback(step_results)
 
-    system = (
-        f'{skill.instructions}\n\n'
-        'You are now reviewing the output of an agent that executed a task. '
-        'Evaluate whether the output fully satisfies the original task requirements. '
-        'Be rigorous: check for completeness, correctness, and quality. '
-        'Focus on substantive quality — structural validity has already been verified. '
-        'If the output quality is poor and the task seems more complex than '
-        'initially classified (e.g. multi-period issues, complex statutory '
-        'analysis needed), recommend a complexity upgrade via recommended_complexity. '
-        f'Current complexity: {task.complexity}. '
-        'Use the submit_evaluation tool to return your assessment.'
-    )
+    # Build the rubric block
+    rubric_block = ''
+    if evaluation_metrics is not None:
+        rubric_block = (
+            '\n\n--- EVALUATION RUBRIC ---\n'
+            + evaluation_metrics.to_prompt()
+            + '\n--- END RUBRIC ---\n\n'
+            'Evaluate the output against EVERY rule in the rubric above. '
+            'For each rule, determine if it passes or fails.'
+        )
+    else:
+        rubric_block = (
+            '\n\nNo pre-computed rubric available. Evaluate the output for '
+            'completeness, correctness, and quality against the original task.'
+        )
+
+    # Build explicit bypass reasoning block for the evaluator
+    bypass_block = ''
+    if bypass_reasoning:
+        bypass_lines = ['\n\n--- AGENT BYPASS REASONING ---']
+        bypass_lines.append(
+            'The agent has explicitly flagged these rules as intentionally '
+            'bypassed and provided justification. You MUST evaluate each '
+            'justification on its merits:'
+        )
+        for rule_id, reasoning in bypass_reasoning.items():
+            bypass_lines.append(f'\n  [{rule_id}]: {reasoning}')
+        bypass_lines.append(
+            '\n--- END BYPASS REASONING ---\n\n'
+            'For each bypassed rule above:\n'
+            '- If the reasoning is sound and the bypass is genuinely justified '
+            '(e.g. the rule is not applicable to this task), set '
+            'agent_bypass_accepted=true and passed=false.\n'
+            '- If the reasoning is weak, incorrect, or the rule clearly '
+            'should have been satisfied, set agent_bypass_accepted=false '
+            'and passed=false.'
+        )
+        bypass_block = '\n'.join(bypass_lines)
+
+    system = load_prompt('evaluator')
 
     # Build ledger evaluation context
     ledger_eval_context = ''
     if evidence_ledger is not None and evidence_ledger.entries:
         ledger_eval_context = (
             f'\n\nEvidence ledger summary ({len(evidence_ledger.entries)} entries, '
-            f'{len(evidence_ledger.gaps)} gaps):\n'
-            + evidence_ledger.to_summary()
-            + '\n\nVerify that every ledger entry with confidence=high appears '
-            'in the output. Flag any ledger values that are missing from the output.'
+            f'{len(evidence_ledger.gaps)} gaps):\n' + evidence_ledger.to_summary()
         )
         if ledger_coverage_issues:
             ledger_eval_context += '\n\nLedger coverage issues detected:\n' + '\n'.join(
@@ -319,18 +435,20 @@ def evaluate(  # noqa: PLR0912
             )
 
     user_content = (
-        f"Original task: {task.input_context.get('task_description', '')}\n"
-        f"Input context: {task.input_context}\n\n"
-        f"Execution steps:\n{step_summary}\n\n"
-        f"Final output:\n{output}"
-        f"{ledger_eval_context}"
+        f'Original task: {task.input_context.get("task_description", "")}\n'
+        f'Input context: {task.input_context}\n\n'
+        f'Execution steps:\n{step_summary}\n\n'
+        f'Final output:\n{output}'
+        f'{rubric_block}'
+        f'{bypass_block}'
+        f'{ledger_eval_context}'
     )
 
     messages = [{'role': 'user', 'content': user_content}]
 
     response = _client.messages.create(
         model=model,
-        max_tokens=1024,
+        max_tokens=4096,
         system=system,
         tools=[_EVALUATE_TOOL],
         tool_choice={'type': 'any'},
@@ -344,31 +462,44 @@ def evaluate(  # noqa: PLR0912
         model=model,
         prompt=messages,
         response=[b.model_dump() for b in response.content],
-        name='self-evaluation',
+        name='metrics-evaluation',
         parent=parent_span,
     )
 
     # Parse the structured evaluation
     for block in response.content:
         if block.type == 'tool_use' and block.name == 'submit_evaluation':
-            score = block.input.get('score', 1)
-            passed = block.input.get('passed', False)
-            issues = list(block.input.get('issues', []))
+            data = block.input
+            score = data.get('score', 1)
+            passed = data.get('passed', False)
+            issues = list(data.get('issues', []))
+
+            # Parse per-rule results
+            rule_results: list[RuleResult] = []
+            for rr in data.get('rule_results', []):
+                rule_results.append(
+                    RuleResult(
+                        rule_id=rr.get('rule_id', ''),
+                        passed=rr.get('passed', False),
+                        reasoning=rr.get('reasoning', ''),
+                        agent_bypass_accepted=rr.get('agent_bypass_accepted', False),
+                    )
+                )
+
+            # Parse skill gaps
+            skill_gaps: list[dict] = list(data.get('skill_gaps', []))
 
             # Enforce minimum issue count: one issue per point below passing
-            if not passed and score < _PASSING_SCORE:
-                required_issues = _PASSING_SCORE - score
+            if not passed and score < effective_passing_score:
+                required_issues = effective_passing_score - score
                 if len(issues) < required_issues:
-                    logger.warning(
-                        'Evaluator returned score=%d with only %d issues '
-                        '(need %d) — padding with generic issues',
-                        score,
-                        len(issues),
-                        required_issues,
-                    )
+                    # Auto-generate issues from failed rules
+                    for rr in rule_results:
+                        if not rr.passed and not rr.agent_bypass_accepted:
+                            issues.append(f'[{rr.rule_id}] {rr.reasoning}')
                     while len(issues) < required_issues:
                         issues.append(
-                            f'[Auto-generated] Score {score}/{_PASSING_SCORE} requires '
+                            f'[Auto-generated] Score {score}/{effective_passing_score} requires '
                             f'additional specific issues. Review output for concrete '
                             f'deficiencies in completeness, correctness, or quality.'
                         )
@@ -376,39 +507,58 @@ def evaluate(  # noqa: PLR0912
             eval_result = SelfEvaluation(
                 passed=passed,
                 score=score,
-                feedback=block.input.get('feedback', ''),
+                feedback=data.get('feedback', ''),
                 issues=issues,
-                step_feedback=per_step_feedback,
-                recommended_complexity=block.input.get('recommended_complexity'),
+                rule_results=rule_results,
+                skill_gaps=skill_gaps,
             )
 
-            # Auto-upgrade complexity when budget was exhausted
-            if budget_exceeded and eval_result.recommended_complexity is None:
-                _next_complexity = {
-                    Complexity.LOW: Complexity.MEDIUM,
-                    Complexity.MEDIUM: Complexity.HIGH,
-                }
-                next_tier = _next_complexity.get(Complexity(task.complexity))
-                if next_tier is not None:
-                    logger.info(
-                        'Task %s | budget exhausted — auto-recommending complexity '
-                        'upgrade to %s',
-                        task.task_id,
-                        next_tier,
-                    )
-                    eval_result.recommended_complexity = next_tier
-                    eval_result.feedback += (
-                        f' Budget was exhausted during execution; recommending '
-                        f'complexity upgrade to {next_tier}.'
-                    )
+            # Log per-rule results
+            failed_rules = [
+                rr
+                for rr in rule_results
+                if not rr.passed and not rr.agent_bypass_accepted
+            ]
+            bypassed_rules = [rr for rr in rule_results if rr.agent_bypass_accepted]
+            if failed_rules:
+                logger.info(
+                    'Task %s | %d rules failed: %s',
+                    task.task_id,
+                    len(failed_rules),
+                    [rr.rule_id for rr in failed_rules],
+                )
+            if bypassed_rules:
+                logger.info(
+                    'Task %s | %d rules bypassed with accepted reasoning: %s',
+                    task.task_id,
+                    len(bypassed_rules),
+                    [rr.rule_id for rr in bypassed_rules],
+                )
+            if skill_gaps:
+                logger.info(
+                    'Task %s | %d skill gaps detected: %s',
+                    task.task_id,
+                    len(skill_gaps),
+                    [g.get('gap_description', '')[:60] for g in skill_gaps],
+                )
+
+            # Attach parsed evaluation to the parent span for Langfuse tracing
+            tracer.update_span(
+                parent_span,
+                output=eval_result.model_dump(mode='json'),
+            )
 
             return eval_result
 
     # Fallback if the model didn't use the tool (shouldn't happen with tool_choice=any)
     logger.warning('Evaluator did not return structured output; defaulting to pass')
-    return SelfEvaluation(
+    fallback = SelfEvaluation(
         passed=True,
         score=5,
         feedback='Evaluation unavailable.',
-        step_feedback=per_step_feedback,
     )
+    tracer.update_span(
+        parent_span,
+        output=fallback.model_dump(mode='json'),
+    )
+    return fallback

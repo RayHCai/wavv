@@ -1,0 +1,1 @@
+Create a high-level execution strategy using the create_plan tool. The agent will autonomously execute this strategy, deciding what tools to call and when. Your strategy should describe the overall approach — not prescribe individual tool calls.

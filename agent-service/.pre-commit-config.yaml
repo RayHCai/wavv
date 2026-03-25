@@ -1,7 +1,7 @@
 repos:
     # Ruff linter - replaces black, flake8, isort
     - repo: https://github.com/astral-sh/ruff-pre-commit
-      rev: v0.1.15
+      rev: v0.15.7
       hooks:
           # Run the linter
           - id: ruff
