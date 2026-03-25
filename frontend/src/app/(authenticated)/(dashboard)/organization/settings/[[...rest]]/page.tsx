@@ -598,7 +598,7 @@ export default function SettingsPage() {
                 {/* Tab Content */}
                 <div className="w-full pl-6 pr-6 py-6 pb-12 relative z-[1]">
                     <div className="max-w-[900px] mx-auto">
-                        <div key={activeTab} className="animate-fade-up">
+                        <div>
                             {activeTab === 'documents' &&
                                 (selectedDocumentId ? (
                                     <DocumentDetailView
