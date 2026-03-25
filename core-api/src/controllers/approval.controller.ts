@@ -267,6 +267,20 @@ export class ApprovalController {
                 );
             }
 
+            // At preparation stage: only the assigned preparer can submit
+            if (task.currentStepIndex === 0) {
+                const chain = await ApprovalService.computeApprovalChain(id);
+                const preparerEntry = chain.find((e) => e.role === 'PREPARER');
+                if (preparerEntry?.user && preparerEntry.user.id !== user.id) {
+                    return ResponseUtil.error(
+                        res,
+                        'Only the assigned preparer can submit this task',
+                        403,
+                        'FORBIDDEN',
+                    );
+                }
+            }
+
             // At review stage: only the specific reviewer can submit
             if (task.currentStepIndex > 0) {
                 const currentReviewer =

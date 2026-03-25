@@ -277,7 +277,10 @@ export class ApprovalService {
                     taskId,
                     userId: actorId,
                     stepId: null,
-                    action: ApprovalActionType.SUBMITTED,
+                    action:
+                        newStatus === ApprovalStatus.COMPLETED
+                            ? ApprovalActionType.APPROVED
+                            : ApprovalActionType.SUBMITTED,
                 },
             });
 
