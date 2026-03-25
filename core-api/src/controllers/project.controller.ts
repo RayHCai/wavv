@@ -16,7 +16,9 @@ function formatProject(project: any) {
         owners: memberships
             .filter((m: any) => m.role === 'OWNER')
             .map((m: any) => m.user),
-        members: memberships.map((m: any) => m.user),
+        members: memberships
+            .filter((m: any) => m.role !== 'OWNER')
+            .map((m: any) => m.user),
     };
 }
 
