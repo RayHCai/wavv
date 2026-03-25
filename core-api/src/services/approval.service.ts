@@ -382,6 +382,21 @@ export class ApprovalService {
     }
 
     /**
+     * Check if submitting this task would advance it to COMPLETED.
+     */
+    static async wouldSubmitComplete(taskId: string): Promise<boolean> {
+        const task = await prisma.task.findUnique({ where: { id: taskId } });
+        if (!task || task.approvalStatus === ApprovalStatus.COMPLETED)
+            return false;
+
+        const filledReviewers = await getFilledReviewerSteps(
+            taskId,
+            task.projectId,
+        );
+        return task.currentStepIndex + 1 > filledReviewers.length;
+    }
+
+    /**
      * Get the reviewer user at the task's current review level.
      */
     static async getCurrentReviewer(taskId: string) {

@@ -8,6 +8,7 @@ import { UserService } from '../services/user.service';
 import { ResponseUtil } from '../utils/response';
 import { logger } from '../utils/logger';
 import { triggerNotification } from '../lib/knock';
+import { prisma } from '../lib/prisma';
 
 export class ApprovalController {
     /**
@@ -295,6 +296,26 @@ export class ApprovalController {
                 }
             }
 
+            // Block approval if there are unresolved comment threads
+            const wouldComplete = await ApprovalService.wouldSubmitComplete(id);
+            if (wouldComplete) {
+                const unresolvedCount = await prisma.taskComment.count({
+                    where: {
+                        parentTaskId: id,
+                        parentCommentId: null,
+                        resolved: false,
+                    },
+                });
+                if (unresolvedCount > 0) {
+                    return ResponseUtil.error(
+                        res,
+                        `Cannot approve: ${unresolvedCount} unresolved comment thread${unresolvedCount > 1 ? 's' : ''} must be resolved first`,
+                        400,
+                        'VALIDATION_ERROR',
+                    );
+                }
+            }
+
             const updatedTask = await ApprovalService.submitTask(id, user.id);
 
             // Notifications
@@ -560,10 +581,23 @@ export class ApprovalController {
                 projectId,
                 user.id,
             );
-            if (!isOwner) {
+
+            // Check if user is the final reviewer
+            let isFinalReviewer = false;
+            const chain = await ApprovalService.computeApprovalChain(id);
+            const reviewers = chain
+                .filter((e) => e.role === 'REVIEWER')
+                .sort((a, b) => a.stepOrder - b.stepOrder);
+            if (reviewers.length > 0) {
+                const lastReviewer = reviewers[reviewers.length - 1];
+                isFinalReviewer =
+                    !!lastReviewer.user && lastReviewer.user.id === user.id;
+            }
+
+            if (!isOwner && !isFinalReviewer) {
                 return ResponseUtil.error(
                     res,
-                    'Only project owners can reopen completed tasks',
+                    'Only project owners or the final reviewer can reopen completed tasks',
                     403,
                     'FORBIDDEN',
                 );
