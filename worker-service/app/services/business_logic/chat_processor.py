@@ -256,6 +256,7 @@ class ParentContext:
     original_filename: str = ''
     filer_code: str = ''
     binder_code: str = ''
+    max_score: float = 0.0  # Best reranked score among child candidates
 
 
 def _extract_jurisdiction(query: str) -> str | None:
@@ -1174,6 +1175,7 @@ async def _expand_to_parent_context(
                 # Create parent context
                 if child_candidates:
                     first = child_candidates[0]
+                    best_score = max(c.score for c in child_candidates)
                     parent_contexts[parent_id] = ParentContext(
                         parent_id=parent_id,
                         parent_content=parent_content,
@@ -1185,6 +1187,7 @@ async def _expand_to_parent_context(
                         original_filename=first.original_filename,
                         filer_code=first.filer_code,
                         binder_code=first.binder_code,
+                        max_score=best_score,
                     )
 
             except Exception as e:
@@ -1295,10 +1298,12 @@ async def _assemble_context_window(
     reranked_available = 0
     reranked_included = 0
 
-    # Sort parent contexts by tax_year (desc), then doc_type
+    # Sort parent contexts by relevance score (desc) so the most
+    # relevant sections fill the token budget first, regardless of
+    # whether the document has a tax_year or other metadata.
     sorted_contexts = sorted(
         parent_contexts,
-        key=lambda pc: (pc.tax_year or 0, pc.doc_type or ''),
+        key=lambda pc: pc.max_score,
         reverse=True,
     )
 
