@@ -882,7 +882,11 @@ def _convert_to_chunk_candidate(obj) -> ChunkCandidate:
         page_number=obj.properties.get('page_number') or None,
         doc_type=obj.properties.get('doc_type', ''),
         tax_year=obj.properties.get('tax_year', 0),
-        score=obj.metadata.score if obj.metadata else 0.0,
+        score=(
+            obj.metadata.score
+            if obj.metadata and obj.metadata.score is not None
+            else 0.0
+        ),
         entity_name=obj.properties.get('entity_name', ''),
         jurisdiction=obj.properties.get('jurisdiction', ''),
         original_filename=obj.properties.get('original_filename', ''),
