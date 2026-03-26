@@ -136,6 +136,32 @@ async def extract_structured_kv(
         return None
 
 
+def _salvage_truncated_json(text: str) -> list[dict] | None:
+    """Attempt to recover complete items from a truncated JSON array.
+
+    When the LLM response is cut off mid-array due to max_tokens, this
+    finds the last complete object and closes the array so we can parse
+    the items that were fully generated.
+    """
+    # Find the last complete object boundary: "},", "} ,", or "}\n"
+    # then close the array after it.
+    last_brace = text.rfind('}')
+    while last_brace > 0:
+        candidate = text[: last_brace + 1].rstrip().rstrip(',').rstrip() + ']'
+        # Ensure it starts as an array
+        if not candidate.lstrip().startswith('['):
+            return None
+        try:
+            result = json.loads(candidate)
+            if isinstance(result, list) and len(result) > 0:
+                return result
+        except json.JSONDecodeError:
+            pass
+        # Try the previous closing brace
+        last_brace = text.rfind('}', 0, last_brace)
+    return None
+
+
 def _parse_kv_response(
     response_text: str,
     doc_type: str,
@@ -155,8 +181,13 @@ def _parse_kv_response(
     try:
         items_raw = json.loads(cleaned)
     except json.JSONDecodeError:
-        logger.warning('kv_json_parse_failed', response=response_text[:200])
-        return StructuredData()
+        items_raw = _salvage_truncated_json(cleaned)
+        if items_raw is None:
+            logger.warning('kv_json_parse_failed', response=response_text[:200])
+            return StructuredData()
+        logger.info(
+            'kv_json_salvaged_from_truncated_response', salvaged_count=len(items_raw)
+        )
 
     if not isinstance(items_raw, list):
         return StructuredData()

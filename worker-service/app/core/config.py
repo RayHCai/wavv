@@ -123,7 +123,7 @@ class Settings(BaseSettings):
 
     # Structured KV Extraction (P5)
     KV_EXTRACTION_MODEL: str = 'claude-haiku-4-5-20251001'
-    KV_EXTRACTION_MAX_TOKENS: int = 4096
+    KV_EXTRACTION_MAX_TOKENS: int = 8192
 
     model_config = SettingsConfigDict(
         env_file='.env', env_file_encoding='utf-8', case_sensitive=True, extra='ignore'
