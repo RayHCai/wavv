@@ -171,6 +171,9 @@ export class ServiceJobService {
                             where: {
                                 documentId: params.documentId,
                                 jobName: params.jobName,
+                                ...(params.parentJobId && {
+                                    parentJobId: params.parentJobId,
+                                }),
                                 status: {
                                     in: [
                                         ServiceJobStatus.PENDING,
@@ -227,60 +230,9 @@ export class ServiceJobService {
                                 wasExisting: true,
                             };
                         }
-
-                        // Also block on recently completed jobs for the same
-                        // phase. A fast job can finish before the next S3
-                        // re-delivery, leaving no active job to catch —
-                        // returning wasExisting prevents a duplicate dispatch.
-                        if (params.documentStatusPhase) {
-                            const recentThreshold = new Date(
-                                Date.now() - 30 * 60 * 1000,
-                            ); // 30 min window
-
-                            const recentCompletedJob =
-                                await tx.serviceJob.findFirst({
-                                    where: {
-                                        documentId: params.documentId,
-                                        documentStatusPhase:
-                                            params.documentStatusPhase,
-                                        status: ServiceJobStatus.COMPLETED,
-                                        updatedAt: {
-                                            gte: recentThreshold,
-                                        },
-                                    },
-                                    orderBy: { updatedAt: 'desc' },
-                                    select: { id: true, status: true },
-                                });
-
-                            if (recentCompletedJob) {
-                                logger.info(
-                                    'Recently completed job found - returning to prevent duplicate',
-                                    {
-                                        existingJobId: recentCompletedJob.id,
-                                        documentId: params.documentId,
-                                        documentStatusPhase:
-                                            params.documentStatusPhase,
-                                    },
-                                );
-
-                                trackJobCreation({
-                                    jobId: recentCompletedJob.id,
-                                    jobName: params.jobName,
-                                    documentId: params.documentId,
-                                    wasExisting: true,
-                                    phase:
-                                        params.documentStatusPhase || undefined,
-                                });
-
-                                return {
-                                    job: recentCompletedJob,
-                                    wasExisting: true,
-                                };
-                            }
-                        }
                     }
 
-                    // No existing active or recently completed job — create new one
+                    // No existing active job — create new one
                     const newJob = await tx.serviceJob.create({
                         data: {
                             jobName: params.jobName,

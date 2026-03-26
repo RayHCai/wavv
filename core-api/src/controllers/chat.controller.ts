@@ -76,6 +76,8 @@ export class ChatController {
                 response,
             });
 
+            // TODO: Need to extrapolate this so that it doesn't repeat code
+
             // Publish chat message to SQS
             try {
                 await SQSService.publishMessage({
