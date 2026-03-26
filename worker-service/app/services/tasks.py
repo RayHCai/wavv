@@ -1772,6 +1772,7 @@ def _load_and_split_chunks(
     existing_chunk_ids: set[str],
     resume: bool,
     filename: str | None = None,
+    organization_id: str = '',
 ) -> tuple[list[Any], list[Any]]:
     """Load docling JSON, chunk, split by level, and filter already-embedded chunks."""
     from app.services.business_logic.document_embedder import (
@@ -1797,6 +1798,12 @@ def _load_and_split_chunks(
     metadata = run_async(extract_document_metadata(docling_json, filename))
     if filename:
         metadata.original_filename = filename
+
+    # Resolve entity name from filer code via Weaviate lookup
+    if organization_id and metadata.filer_code:
+        from app.services.business_logic.document_embedder import resolve_entity_alias
+
+        run_async(resolve_entity_alias(metadata, organization_id))
 
     chunks = chunk_docling_document(
         docling_json=docling_json,
@@ -1932,6 +1939,7 @@ def embed_document_task(
                 existing_chunk_ids,
                 resume,
                 filename=filename,
+                organization_id=organization_id,
             )
 
             # Step 7: Insert non-embeddable chunks directly into Weaviate

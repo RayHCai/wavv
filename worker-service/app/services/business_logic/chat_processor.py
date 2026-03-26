@@ -21,6 +21,8 @@ logger = structlog.get_logger()
 CHUNK_LEVEL_TEXT = 2  # Level 2 chunks are the primary retrieval units
 REDIS_CACHE_TTL = 3600  # 1 hour cache for embeddings
 TEMPERATURE = 0.2  # Low temperature for factual queries
+MIN_WORKPAPER_COUNT = 2
+MIN_RETURN_RATIO = 0.7
 
 # LLM Prompts
 BASE_SYSTEM_PROMPT = """You are a tax and financial document assistant.
@@ -261,39 +263,11 @@ class ParentContext:
 
 def _extract_jurisdiction(query: str) -> str | None:
     """Extract US state jurisdiction from query (abbreviation or full name)."""
-    state_pattern = (
-        r'\b(AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|'
-        r'MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|'
-        r'TN|TX|UT|VT|VA|WA|WV|WI|WY)\b'
+    from app.services.business_logic.jurisdiction_utils import (
+        extract_jurisdiction_from_query,
     )
-    state_match = re.search(state_pattern, query)
-    if state_match:
-        return state_match.group(1)
 
-    state_names = {
-        'connecticut': 'CT',
-        'new york': 'NY',
-        'new jersey': 'NJ',
-        'california': 'CA',
-        'texas': 'TX',
-        'florida': 'FL',
-        'pennsylvania': 'PA',
-        'illinois': 'IL',
-        'ohio': 'OH',
-        'georgia': 'GA',
-        'massachusetts': 'MA',
-        'michigan': 'MI',
-        'minnesota': 'MN',
-        'virginia': 'VA',
-        'washington': 'WA',
-        'federal': 'Federal',
-    }
-    query_lower = query.lower()
-    for name, abbrev in state_names.items():
-        if name in query_lower:
-            return abbrev
-
-    return None
+    return extract_jurisdiction_from_query(query)
 
 
 def _extract_identity_filters(query: str) -> dict[str, Any]:
@@ -678,11 +652,18 @@ def _build_search_filters(search_params: SearchParameters):
         )
 
     if 'jurisdiction' in search_params.filters:
-        filters_list.append(
-            weaviate.classes.query.Filter.by_property('jurisdiction').like(
-                f'*{search_params.filters["jurisdiction"]}*'
-            )
+        from app.services.business_logic.jurisdiction_utils import ABBREV_TO_FULL
+
+        jurisdiction_value = search_params.filters['jurisdiction']
+        full_name = ABBREV_TO_FULL.get(jurisdiction_value, jurisdiction_value)
+        # OR: match old TEXT field OR new TEXT_ARRAY field (backward compat)
+        old_filter = weaviate.classes.query.Filter.by_property('jurisdiction').like(
+            f'*{jurisdiction_value}*'
         )
+        new_filter = weaviate.classes.query.Filter.by_property(
+            'jurisdictions'
+        ).contains_any([full_name, jurisdiction_value])
+        filters_list.append(old_filter | new_filter)
 
     if 'entity_name' in search_params.filters:
         filters_list.append(
@@ -803,9 +784,6 @@ async def _search_structured_data(
     Returns:
         Formatted structured data context string, or empty string.
     """
-    if not settings.ENABLE_STRUCTURED_KV_EXTRACTION:
-        return ''
-
     client = create_weaviate_client()
     try:
         collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
@@ -1038,6 +1016,99 @@ async def _rerank_candidates(
     )
 
     return reranked_candidates
+
+
+def _classify_result_type(doc_type: str) -> str:
+    """Classify a doc_type as 'return' or 'workpaper'.
+
+    Returns 'return' if doc_type matches a form/schedule pattern,
+    'workpaper' otherwise.
+    """
+    if not doc_type:
+        return 'workpaper'
+    if re.match(r'(Form|Schedule)\s+', doc_type, re.IGNORECASE):
+        return 'return'
+    if re.match(r'(CT-?\d|[0-9]{4})', doc_type):
+        return 'return'
+    return 'workpaper'
+
+
+def _should_broaden_search(
+    candidates: list[ChunkCandidate],
+    query: str,
+) -> bool:
+    """Determine if search should be broadened to find workpapers.
+
+    Triggers broadening when most results are returns (not workpapers)
+    and the query asks for supporting detail or breakdown.
+    """
+    if not candidates:
+        return False
+
+    type_counts = {'return': 0, 'workpaper': 0}
+    for c in candidates:
+        type_counts[_classify_result_type(c.doc_type)] += 1
+
+    if type_counts['workpaper'] >= MIN_WORKPAPER_COUNT:
+        return False  # Already have workpapers
+
+    return_ratio = type_counts['return'] / len(candidates)
+    if return_ratio < MIN_RETURN_RATIO:
+        return False
+
+    detail_patterns = [
+        r'\b(support|supporting|backup|detail|breakdown|explain|workpaper|schedule)\b',
+        r'\b(how\s+(is|was|are|were)\s+.+\s+(calculated|computed|determined))\b',
+        r'\b(where\s+does?\s+.+\s+(come\s+from|originate))\b',
+    ]
+    query_lower = query.lower()
+    return any(re.search(p, query_lower) for p in detail_patterns)
+
+
+async def _broaden_search(
+    query_embedding: list[float],
+    search_params: SearchParameters,
+    organization_id: str,
+    query_text: str,
+    existing_doc_ids: set[str],
+    top_k: int = 15,
+) -> list[ChunkCandidate]:
+    """Execute a broadened second-pass search excluding already-found documents.
+
+    Removes doc_type filter and uses semantic-heavy alpha to find related
+    workpapers that support the initially-found returns.
+    """
+    broadened_filters: dict[str, Any] = {}
+    for key in ('tax_year', 'jurisdiction', 'entity_name', 'filer_code', 'binder_code'):
+        if key in search_params.filters:
+            broadened_filters[key] = search_params.filters[key]
+
+    broadened_params = SearchParameters(
+        alpha=settings.DEFAULT_HYBRID_ALPHA,
+        filters=broadened_filters,
+        has_specific_identifiers=bool(broadened_filters),
+    )
+
+    candidates = await _hybrid_search(
+        query_embedding=query_embedding,
+        search_params=broadened_params,
+        organization_id=organization_id,
+        query_text=query_text,
+        top_k=top_k,
+    )
+
+    # Exclude already-found documents
+    new_candidates = [c for c in candidates if c.document_id not in existing_doc_ids]
+
+    # Prefer workpapers in broadened results
+    new_candidates.sort(
+        key=lambda c: (
+            0 if _classify_result_type(c.doc_type) == 'workpaper' else 1,
+            -c.score,
+        )
+    )
+
+    return new_candidates[:top_k]
 
 
 def _group_candidates_by_parent(
@@ -2050,6 +2121,35 @@ async def process_chat(
             candidates=candidates,
             top_k=20,  # Select top 20 after re-ranking
         )
+
+        # Step 5b: Automatic query broadening
+        # If results are mostly returns and query asks for supporting detail,
+        # run a second search to find related workpapers
+        if _should_broaden_search(reranked_candidates, message):
+            existing_doc_ids = {c.document_id for c in reranked_candidates}
+            broadened_candidates = await _broaden_search(
+                query_embedding=query_embedding,
+                search_params=search_params,
+                organization_id=organization_id,
+                query_text=message,
+                existing_doc_ids=existing_doc_ids,
+            )
+
+            if broadened_candidates:
+                broadened_reranked = await _rerank_candidates(
+                    query=message,
+                    candidates=broadened_candidates,
+                    top_k=10,
+                )
+
+                reranked_candidates = reranked_candidates + broadened_reranked
+
+                logger.info(
+                    'query_broadened',
+                    message_id=message_id,
+                    original_count=len(existing_doc_ids),
+                    broadened_count=len(broadened_reranked),
+                )
 
         # Step 6: Expand to parent context (small-to-big retrieval)
         parent_contexts = await _expand_to_parent_context(

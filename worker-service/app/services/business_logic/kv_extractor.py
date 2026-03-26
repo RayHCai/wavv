@@ -3,8 +3,6 @@
 Extracts line-level data from form chunks at ingestion time using
 Claude Haiku, storing the result as a JSON field on the chunk.
 This enables direct lookups for specific form values at query time.
-
-Gated behind ENABLE_STRUCTURED_KV_EXTRACTION feature flag.
 """
 
 import json
@@ -96,9 +94,6 @@ async def extract_structured_kv(
         StructuredData with extracted line items, or None
     """
     import anthropic
-
-    if not settings.ENABLE_STRUCTURED_KV_EXTRACTION:
-        return None
 
     if not settings.ANTHROPIC_API_KEY:
         logger.warning('anthropic_api_key_not_configured_skipping_kv_extraction')

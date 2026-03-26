@@ -1,7 +1,7 @@
 import hashlib
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import structlog
@@ -26,6 +26,7 @@ NUMBER_RATIO_THRESHOLD = 0.3
 LINE_PATTERN_MIN_COUNT = 3
 SHORT_LINE_RATIO_THRESHOLD = 0.6
 STRUCTURED_SIGNAL_MIN_COUNT = 2
+CROSS_REF_TOLERANCE = 0.01
 
 # Minimum chunk size (characters) — fragments shorter than this are merged
 MIN_CHUNK_CHARS = 100
@@ -68,6 +69,8 @@ class DocumentChunk:
     filer_code: str = ''
     binder_code: str = ''
     document_number: str = ''
+    jurisdictions: list[str] = field(default_factory=list)
+    supports_form_line: str = ''
 
 
 def serialize_chunk(chunk: DocumentChunk) -> dict[str, Any]:
@@ -103,6 +106,8 @@ def serialize_chunk(chunk: DocumentChunk) -> dict[str, Any]:
         'filer_code': chunk.filer_code,
         'binder_code': chunk.binder_code,
         'document_number': chunk.document_number,
+        'jurisdictions': chunk.jurisdictions,
+        'supports_form_line': chunk.supports_form_line,
     }
 
 
@@ -136,6 +141,8 @@ def deserialize_chunk(data: dict[str, Any]) -> DocumentChunk:
         filer_code=data.get('filer_code', ''),
         binder_code=data.get('binder_code', ''),
         document_number=data.get('document_number', ''),
+        jurisdictions=data.get('jurisdictions', []),
+        supports_form_line=data.get('supports_form_line', ''),
     )
 
 
@@ -1008,6 +1015,138 @@ def _enrich_excel_entity_chunks(
             _resolve_table_jurisdiction(chunk, state_lookup)
 
 
+def _populate_jurisdictions(chunks: list[DocumentChunk]) -> None:
+    """Populate the jurisdictions array on all chunks.
+
+    For multi-state documents: scans all chunk content for state references,
+    then sets jurisdictions array on each chunk.
+    For single-state documents: sets jurisdictions = [jurisdiction].
+    For entity-specific chunks (already enriched with specific jurisdiction):
+    sets jurisdictions = [that_state].
+    """
+    from app.services.business_logic.jurisdiction_utils import detect_states_in_text
+
+    if not chunks:
+        return
+
+    doc_jurisdiction = chunks[0].jurisdiction if chunks else ''
+
+    is_multi_state = (
+        not doc_jurisdiction
+        or doc_jurisdiction.lower() == 'multi-state'
+        or doc_jurisdiction.lower() == 'various'
+    )
+
+    if is_multi_state:
+        # Scan all Level 2 chunks for state mentions
+        all_detected_states: set[str] = set()
+        per_chunk_states: dict[str, set[str]] = {}
+
+        for chunk in chunks:
+            if chunk.chunk_level == CHUNK_LEVEL_TEXT:
+                detected = detect_states_in_text(chunk.content)
+                per_chunk_states[chunk.chunk_id] = detected
+                all_detected_states.update(detected)
+
+        sorted_all = sorted(all_detected_states)
+
+        for chunk in chunks:
+            if (
+                chunk.jurisdiction
+                and chunk.jurisdiction.lower() != 'multi-state'
+                and chunk.jurisdiction.lower() != 'various'
+            ):
+                # Entity-specific chunk already has specific jurisdiction
+                chunk.jurisdictions = [chunk.jurisdiction]
+            elif per_chunk_states.get(chunk.chunk_id):
+                chunk.jurisdictions = sorted(per_chunk_states[chunk.chunk_id])
+            else:
+                # Propagate all detected states to chunks without specific mentions
+                chunk.jurisdictions = sorted_all
+    else:
+        for chunk in chunks:
+            if chunk.jurisdiction:
+                chunk.jurisdictions = [chunk.jurisdiction]
+            elif doc_jurisdiction:
+                chunk.jurisdictions = [doc_jurisdiction]
+
+
+async def _resolve_entity_from_weaviate(
+    filer_code: str,
+    organization_id: str,
+) -> str | None:
+    """Query Weaviate for Level 0 chunks with matching filer_code.
+
+    Returns the entity_name of the first match, or None.
+    """
+    client = create_weaviate_client()
+    try:
+        collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
+        existing_tenants = collection.tenants.get()
+        tenant_names = list(existing_tenants) if existing_tenants else []
+
+        if organization_id not in tenant_names:
+            return None
+
+        tenant_collection = collection.with_tenant(organization_id)
+
+        combined_filter = weaviate.classes.query.Filter.by_property(
+            'chunk_level'
+        ).equal(CHUNK_LEVEL_DOCUMENT) & weaviate.classes.query.Filter.by_property(
+            'filer_code'
+        ).like(f'*{filer_code}*')
+
+        response = tenant_collection.query.fetch_objects(
+            filters=combined_filter,
+            limit=1,
+            return_properties=['entity_name', 'filer_code'],
+        )
+
+        if response.objects:
+            entity_name = response.objects[0].properties.get('entity_name', '')
+            if entity_name and entity_name.strip():
+                logger.info(
+                    'entity_resolved',
+                    filer_code=filer_code,
+                    entity_name=entity_name,
+                )
+                return entity_name.strip()
+
+        return None  # noqa: TRY300
+    except Exception as e:
+        logger.warning('entity_resolution_failed', filer_code=filer_code, error=str(e))
+        return None
+    finally:
+        client.close()
+
+
+async def resolve_entity_alias(
+    metadata: DocumentMetadata,
+    organization_id: str,
+) -> None:
+    """Resolve entity_name from filer_code via Weaviate lookup.
+
+    Modifies metadata in-place. Only resolves if filer_code is present
+    and entity_name is empty or looks like a raw abbreviation code.
+    """
+    if not metadata.filer_code:
+        return
+
+    # Skip if entity_name already looks like a real name (not just codes)
+    entity = metadata.entity_name.strip()
+    if entity and not re.match(r'^[A-Z]{2,5}(\s*/\s*[A-Z]{2,5})*(\s*\(.*\))?$', entity):
+        return
+
+    for raw_code in metadata.filer_code.split(','):
+        code = raw_code.strip()
+        if not code:
+            continue
+        resolved = await _resolve_entity_from_weaviate(code, organization_id)
+        if resolved:
+            metadata.entity_name = resolved
+            return
+
+
 def chunk_docling_document(
     docling_json: dict[str, Any],
     document_id: str,
@@ -1130,6 +1269,7 @@ def chunk_docling_document(
         _propagate_metadata(chunks, metadata)
         _enrich_entity_jurisdiction(chunks)
         _enrich_excel_entity_chunks(chunks, metadata, docling_json)
+        _populate_jurisdictions(chunks)
 
     logger.info(
         'document_chunked',
@@ -1262,8 +1402,7 @@ async def embed_chunks_batch(
 
             # P5: Extract structured KV data for structured form chunks
             if (
-                settings.ENABLE_STRUCTURED_KV_EXTRACTION
-                and not chunk.is_table
+                not chunk.is_table
                 and _detect_content_type(chunk.content) == 'structured'
             ):
                 from app.services.business_logic.kv_extractor import (
@@ -1284,12 +1423,277 @@ async def embed_chunks_batch(
         organization_id=organization_id,
     )
 
+    # Cross-reference form lines after insertion (non-fatal)
+    try:
+        await _cross_reference_form_lines(chunks, organization_id)
+    except Exception as e:
+        logger.warning('cross_reference_step_failed', error=str(e))
+
     return {
         'success': True,
         'embedded_count': len([c for c in chunks if c.embedding is not None]),
         'inserted_count': insertion_result.get('inserted_count', 0),
         'batch_size': len(chunks),
     }
+
+
+def _parse_dollar_amount(value: str) -> float | None:
+    """Parse a dollar string like '$1,234,567' or '(62,780)' into a float."""
+    if not value:
+        return None
+    # Handle parenthesized negatives: (62,780) → -62780
+    cleaned = value.strip()
+    negative = cleaned.startswith('(') and cleaned.endswith(')')
+    cleaned = re.sub(r'[,$\s()]', '', cleaned)
+    if not cleaned or cleaned == '-':
+        return None
+    try:
+        result = float(cleaned)
+    except (ValueError, TypeError):
+        return None
+    else:
+        return -result if negative else result
+
+
+def _update_supports_form_line(
+    tenant_collection,
+    chunk_id: str,
+    form_line_ref: str,
+) -> None:
+    """Update a single chunk's supports_form_line in Weaviate."""
+    try:
+        filter_obj = weaviate.classes.query.Filter.by_property('chunk_id').equal(
+            chunk_id
+        )
+        results = tenant_collection.query.fetch_objects(filters=filter_obj, limit=1)
+        if results.objects:
+            obj = results.objects[0]
+            tenant_collection.data.update(
+                uuid=obj.uuid,
+                properties={'supports_form_line': form_line_ref},
+            )
+    except Exception as e:
+        logger.warning(
+            'update_supports_form_line_failed', chunk_id=chunk_id, error=str(e)
+        )
+
+
+def _aggregate_workpaper_totals(
+    results,
+) -> tuple[dict[str, float], dict[str, list[str]]]:
+    """Aggregate dollar totals by document_id from Weaviate results, skipping returns."""
+    doc_totals: dict[str, float] = {}
+    doc_chunk_ids: dict[str, list[str]] = {}
+    for obj in results.objects:
+        wp_doc_type = obj.properties.get('doc_type', '')
+        if re.match(r'Form\s+', wp_doc_type, re.IGNORECASE):
+            continue  # Skip returns
+        sd_json = obj.properties.get('structured_data', '')
+        if not sd_json:
+            continue
+        doc_id = obj.properties.get('document_id', '')
+        chunk_id = obj.properties.get('chunk_id', '')
+        try:
+            items = json.loads(sd_json)
+            for item in items:
+                val = _parse_dollar_amount(item.get('value', ''))
+                if val is not None:
+                    doc_totals[doc_id] = doc_totals.get(doc_id, 0) + val
+            doc_chunk_ids.setdefault(doc_id, []).append(chunk_id)
+        except json.JSONDecodeError:
+            continue
+    return doc_totals, doc_chunk_ids
+
+
+def _cross_ref_return_to_workpapers(
+    line_items: list,
+    _chunks: list[DocumentChunk],
+    tenant_collection,
+    entity_name: str,
+    _jurisdiction: str,
+    tax_year: int,
+    doc_type: str,
+) -> None:
+    """Find workpapers whose totals match this return's 'Other' line items."""
+    # Find "Other" line items with dollar values
+    other_items = [
+        item
+        for item in line_items
+        if 'other' in item.description.lower()
+        and _parse_dollar_amount(item.value) is not None
+    ]
+
+    if not other_items:
+        return
+
+    # Query for chunks with structured_data in same org/year
+    filters = weaviate.classes.query.Filter.by_property('chunk_level').equal(
+        CHUNK_LEVEL_TEXT
+    ) & weaviate.classes.query.Filter.by_property('tax_year').equal(tax_year)
+    if entity_name:
+        filters = filters & weaviate.classes.query.Filter.by_property(
+            'entity_name'
+        ).like(f'*{entity_name}*')
+
+    results = tenant_collection.query.fetch_objects(
+        filters=filters,
+        limit=100,
+        return_properties=['chunk_id', 'document_id', 'structured_data', 'doc_type'],
+    )
+
+    for other_item in other_items:
+        target_amount = _parse_dollar_amount(other_item.value)
+        if target_amount is None or target_amount == 0:
+            continue
+
+        doc_totals, doc_chunk_ids = _aggregate_workpaper_totals(results)
+
+        # Check for matches (within 1% tolerance)
+        for doc_id, total in doc_totals.items():
+            if (
+                abs(target_amount) > 0
+                and abs(total - target_amount) / abs(target_amount)
+                < CROSS_REF_TOLERANCE
+            ):
+                form_line_ref = f'{doc_type} {other_item.part} Line {other_item.line}'
+                logger.info(
+                    'cross_reference_match',
+                    return_doc_type=doc_type,
+                    workpaper_doc_id=doc_id,
+                    amount=target_amount,
+                    form_line=form_line_ref,
+                )
+                for cid in doc_chunk_ids.get(doc_id, []):
+                    _update_supports_form_line(tenant_collection, cid, form_line_ref)
+
+
+def _cross_ref_workpaper_to_returns(
+    line_items: list,
+    chunks: list[DocumentChunk],
+    tenant_collection,
+    _entity_name: str,
+    _jurisdiction: str,
+    tax_year: int,
+) -> None:
+    """Find returns whose 'Other' line items match this workpaper's total."""
+    total = sum(_parse_dollar_amount(item.value) or 0 for item in line_items)
+    if total == 0:
+        return
+
+    # Query for return chunks with structured_data
+    filters = weaviate.classes.query.Filter.by_property('chunk_level').equal(
+        CHUNK_LEVEL_TEXT
+    ) & weaviate.classes.query.Filter.by_property('tax_year').equal(tax_year)
+
+    results = tenant_collection.query.fetch_objects(
+        filters=filters,
+        limit=100,
+        return_properties=['chunk_id', 'document_id', 'structured_data', 'doc_type'],
+    )
+
+    for obj in results.objects:
+        ret_doc_type = obj.properties.get('doc_type', '')
+        if not re.match(r'Form\s+', ret_doc_type, re.IGNORECASE):
+            continue
+        sd_json = obj.properties.get('structured_data', '')
+        if not sd_json:
+            continue
+        try:
+            items = json.loads(sd_json)
+            for item in items:
+                if 'other' not in item.get('description', '').lower():
+                    continue
+                val = _parse_dollar_amount(item.get('value', ''))
+                if (
+                    val is not None
+                    and abs(total) > 0
+                    and abs(val - total) / abs(total) < CROSS_REF_TOLERANCE
+                ):
+                    form_line_ref = (
+                        f'{ret_doc_type} {item.get("part", "")} '
+                        f'Line {item.get("line", "")}'
+                    )
+                    for chunk in chunks:
+                        chunk.supports_form_line = form_line_ref
+                    logger.info(
+                        'workpaper_cross_referenced',
+                        form_line=form_line_ref,
+                        total=total,
+                    )
+                    return
+        except json.JSONDecodeError:
+            continue
+
+
+async def _cross_reference_form_lines(
+    chunks: list[DocumentChunk],
+    organization_id: str,
+) -> None:
+    """Cross-reference workpapers with return line items by matching dollar amounts.
+
+    For returns: find 'Other' line items, query for workpapers whose totals match.
+    For workpapers: sum line items, query for returns with matching 'Other' amounts.
+
+    Updates chunks' supports_form_line field in-place AND patches existing
+    Weaviate objects when cross-references are found.
+    """
+    from app.services.business_logic.kv_extractor import StructuredData
+
+    if not chunks:
+        return
+
+    doc_type = chunks[0].doc_type if chunks else ''
+    entity_name = chunks[0].entity_name if chunks else ''
+    jurisdiction = chunks[0].jurisdiction if chunks else ''
+    tax_year = chunks[0].tax_year if chunks else 0
+
+    if not doc_type or not tax_year:
+        return
+
+    # Collect line items from current document's structured data
+    current_line_items = []
+    for chunk in chunks:
+        if chunk.structured_data:
+            sd = StructuredData.from_json(chunk.structured_data)
+            current_line_items.extend(sd.line_items)
+
+    if not current_line_items:
+        return
+
+    # Determine if this is a return or workpaper
+    is_return = bool(re.match(r'Form\s+', doc_type, re.IGNORECASE))
+
+    client = create_weaviate_client()
+    try:
+        collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
+        existing_tenants = collection.tenants.get()
+        if organization_id not in list(existing_tenants or []):
+            return
+        tenant_collection = collection.with_tenant(organization_id)
+
+        if is_return:
+            _cross_ref_return_to_workpapers(
+                current_line_items,
+                chunks,
+                tenant_collection,
+                entity_name,
+                jurisdiction,
+                tax_year,
+                doc_type,
+            )
+        else:
+            _cross_ref_workpaper_to_returns(
+                current_line_items,
+                chunks,
+                tenant_collection,
+                entity_name,
+                jurisdiction,
+                tax_year,
+            )
+    except Exception as e:
+        logger.warning('cross_reference_failed', error=str(e), doc_type=doc_type)
+    finally:
+        client.close()
 
 
 async def get_existing_chunk_ids_from_weaviate(
@@ -1531,6 +1935,8 @@ async def insert_chunks_to_vector_db(
                     'filer_code': chunk.filer_code or '',
                     'binder_code': chunk.binder_code or '',
                     'document_number': chunk.document_number or '',
+                    'jurisdictions': chunk.jurisdictions or [],
+                    'supports_form_line': chunk.supports_form_line or '',
                 }
 
                 # Add object to batch with embedding vector (if available)

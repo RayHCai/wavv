@@ -138,6 +138,10 @@ def setup_weaviate_collection() -> bool:
             Property(name='filer_code', data_type=DataType.TEXT),
             Property(name='binder_code', data_type=DataType.TEXT),
             Property(name='document_number', data_type=DataType.TEXT),
+            # Multi-jurisdiction tagging
+            Property(name='jurisdictions', data_type=DataType.TEXT_ARRAY),
+            # Form-line cross-referencing
+            Property(name='supports_form_line', data_type=DataType.TEXT),
         ]
 
         # Create collection with multi-tenancy and hybrid search enabled
