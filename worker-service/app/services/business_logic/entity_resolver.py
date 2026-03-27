@@ -161,6 +161,10 @@ async def _try_fuzzy_match(
     return None
 
 
+# Confidence threshold below which references are still resolved but flagged
+_LOW_CONFIDENCE_THRESHOLD = 0.5
+
+
 async def _resolve_single_reference(
     ref: EntityReference,
     organization_id: str,
@@ -173,6 +177,9 @@ async def _resolve_single_reference(
     2. Fuzzy match + Haiku confirmation
     3. Create new alias (auto-generates entityId)
 
+    Low-confidence references (e.g. truncated OCR names) are still resolved
+    but their confidence is passed through so the alias is flagged for review.
+
     Returns resolved entityId string, or None on failure.
     """
     client = CoreAPIClient()
@@ -182,6 +189,14 @@ async def _resolve_single_reference(
 
     # Use granular reference_type as aliasType for Core API
     alias_type = ref.reference_type  # 'full_name', 'abbreviation', 'filer_code', 'ein'
+    alias_confidence = ref.confidence
+
+    if alias_confidence < _LOW_CONFIDENCE_THRESHOLD:
+        logger.info(
+            'entity_low_confidence_ref',
+            alias=alias,
+            confidence=alias_confidence,
+        )
 
     # --- Tier 1: Exact match ---
     try:
@@ -230,8 +245,14 @@ async def _resolve_single_reference(
             organization_id=organization_id,
             document_id=document_id,
             entity_id=None,
+            confidence=alias_confidence,
         )
-        logger.info('entity_new_alias_created', alias=alias, entity_id=entity_id)
+        logger.info(
+            'entity_new_alias_created',
+            alias=alias,
+            entity_id=entity_id,
+            confidence=alias_confidence,
+        )
     except Exception:
         logger.warning('entity_create_alias_failed', alias=alias)
         return None
@@ -263,19 +284,31 @@ async def resolve_entity_references(  # noqa: PLR0912
         logger.warning('core_api_base_url_not_configured_skipping_entity_resolution')
         return
 
-    # Determine primary reference by priority
+    # Determine primary reference by priority (skip low-confidence refs)
     primary_ref: EntityReference | None = None
     for ref in metadata.entity_references:
-        if ref.reference_type == 'full_name':
+        if (
+            ref.reference_type == 'full_name'
+            and ref.confidence >= _LOW_CONFIDENCE_THRESHOLD
+        ):
             primary_ref = ref
             break
     if not primary_ref:
         for ref in metadata.entity_references:
-            if ref.reference_type == 'filer_code':
+            if (
+                ref.reference_type == 'filer_code'
+                and ref.confidence >= _LOW_CONFIDENCE_THRESHOLD
+            ):
                 primary_ref = ref
                 break
     if not primary_ref:
-        primary_ref = metadata.entity_references[0]
+        # Fall back to highest-confidence ref of any type
+        sorted_refs = sorted(
+            metadata.entity_references,
+            key=lambda r: r.confidence,
+            reverse=True,
+        )
+        primary_ref = sorted_refs[0]
 
     # Resolve all references
     resolved_ids: dict[str, str] = {}

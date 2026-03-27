@@ -8,6 +8,13 @@ import structlog
 import tiktoken
 import voyageai
 import weaviate
+from tenacity import (
+    retry,
+    retry_if_exception_type,
+    stop_after_attempt,
+    stop_after_delay,
+    wait_exponential,
+)
 
 from app.core.config import settings
 from app.services.business_logic.metadata_extractor import DocumentMetadata
@@ -1315,6 +1322,26 @@ async def chunk_docling_document(
     return chunks
 
 
+@retry(
+    wait=wait_exponential(multiplier=2, min=1, max=30),
+    stop=(stop_after_attempt(4) | stop_after_delay(120)),
+    retry=retry_if_exception_type(Exception),
+    before_sleep=lambda rs: logger.warning(
+        'voyage_embed_retrying',
+        attempt=rs.attempt_number,
+        wait=rs.next_action.sleep,
+    ),
+    reraise=True,
+)
+def _embed_with_retry(client: voyageai.Client, text: str):
+    """Call VoyageAI embed with exponential backoff (1s → 2s → 4s …, max 30s)."""
+    return client.embed(
+        texts=[text],
+        model=settings.VOYAGE_EMBEDDING_MODEL,
+        input_type='document',
+    )
+
+
 async def embed_chunk(chunk: DocumentChunk) -> list[float]:
     """Embed a level 2 chunk using Voyage AI's voyage-finance-2 model.
 
@@ -1359,8 +1386,12 @@ async def embed_chunk(chunk: DocumentChunk) -> list[float]:
     )
 
     try:
-        # Initialize Voyage AI client
-        client = voyageai.Client(api_key=settings.VOYAGE_AI_API_KEY)
+        # Initialize Voyage AI client with internal retries disabled —
+        # we manage retries ourselves with exponential backoff below.
+        client = voyageai.Client(
+            api_key=settings.VOYAGE_AI_API_KEY,
+            max_retries=0,
+        )
 
         # P2: Prepend synthetic description to content for embedding
         # The description bridges vocabulary gap between form fields and queries
@@ -1368,13 +1399,9 @@ async def embed_chunk(chunk: DocumentChunk) -> list[float]:
             chunk.content, chunk.chunk_description or ''
         )
 
-        # Generate embedding using voyage-finance-2 model
-        # This model is specifically designed for financial documents
-        result = client.embed(
-            texts=[embeddable_text],
-            model=settings.VOYAGE_EMBEDDING_MODEL,
-            input_type='document',  # Use 'document' for document chunks
-        )
+        # Generate embedding with exponential backoff retry.
+        # Retries up to 4 times over max 120s, well within Celery's 270s soft limit.
+        result = _embed_with_retry(client, embeddable_text)
 
         # Extract embedding vector from result
         embedding = result.embeddings[0]

@@ -14,6 +14,7 @@ import tiktoken
 
 from app.core.config import settings
 from app.services.business_logic.haiku_helpers import call_haiku, parse_json_response
+from app.services.business_logic.jurisdiction_utils import US_STATE_ABBREVS, US_STATES
 from app.services.business_logic.patterns import strip_boilerplate
 
 logger = structlog.get_logger()
@@ -24,6 +25,27 @@ MIN_PARTIAL_TOKENS = 50
 # Standard EIN length (digits only, before formatting as XX-XXXXXXX)
 EIN_DIGIT_COUNT = 9
 
+# Valid special jurisdiction values (not a US state name or abbreviation)
+_VALID_SPECIAL_JURISDICTIONS = {'federal', 'multi-state'}
+
+
+def _validate_jurisdiction(raw: str) -> str:
+    """Return the jurisdiction if it's a valid US state or special value, else ''."""
+    if not raw:
+        return ''
+    lower = raw.strip().lower()
+    if lower in _VALID_SPECIAL_JURISDICTIONS:
+        return raw.strip()
+    # Accept full state names (e.g. "Connecticut")
+    if lower in US_STATES:
+        return lower.title()
+    # Accept 2-letter abbreviations (e.g. "CT")
+    upper = raw.strip().upper()
+    if upper in US_STATE_ABBREVS:
+        return upper
+    logger.warning('invalid_jurisdiction_rejected', raw_value=raw)
+    return ''
+
 
 @dataclass
 class EntityReference:
@@ -32,6 +54,7 @@ class EntityReference:
     name: str = ''
     alias_type: str = ''  # 'PERSON' or 'COMPANY'
     reference_type: str = ''  # 'full_name', 'abbreviation', 'filer_code', 'ein'
+    confidence: float = 1.0  # 0.0-1.0; lowered for truncated/suspect OCR names
 
 
 @dataclass
@@ -100,10 +123,18 @@ entry in entity_references. For alias_type, use PERSON for individuals (names on
 K-1s, personal returns) and COMPANY for businesses, LLCs, corporations, trusts, etc.
 
 IMPORTANT — Do NOT include these as entity references:
-- Government agencies or tax authorities (e.g., IRS, Department of Revenue, \
-Franchise Tax Board, FTB, Maine Revenue Service, Comptroller of Public Accounts)
+- Government agencies, tax authorities, and regulatory bodies (e.g., IRS, \
+Department of Revenue, Franchise Tax Board, FTB, CTCAC, California Tax Credit \
+Allocation Committee, EDD, Board of Equalization, CDTFA, Maine Revenue Service, \
+Comptroller of Public Accounts, Secretary of State, HUD, Social Security \
+Administration, Department of the Treasury, State Tax Commission)
 - Elected officials or form signatories (e.g., Gavin Newsom, Glenn Hegar) — \
 these appear on forms but are not entities associated with the filing
+- Contact persons, tax preparers, authorized representatives, and non-taxpayer \
+signatories (e.g., "Prepared by John Smith", "Contact: Jane Doe", "Authorized \
+Signature: M. Johnson") — only extract a person as an entity if they are the \
+actual taxpayer or filer named on the return, NOT someone who merely signed, \
+prepared, or is listed as a contact on the document
 - Form names or numbers (e.g., Form 4891, Form 4905, Schedule C) — these belong \
 in doc_type, not entity_references
 - Generic placeholders (e.g., PARENT, COMPANY A, Member A, Taxpayer ABC, \
@@ -116,6 +147,11 @@ Partnership) — these describe business structure, not entity names
 If text appears concatenated (e.g., "NatSmith WAVV LLC Northwest Registered \
 Agent, LLC"), split it into separate entity references — one per real-world \
 entity. Do not extract the concatenated string as a single reference.
+
+If a name appears truncated due to OCR or page boundaries (e.g., "Corporati", \
+"Smith & Asso", "First Nat"), prefer the longest and most complete version of \
+that name found elsewhere in the document. Do NOT extract obviously incomplete \
+fragments when no complete version is available — skip them entirely.
 
 Return ONLY the JSON object, no other text."""
 
@@ -172,10 +208,18 @@ entry in entity_references. For alias_type, use PERSON for individuals and COMPA
 for businesses, LLCs, corporations, trusts, etc.
 
 IMPORTANT — Do NOT include these as entity references:
-- Government agencies or tax authorities (e.g., IRS, Department of Revenue, \
-Franchise Tax Board, FTB, Maine Revenue Service, Comptroller of Public Accounts)
+- Government agencies, tax authorities, and regulatory bodies (e.g., IRS, \
+Department of Revenue, Franchise Tax Board, FTB, CTCAC, California Tax Credit \
+Allocation Committee, EDD, Board of Equalization, CDTFA, Maine Revenue Service, \
+Comptroller of Public Accounts, Secretary of State, HUD, Social Security \
+Administration, Department of the Treasury, State Tax Commission)
 - Elected officials or form signatories (e.g., Gavin Newsom, Glenn Hegar) — \
 these appear on forms but are not entities associated with the filing
+- Contact persons, tax preparers, authorized representatives, and non-taxpayer \
+signatories (e.g., "Prepared by John Smith", "Contact: Jane Doe", "Authorized \
+Signature: M. Johnson") — only extract a person as an entity if they are the \
+actual taxpayer or filer named on the return, NOT someone who merely signed, \
+prepared, or is listed as a contact on the document
 - Form names or numbers (e.g., Form 4891, Form 4905, Schedule C) — these belong \
 in doc_type, not entity_references
 - Generic placeholders (e.g., PARENT, COMPANY A, Member A, Taxpayer ABC, \
@@ -188,6 +232,11 @@ Partnership) — these describe business structure, not entity names
 If text appears concatenated (e.g., "NatSmith WAVV LLC Northwest Registered \
 Agent, LLC"), split it into separate entity references — one per real-world \
 entity. Do not extract the concatenated string as a single reference.
+
+If a name appears truncated due to OCR or page boundaries (e.g., "Corporati", \
+"Smith & Asso", "First Nat"), prefer the longest and most complete version of \
+that name found elsewhere in the document. Do NOT extract obviously incomplete \
+fragments when no complete version is available — skip them entirely.
 
 Return ONLY the JSON object, no other text."""
 
@@ -373,7 +422,7 @@ def _parse_metadata_response(response_text: str) -> DocumentMetadata:
         entity_name=str(data.get('entity_name', '')),
         entity_id=str(data.get('entity_id', '')),
         tax_year=tax_year,
-        jurisdiction=str(data.get('jurisdiction', '')),
+        jurisdiction=_validate_jurisdiction(str(data.get('jurisdiction', ''))),
         filing_period_start=str(data.get('filing_period_start', '')),
         filing_period_end=str(data.get('filing_period_end', '')),
         sheet_names=data.get('sheet_names', []) or [],
@@ -385,6 +434,90 @@ def _parse_metadata_response(response_text: str) -> DocumentMetadata:
     )
 
 
+# Government agencies / tax authorities that should never be entity references.
+# Checked via exact match (uppercased) and substring patterns.
+_GOVERNMENT_AGENCY_EXACT: set[str] = {
+    'IRS',
+    'FTB',
+    'CTCAC',
+    'EDD',
+    'BOE',
+    'CDTFA',
+    'SSA',
+    'HUD',
+    'SOS',
+    'INTERNAL REVENUE SERVICE',
+    'FRANCHISE TAX BOARD',
+    'CALIFORNIA TAX CREDIT ALLOCATION COMMITTEE',
+    'EMPLOYMENT DEVELOPMENT DEPARTMENT',
+    'BOARD OF EQUALIZATION',
+    'CALIFORNIA DEPARTMENT OF TAX AND FEE ADMINISTRATION',
+    'MAINE REVENUE SERVICE',
+    'COMPTROLLER OF PUBLIC ACCOUNTS',
+    'SOCIAL SECURITY ADMINISTRATION',
+    'SECRETARY OF STATE',
+    'STATE TAX COMMISSION',
+    'DEPARTMENT OF THE TREASURY',
+    'TREASURY DEPARTMENT',
+    'DEPARTMENT OF HOUSING AND URBAN DEVELOPMENT',
+}
+
+_GOVERNMENT_AGENCY_SUBSTRINGS: list[str] = [
+    'DEPARTMENT OF REVENUE',
+    'DEPARTMENT OF TAXATION',
+    'TAX COMMISSION',
+    'TAX BOARD',
+    'REVENUE SERVICE',
+    'COMPTROLLER',
+    'BOARD OF EQUALIZATION',
+]
+
+
+def _is_government_agency(name: str) -> bool:
+    """Return True if the name matches a known government agency or tax authority."""
+    upper = name.upper()
+    if upper in _GOVERNMENT_AGENCY_EXACT:
+        return True
+    return any(sub in upper for sub in _GOVERNMENT_AGENCY_SUBSTRINGS)
+
+
+def _detect_truncated_name(name: str, reference_type: str) -> bool:
+    """Heuristic: return True if a name looks truncated by OCR or page boundaries.
+
+    Signals checked:
+    - full_name with fewer than 3 characters
+    - Last word is a single letter (e.g., "Corporation O")
+    - Name ends with common truncation patterns (trailing hyphen, ampersand, slash)
+    - Contains control characters or non-printable chars (OCR corruption)
+    """
+    # EINs and filer_codes have their own validation; skip them
+    if reference_type in ('ein', 'filer_code'):
+        return False
+
+    min_full_name_length = 3
+    min_words_for_trailing_check = 2
+
+    # Very short full names are suspect
+    if reference_type == 'full_name' and len(name) < min_full_name_length:
+        return True
+
+    # Name ends with a lone single letter (e.g., "Smith A", "Corp L")
+    words = name.split()
+    if (
+        len(words) >= min_words_for_trailing_check
+        and len(words[-1]) == 1
+        and words[-1].isalpha()
+    ):
+        return True
+
+    # Trailing truncation characters
+    if name.rstrip() and name.rstrip()[-1] in ('-', '&', '/', '\\', ','):
+        return True
+
+    # Control characters or non-printable chars suggest OCR corruption
+    return bool(re.search(r'[\x00-\x1f\x7f-\x9f]', name))
+
+
 def _normalize_entity_references(
     refs: list[EntityReference],
 ) -> list[EntityReference]:
@@ -392,13 +525,17 @@ def _normalize_entity_references(
 
     - Strips leading/trailing whitespace, collapses internal multi-spaces
     - Normalizes EINs to XX-XXXXXXX format
+    - Filters out government agencies that slipped through prompt instructions
+    - Detects truncated / OCR-corrupted names and flags them as low confidence
     - Deduplicates by (uppercase name, reference_type) keeping first occurrence
     """
     seen: set[tuple[str, str]] = set()
     result: list[EntityReference] = []
 
     for ref in refs:
-        cleaned_name = ' '.join(ref.name.split())
+        # Strip control characters before whitespace normalization
+        cleaned_name = re.sub(r'[\x00-\x1f\x7f-\x9f]', '', ref.name)
+        cleaned_name = ' '.join(cleaned_name.split())
         if not cleaned_name:
             continue
 
@@ -408,16 +545,35 @@ def _normalize_entity_references(
             if len(digits) == EIN_DIGIT_COUNT:
                 cleaned_name = f'{digits[:2]}-{digits[2:]}'
 
+        # Skip government agencies (safety net for prompt misses)
+        if _is_government_agency(cleaned_name):
+            logger.debug(
+                'entity_ref_skipped_government_agency',
+                name=cleaned_name,
+            )
+            continue
+
         dedup_key = (cleaned_name.upper(), ref.reference_type)
         if dedup_key in seen:
             continue
         seen.add(dedup_key)
+
+        confidence = ref.confidence
+        if _detect_truncated_name(cleaned_name, ref.reference_type):
+            confidence = min(confidence, 0.3)
+            logger.info(
+                'entity_ref_flagged_truncated',
+                name=cleaned_name,
+                reference_type=ref.reference_type,
+                confidence=confidence,
+            )
 
         result.append(
             EntityReference(
                 name=cleaned_name,
                 alias_type=ref.alias_type,
                 reference_type=ref.reference_type,
+                confidence=confidence,
             )
         )
 
