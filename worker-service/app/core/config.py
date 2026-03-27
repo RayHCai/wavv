@@ -89,6 +89,14 @@ class Settings(BaseSettings):
     # AI Services
     ANTHROPIC_API_KEY: str | None = None
     VOYAGE_AI_API_KEY: str | None = None
+    VOYAGE_EMBEDDING_MODEL: str = 'voyage-finance-2'
+
+    # Chunking Parameters
+    CHUNK_TARGET_TOKENS: int = 512
+    CHUNK_OVERLAP_TOKENS: int = 75  # ~15% overlap (was 50/10%)
+    CHUNK_MIN_CHARS: int = 200  # ~57 tokens minimum (was 100/~25 tokens)
+    EXCEL_TABLE_CHUNK_TARGET_TOKENS: int = 450
+    CHARS_PER_TOKEN: float = 3.5  # tuned for tax/numeric content (was 4.0)
 
     # Embedding Batch Configuration
     EMBEDDING_BATCH_SIZE: int = 20
@@ -124,6 +132,29 @@ class Settings(BaseSettings):
     # Structured KV Extraction (P5)
     KV_EXTRACTION_MODEL: str = 'claude-haiku-4-5-20251001'
     KV_EXTRACTION_MAX_TOKENS: int = 8192
+
+    # Feature Flags — set False to restore prior behavior
+    ENABLE_HAIKU_FORM_DETECTION: bool = True
+    ENABLE_HAIKU_CLASSIFICATION: bool = True
+    ENABLE_ENHANCED_CROSS_REF: bool = True
+    ENABLE_DYNAMIC_ALPHA: bool = True
+
+    # Form Detection (two-pass: regex + Haiku fallback)
+    FORM_DETECTION_MODEL: str = 'claude-haiku-4-5-20251001'
+    FORM_DETECTION_MAX_TOKENS: int = 512
+    FORM_DETECTION_CONFIDENCE_THRESHOLD: float = 0.6
+
+    # Structured vs Narrative Classification (Haiku fallback for ambiguous)
+    CLASSIFICATION_MODEL: str = 'claude-haiku-4-5-20251001'
+    CLASSIFICATION_MAX_TOKENS: int = 256
+
+    # Dual Chunk Targets — structured gets larger chunks, narrative stays at 512
+    STRUCTURED_CHUNK_TARGET_TOKENS: int = 768
+    NARRATIVE_CHUNK_TARGET_TOKENS: int = 512
+
+    # Enhanced Cross-Referencing
+    CROSS_REF_SEMANTIC_SIMILARITY_THRESHOLD: float = 0.7
+    CROSS_REF_DOLLAR_TOLERANCE: float = 0.01
 
     model_config = SettingsConfigDict(
         env_file='.env', env_file_encoding='utf-8', case_sensitive=True, extra='ignore'

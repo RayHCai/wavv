@@ -1,0 +1,302 @@
+"""Entity resolution via Core API alias system.
+
+For each entity reference extracted from a document, resolves to an existing
+entityId (alias group) or creates a new one. Uses exact match, fuzzy match
+with Haiku confirmation, and auto-creation as a three-tier fallback.
+
+This module is framework-agnostic -- no Celery imports.
+"""
+
+import json
+
+import structlog
+
+from app.core.config import settings
+from app.services.business_logic.haiku_helpers import call_haiku, parse_json_response
+from app.services.business_logic.metadata_extractor import (
+    DocumentMetadata,
+    EntityReference,
+)
+from app.services.core_api_client import CoreAPIClient
+
+logger = structlog.get_logger()
+
+_FUZZY_MATCH_MIN_CONFIDENCE = 0.7
+
+ENTITY_MATCH_PROMPT = """\
+You are an entity resolution assistant for tax documents. Determine if these \
+two entity references refer to the same real-world entity.
+
+Reference from document: "{document_alias}" (type: {alias_type})
+Candidate from database: "{candidate_alias}" (type: {candidate_type})
+
+Consider:
+- Abbreviations vs full names (e.g., "SLS" = "Stone Lake Stoners LLC")
+- EINs matching company names
+- Minor spelling variations or OCR errors
+- Parent/subsidiary relationships should be treated as DIFFERENT entities
+
+Return ONLY a JSON object:
+{{"match": true or false, "confidence": 0.0-1.0, "reasoning": "brief explanation"}}"""
+
+
+async def _create_alias(
+    client: CoreAPIClient,
+    alias: str,
+    alias_type: str,
+    organization_id: str,
+    document_id: str,
+    entity_id: str | None = None,
+    confidence: float = 0.9,
+) -> str | None:
+    """Create an entity alias via Core API POST.
+
+    Returns the entityId (existing or newly generated), or None on failure.
+    """
+    payload: dict = {
+        'alias': alias,
+        'aliasType': alias_type,
+        'organizationId': organization_id,
+        'documentId': document_id,
+        'confidence': confidence,
+    }
+    if entity_id:
+        payload['entityId'] = entity_id
+
+    response = await client.post(
+        endpoint='/api/v1/entity-aliases/',
+        data=payload,
+    )
+    data = response.get('data', {})
+    return data.get('entityId')
+
+
+async def _try_fuzzy_match(
+    client: CoreAPIClient,
+    alias: str,
+    alias_type: str,
+    organization_id: str,
+    document_id: str,
+) -> str | None:
+    """Try fuzzy match against existing aliases with Haiku confirmation.
+
+    Returns matched entityId or None.
+    """
+    response = await client.get(
+        endpoint='/api/v1/entity-aliases/match',
+        params={
+            'alias': alias,
+            'organizationId': organization_id,
+            'aliasType': alias_type,
+        },
+    )
+    candidates = response.get('data') or []
+    if not isinstance(candidates, list) or not candidates:
+        return None
+
+    for candidate in candidates[:3]:
+        candidate_alias = candidate.get('alias', '')
+        candidate_type = candidate.get('aliasType', '')
+        candidate_entity_id = candidate.get('entityId', '')
+
+        if not candidate_entity_id:
+            continue
+
+        prompt = ENTITY_MATCH_PROMPT.format(
+            document_alias=alias,
+            alias_type=alias_type,
+            candidate_alias=candidate_alias,
+            candidate_type=candidate_type,
+        )
+        haiku_response = await call_haiku(
+            prompt,
+            max_tokens=256,
+            model=settings.METADATA_EXTRACTION_MODEL,
+        )
+        if not haiku_response:
+            continue
+
+        try:
+            result = parse_json_response(haiku_response)
+            if not isinstance(result, dict):
+                result = {}
+        except (json.JSONDecodeError, ValueError):
+            logger.warning(
+                'entity_match_haiku_parse_failed',
+                alias=alias,
+                candidate=candidate_alias,
+            )
+            continue
+
+        if (
+            result.get('match')
+            and result.get('confidence', 0) >= _FUZZY_MATCH_MIN_CONFIDENCE
+        ):
+            await _create_alias(
+                client,
+                alias=alias,
+                alias_type=alias_type,
+                organization_id=organization_id,
+                document_id=document_id,
+                entity_id=candidate_entity_id,
+                confidence=result.get('confidence', 0.7),
+            )
+            logger.info(
+                'entity_fuzzy_match_confirmed',
+                alias=alias,
+                candidate=candidate_alias,
+                entity_id=candidate_entity_id,
+                confidence=result.get('confidence'),
+            )
+            return candidate_entity_id
+
+    return None
+
+
+async def _resolve_single_reference(
+    ref: EntityReference,
+    organization_id: str,
+    document_id: str,
+) -> str | None:
+    """Resolve a single entity reference to an entityId via Core API.
+
+    Three-tier resolution:
+    1. Exact match lookup
+    2. Fuzzy match + Haiku confirmation
+    3. Create new alias (auto-generates entityId)
+
+    Returns resolved entityId string, or None on failure.
+    """
+    client = CoreAPIClient()
+    alias = ref.name.strip()
+    if not alias:
+        return None
+
+    alias_type = ref.alias_type  # 'PERSON' or 'COMPANY'
+
+    # --- Tier 1: Exact match ---
+    try:
+        response = await client.get(
+            endpoint='/api/v1/entity-aliases/fetch',
+            params={
+                'alias': alias,
+                'organizationId': organization_id,
+                'aliasType': alias_type,
+            },
+        )
+        data = response.get('data')
+        if data and data.get('entityId'):
+            logger.info('entity_exact_match', alias=alias, entity_id=data['entityId'])
+            return data['entityId']
+    except Exception:
+        logger.warning('entity_exact_match_failed', alias=alias)
+
+    # --- Tier 2: Fuzzy match + Haiku confirmation ---
+    try:
+        fuzzy_entity_id = await _try_fuzzy_match(
+            client,
+            alias,
+            alias_type,
+            organization_id,
+            document_id,
+        )
+        if fuzzy_entity_id:
+            return fuzzy_entity_id
+    except Exception:
+        logger.warning('entity_fuzzy_match_failed', alias=alias)
+
+    # --- Tier 3: Create new alias (no existing match) ---
+    try:
+        entity_id = await _create_alias(
+            client,
+            alias=alias,
+            alias_type=alias_type,
+            organization_id=organization_id,
+            document_id=document_id,
+            entity_id=None,
+        )
+        logger.info('entity_new_alias_created', alias=alias, entity_id=entity_id)
+    except Exception:
+        logger.warning('entity_create_alias_failed', alias=alias)
+        return None
+    else:
+        return entity_id
+
+
+async def resolve_entity_references(  # noqa: PLR0912
+    metadata: DocumentMetadata,
+    organization_id: str,
+    document_id: str,
+) -> None:
+    """Resolve all entity references in metadata against the Core API alias system.
+
+    Modifies metadata.resolved_entity_id in-place with the primary entity's
+    resolved ID. The primary entity is selected by priority:
+    1. The first full_name reference
+    2. The first filer_code reference
+    3. The first reference of any type
+
+    Each reference is resolved independently (all aliases get registered),
+    but only the primary one determines the document's entity_id.
+    """
+    if not metadata.entity_references:
+        logger.debug('no_entity_references_to_resolve')
+        return
+
+    if not settings.CORE_API_BASE_URL:
+        logger.warning('core_api_base_url_not_configured_skipping_entity_resolution')
+        return
+
+    # Determine primary reference by priority
+    primary_ref: EntityReference | None = None
+    for ref in metadata.entity_references:
+        if ref.reference_type == 'full_name':
+            primary_ref = ref
+            break
+    if not primary_ref:
+        for ref in metadata.entity_references:
+            if ref.reference_type == 'filer_code':
+                primary_ref = ref
+                break
+    if not primary_ref:
+        primary_ref = metadata.entity_references[0]
+
+    # Resolve all references
+    resolved_ids: dict[str, str] = {}
+    for ref in metadata.entity_references:
+        try:
+            entity_id = await _resolve_single_reference(
+                ref,
+                organization_id,
+                document_id,
+            )
+            if entity_id:
+                resolved_ids[ref.name] = entity_id
+        except Exception:
+            logger.warning(
+                'entity_reference_resolution_failed',
+                ref_name=ref.name,
+                ref_type=ref.reference_type,
+            )
+
+    # Set the primary resolved entity ID on metadata
+    if primary_ref and primary_ref.name in resolved_ids:
+        metadata.resolved_entity_id = resolved_ids[primary_ref.name]
+        logger.info(
+            'primary_entity_resolved',
+            entity_name=primary_ref.name,
+            entity_id=metadata.resolved_entity_id,
+            total_refs=len(metadata.entity_references),
+            total_resolved=len(resolved_ids),
+        )
+    elif resolved_ids:
+        metadata.resolved_entity_id = next(iter(resolved_ids.values()))
+        logger.info(
+            'primary_entity_fallback_resolved',
+            entity_id=metadata.resolved_entity_id,
+        )
+    else:
+        logger.info(
+            'no_entity_references_resolved',
+            total_refs=len(metadata.entity_references),
+        )

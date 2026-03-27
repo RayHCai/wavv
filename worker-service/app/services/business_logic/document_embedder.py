@@ -11,14 +11,18 @@ import weaviate
 
 from app.core.config import settings
 from app.services.business_logic.metadata_extractor import DocumentMetadata
+from app.services.business_logic.patterns import (
+    CHUNK_LEVEL_DOCUMENT,
+    CHUNK_LEVEL_SECTION,
+    CHUNK_LEVEL_TEXT,
+    STRUCTURED_CONTENT_PATTERNS,
+    STRUCTURED_SPLIT_PATTERN,
+    extract_page_number,
+    strip_boilerplate,
+)
 from app.services.weaviate_client import create_weaviate_client
 
 logger = structlog.get_logger()
-
-# Chunk level constants
-CHUNK_LEVEL_DOCUMENT = 0
-CHUNK_LEVEL_SECTION = 1
-CHUNK_LEVEL_TEXT = 2
 
 # Content classification thresholds
 SHORT_LINE_MAX_CHARS = 80
@@ -26,23 +30,41 @@ NUMBER_RATIO_THRESHOLD = 0.3
 LINE_PATTERN_MIN_COUNT = 3
 SHORT_LINE_RATIO_THRESHOLD = 0.6
 STRUCTURED_SIGNAL_MIN_COUNT = 2
-CROSS_REF_TOLERANCE = 0.01
 
-# Minimum chunk size (characters) — fragments shorter than this are merged
-MIN_CHUNK_CHARS = 100
+# ---------------------------------------------------------------------------
+# Haiku classification prompt for ambiguous content (signal_count == 1)
+# ---------------------------------------------------------------------------
+CLASSIFICATION_PROMPT = """\
+Analyze this text from a tax/financial document. Classify it as either \
+"structured" (form fields, line items, tables, numbered entries, fill-in boxes) or \
+"narrative" (prose text, legal language, instructions, descriptions).
 
-# Boilerplate patterns to strip before chunking
-_BOILERPLATE_PATTERNS: list[re.Pattern] = [
-    # Barcode-style codes: form prefix + MMYY date + V## version + sequence
-    # e.g. 1120CU1221V011062, CUMI1221V021062, ACU1221V031062
-    re.compile(r'\b[A-Z0-9]*\d{4}V\d{2,}\d*\b'),
-    # Portal / website URLs
-    re.compile(r'https?://\S+|portal\.\S+\.\S+/\S*', re.IGNORECASE),
-    # Form revision codes: (Rev. 01/22), Rev. 2022
-    re.compile(r'\(?\s*Rev\.?\s*\d{1,2}/\d{2,4}\s*\)?', re.IGNORECASE),
-    # Page footers: "Page X of Y"
-    re.compile(r'\bPage\s+\d+\s+of\s+\d+\b', re.IGNORECASE),
-]
+Text:
+---
+{text_block}
+---
+
+Return ONLY a JSON object:
+{{"content_type": "structured" or "narrative", "confidence": 0.0-1.0}}"""
+
+# ---------------------------------------------------------------------------
+# Form relationship descriptions for synthetic chunk descriptions
+# ---------------------------------------------------------------------------
+_FORM_RELATIONSHIPS: dict[str, str] = {
+    'Schedule K-1': 'Reports partner/shareholder allocations from partnership/S-corp returns',
+    'Schedule A': 'Itemized deductions supporting Form 1040',
+    'Schedule C': 'Business income and expenses for sole proprietors',
+    'Schedule D': 'Capital gains and losses',
+    'Schedule E': 'Supplemental income from rental, royalty, partnerships, S-corps',
+    'Form W-2': 'Wage and tax statement from employer',
+    'Form 1099': 'Income reported by third parties',
+    'Form 1120': 'U.S. corporation income tax return',
+    'Form 1120-S': 'U.S. S-corporation income tax return',
+    'Form 1065': 'U.S. partnership return of income',
+    'Form 1040': 'U.S. individual income tax return',
+    'Form 990': 'Tax-exempt organization information return',
+    'Form 7004': 'Application for automatic extension of time to file',
+}
 
 
 @dataclass
@@ -61,6 +83,7 @@ class DocumentChunk:
     doc_type: str = ''
     tax_year: int = 0
     entity_name: str = ''
+    entity_id: str = ''
     jurisdiction: str = ''
     doc_description: str = ''
     chunk_description: str = ''
@@ -98,6 +121,7 @@ def serialize_chunk(chunk: DocumentChunk) -> dict[str, Any]:
         'doc_type': chunk.doc_type,
         'tax_year': chunk.tax_year,
         'entity_name': chunk.entity_name,
+        'entity_id': chunk.entity_id,
         'jurisdiction': chunk.jurisdiction,
         'doc_description': chunk.doc_description,
         'chunk_description': chunk.chunk_description,
@@ -133,6 +157,7 @@ def deserialize_chunk(data: dict[str, Any]) -> DocumentChunk:
         doc_type=data.get('doc_type', ''),
         tax_year=data.get('tax_year', 0),
         entity_name=data.get('entity_name', ''),
+        entity_id=data.get('entity_id', ''),
         jurisdiction=data.get('jurisdiction', ''),
         doc_description=data.get('doc_description', ''),
         chunk_description=data.get('chunk_description', ''),
@@ -170,25 +195,6 @@ def _generate_deterministic_chunk_id(
     return hashlib.sha256(hash_input.encode('utf-8')).hexdigest()[:32]
 
 
-def _strip_boilerplate(text: str) -> str:
-    """Remove barcode strings, portal URLs, revision codes, and page footers."""
-    result = text
-    for pattern in _BOILERPLATE_PATTERNS:
-        result = pattern.sub('', result)
-    # Collapse resulting multi-space / empty lines
-    result = re.sub(r'[ \t]{2,}', ' ', result)
-    result = re.sub(r'\n\s*\n\s*\n+', '\n\n', result)
-    return result.strip()
-
-
-def _extract_page_number_from_prov(prov_list: list[dict[str, Any]]) -> int | None:
-    """Extract page number from Docling provenance, checking both field names."""
-    if not prov_list:
-        return None
-    prov = prov_list[0]
-    return prov.get('page') or prov.get('page_no')
-
-
 def count_tokens(text: str, encoding_name: str = 'cl100k_base') -> int:
     """Count the number of tokens in a text string.
 
@@ -221,8 +227,8 @@ def split_into_sentences(text: str) -> list[str]:
 
 def chunk_text_by_tokens(
     text: str,
-    target_tokens: int = 512,
-    overlap_tokens: int = 50,
+    target_tokens: int = settings.CHUNK_TARGET_TOKENS,
+    overlap_tokens: int = settings.CHUNK_OVERLAP_TOKENS,
 ) -> list[str]:
     """Chunk text into segments of approximately target_tokens with overlap.
 
@@ -313,76 +319,75 @@ def _create_document_metadata_chunk(
     )
 
 
-def _detect_content_type(text: str) -> str:
+def _detect_content_type(text: str) -> tuple[str, int]:
     """Detect whether text is structured form content or narrative.
 
-    Heuristics:
-    - High number:word ratio (>0.3) → structured
-    - Frequent 'Line X' patterns → structured
-    - Short lines with colons/equals → structured
-    - Otherwise → narrative
+    Uses generalized STRUCTURED_CONTENT_PATTERNS (federal, state,
+    international) instead of hardcoded federal-only patterns.
 
     Returns:
-        'structured' or 'narrative'
+        Tuple of (content_type, signal_count) where signal_count is
+        the number of heuristic signals that fired.  The caller can
+        use signal_count == 1 to decide whether to fall back to Haiku.
     """
     if not text.strip():
-        return 'narrative'
+        return 'narrative', 0
 
     words = text.split()
     if not words:
-        return 'narrative'
+        return 'narrative', 0
 
-    # Count numbers vs total words
+    # Signal 1: High numeric word ratio
     number_count = sum(
         1 for w in words if re.match(r'^[\d,$.\-%()]+$', w.strip('.,;:'))
     )
     number_ratio = number_count / len(words)
 
-    # Check for line number patterns
-    line_patterns = len(re.findall(r'\bLine\s+\d+[a-z]?\b', text, re.IGNORECASE))
+    # Signal 2: Structured content patterns (generalized)
+    # Count total matches across all pattern types
+    structure_hits = sum(
+        len(pattern.findall(text)) for pattern in STRUCTURED_CONTENT_PATTERNS
+    )
 
-    # Check for Part/Section patterns
-    part_patterns = len(re.findall(r'\bPart\s+[IVX]+\b', text, re.IGNORECASE))
-
-    # Check for short lines (typical of forms)
+    # Signal 3: Short lines (typical of forms)
     lines = text.split('\n')
     short_lines = sum(
         1 for line in lines if 0 < len(line.strip()) < SHORT_LINE_MAX_CHARS
     )
     short_line_ratio = short_lines / max(len(lines), 1)
 
-    # Structured if multiple signals agree
+    # Vote
     structured_signals = 0
     if number_ratio > NUMBER_RATIO_THRESHOLD:
         structured_signals += 1
-    if line_patterns >= LINE_PATTERN_MIN_COUNT:
-        structured_signals += 1
-    if part_patterns >= 1:
+    if structure_hits >= LINE_PATTERN_MIN_COUNT:
         structured_signals += 1
     if short_line_ratio > SHORT_LINE_RATIO_THRESHOLD:
         structured_signals += 1
 
-    return (
+    content_type = (
         'structured'
         if structured_signals >= STRUCTURED_SIGNAL_MIN_COUNT
         else 'narrative'
     )
+    return content_type, structured_signals
 
 
 def _chunk_structured_content(
     text: str,
-    target_tokens: int = 512,
+    target_tokens: int = settings.STRUCTURED_CHUNK_TARGET_TOKENS,
 ) -> list[str]:
     """Chunk structured form content by Part/Section/Line boundaries.
 
-    Splitting strategy:
-    1. Try to split at Part/Section/Schedule boundaries
-    2. If resulting chunks are still too large, split at line-number boundaries
-    3. Never split mid-line-item (keep label + value together)
+    Splitting strategy (generalized for federal, state, international):
+    1. Try Part/Section/Item/Question/Box boundaries
+    2. Try Schedule boundaries
+    3. Try line-number boundaries
+    4. Never split mid-line-item (keep label + value together)
 
     Args:
         text: Structured form text
-        target_tokens: Target tokens per chunk
+        target_tokens: Target tokens per chunk (default: 768 for structured)
 
     Returns:
         List of text chunks
@@ -390,16 +395,11 @@ def _chunk_structured_content(
     if not text.strip():
         return []
 
-    # Try splitting at Part/Section boundaries first
-    part_pattern = re.compile(
-        r'^(?=\s*(?:Part\s+[IVX]+|Section\s+\d+|PART\s+[IVX]+|SECTION\s+\d+))',
-        re.MULTILINE,
-    )
-
-    sections = part_pattern.split(text)
+    # Try splitting at generalized Part/Section/Item/Question/Box boundaries
+    sections = STRUCTURED_SPLIT_PATTERN.split(text)
     sections = [s.strip() for s in sections if s.strip()]
 
-    # If no Part/Section splits found, try schedule boundaries
+    # If no splits found, try schedule boundaries
     if len(sections) <= 1:
         schedule_pattern = re.compile(
             r'^(?=\s*(?:Schedule\s+[A-Z]|SCHEDULE\s+[A-Z]))',
@@ -459,12 +459,12 @@ def _split_at_line_numbers(text: str, target_tokens: int) -> list[str]:
     return chunks
 
 
-def _create_level_2_chunks(
+def _create_level_2_chunks(  # noqa: PLR0915
     section_content: list[dict[str, Any]],
     document_id: str,
     section_chunk_id: str,
     current_section_header: str | None,
-    target_tokens: int,
+    _target_tokens: int,
     overlap_tokens: int,
 ) -> list[DocumentChunk]:
     """Create level 2 chunks from section content.
@@ -489,24 +489,84 @@ def _create_level_2_chunks(
     text_parts: list[str] = []
     text_page: int | None = None  # page of the first text item in the run
 
-    def _flush_text() -> None:
-        """Merge accumulated text items, chunk by tokens, and append."""
+    def _flush_text() -> None:  # noqa: PLR0912
+        """Merge accumulated text items, classify per-paragraph, and chunk."""
         nonlocal text_parts, text_page
         if not text_parts:
             return
 
-        merged = _strip_boilerplate('\n'.join(text_parts))
+        merged = strip_boilerplate('\n'.join(text_parts))
         if not merged:
             text_parts = []
             text_page = None
             return
 
-        # P3: Route structured form content through structure-aware chunker
-        content_type = _detect_content_type(merged)
-        if content_type == 'structured':
-            text_chunks = _chunk_structured_content(merged, target_tokens)
+        # Per-paragraph classification: split on double-newline, classify
+        # each paragraph, then group consecutive same-type paragraphs into
+        # runs that get chunked together with the appropriate strategy.
+        paragraphs = re.split(r'\n\s*\n', merged)
+        paragraphs = [p.strip() for p in paragraphs if p.strip()]
+
+        if len(paragraphs) <= 1:
+            # Single block — classify and chunk directly
+            content_type, _signals = _detect_content_type(merged)
+            if content_type == 'structured':
+                text_chunks = _chunk_structured_content(
+                    merged, settings.STRUCTURED_CHUNK_TARGET_TOKENS
+                )
+            else:
+                text_chunks = chunk_text_by_tokens(
+                    merged, settings.NARRATIVE_CHUNK_TARGET_TOKENS, overlap_tokens
+                )
         else:
-            text_chunks = chunk_text_by_tokens(merged, target_tokens, overlap_tokens)
+            # Classify each paragraph, group into same-type runs
+            text_chunks = []
+            current_run: list[str] = []
+            current_type: str | None = None
+
+            for para in paragraphs:
+                para_type, _signals = _detect_content_type(para)
+                if para_type != current_type and current_run:
+                    # Flush the run
+                    run_text = '\n\n'.join(current_run)
+                    if current_type == 'structured':
+                        text_chunks.extend(
+                            _chunk_structured_content(
+                                run_text,
+                                settings.STRUCTURED_CHUNK_TARGET_TOKENS,
+                            )
+                        )
+                    else:
+                        text_chunks.extend(
+                            chunk_text_by_tokens(
+                                run_text,
+                                settings.NARRATIVE_CHUNK_TARGET_TOKENS,
+                                overlap_tokens,
+                            )
+                        )
+                    current_run = []
+                current_type = para_type
+                current_run.append(para)
+
+            # Flush final run
+            if current_run and current_type:
+                run_text = '\n\n'.join(current_run)
+                if current_type == 'structured':
+                    text_chunks.extend(
+                        _chunk_structured_content(
+                            run_text,
+                            settings.STRUCTURED_CHUNK_TARGET_TOKENS,
+                        )
+                    )
+                else:
+                    text_chunks.extend(
+                        chunk_text_by_tokens(
+                            run_text,
+                            settings.NARRATIVE_CHUNK_TARGET_TOKENS,
+                            overlap_tokens,
+                        )
+                    )
+
         for text_chunk in text_chunks:
             text_chunk_id = _generate_deterministic_chunk_id(
                 document_id, text_chunk, CHUNK_LEVEL_TEXT, current_section_header
@@ -533,7 +593,7 @@ def _create_level_2_chunks(
             _flush_text()
 
             # Strip boilerplate and skip tables with empty content
-            table_content = _strip_boilerplate(item['content'] or '')
+            table_content = strip_boilerplate(item['content'] or '')
             if not table_content or not table_content.strip():
                 logger.debug(
                     'skipping_empty_table_chunk',
@@ -577,7 +637,7 @@ def _create_level_2_chunks(
             # semantic unit — keep it as its own chunk regardless of size.
             if content.lstrip().startswith('Entity:'):
                 _flush_text()
-                entity_content = _strip_boilerplate(content)
+                entity_content = strip_boilerplate(content)
                 if entity_content:
                     entity_chunk_id = _generate_deterministic_chunk_id(
                         document_id,
@@ -610,7 +670,7 @@ def _create_level_2_chunks(
 
 def _merge_undersized_chunks(
     chunks: list[DocumentChunk],
-    min_chars: int = MIN_CHUNK_CHARS,
+    min_chars: int = settings.CHUNK_MIN_CHARS,
 ) -> list[DocumentChunk]:
     """Merge undersized Level 2 text chunks with adjacent content.
 
@@ -761,16 +821,27 @@ def _process_main_text_fallback(
     return chunks
 
 
-def _build_chunk_description(
+def _build_chunk_description(  # noqa: PLR0912
     metadata: DocumentMetadata | None,
     section_header: str | None,
     is_table: bool,
+    chunk_content: str | None = None,
 ) -> str:
     """Build a synthetic natural-language description for a chunk.
 
     This description bridges the vocabulary gap between form-field content
     and natural-language queries. It's prepended to the content before
     embedding but stored separately from the raw content.
+
+    Enhanced with:
+    - Form relationship context (what the form is for)
+    - Content-signal descriptions (what types of data the chunk contains)
+
+    Args:
+        metadata: Document metadata (may be None)
+        section_header: Section header text
+        is_table: Whether the chunk is table data
+        chunk_content: Optional raw chunk content for content-signal analysis
 
     Returns:
         Description string, or empty string if no metadata available.
@@ -786,6 +857,12 @@ def _build_chunk_description(
             parts.append(f'This is {metadata.doc_type} ({desc})')
         else:
             parts.append(f'This is {metadata.doc_type}')
+
+        # Form relationship context
+        for form_key, relationship in _FORM_RELATIONSHIPS.items():
+            if form_key.lower() in metadata.doc_type.lower():
+                parts.append(relationship)
+                break
 
     if metadata.entity_name:
         parts.append(f'for {metadata.entity_name}')
@@ -809,6 +886,20 @@ def _build_chunk_description(
         parts.append(f'filer: {metadata.filer_code}')
     if getattr(metadata, 'binder_code', ''):
         parts.append(f'binder: {metadata.binder_code}')
+
+    # Content-signal descriptions
+    if chunk_content:
+        preview = chunk_content[:300]
+        if re.search(
+            r'\btotal\b|\bgross\b|\bnet\b|\badjusted\b', preview, re.IGNORECASE
+        ):
+            parts.append('contains summary/total amounts')
+        if re.search(r'\bdeduction\b|\bcredit\b|\bexemption\b', preview, re.IGNORECASE):
+            parts.append('contains deduction/credit information')
+        if re.search(r'\bincome\b|\brevenue\b|\breceipts\b', preview, re.IGNORECASE):
+            parts.append('contains income/revenue data')
+        if re.search(r'\bdepreciation\b|\bamortization\b', preview, re.IGNORECASE):
+            parts.append('contains depreciation/amortization data')
 
     return ', '.join(parts) + '.' if parts else ''
 
@@ -923,6 +1014,7 @@ def _propagate_metadata(
         chunk.doc_type = metadata.doc_type
         chunk.tax_year = metadata.tax_year
         chunk.entity_name = metadata.entity_name
+        chunk.entity_id = getattr(metadata, 'resolved_entity_id', '')
         chunk.jurisdiction = metadata.jurisdiction
         chunk.doc_description = metadata.doc_description
         chunk.original_filename = metadata.original_filename
@@ -930,7 +1022,12 @@ def _propagate_metadata(
         chunk.binder_code = getattr(metadata, 'binder_code', '')
         chunk.document_number = getattr(metadata, 'document_number', '')
         chunk.chunk_description = _build_chunk_description(
-            metadata, chunk.section_header, chunk.is_table
+            metadata,
+            chunk.section_header,
+            chunk.is_table,
+            chunk_content=chunk.content
+            if chunk.chunk_level == CHUNK_LEVEL_TEXT
+            else None,
         )
 
 
@@ -1071,87 +1168,11 @@ def _populate_jurisdictions(chunks: list[DocumentChunk]) -> None:
                 chunk.jurisdictions = [doc_jurisdiction]
 
 
-async def _resolve_entity_from_weaviate(
-    filer_code: str,
-    organization_id: str,
-) -> str | None:
-    """Query Weaviate for Level 0 chunks with matching filer_code.
-
-    Returns the entity_name of the first match, or None.
-    """
-    client = create_weaviate_client()
-    try:
-        collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
-        existing_tenants = collection.tenants.get()
-        tenant_names = list(existing_tenants) if existing_tenants else []
-
-        if organization_id not in tenant_names:
-            return None
-
-        tenant_collection = collection.with_tenant(organization_id)
-
-        combined_filter = weaviate.classes.query.Filter.by_property(
-            'chunk_level'
-        ).equal(CHUNK_LEVEL_DOCUMENT) & weaviate.classes.query.Filter.by_property(
-            'filer_code'
-        ).like(f'*{filer_code}*')
-
-        response = tenant_collection.query.fetch_objects(
-            filters=combined_filter,
-            limit=1,
-            return_properties=['entity_name', 'filer_code'],
-        )
-
-        if response.objects:
-            entity_name = response.objects[0].properties.get('entity_name', '')
-            if entity_name and entity_name.strip():
-                logger.info(
-                    'entity_resolved',
-                    filer_code=filer_code,
-                    entity_name=entity_name,
-                )
-                return entity_name.strip()
-
-        return None  # noqa: TRY300
-    except Exception as e:
-        logger.warning('entity_resolution_failed', filer_code=filer_code, error=str(e))
-        return None
-    finally:
-        client.close()
-
-
-async def resolve_entity_alias(
-    metadata: DocumentMetadata,
-    organization_id: str,
-) -> None:
-    """Resolve entity_name from filer_code via Weaviate lookup.
-
-    Modifies metadata in-place. Only resolves if filer_code is present
-    and entity_name is empty or looks like a raw abbreviation code.
-    """
-    if not metadata.filer_code:
-        return
-
-    # Skip if entity_name already looks like a real name (not just codes)
-    entity = metadata.entity_name.strip()
-    if entity and not re.match(r'^[A-Z]{2,5}(\s*/\s*[A-Z]{2,5})*(\s*\(.*\))?$', entity):
-        return
-
-    for raw_code in metadata.filer_code.split(','):
-        code = raw_code.strip()
-        if not code:
-            continue
-        resolved = await _resolve_entity_from_weaviate(code, organization_id)
-        if resolved:
-            metadata.entity_name = resolved
-            return
-
-
-def chunk_docling_document(
+async def chunk_docling_document(
     docling_json: dict[str, Any],
     document_id: str,
-    target_tokens: int = 512,
-    overlap_tokens: int = 50,
+    target_tokens: int = settings.CHUNK_TARGET_TOKENS,
+    overlap_tokens: int = settings.CHUNK_OVERLAP_TOKENS,
     metadata: DocumentMetadata | None = None,
 ) -> list[DocumentChunk]:
     """Chunk a Docling JSON document hierarchically.
@@ -1160,6 +1181,8 @@ def chunk_docling_document(
     - Level 0: Document metadata (not embedded)
     - Level 1: Sections based on headings (embedded)
     - Level 2: Text chunks with token limits (primary retrieval units)
+
+    Uses two-pass form detection (regex + Haiku) when enabled.
 
     Args:
         docling_json: Docling JSON output from S3
@@ -1190,11 +1213,17 @@ def chunk_docling_document(
     # Level 1 section chunks per segment.
     from app.services.business_logic.form_splitter import (
         split_document_by_forms,
+        split_document_by_forms_enhanced,
     )
 
     texts = docling_json.get('texts', [])
     tables = docling_json.get('tables', [])
-    segments = split_document_by_forms(texts, tables)
+
+    # Two-pass form detection when enabled
+    if settings.ENABLE_HAIKU_FORM_DETECTION:
+        segments = await split_document_by_forms_enhanced(texts, tables)
+    else:
+        segments = split_document_by_forms(texts, tables)
 
     chunks.extend(
         _process_form_segments(
@@ -1218,7 +1247,7 @@ def chunk_docling_document(
                 text_content = text_item.get('text', '')
                 text_type = text_item.get('type', 'text')
                 prov_list = text_item.get('prov') or [{}]
-                page_num = _extract_page_number_from_prov(prov_list)
+                page_num = extract_page_number(prov_list)
 
                 item_type = 'table' if text_type == 'table' else 'text'
                 content_items.append(
@@ -1343,7 +1372,7 @@ async def embed_chunk(chunk: DocumentChunk) -> list[float]:
         # This model is specifically designed for financial documents
         result = client.embed(
             texts=[embeddable_text],
-            model='voyage-finance-2',
+            model=settings.VOYAGE_EMBEDDING_MODEL,
             input_type='document',  # Use 'document' for document chunks
         )
 
@@ -1510,11 +1539,16 @@ def _cross_ref_return_to_workpapers(
     _chunks: list[DocumentChunk],
     tenant_collection,
     entity_name: str,
-    _jurisdiction: str,
+    jurisdiction: str,
     tax_year: int,
     doc_type: str,
 ) -> None:
-    """Find workpapers whose totals match this return's 'Other' line items."""
+    """Find workpapers whose totals match this return's 'Other' line items.
+
+    Enhanced scoping (when ENABLE_ENHANCED_CROSS_REF):
+    - Filters by entity_name + tax_year + jurisdiction
+    - Uses configurable dollar tolerance
+    """
     # Find "Other" line items with dollar values
     other_items = [
         item
@@ -1526,7 +1560,7 @@ def _cross_ref_return_to_workpapers(
     if not other_items:
         return
 
-    # Query for chunks with structured_data in same org/year
+    # Query for chunks with structured_data — scoped by entity/year/jurisdiction
     filters = weaviate.classes.query.Filter.by_property('chunk_level').equal(
         CHUNK_LEVEL_TEXT
     ) & weaviate.classes.query.Filter.by_property('tax_year').equal(tax_year)
@@ -1534,12 +1568,22 @@ def _cross_ref_return_to_workpapers(
         filters = filters & weaviate.classes.query.Filter.by_property(
             'entity_name'
         ).like(f'*{entity_name}*')
+    if (
+        settings.ENABLE_ENHANCED_CROSS_REF
+        and jurisdiction
+        and jurisdiction.lower() not in ('multi-state', 'various', '')
+    ):
+        filters = filters & weaviate.classes.query.Filter.by_property(
+            'jurisdiction'
+        ).like(f'*{jurisdiction}*')
 
     results = tenant_collection.query.fetch_objects(
         filters=filters,
         limit=100,
         return_properties=['chunk_id', 'document_id', 'structured_data', 'doc_type'],
     )
+
+    tolerance = settings.CROSS_REF_DOLLAR_TOLERANCE
 
     for other_item in other_items:
         target_amount = _parse_dollar_amount(other_item.value)
@@ -1548,12 +1592,10 @@ def _cross_ref_return_to_workpapers(
 
         doc_totals, doc_chunk_ids = _aggregate_workpaper_totals(results)
 
-        # Check for matches (within 1% tolerance)
         for doc_id, total in doc_totals.items():
             if (
                 abs(target_amount) > 0
-                and abs(total - target_amount) / abs(target_amount)
-                < CROSS_REF_TOLERANCE
+                and abs(total - target_amount) / abs(target_amount) < tolerance
             ):
                 form_line_ref = f'{doc_type} {other_item.part} Line {other_item.line}'
                 logger.info(
@@ -1571,25 +1613,41 @@ def _cross_ref_workpaper_to_returns(
     line_items: list,
     chunks: list[DocumentChunk],
     tenant_collection,
-    _entity_name: str,
-    _jurisdiction: str,
+    entity_name: str,
+    jurisdiction: str,
     tax_year: int,
 ) -> None:
-    """Find returns whose 'Other' line items match this workpaper's total."""
+    """Find returns whose 'Other' line items match this workpaper's total.
+
+    Enhanced scoping (when ENABLE_ENHANCED_CROSS_REF):
+    - Filters by entity_name + tax_year + jurisdiction
+    - Uses configurable dollar tolerance
+    """
     total = sum(_parse_dollar_amount(item.value) or 0 for item in line_items)
     if total == 0:
         return
 
-    # Query for return chunks with structured_data
+    # Query for return chunks with structured_data — scoped
     filters = weaviate.classes.query.Filter.by_property('chunk_level').equal(
         CHUNK_LEVEL_TEXT
     ) & weaviate.classes.query.Filter.by_property('tax_year').equal(tax_year)
+    if settings.ENABLE_ENHANCED_CROSS_REF:
+        if entity_name:
+            filters = filters & weaviate.classes.query.Filter.by_property(
+                'entity_name'
+            ).like(f'*{entity_name}*')
+        if jurisdiction and jurisdiction.lower() not in ('multi-state', 'various', ''):
+            filters = filters & weaviate.classes.query.Filter.by_property(
+                'jurisdiction'
+            ).like(f'*{jurisdiction}*')
 
     results = tenant_collection.query.fetch_objects(
         filters=filters,
         limit=100,
         return_properties=['chunk_id', 'document_id', 'structured_data', 'doc_type'],
     )
+
+    tolerance = settings.CROSS_REF_DOLLAR_TOLERANCE
 
     for obj in results.objects:
         ret_doc_type = obj.properties.get('doc_type', '')
@@ -1607,7 +1665,7 @@ def _cross_ref_workpaper_to_returns(
                 if (
                     val is not None
                     and abs(total) > 0
-                    and abs(val - total) / abs(total) < CROSS_REF_TOLERANCE
+                    and abs(val - total) / abs(total) < tolerance
                 ):
                     form_line_ref = (
                         f'{ret_doc_type} {item.get("part", "")} '
@@ -1926,7 +1984,7 @@ async def insert_chunks_to_vector_db(
                     'doc_type': chunk.doc_type or '',
                     'tax_year': chunk.tax_year or 0,
                     'entity_name': chunk.entity_name or '',
-                    'entity_id': '',
+                    'entity_id': chunk.entity_id or '',
                     'jurisdiction': chunk.jurisdiction or '',
                     'doc_description': chunk.doc_description or '',
                     'chunk_description': chunk.chunk_description or '',

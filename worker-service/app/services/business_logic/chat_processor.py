@@ -12,17 +12,24 @@ import voyageai
 import weaviate
 
 from app.core.config import settings
+from app.services.business_logic.haiku_helpers import parse_json_response
+from app.services.business_logic.jurisdiction_utils import (
+    extract_jurisdiction_from_query,
+)
+from app.services.business_logic.patterns import CHUNK_LEVEL_TEXT
 from app.services.core_api_client import CoreAPIClient
 from app.services.weaviate_client import create_weaviate_client
 
 logger = structlog.get_logger()
 
 # Constants
-CHUNK_LEVEL_TEXT = 2  # Level 2 chunks are the primary retrieval units
 REDIS_CACHE_TTL = 3600  # 1 hour cache for embeddings
 TEMPERATURE = 0.2  # Low temperature for factual queries
 MIN_WORKPAPER_COUNT = 2
 MIN_RETURN_RATIO = 0.7
+_IDENTIFIER_HIGH_COUNT = 3
+_IDENTIFIER_MEDIUM_COUNT = 2
+_AMBIGUOUS_MIN_ALPHA = 0.6
 
 # LLM Prompts
 BASE_SYSTEM_PROMPT = """You are a tax and financial document assistant.
@@ -203,14 +210,18 @@ Respond with ONLY the JSON object. No markdown, no explanation."""
 
 QUERY_ANALYSIS_MODEL = 'claude-haiku-4-5-20251001'
 
-
-def _parse_json_from_llm(text: str) -> dict[str, Any]:
-    """Parse JSON from LLM response, handling markdown code blocks."""
-    text = text.strip()
-    if text.startswith('```'):
-        text = re.sub(r'^```\w*\n?', '', text)
-        text = re.sub(r'\n?```$', '', text)
-    return json.loads(text.strip())
+# Document-type terms that signal a jurisdiction+doc-type query
+# (shared across _analyze_query_regex, _analyze_query_llm, _compute_dynamic_alpha)
+_DOC_TYPE_TERMS: set[str] = {
+    'workpaper',
+    'return',
+    'schedule',
+    'filing',
+    'compliance',
+    'apportionment',
+    'depreciation',
+    'reconciliation',
+}
 
 
 @dataclass
@@ -220,6 +231,26 @@ class SearchParameters:
     alpha: float  # Hybrid search weight (0=keyword, 1=semantic)
     filters: dict[str, Any]  # Filters to apply (tax_year, doc_type, etc.)
     has_specific_identifiers: bool  # Whether query contains specific terms
+
+
+@dataclass
+class QueryIntent:
+    """Structured query intent from analysis — wraps SearchParameters with routing info."""
+
+    query_type: str  # exact_lookup | form_specific | document_discovery | conceptual
+    alpha: float  # Dynamic alpha for hybrid search
+    filters: dict[str, Any]  # Extracted metadata filters
+    has_specific_identifiers: bool
+    should_search_structured: bool  # Whether to also query structured KV data
+    suggested_top_k: int  # Query-type-specific top_k
+
+    def to_search_params(self) -> 'SearchParameters':
+        """Convert to SearchParameters for backward compatibility."""
+        return SearchParameters(
+            alpha=self.alpha,
+            filters=self.filters,
+            has_specific_identifiers=self.has_specific_identifiers,
+        )
 
 
 @dataclass
@@ -259,15 +290,6 @@ class ParentContext:
     filer_code: str = ''
     binder_code: str = ''
     max_score: float = 0.0  # Best reranked score among child candidates
-
-
-def _extract_jurisdiction(query: str) -> str | None:
-    """Extract US state jurisdiction from query (abbreviation or full name)."""
-    from app.services.business_logic.jurisdiction_utils import (
-        extract_jurisdiction_from_query,
-    )
-
-    return extract_jurisdiction_from_query(query)
 
 
 def _extract_identity_filters(query: str) -> dict[str, Any]:
@@ -391,7 +413,7 @@ def _analyze_query_regex(query: str) -> SearchParameters:
     filters.update(_extract_identity_filters(query))
 
     # Extract jurisdiction from query
-    jurisdiction = _extract_jurisdiction(query)
+    jurisdiction = extract_jurisdiction_from_query(query)
     if jurisdiction:
         filters['jurisdiction'] = jurisdiction
 
@@ -399,20 +421,12 @@ def _analyze_query_regex(query: str) -> SearchParameters:
     # document-type term (e.g. "Connecticut compliance workpaper").
     # Semantic search struggles with vocabulary gaps in these cases,
     # but BM25 can match on state names and document-type keywords.
-    if alpha == settings.DEFAULT_HYBRID_ALPHA and jurisdiction:
-        _doc_type_terms = {
-            'workpaper',
-            'return',
-            'schedule',
-            'filing',
-            'compliance',
-            'apportionment',
-            'depreciation',
-            'reconciliation',
-        }
-        query_lower = query.lower()
-        if any(term in query_lower for term in _doc_type_terms):
-            alpha = settings.JURISDICTION_DOC_TYPE_ALPHA
+    if (
+        alpha == settings.DEFAULT_HYBRID_ALPHA
+        and jurisdiction
+        and any(term in query.lower() for term in _DOC_TYPE_TERMS)
+    ):
+        alpha = settings.JURISDICTION_DOC_TYPE_ALPHA
 
     logger.info(
         'query_analyzed',
@@ -472,16 +486,18 @@ async def _analyze_query_llm(query: str) -> SearchParameters:
     """
     logger.info('analyzing_query_with_llm', query=query)
 
-    async with anthropic.AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY) as client:
-        response = await client.messages.create(
-            model=QUERY_ANALYSIS_MODEL,
-            max_tokens=256,
-            temperature=0,
-            system=QUERY_ANALYSIS_SYSTEM_PROMPT,
-            messages=[{'role': 'user', 'content': f'Query: "{query}"'}],
-        )
+    from app.services.business_logic.haiku_helpers import call_haiku
 
-    parsed = _parse_json_from_llm(response.content[0].text)
+    response_text = await call_haiku(
+        prompt=f'Query: "{query}"',
+        system=QUERY_ANALYSIS_SYSTEM_PROMPT,
+        max_tokens=256,
+        model=QUERY_ANALYSIS_MODEL,
+    )
+
+    parsed = parse_json_response(response_text)
+    if not isinstance(parsed, dict):
+        parsed = {}
     filters = _build_filters_from_llm(parsed)
 
     # Set alpha based on query type
@@ -494,19 +510,12 @@ async def _analyze_query_llm(query: str) -> SearchParameters:
         alpha = settings.DEFAULT_HYBRID_ALPHA  # 0.7 vector-heavy
 
     # Boost keyword weight for jurisdiction + document-type queries
-    if alpha == settings.DEFAULT_HYBRID_ALPHA and filters.get('jurisdiction'):
-        _doc_type_terms = {
-            'workpaper',
-            'return',
-            'schedule',
-            'filing',
-            'compliance',
-            'apportionment',
-            'depreciation',
-            'reconciliation',
-        }
-        if any(term in query.lower() for term in _doc_type_terms):
-            alpha = settings.JURISDICTION_DOC_TYPE_ALPHA
+    if (
+        alpha == settings.DEFAULT_HYBRID_ALPHA
+        and filters.get('jurisdiction')
+        and any(term in query.lower() for term in _DOC_TYPE_TERMS)
+    ):
+        alpha = settings.JURISDICTION_DOC_TYPE_ALPHA
 
     logger.info(
         'llm_query_analyzed',
@@ -544,6 +553,190 @@ async def _analyze_query(query: str) -> SearchParameters:
             query=query[:100],
         )
         return _analyze_query_regex(query)
+
+
+# ---------------------------------------------------------------------------
+# Dynamic alpha prompt — only used for genuinely ambiguous cases
+# ---------------------------------------------------------------------------
+DYNAMIC_ALPHA_PROMPT = """\
+You are a search parameter optimizer for a tax document retrieval system.
+
+Given this user query, determine the optimal balance between keyword matching \
+and semantic search.
+
+Query: "{query}"
+Detected query type: {query_type}
+Detected filters: {filters}
+
+Return a JSON object with:
+- "alpha": float between 0.0 (pure keyword/BM25) and 1.0 (pure semantic/vector)
+
+Guidelines:
+- Exact values ($amounts, EINs, line numbers): alpha 0.2-0.3
+- Specific form references: alpha 0.4-0.5
+- Entity + jurisdiction queries: alpha 0.4-0.5
+- Document discovery (what documents exist): alpha 0.5-0.6
+- Conceptual questions about tax topics: alpha 0.7-0.8
+- Vague questions with no identifiers: alpha 0.8-0.9
+
+Return ONLY the JSON object."""
+
+
+async def _compute_dynamic_alpha(
+    query: str,
+    query_type: str,
+    filters: dict[str, Any],
+    base_alpha: float,
+) -> float:
+    """Compute alpha dynamically based on query intent analysis.
+
+    Starts from the base alpha for the query type, then adjusts for
+    identifier density, jurisdiction presence, and entity names.
+    For genuinely ambiguous cases, falls back to Haiku.
+
+    Args:
+        query: User query text
+        query_type: Classified query type
+        filters: Extracted metadata filters
+        base_alpha: Starting alpha from static classification
+
+    Returns:
+        Adjusted alpha in [0.0, 1.0]
+    """
+    alpha = base_alpha
+
+    # Rule-based adjustments before considering Haiku
+    identifier_count = sum(
+        1
+        for k in (
+            'doc_type',
+            'entity_name',
+            'filer_code',
+            'binder_code',
+            'document_number',
+            'original_filename',
+            'document_id',
+        )
+        if filters.get(k)
+    )
+
+    # More identifiers → more keyword weight
+    if identifier_count >= _IDENTIFIER_HIGH_COUNT:
+        alpha = min(alpha, 0.4)
+    elif identifier_count >= _IDENTIFIER_MEDIUM_COUNT:
+        alpha = min(alpha, 0.5)
+
+    # Jurisdiction + doc-type keyword combination → boost keyword
+    if filters.get('jurisdiction') and any(
+        term in query.lower() for term in _DOC_TYPE_TERMS
+    ):
+        alpha = min(alpha, settings.JURISDICTION_DOC_TYPE_ALPHA)
+
+    # Ambiguous case: conceptual query with some specific identifiers
+    # Use Haiku only for these edge cases
+    is_ambiguous = (
+        query_type == 'conceptual'
+        and identifier_count >= 1
+        and base_alpha >= _AMBIGUOUS_MIN_ALPHA
+    )
+
+    if is_ambiguous and settings.ENABLE_DYNAMIC_ALPHA:
+        try:
+            from app.services.business_logic.haiku_helpers import call_haiku
+
+            prompt = DYNAMIC_ALPHA_PROMPT.format(
+                query=query,
+                query_type=query_type,
+                filters=json.dumps(filters, default=str),
+            )
+            response = await call_haiku(
+                prompt,
+                max_tokens=64,
+                model=settings.FORM_DETECTION_MODEL,
+            )
+            if response:
+                parsed = parse_json_response(response)
+                if not isinstance(parsed, dict):
+                    parsed = {}
+                haiku_alpha = float(parsed.get('alpha', alpha))
+                alpha = max(0.0, min(1.0, haiku_alpha))
+                logger.info(
+                    'dynamic_alpha_from_haiku',
+                    query_type=query_type,
+                    base_alpha=base_alpha,
+                    haiku_alpha=alpha,
+                )
+        except Exception:
+            logger.debug('dynamic_alpha_haiku_fallback', base_alpha=alpha)
+
+    return alpha
+
+
+async def _dispatch_query(query: str) -> QueryIntent:
+    """Analyze query and dispatch to appropriate search strategy.
+
+    Replaces the old _analyze_query → SearchParameters flow with a
+    richer QueryIntent that includes structured search routing and
+    per-query-type top_k.
+
+    Args:
+        query: User query text
+
+    Returns:
+        QueryIntent with all search parameters and routing decisions
+    """
+    # Step 1: Extract filters and classify query type
+    search_params = await _analyze_query(query)
+
+    # Step 2: Determine query type from the analysis
+    # Infer query_type from search_params characteristics
+    if search_params.alpha <= settings.EXACT_MATCH_ALPHA:
+        query_type = 'exact_lookup'
+    elif search_params.alpha <= settings.FORM_QUERY_ALPHA:
+        query_type = 'form_specific'
+    elif search_params.has_specific_identifiers:
+        query_type = 'document_discovery'
+    else:
+        query_type = 'conceptual'
+
+    # Step 3: Dynamic alpha computation
+    if settings.ENABLE_DYNAMIC_ALPHA:
+        alpha = await _compute_dynamic_alpha(
+            query, query_type, search_params.filters, search_params.alpha
+        )
+    else:
+        alpha = search_params.alpha
+
+    # Step 4: Structured search routing
+    should_search_structured = _detect_structured_lookup(query)
+
+    # Step 5: Per-query-type top_k
+    if query_type == 'document_discovery':
+        suggested_top_k = 50
+    elif query_type == 'exact_lookup':
+        suggested_top_k = 20
+    else:
+        suggested_top_k = settings.HYBRID_SEARCH_TOP_K
+
+    intent = QueryIntent(
+        query_type=query_type,
+        alpha=alpha,
+        filters=search_params.filters,
+        has_specific_identifiers=search_params.has_specific_identifiers,
+        should_search_structured=should_search_structured,
+        suggested_top_k=suggested_top_k,
+    )
+
+    logger.info(
+        'query_dispatched',
+        query_type=intent.query_type,
+        alpha=intent.alpha,
+        filters=intent.filters,
+        should_search_structured=intent.should_search_structured,
+        suggested_top_k=intent.suggested_top_k,
+    )
+
+    return intent
 
 
 async def _get_query_embedding(query: str) -> list[float]:
@@ -595,7 +788,7 @@ async def _get_query_embedding(query: str) -> list[float]:
     client = voyageai.Client(api_key=settings.VOYAGE_AI_API_KEY)
     result = client.embed(
         texts=[query],
-        model='voyage-finance-2',
+        model=settings.VOYAGE_EMBEDDING_MODEL,
         input_type='query',  # Asymmetric search - query side
     )
 
@@ -2056,8 +2249,9 @@ async def process_chat(
         # Step 1b: Fetch prior conversation history for multi-turn context
         conversation_history = await _fetch_conversation_history(conversation_id)
 
-        # Step 2: Analyze query to determine search parameters
-        search_params = await _analyze_query(message)
+        # Step 2: Analyze query and dispatch to search strategy
+        intent = await _dispatch_query(message)
+        search_params = intent.to_search_params()
 
         # Step 3: Generate query embedding (with Redis cache)
         query_embedding = await _get_query_embedding(message)
@@ -2068,7 +2262,7 @@ async def process_chat(
             search_params=search_params,
             organization_id=organization_id,
             query_text=message,
-            top_k=settings.HYBRID_SEARCH_TOP_K,
+            top_k=intent.suggested_top_k,
         )
 
         # Progressive filter relaxation: try less restrictive filter sets
@@ -2180,7 +2374,7 @@ async def process_chat(
         )
 
         # P5: Append structured data lookup results if applicable
-        if _detect_structured_lookup(message):
+        if intent.should_search_structured:
             structured_context = await _search_structured_data(
                 query=message,
                 search_params=search_params,

@@ -6,42 +6,28 @@ Runs after Docling processing but before chunking/embedding.
 """
 
 import json
-import re
 from dataclasses import asdict, dataclass, field
 
 import structlog
 import tiktoken
 
 from app.core.config import settings
+from app.services.business_logic.haiku_helpers import call_haiku, parse_json_response
+from app.services.business_logic.patterns import strip_boilerplate
 
 logger = structlog.get_logger()
 
 # Minimum remaining tokens to bother with partial text
 MIN_PARTIAL_TOKENS = 50
 
-# Boilerplate patterns stripped from text before LLM extraction to prevent
-# barcodes, URLs, revision codes etc. from being mistaken for metadata values.
-_BARCODE_PATTERN = re.compile(r'\b[A-Z0-9]*\d{4}V\d{2,}\d*\b')
-_URL_PATTERN = re.compile(r'https?://\S+|portal\.\S+\.\S+/\S*', re.IGNORECASE)
-_REV_PATTERN = re.compile(r'\(?\s*Rev\.?\s*\d{1,2}/\d{2,4}\s*\)?', re.IGNORECASE)
-_PAGE_FOOTER_PATTERN = re.compile(r'\bPage\s+\d+\s+of\s+\d+\b', re.IGNORECASE)
 
-_PRE_EXTRACTION_PATTERNS = [
-    _BARCODE_PATTERN,
-    _URL_PATTERN,
-    _REV_PATTERN,
-    _PAGE_FOOTER_PATTERN,
-]
+@dataclass
+class EntityReference:
+    """A single entity reference extracted from a document."""
 
-
-def _strip_boilerplate_for_extraction(text: str) -> str:
-    """Remove barcode strings, URLs, and other noise before LLM extraction."""
-    result = text
-    for pattern in _PRE_EXTRACTION_PATTERNS:
-        result = pattern.sub('', result)
-    result = re.sub(r'[ \t]{2,}', ' ', result)
-    result = re.sub(r'\n\s*\n\s*\n+', '\n\n', result)
-    return result.strip()
+    name: str = ''
+    alias_type: str = ''  # 'PERSON' or 'COMPANY'
+    reference_type: str = ''  # 'full_name', 'abbreviation', 'filer_code', 'ein'
 
 
 @dataclass
@@ -62,6 +48,8 @@ class DocumentMetadata:
     document_number: str = ''
     filer_code: str = ''
     binder_code: str = ''
+    entity_references: list[EntityReference] = field(default_factory=list)
+    resolved_entity_id: str = ''
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -92,8 +80,20 @@ empty string "" for text fields or 0 for numeric fields.
   "filing_period_end": "Filing period end date in YYYY-MM-DD format, or empty string",
   "document_number": "An internal document tracking or reference number (e.g., '#200', 'Doc 12345'). NOT barcodes — ignore long alphanumeric codes like '1120CU1221V011062'. Empty string if not found.",
   "filer_code": "The short (2-4 letter) entity abbreviation or filer code found in headers, footers, cover pages, or watermarks (e.g., 'SLS', 'PAR', 'LPC'). This is a preparer/filer identifier, not a form number or jurisdiction code. Empty string if not found.",
-  "binder_code": "The workpaper or engagement binder identifier (e.g., 'C0002161', 'CUMI'). This is NOT a tax registration number, EIN, SSN, CT-reg number, or state ID — those belong in entity_id. A binder code groups related workpapers together. Empty string if not found."
+  "binder_code": "The workpaper or engagement binder identifier (e.g., 'C0002161', 'CUMI'). This is NOT a tax registration number, EIN, SSN, CT-reg number, or state ID — those belong in entity_id. A binder code groups related workpapers together. Empty string if not found.",
+  "entity_references": [
+    {{
+      "name": "The entity name, abbreviation, filer code, or EIN exactly as it appears",
+      "alias_type": "PERSON or COMPANY",
+      "reference_type": "One of: full_name, abbreviation, filer_code, ein"
+    }}
+  ]
 }}
+
+Extract ALL entity references found in the document — include the primary entity, \
+any secondary entities, abbreviated names, filer codes, and EINs. Each gets its own \
+entry in entity_references. For alias_type, use PERSON for individuals (names on W-2s, \
+K-1s, personal returns) and COMPANY for businesses, LLCs, corporations, trusts, etc.
 
 Return ONLY the JSON object, no other text."""
 
@@ -134,8 +134,20 @@ your extraction.
   "sheet_purpose": "Overall purpose of this workbook (e.g., 'depreciation schedule', 'apportionment workpaper')",
   "document_number": "An internal document tracking or reference number (e.g., '#200', 'Doc 12345'). NOT barcodes — ignore long alphanumeric codes like '1120CU1221V011062'. Empty string if not found.",
   "filer_code": "The short (2-4 letter) entity abbreviation(s) or filer code(s) (e.g., 'SLS', 'PAR', 'LPC'). This is a preparer/filer identifier, not a form number or jurisdiction code. For workbooks with multiple filers, list all separated by comma. Empty string if not found.",
-  "binder_code": "The workpaper or engagement binder identifier(s) (e.g., 'C0002161', 'CUMI'). This is NOT a tax registration number, EIN, SSN, CT-reg number, or state ID — those belong in entity_id. A binder code groups related workpapers together. For workbooks with multiple binders, list all separated by comma. Empty string if not found."
+  "binder_code": "The workpaper or engagement binder identifier(s) (e.g., 'C0002161', 'CUMI'). This is NOT a tax registration number, EIN, SSN, CT-reg number, or state ID — those belong in entity_id. A binder code groups related workpapers together. For workbooks with multiple binders, list all separated by comma. Empty string if not found.",
+  "entity_references": [
+    {{
+      "name": "The entity name, abbreviation, filer code, or EIN exactly as it appears",
+      "alias_type": "PERSON or COMPANY",
+      "reference_type": "One of: full_name, abbreviation, filer_code, ein"
+    }}
+  ]
 }}
+
+Extract ALL entity references found in the workbook — include the primary entity, \
+any secondary entities, abbreviated names, filer codes, and EINs. Each gets its own \
+entry in entity_references. For alias_type, use PERSON for individuals and COMPANY \
+for businesses, LLCs, corporations, trusts, etc.
 
 Return ONLY the JSON object, no other text."""
 
@@ -192,7 +204,7 @@ def _gather_text_sample(
                 text_parts.append(main_text)
 
     raw = '\n\n'.join(text_parts)
-    return _strip_boilerplate_for_extraction(raw)
+    return strip_boilerplate(raw)
 
 
 def _detect_excel(docling_json: dict) -> bool:
@@ -279,18 +291,14 @@ def _parse_metadata_response(response_text: str) -> DocumentMetadata:
 
     Handles missing fields gracefully with sensible defaults.
     """
-    # Strip markdown code fences if present
-    cleaned = response_text.strip()
-    if cleaned.startswith('```'):
-        lines = cleaned.split('\n')
-        # Remove first line (```json or ```) and last line (```)
-        lines = [ln for ln in lines if not ln.strip().startswith('```')]
-        cleaned = '\n'.join(lines)
-
     try:
-        data = json.loads(cleaned)
-    except json.JSONDecodeError:
+        data = parse_json_response(response_text)
+    except (json.JSONDecodeError, ValueError):
         logger.warning('metadata_json_parse_failed', response=response_text[:200])
+        return DocumentMetadata()
+
+    if not isinstance(data, dict):
+        logger.warning('metadata_json_not_dict', response=response_text[:200])
         return DocumentMetadata()
 
     # Handle tax_year as string or int
@@ -300,6 +308,24 @@ def _parse_metadata_response(response_text: str) -> DocumentMetadata:
             tax_year = int(tax_year)
         except (ValueError, TypeError):
             tax_year = 0
+
+    # Parse entity references
+    entity_refs: list[EntityReference] = []
+    for ref in data.get('entity_references', []) or []:
+        if isinstance(ref, dict) and ref.get('name'):
+            alias_type = str(ref.get('alias_type', 'COMPANY')).upper()
+            if alias_type not in ('PERSON', 'COMPANY'):
+                alias_type = 'COMPANY'
+            ref_type = str(ref.get('reference_type', 'full_name'))
+            if ref_type not in ('full_name', 'abbreviation', 'filer_code', 'ein'):
+                ref_type = 'full_name'
+            entity_refs.append(
+                EntityReference(
+                    name=str(ref['name']),
+                    alias_type=alias_type,
+                    reference_type=ref_type,
+                )
+            )
 
     return DocumentMetadata(
         doc_type=str(data.get('doc_type', '')),
@@ -315,6 +341,7 @@ def _parse_metadata_response(response_text: str) -> DocumentMetadata:
         document_number=str(data.get('document_number', '')),
         filer_code=str(data.get('filer_code', '')),
         binder_code=str(data.get('binder_code', '')),
+        entity_references=entity_refs,
     )
 
 
@@ -335,8 +362,6 @@ async def extract_document_metadata(
     Returns:
         DocumentMetadata with extracted fields (defaults for missing)
     """
-    import anthropic
-
     if not settings.ANTHROPIC_API_KEY:
         logger.warning('anthropic_api_key_not_configured_skipping_metadata_extraction')
         return DocumentMetadata()
@@ -361,37 +386,28 @@ async def extract_document_metadata(
         sample_length=len(text_sample),
     )
 
-    try:
-        async with anthropic.AsyncAnthropic(
-            api_key=settings.ANTHROPIC_API_KEY
-        ) as client:
-            response = await client.messages.create(
-                model=settings.METADATA_EXTRACTION_MODEL,
-                max_tokens=settings.METADATA_EXTRACTION_MAX_TOKENS,
-                messages=[{'role': 'user', 'content': prompt}],
-            )
+    response_text = await call_haiku(
+        prompt,
+        max_tokens=max(settings.METADATA_EXTRACTION_MAX_TOKENS, 1024),
+        model=settings.METADATA_EXTRACTION_MODEL,
+    )
 
-        response_text = response.content[0].text
-        metadata = _parse_metadata_response(response_text)
-
-        # Populate sheet_names from detection if not returned by LLM
-        if is_excel and not metadata.sheet_names and sheet_names:
-            metadata.sheet_names = sheet_names
-
-        logger.info(
-            'metadata_extracted',
-            doc_type=metadata.doc_type,
-            tax_year=metadata.tax_year,
-            entity_name=metadata.entity_name,
-            jurisdiction=metadata.jurisdiction,
-        )
-
-    except Exception as e:
-        logger.warning(
-            'metadata_extraction_failed',
-            error=str(e),
-            filename=filename,
-        )
+    if not response_text:
+        logger.warning('metadata_extraction_failed', filename=filename)
         return DocumentMetadata()
-    else:
-        return metadata
+
+    metadata = _parse_metadata_response(response_text)
+
+    # Populate sheet_names from detection if not returned by LLM
+    if is_excel and not metadata.sheet_names and sheet_names:
+        metadata.sheet_names = sheet_names
+
+    logger.info(
+        'metadata_extracted',
+        doc_type=metadata.doc_type,
+        tax_year=metadata.tax_year,
+        entity_name=metadata.entity_name,
+        jurisdiction=metadata.jurisdiction,
+    )
+
+    return metadata

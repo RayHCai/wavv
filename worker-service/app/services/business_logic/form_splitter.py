@@ -3,6 +3,10 @@
 Splits a Docling document's text content at form/schedule boundaries
 before hierarchical chunking. Each form/schedule becomes its own
 Level 1 chunk, preventing Level 2 chunks from crossing form boundaries.
+
+Two-pass detection strategy:
+1. Fast regex pass with confidence scoring
+2. Haiku LLM fallback for low-confidence or unmatched items
 """
 
 import re
@@ -10,6 +14,11 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import structlog
+
+from app.core.config import settings
+from app.services.business_logic.patterns import extract_page_number
+
+_MAX_HEADER_TEXT_LENGTH = 200
 
 logger = structlog.get_logger()
 
@@ -24,30 +33,18 @@ class FormSegment:
     end_page: int | None = None
 
 
-def _extract_page_number(prov_list: list[dict[str, Any]]) -> int | None:
-    """Extract page number from Docling provenance, checking both field names.
-
-    Docling versions vary between ``page`` and ``page_no`` in provenance
-    entries.  This helper normalises the lookup.
-    """
-    if not prov_list:
-        return None
-    prov = prov_list[0]
-    return prov.get('page') or prov.get('page_no')
-
-
-# Boundary patterns that indicate the start of a new form/schedule.
-# Order matters — more specific patterns first to avoid greedy matching.
-# \s* (not \s+) so concatenated OCR like "FormCT-1120CU" still matches.
+# ---------------------------------------------------------------------------
+# Generalized boundary patterns
+#
+# Universal form pattern replaces the old state-specific (CT-) and federal
+# patterns.  Matches any "Form" followed by an alphanumeric identifier:
+#   CT-1120CU, FTB-100, NY-204, 1120, 1040-SR, etc.
+# \s* (not \s+) so OCR-concatenated text like "FormCT-1120CU" still matches.
+# ---------------------------------------------------------------------------
 FORM_BOUNDARY_PATTERNS: list[re.Pattern] = [
-    # State-specific forms: "Form CT-1120CU", "Form CT-1120CU-NI"
+    # Universal form pattern: "Form CT-1120CU", "Form 1120", "Form FTB-100"
     re.compile(
-        r'\bForm\s*(CT-?\d+[A-Z]*(?:-[A-Z]+)*)\b',
-        re.IGNORECASE,
-    ),
-    # Federal forms: "Form 1120", "Form 7004", "Form 1040-SR"
-    re.compile(
-        r'\bForm\s*(\d{4}[A-Z]?(?:-[A-Z]+)*)\b',
+        r'\bForm\s*([A-Z]{0,3}-?\d{2,5}[A-Z]?(?:-[A-Z]+)*)\b',
         re.IGNORECASE,
     ),
     # Schedule references: "Schedule A", "Schedule K-1"
@@ -57,31 +54,116 @@ FORM_BOUNDARY_PATTERNS: list[re.Pattern] = [
     ),
 ]
 
+# ---------------------------------------------------------------------------
+# Haiku form detection prompt
+# ---------------------------------------------------------------------------
+FORM_DETECTION_PROMPT = """\
+Analyze this text from a tax document and determine if it marks the beginning \
+of a new tax form, schedule, or attachment. The text may contain OCR errors \
+(e.g., "Form 1 120" instead of "Form 1120", "Schedu1e K-1" instead of \
+"Schedule K-1", "F0rm CT-1120CU" instead of "Form CT-1120CU").
+
+Text:
+---
+{text_snippet}
+---
+
+If this text marks the start of a new form/schedule, return a JSON object:
+{{"is_boundary": true, "form_name": "Form XXXX" or "Schedule X"}}
+
+If not a form boundary, return:
+{{"is_boundary": false, "form_name": null}}
+
+Return ONLY the JSON object."""
+
+
+def _detect_form_boundary_confidence(text: str) -> tuple[str | None, float]:
+    """Check if a text item marks a form/schedule boundary with confidence.
+
+    Returns:
+        Tuple of (form_name, confidence).
+        form_name is None if no match.
+        Confidence scoring:
+        - 1.0: Match in first 50 chars (clear header position)
+        - 0.8: Match in first 100 chars
+        - 0.5: Match in first 200 chars
+        - 0.0: No match found
+    """
+    for limit, confidence in [(50, 1.0), (100, 0.8), (200, 0.5)]:
+        check_text = text[:limit]
+        for pattern in FORM_BOUNDARY_PATTERNS:
+            match = pattern.search(check_text)
+            if match:
+                prefix = (
+                    pattern.pattern.split('(')[0].replace(r'\b', '').replace('\\b', '')
+                )
+                prefix = re.sub(r'\\[sS][\+\*]?', ' ', prefix).strip()
+                form_id = match.group(1).upper()
+                form_name = f'{prefix}{form_id}'.strip()
+                form_name = re.sub(r'(Form|Schedule)([A-Z0-9])', r'\1 \2', form_name)
+                return form_name, confidence
+
+    return None, 0.0
+
 
 def _detect_form_boundary(text: str) -> str | None:
-    """Check if a text item marks a form/schedule boundary.
+    """Check if a text item marks a form/schedule boundary (sync, regex only).
 
     Returns the form name if a boundary is detected, None otherwise.
-    Only matches when the form reference appears at or near the start
-    of the text (within first 200 chars), suggesting it's a form header
-    rather than a passing reference.
+    Kept as sync fallback for when Haiku is disabled.
     """
-    # Only check the beginning of the text to avoid false positives
-    # from form references in body text
-    check_text = text[:200]
-
-    for pattern in FORM_BOUNDARY_PATTERNS:
-        match = pattern.search(check_text)
-        if match:
-            prefix = pattern.pattern.split('(')[0].replace(r'\b', '').replace('\\b', '')
-            # Clean up regex metacharacters for display
-            prefix = re.sub(r'\\[sS][\+\*]?', ' ', prefix).strip()
-            form_id = match.group(1).upper()
-            form_name = f'{prefix}{form_id}'.strip()
-            # Normalize: ensure space between "Form"/"Schedule" and the identifier
-            return re.sub(r'(Form|Schedule)([A-Z0-9])', r'\1 \2', form_name)
-
+    form_name, confidence = _detect_form_boundary_confidence(text)
+    if confidence >= settings.FORM_DETECTION_CONFIDENCE_THRESHOLD:
+        return form_name
     return None
+
+
+async def _detect_form_boundaries_haiku(
+    texts_with_indices: list[tuple[int, str]],
+) -> dict[int, str]:
+    """Batch-detect form boundaries via Haiku for low-confidence items.
+
+    Args:
+        texts_with_indices: List of (index, text_snippet) pairs
+
+    Returns:
+        Dict mapping text index → detected form name
+    """
+    from app.services.business_logic.haiku_helpers import (
+        call_haiku_batch,
+        parse_json_response,
+    )
+
+    if not texts_with_indices:
+        return {}
+
+    prompts = [
+        FORM_DETECTION_PROMPT.format(text_snippet=text[:500])
+        for _, text in texts_with_indices
+    ]
+
+    responses = await call_haiku_batch(
+        prompts,
+        max_tokens=settings.FORM_DETECTION_MAX_TOKENS,
+        model=settings.FORM_DETECTION_MODEL,
+    )
+
+    results: dict[int, str] = {}
+    for (idx, _), response in zip(texts_with_indices, responses, strict=False):
+        if not response:
+            continue
+        try:
+            parsed = parse_json_response(response)
+            if not isinstance(parsed, dict):
+                continue
+            if parsed.get('is_boundary') and parsed.get('form_name'):
+                form_name = str(parsed['form_name']).strip()
+                form_name = re.sub(r'(Form|Schedule)([A-Z0-9])', r'\1 \2', form_name)
+                results[idx] = form_name
+        except Exception:
+            logger.debug('haiku_form_detection_parse_failed', index=idx)
+
+    return results
 
 
 def _serialize_table_cells_to_markdown(table_item: dict[str, Any]) -> str:
@@ -147,7 +229,7 @@ def _build_structured_table_pages(tables: list[dict[str, Any]]) -> set[int]:
     pages: set[int] = set()
     for table_item in tables:
         prov_list = table_item.get('prov') or [{}]
-        tbl_page = _extract_page_number(prov_list)
+        tbl_page = extract_page_number(prov_list)
         if tbl_page is not None:
             data = table_item.get('data') or {}
             if data.get('table_cells'):
@@ -182,7 +264,7 @@ def _assign_tables_to_segments(
             continue
 
         prov_list = table_item.get('prov') or [{}]
-        page_num = _extract_page_number(prov_list)
+        page_num = extract_page_number(prov_list)
 
         target_segment = _find_segment_for_page(segments, page_num)
         if target_segment:
@@ -195,39 +277,32 @@ def _assign_tables_to_segments(
             )
 
 
-def split_document_by_forms(
+def _build_segments(
     texts: list[dict[str, Any]],
     tables: list[dict[str, Any]],
+    boundary_decisions: dict[int, str],
 ) -> list[FormSegment]:
-    """Split Docling text/table items into form-boundary segments.
-
-    Scans text items for form boundary patterns. When a boundary is
-    detected, the current segment is closed and a new one begins.
-    Items before the first boundary go into an 'Introduction' segment.
-
-    For documents with no detected boundaries, returns a single segment
-    containing all content (preserving current behavior).
+    """Build FormSegment list from pre-computed boundary decisions.
 
     Args:
-        texts: List of text items from Docling JSON
-        tables: List of table items from Docling JSON
+        texts: Docling text items
+        tables: Docling table items
+        boundary_decisions: Map of text-item index → form name for boundaries
 
     Returns:
-        List of FormSegment objects, one per form/schedule
+        List of FormSegment objects with tables assigned
     """
     structured_table_pages = _build_structured_table_pages(tables)
-
-    # Detect boundaries and assign text items to segments
     segments: list[FormSegment] = []
     current_segment: FormSegment | None = None
 
-    for text_item in texts:
+    for i, text_item in enumerate(texts):
         text_content = text_item.get('text', '')
         text_type = text_item.get('type', 'text')
         prov_list = text_item.get('prov') or [{}]
-        page_num = _extract_page_number(prov_list)
+        page_num = extract_page_number(prov_list)
 
-        form_name = _detect_form_boundary(text_content)
+        form_name = boundary_decisions.get(i)
 
         if form_name:
             if current_segment is not None:
@@ -254,7 +329,38 @@ def split_document_by_forms(
 
     _assign_tables_to_segments(tables, segments)
 
-    segments = [s for s in segments if s.content_items]
+    return [s for s in segments if s.content_items]
+
+
+def split_document_by_forms(
+    texts: list[dict[str, Any]],
+    tables: list[dict[str, Any]],
+) -> list[FormSegment]:
+    """Split Docling text/table items into form-boundary segments (sync).
+
+    Scans text items for form boundary patterns. When a boundary is
+    detected, the current segment is closed and a new one begins.
+    Items before the first boundary go into an 'Introduction' segment.
+
+    For documents with no detected boundaries, returns a single segment
+    containing all content (preserving current behavior).
+
+    Args:
+        texts: List of text items from Docling JSON
+        tables: List of table items from Docling JSON
+
+    Returns:
+        List of FormSegment objects, one per form/schedule
+    """
+    # Regex-only pass (sync fallback)
+    boundary_decisions: dict[int, str] = {}
+    for i, text_item in enumerate(texts):
+        text_content = text_item.get('text', '')
+        form_name = _detect_form_boundary(text_content)
+        if form_name:
+            boundary_decisions[i] = form_name
+
+    segments = _build_segments(texts, tables, boundary_decisions)
     if not segments:
         return []
 
@@ -263,7 +369,70 @@ def split_document_by_forms(
         segment_count=len(segments),
         segment_names=[s.form_name for s in segments],
     )
+    return segments
 
+
+async def split_document_by_forms_enhanced(
+    texts: list[dict[str, Any]],
+    tables: list[dict[str, Any]],
+) -> list[FormSegment]:
+    """Split documents with two-pass detection: regex + Haiku fallback.
+
+    Pass 1: Regex with confidence scoring on all text items.
+    Pass 2: Batch Haiku call for items below confidence threshold.
+    Pass 3: Merge results and build segments.
+
+    Falls back to regex-only split_document_by_forms() if Haiku is
+    disabled or all Haiku calls fail.
+
+    Args:
+        texts: List of text items from Docling JSON
+        tables: List of table items from Docling JSON
+
+    Returns:
+        List of FormSegment objects, one per form/schedule
+    """
+    # Pass 1: Regex with confidence scoring
+    boundary_decisions: dict[int, str] = {}
+    low_confidence_items: list[tuple[int, str]] = []
+
+    for i, text_item in enumerate(texts):
+        text_content = text_item.get('text', '')
+        form_name, confidence = _detect_form_boundary_confidence(text_content)
+
+        if form_name and confidence >= settings.FORM_DETECTION_CONFIDENCE_THRESHOLD:
+            boundary_decisions[i] = form_name
+        elif confidence > 0.0 or (
+            # No regex match — check if text looks like it could be a header
+            # (short, near start of page, contains form-like keywords)
+            len(text_content.strip()) < _MAX_HEADER_TEXT_LENGTH
+            and re.search(
+                r'\b(?:form|schedule|attachment|statement|exhibit)\b',
+                text_content[:_MAX_HEADER_TEXT_LENGTH],
+                re.IGNORECASE,
+            )
+        ):
+            low_confidence_items.append((i, text_content))
+
+    # Pass 2: Haiku fallback for low-confidence items
+    if low_confidence_items and settings.ENABLE_HAIKU_FORM_DETECTION:
+        try:
+            haiku_results = await _detect_form_boundaries_haiku(low_confidence_items)
+            boundary_decisions.update(haiku_results)
+        except Exception:
+            logger.warning('haiku_form_detection_batch_failed')
+
+    # Pass 3: Build segments
+    segments = _build_segments(texts, tables, boundary_decisions)
+    if not segments:
+        return []
+
+    logger.info(
+        'document_split_by_forms_enhanced',
+        segment_count=len(segments),
+        segment_names=[s.form_name for s in segments],
+        haiku_items=len(low_confidence_items),
+    )
     return segments
 
 
@@ -321,7 +490,7 @@ def split_excel_by_sheets(
             )
             if item_sheet == sheet_name:
                 prov_list = text_item.get('prov') or [{}]
-                page_num = _extract_page_number(prov_list)
+                page_num = extract_page_number(prov_list)
                 segment.content_items.append(
                     {
                         'type': 'text',
@@ -337,7 +506,7 @@ def split_excel_by_sheets(
             )
             if item_sheet == sheet_name:
                 prov_list = table_item.get('prov') or [{}]
-                page_num = _extract_page_number(prov_list)
+                page_num = extract_page_number(prov_list)
                 segment.content_items.append(
                     {
                         'type': 'table',

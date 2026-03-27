@@ -11,6 +11,7 @@ import pikepdf
 import structlog
 from openpyxl.cell.cell import MergedCell
 
+from app.core.config import settings
 from app.core.exceptions import CoreAPIError
 from app.services.business_logic.document_utils import (
     _get_converter,
@@ -19,6 +20,10 @@ from app.services.business_logic.document_utils import (
     download_document,
     sanitize_json_nulls,
 )
+from app.services.business_logic.jurisdiction_utils import (
+    ABBREV_TO_FULL,
+    US_STATE_ABBREVS,
+)
 from app.services.core_api_client import CoreAPIClient
 
 logger = structlog.get_logger()
@@ -26,13 +31,6 @@ logger = structlog.get_logger()
 # qpdf exit code 3 means "succeeded with warnings" — output is valid but had repairable issues
 QPDF_EXIT_WARNINGS = 3
 
-# Target tokens per table chunk.  Each batch of rows is emitted as a single
-# unsplittable table chunk, so it must fit within the embedding window.
-# 450 leaves headroom vs the 512-token chunker target.
-EXCEL_TABLE_CHUNK_TARGET_TOKENS = 450
-
-# Rough characters-per-token ratio for token estimation without tiktoken.
-_CHARS_PER_TOKEN = 4
 _NUMERIC_RATIO_THRESHOLD = 0.5
 _MIN_NUMERIC_RUN = 2
 _MAX_LABEL_CELLS = 2
@@ -890,7 +888,7 @@ def _sheet_rows_to_markdown(
 
 def _estimate_table_batch_size(
     header_strings: list[str],
-    target_tokens: int = EXCEL_TABLE_CHUNK_TARGET_TOKENS,
+    target_tokens: int = settings.EXCEL_TABLE_CHUNK_TARGET_TOKENS,
 ) -> int:
     """Estimate how many data rows fit in a single table chunk.
 
@@ -909,7 +907,7 @@ def _estimate_table_batch_size(
     # Header + separator ~ 2x header line length
     overhead_chars = len(header_line) * 2
     row_chars = max(len(header_line), 1)
-    available_chars = (target_tokens * _CHARS_PER_TOKEN) - overhead_chars
+    available_chars = int(target_tokens * settings.CHARS_PER_TOKEN) - overhead_chars
     return max(3, available_chars // row_chars)
 
 
@@ -917,7 +915,7 @@ def _split_columns_into_groups(
     header_strings: list[str],
     label_col_count: int,
     data_end: int,
-    target_tokens: int = EXCEL_TABLE_CHUNK_TARGET_TOKENS,
+    target_tokens: int = settings.EXCEL_TABLE_CHUNK_TARGET_TOKENS,
 ) -> list[tuple[int, int]]:
     """Split data columns into groups that fit within the token budget.
 
@@ -934,7 +932,7 @@ def _split_columns_into_groups(
     # Budget: target_tokens * chars_per_token.  A chunk contains header +
     # separator + >=3 data rows (approx 5x row width).  Solve for per-row
     # budget after subtracting label-column overhead.
-    budget_chars = target_tokens * _CHARS_PER_TOKEN
+    budget_chars = int(target_tokens * settings.CHARS_PER_TOKEN)
     row_budget = max((budget_chars // 5) - label_width - 10, 20)
 
     groups: list[tuple[int, int]] = []
@@ -1049,120 +1047,6 @@ def _detect_sheet_level_layout(
     return None
 
 
-_US_STATE_ABBRS = {
-    'AL',
-    'AK',
-    'AZ',
-    'AR',
-    'CA',
-    'CO',
-    'CT',
-    'DE',
-    'FL',
-    'GA',
-    'HI',
-    'ID',
-    'IL',
-    'IN',
-    'IA',
-    'KS',
-    'KY',
-    'LA',
-    'ME',
-    'MD',
-    'MA',
-    'MI',
-    'MN',
-    'MS',
-    'MO',
-    'MT',
-    'NE',
-    'NV',
-    'NH',
-    'NJ',
-    'NM',
-    'NY',
-    'NC',
-    'ND',
-    'OH',
-    'OK',
-    'OR',
-    'PA',
-    'RI',
-    'SC',
-    'SD',
-    'TN',
-    'TX',
-    'UT',
-    'VT',
-    'VA',
-    'WA',
-    'WV',
-    'WI',
-    'WY',
-    'DC',
-    'PR',
-    'VI',
-    'GU',
-    'AS',
-    'MP',
-}
-
-_US_STATE_NAMES = {
-    'AL': 'Alabama',
-    'AK': 'Alaska',
-    'AZ': 'Arizona',
-    'AR': 'Arkansas',
-    'CA': 'California',
-    'CO': 'Colorado',
-    'CT': 'Connecticut',
-    'DE': 'Delaware',
-    'FL': 'Florida',
-    'GA': 'Georgia',
-    'HI': 'Hawaii',
-    'ID': 'Idaho',
-    'IL': 'Illinois',
-    'IN': 'Indiana',
-    'IA': 'Iowa',
-    'KS': 'Kansas',
-    'KY': 'Kentucky',
-    'LA': 'Louisiana',
-    'ME': 'Maine',
-    'MD': 'Maryland',
-    'MA': 'Massachusetts',
-    'MI': 'Michigan',
-    'MN': 'Minnesota',
-    'MS': 'Mississippi',
-    'MO': 'Missouri',
-    'MT': 'Montana',
-    'NE': 'Nebraska',
-    'NV': 'Nevada',
-    'NH': 'New Hampshire',
-    'NJ': 'New Jersey',
-    'NM': 'New Mexico',
-    'NY': 'New York',
-    'NC': 'North Carolina',
-    'ND': 'North Dakota',
-    'OH': 'Ohio',
-    'OK': 'Oklahoma',
-    'OR': 'Oregon',
-    'PA': 'Pennsylvania',
-    'RI': 'Rhode Island',
-    'SC': 'South Carolina',
-    'SD': 'South Dakota',
-    'TN': 'Tennessee',
-    'TX': 'Texas',
-    'UT': 'Utah',
-    'VT': 'Vermont',
-    'VA': 'Virginia',
-    'WA': 'Washington',
-    'WV': 'West Virginia',
-    'WI': 'Wisconsin',
-    'WY': 'Wyoming',
-    'DC': 'District of Columbia',
-    'PR': 'Puerto Rico',
-}
-
 _MIN_IDENTITY_COLUMNS = 3
 
 
@@ -1193,7 +1077,7 @@ def _build_column_identity_map(  # noqa: PLR0912
             val = row[col].strip().upper()
             if val:
                 total_in_range += 1
-                if val in _US_STATE_ABBRS:
+                if val in US_STATE_ABBREVS:
                     abbr_count += 1
         if (
             total_in_range > 0
@@ -1209,10 +1093,10 @@ def _build_column_identity_map(  # noqa: PLR0912
     abbr_row = all_row_strings[abbr_row_idx]
     for col in range(label_col_count, min(data_end, len(abbr_row))):
         abbr = abbr_row[col].strip().upper()
-        if abbr in _US_STATE_ABBRS:
+        if abbr in US_STATE_ABBREVS:
             identity[col] = {
                 'abbr': abbr,
-                'name': _US_STATE_NAMES.get(abbr, abbr),
+                'name': ABBREV_TO_FULL.get(abbr, abbr),
             }
 
     if len(identity) < _MIN_IDENTITY_COLUMNS:
@@ -1250,7 +1134,7 @@ def _enrich_headers_with_state_names(
     """Replace abbreviated state headers with 'FullName (Abbr)' form.
 
     Only modifies data columns (not label columns).  Uses column_identity
-    when available, otherwise falls back to ``_US_STATE_NAMES``.
+    when available, otherwise falls back to ``jurisdiction_utils.ABBREV_TO_FULL``.
     """
     enriched = list(header_strings)
     for col in range(label_col_count, min(data_end, len(enriched))):
@@ -1264,8 +1148,8 @@ def _enrich_headers_with_state_names(
                 enriched[col] = f'{name} ({abbr})'
             elif name:
                 enriched[col] = name
-        elif upper in _US_STATE_ABBRS:
-            name = _US_STATE_NAMES.get(upper, upper)
+        elif upper in US_STATE_ABBREVS:
+            name = ABBREV_TO_FULL.get(upper, upper)
             enriched[col] = f'{name} ({upper})'
 
     return enriched
@@ -2801,8 +2685,6 @@ def _handle_pdf_batch_processing(
         - repaired_pdf_path: Path to repaired PDF if repair was done, None otherwise
         - batch_output: Docling output if batch processing was used, None otherwise
     """
-    from app.core.config import settings
-
     validated_path = validate_and_repair_pdf(processing_path)
     repaired_pdf_path = validated_path if validated_path != processing_path else None
     if repaired_pdf_path:

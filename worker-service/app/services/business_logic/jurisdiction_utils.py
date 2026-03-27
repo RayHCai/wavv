@@ -6,7 +6,7 @@ functions used by both document_embedder.py (ingestion) and chat_processor.py (q
 
 import re
 
-# All 50 US states + DC + Federal, lowercase full name → abbreviation
+# All 50 US states + DC + US territories, lowercase full name → abbreviation
 US_STATES: dict[str, str] = {
     'alabama': 'AL',
     'alaska': 'AK',
@@ -59,6 +59,12 @@ US_STATES: dict[str, str] = {
     'west virginia': 'WV',
     'wisconsin': 'WI',
     'wyoming': 'WY',
+    # US Territories
+    'puerto rico': 'PR',
+    'virgin islands': 'VI',
+    'guam': 'GU',
+    'american samoa': 'AS',
+    'northern mariana islands': 'MP',
 }
 
 # Abbreviation → title-case full name
@@ -66,6 +72,9 @@ ABBREV_TO_FULL: dict[str, str] = {
     abbr: name.title() for name, abbr in US_STATES.items()
 }
 ABBREV_TO_FULL['DC'] = 'District of Columbia'
+ABBREV_TO_FULL['VI'] = 'Virgin Islands'
+ABBREV_TO_FULL['MP'] = 'Northern Mariana Islands'
+ABBREV_TO_FULL['AS'] = 'American Samoa'
 
 # All valid two-letter abbreviations
 US_STATE_ABBREVS: set[str] = set(US_STATES.values())
@@ -80,6 +89,15 @@ _STATE_ABBREV_PATTERN = re.compile(rf'(?:\(({_ABBREV_ALTS})\)|\b({_ABBREV_ALTS})
 _full_names = sorted(US_STATES.keys(), key=len, reverse=True)
 _NAME_ALTS = '|'.join(re.escape(n) for n in _full_names)
 _STATE_NAME_PATTERN = re.compile(rf'\b({_NAME_ALTS})\b', re.IGNORECASE)
+
+
+_SPECIAL_TITLE_CASES: dict[str, str] = {
+    'district of columbia': 'District of Columbia',
+    'northern mariana islands': 'Northern Mariana Islands',
+    'american samoa': 'American Samoa',
+    'virgin islands': 'Virgin Islands',
+    'puerto rico': 'Puerto Rico',
+}
 
 
 def detect_states_in_text(text: str) -> set[str]:
@@ -104,11 +122,8 @@ def detect_states_in_text(text: str) -> set[str]:
         if full:
             found.add(full.lower())
 
-    # Return title-cased
-    return {
-        name.title() if name != 'district of columbia' else 'District of Columbia'
-        for name in found
-    }
+    # Return title-cased (with special handling for multi-word names)
+    return {_SPECIAL_TITLE_CASES.get(name, name.title()) for name in found}
 
 
 def extract_jurisdiction_from_query(query: str) -> str | None:

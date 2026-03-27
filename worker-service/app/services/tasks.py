@@ -1775,13 +1775,13 @@ def _load_and_split_chunks(
     organization_id: str = '',
 ) -> tuple[list[Any], list[Any]]:
     """Load docling JSON, chunk, split by level, and filter already-embedded chunks."""
-    from app.services.business_logic.document_embedder import (
+    from app.services.business_logic.document_embedder import chunk_docling_document
+    from app.services.business_logic.metadata_extractor import extract_document_metadata
+    from app.services.business_logic.patterns import (
         CHUNK_LEVEL_DOCUMENT,
         CHUNK_LEVEL_SECTION,
         CHUNK_LEVEL_TEXT,
-        chunk_docling_document,
     )
-    from app.services.business_logic.metadata_extractor import extract_document_metadata
 
     docling_json = load_docling_json(file_path)
 
@@ -1799,18 +1799,33 @@ def _load_and_split_chunks(
     if filename:
         metadata.original_filename = filename
 
-    # Resolve entity name from filer code via Weaviate lookup
-    if organization_id and metadata.filer_code:
-        from app.services.business_logic.document_embedder import resolve_entity_alias
+    # Resolve entity references via Core API alias system
+    if organization_id and metadata.entity_references:
+        from app.services.business_logic.entity_resolver import (
+            resolve_entity_references,
+        )
 
-        run_async(resolve_entity_alias(metadata, organization_id))
+        try:
+            run_async(resolve_entity_references(metadata, organization_id, document_id))
+        except Exception:
+            logger.warning(
+                'entity_resolution_failed_continuing',
+                document_id=document_id,
+                entity_refs_count=len(metadata.entity_references),
+            )
 
-    chunks = chunk_docling_document(
-        docling_json=docling_json,
-        document_id=document_id,
-        target_tokens=embedding_options.get('target_tokens', 512),
-        overlap_tokens=embedding_options.get('overlap_tokens', 50),
-        metadata=metadata,
+    chunks = run_async(
+        chunk_docling_document(
+            docling_json=docling_json,
+            document_id=document_id,
+            target_tokens=embedding_options.get(
+                'target_tokens', settings.CHUNK_TARGET_TOKENS
+            ),
+            overlap_tokens=embedding_options.get(
+                'overlap_tokens', settings.CHUNK_OVERLAP_TOKENS
+            ),
+            metadata=metadata,
+        )
     )
 
     non_embeddable = [
