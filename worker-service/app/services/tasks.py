@@ -1772,6 +1772,7 @@ def _load_and_split_chunks(
     existing_chunk_ids: set[str],
     resume: bool,
     filename: str | None = None,
+    original_filename: str | None = None,
     organization_id: str = '',
 ) -> tuple[list[Any], list[Any]]:
     """Load docling JSON, chunk, split by level, and filter already-embedded chunks."""
@@ -1785,19 +1786,22 @@ def _load_and_split_chunks(
 
     docling_json = load_docling_json(file_path)
 
+    # Use original_filename if provided, otherwise fall back to filename
+    effective_filename = original_filename or filename
+
     # Fix filename if it has a .json extension (from Docling JSON S3 key)
-    if filename and filename.lower().endswith('.json'):
-        stem = Path(filename).stem
+    if effective_filename and effective_filename.lower().endswith('.json'):
+        stem = Path(effective_filename).stem
         # Infer original extension from Docling JSON content type
         metadata_dict = docling_json.get('metadata', {})
         is_excel = 'sheets' in metadata_dict or 'sheet_names' in metadata_dict
         ext = '.xlsx' if is_excel else '.pdf'
-        filename = f'{stem}{ext}'
+        effective_filename = f'{stem}{ext}'
 
     # Extract document metadata using LLM before chunking
-    metadata = run_async(extract_document_metadata(docling_json, filename))
-    if filename:
-        metadata.original_filename = filename
+    metadata = run_async(extract_document_metadata(docling_json, effective_filename))
+    if effective_filename:
+        metadata.original_filename = effective_filename
 
     # Resolve entity references via Core API alias system
     if organization_id and metadata.entity_references:
@@ -1876,6 +1880,7 @@ def embed_document_task(
     child_job_id: str | None = None,
     sharepoint_site_id: str | None = None,  # noqa: ARG001
     filename: str | None = None,
+    original_filename: str | None = None,
     resume: bool = False,
 ) -> dict[str, Any]:
     """
@@ -1895,6 +1900,7 @@ def embed_document_task(
         child_job_id: Optional child ServiceJob ID for status updates
         sharepoint_site_id: Optional SharePoint site ID (not all documents are from SharePoint)
         filename: Optional filename for job description
+        original_filename: Optional original filename of the uploaded document
         resume: If True, skip chunks already in Weaviate
 
     Returns:
@@ -1954,6 +1960,7 @@ def embed_document_task(
                 existing_chunk_ids,
                 resume,
                 filename=filename,
+                original_filename=original_filename,
                 organization_id=organization_id,
             )
 

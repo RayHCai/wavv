@@ -1,7 +1,10 @@
+import asyncio
 import hashlib
 import json
 import re
 from dataclasses import dataclass
+from functools import reduce
+from operator import or_
 from typing import Any
 
 import anthropic
@@ -30,6 +33,14 @@ MIN_RETURN_RATIO = 0.7
 _IDENTIFIER_HIGH_COUNT = 3
 _IDENTIFIER_MEDIUM_COUNT = 2
 _AMBIGUOUS_MIN_ALPHA = 0.6
+
+# Token budget per query type (passed to context window assembly)
+TOKEN_BUDGET_BY_QUERY_TYPE: dict[str, int] = {
+    'exact_lookup': 4_000,
+    'form_specific': 8_000,
+    'document_discovery': 16_000,
+    'conceptual': 20_000,
+}
 
 # LLM Prompts
 BASE_SYSTEM_PROMPT = """You are a tax and financial document assistant.
@@ -205,6 +216,8 @@ QUERY_ANALYSIS_SYSTEM_PROMPT = """Extract search filters from a user query about
   - "form_specific": query references a specific tax form by number.
   - "document_discovery": query asks to find documents by name, code, number, or asks what documents exist.
   - "conceptual": general question about documents or tax topics.
+- "broaden_search": true if the user wants supporting documents, workpapers, backup detail, breakdowns, or asks how something was calculated or where a figure comes from. false otherwise.
+- "kv_reference": If the user asks about a specific form line, part, or field, extract the reference as an object with any of these keys: "form", "part", "line". Only include keys that are mentioned. null if no specific line/field reference is present.
 
 Respond with ONLY the JSON object. No markdown, no explanation."""
 
@@ -231,6 +244,9 @@ class SearchParameters:
     alpha: float  # Hybrid search weight (0=keyword, 1=semantic)
     filters: dict[str, Any]  # Filters to apply (tax_year, doc_type, etc.)
     has_specific_identifiers: bool  # Whether query contains specific terms
+    query_type: str = 'conceptual'  # LLM-classified or regex-derived
+    broaden_search: bool = False  # Whether user wants supporting docs
+    kv_reference: dict[str, str] | None = None  # Structured form/part/line ref
 
 
 @dataclass
@@ -243,6 +259,9 @@ class QueryIntent:
     has_specific_identifiers: bool
     should_search_structured: bool  # Whether to also query structured KV data
     suggested_top_k: int  # Query-type-specific top_k
+    broaden_search: bool = False  # LLM-determined: user wants supporting docs
+    kv_reference: dict[str, str] | None = None  # LLM-extracted form/part/line ref
+    token_budget: int = 20_000  # Context window budget from query type
 
     def to_search_params(self) -> 'SearchParameters':
         """Convert to SearchParameters for backward compatibility."""
@@ -322,6 +341,36 @@ def _extract_identity_filters(query: str) -> dict[str, Any]:
     return filters
 
 
+def _extract_doc_type(query: str, tax_year: int | None) -> str | None:
+    """Extract document type from query via regex form match or keyword fallback."""
+    form_match = re.search(
+        r'(?:Form\s+)?(CT-?\d+[A-Z]*(?:-[A-Z]+)*|\d{4}[A-Z]?|W-\d+|K-\d+)',
+        query,
+        re.IGNORECASE,
+    )
+    if form_match:
+        form_number = form_match.group(1).upper()
+        # Don't treat the tax year as a form number (e.g. "2021" is a year, not a form)
+        if tax_year is None or form_number != str(tax_year):
+            return form_number
+
+    # Fallback to keyword-based doc type detection
+    doc_type_keywords = {
+        'w-2': 'W-2',
+        'w2': 'W-2',
+        '1040': '1040',
+        'schedule': 'Schedule',
+        'receipt': 'Receipt',
+        'invoice': 'Invoice',
+    }
+    query_lower = query.lower()
+    for keyword, doc_type in doc_type_keywords.items():
+        if keyword in query_lower:
+            return doc_type
+
+    return None
+
+
 def _analyze_query_regex(query: str) -> SearchParameters:
     """
     Step 2: Analyze query to determine search parameters.
@@ -381,33 +430,9 @@ def _analyze_query_regex(query: str) -> SearchParameters:
         filters['tax_year'] = int(tax_year_match.group(1))
 
     # Extract document type if mentioned
-    # Match form numbers like "CT-1120CU", "1040", "W-2"
-    form_match = re.search(
-        r'(?:Form\s+)?(CT-?\d+[A-Z]*(?:-[A-Z]+)*|\d{4}[A-Z]?|W-\d+|K-\d+)',
-        query,
-        re.IGNORECASE,
-    )
-    if form_match:
-        form_number = form_match.group(1).upper()
-        # Don't treat the tax year as a form number (e.g. "2021" is a year, not a form)
-        if 'tax_year' not in filters or form_number != str(filters['tax_year']):
-            filters['doc_type'] = form_number
-
-    # Fallback to keyword-based doc type detection
-    if 'doc_type' not in filters:
-        doc_type_keywords = {
-            'w-2': 'W-2',
-            'w2': 'W-2',
-            '1040': '1040',
-            'schedule': 'Schedule',
-            'receipt': 'Receipt',
-            'invoice': 'Invoice',
-        }
-        query_lower = query.lower()
-        for keyword, doc_type in doc_type_keywords.items():
-            if keyword in query_lower:
-                filters['doc_type'] = doc_type
-                break
+    doc_type = _extract_doc_type(query, filters.get('tax_year'))
+    if doc_type:
+        filters['doc_type'] = doc_type
 
     # Extract identity-specific filters (doc number, binder, filer)
     filters.update(_extract_identity_filters(query))
@@ -428,6 +453,37 @@ def _analyze_query_regex(query: str) -> SearchParameters:
     ):
         alpha = settings.JURISDICTION_DOC_TYPE_ALPHA
 
+    # Derive query_type from identifier patterns (regex fallback)
+    if has_exact_match:
+        query_type = 'exact_lookup'
+    elif has_form_number:
+        query_type = 'form_specific'
+    elif has_specific_identifiers:
+        query_type = 'document_discovery'
+    else:
+        query_type = 'conceptual'
+
+    # Detect broadening intent from query keywords (regex fallback)
+    _broaden_patterns = [
+        r'\b(support|supporting|backup|detail|breakdown|explain|workpaper|schedule)\b',
+        r'\b(how\s+(is|was|are|were)\s+.+\s+(calculated|computed|determined))\b',
+        r'\b(where\s+does?\s+.+\s+(come\s+from|originate))\b',
+    ]
+    broaden_search = any(re.search(p, query.lower()) for p in _broaden_patterns)
+
+    # Detect structured KV reference (regex fallback)
+    line_match = re.search(r'\bLine\s+(\d+[a-z]?)\b', query, re.IGNORECASE)
+    value_question = bool(
+        re.search(
+            r'\b(what\s+(?:is|was)|how\s+much|amount|value|balance|total)\b',
+            query,
+            re.IGNORECASE,
+        )
+    )
+    kv_reference = (
+        {'line': line_match.group(1)} if (line_match and value_question) else None
+    )
+
     logger.info(
         'query_analyzed',
         alpha=alpha,
@@ -435,12 +491,16 @@ def _analyze_query_regex(query: str) -> SearchParameters:
         has_specific_identifiers=has_specific_identifiers,
         has_exact_match=has_exact_match,
         has_form_number=has_form_number,
+        query_type=query_type,
     )
 
     return SearchParameters(
         alpha=alpha,
         filters=filters,
         has_specific_identifiers=has_specific_identifiers,
+        query_type=query_type,
+        broaden_search=broaden_search,
+        kv_reference=kv_reference,
     )
 
 
@@ -500,8 +560,13 @@ async def _analyze_query_llm(query: str) -> SearchParameters:
         parsed = {}
     filters = _build_filters_from_llm(parsed)
 
-    # Set alpha based on query type
+    # LLM-classified fields
     query_type = parsed.get('query_type', 'conceptual')
+    broaden_search = parsed.get('broaden_search', False) is True
+    raw_kv = parsed.get('kv_reference')
+    kv_reference = raw_kv if isinstance(raw_kv, dict) else None
+
+    # Set alpha based on query type
     if query_type == 'exact_lookup':
         alpha = settings.EXACT_MATCH_ALPHA  # 0.3 keyword-heavy
     elif query_type in ('form_specific', 'document_discovery'):
@@ -522,12 +587,17 @@ async def _analyze_query_llm(query: str) -> SearchParameters:
         alpha=alpha,
         filters=filters,
         query_type=query_type,
+        broaden_search=broaden_search,
+        kv_reference=kv_reference,
     )
 
     return SearchParameters(
         alpha=alpha,
         filters=filters,
         has_specific_identifiers=query_type != 'conceptual',
+        query_type=query_type,
+        broaden_search=broaden_search,
+        kv_reference=kv_reference,
     )
 
 
@@ -685,19 +755,11 @@ async def _dispatch_query(query: str) -> QueryIntent:
     Returns:
         QueryIntent with all search parameters and routing decisions
     """
-    # Step 1: Extract filters and classify query type
+    # Step 1: Extract filters and classify query type (LLM or regex fallback)
     search_params = await _analyze_query(query)
 
-    # Step 2: Determine query type from the analysis
-    # Infer query_type from search_params characteristics
-    if search_params.alpha <= settings.EXACT_MATCH_ALPHA:
-        query_type = 'exact_lookup'
-    elif search_params.alpha <= settings.FORM_QUERY_ALPHA:
-        query_type = 'form_specific'
-    elif search_params.has_specific_identifiers:
-        query_type = 'document_discovery'
-    else:
-        query_type = 'conceptual'
+    # Step 2: Use LLM-classified query_type directly
+    query_type = search_params.query_type
 
     # Step 3: Dynamic alpha computation
     if settings.ENABLE_DYNAMIC_ALPHA:
@@ -707,8 +769,8 @@ async def _dispatch_query(query: str) -> QueryIntent:
     else:
         alpha = search_params.alpha
 
-    # Step 4: Structured search routing
-    should_search_structured = _detect_structured_lookup(query)
+    # Step 4: Structured search routing — triggered by kv_reference presence
+    should_search_structured = search_params.kv_reference is not None
 
     # Step 5: Per-query-type top_k
     if query_type == 'document_discovery':
@@ -718,6 +780,9 @@ async def _dispatch_query(query: str) -> QueryIntent:
     else:
         suggested_top_k = settings.HYBRID_SEARCH_TOP_K
 
+    # Step 6: Deterministic token budget from query type
+    token_budget = TOKEN_BUDGET_BY_QUERY_TYPE.get(query_type, 20_000)
+
     intent = QueryIntent(
         query_type=query_type,
         alpha=alpha,
@@ -725,6 +790,9 @@ async def _dispatch_query(query: str) -> QueryIntent:
         has_specific_identifiers=search_params.has_specific_identifiers,
         should_search_structured=should_search_structured,
         suggested_top_k=suggested_top_k,
+        broaden_search=search_params.broaden_search,
+        kv_reference=search_params.kv_reference,
+        token_budget=token_budget,
     )
 
     logger.info(
@@ -734,6 +802,9 @@ async def _dispatch_query(query: str) -> QueryIntent:
         filters=intent.filters,
         should_search_structured=intent.should_search_structured,
         suggested_top_k=intent.suggested_top_k,
+        broaden_search=intent.broaden_search,
+        kv_reference=intent.kv_reference,
+        token_budget=intent.token_budget,
     )
 
     return intent
@@ -812,6 +883,103 @@ async def _get_query_embedding(query: str) -> list[float]:
     return embedding
 
 
+_ENTITY_RESOLVE_CACHE_TTL = 3600  # 1 hour
+
+
+async def _try_alias_lookup(
+    client,
+    alias: str,
+    organization_id: str,
+    alias_type: str,
+) -> str | None:
+    """Single alias lookup against Core API, returning entityId or None."""
+    try:
+        response = await client.get(
+            endpoint='/api/v1/entity-aliases/fetch',
+            params={
+                'alias': alias,
+                'organizationId': organization_id,
+                'aliasType': alias_type,
+            },
+        )
+        return (response.get('data') or {}).get('entityId')
+    except Exception:
+        return None
+
+
+async def _resolve_query_entity(
+    entity_name: str | None,
+    filer_code: str | None,
+    organization_id: str,
+) -> str | None:
+    """Resolve a query-time entity name or filer code to a resolved_entity_id.
+
+    Calls Core API exact-match alias lookup for filer_code and entity_name
+    (trying full_name then abbreviation). Results are cached in Redis.
+
+    Returns the resolved entity_id, or None if no match is found.
+    """
+    if not settings.CORE_API_BASE_URL or not settings.ENABLE_QUERY_ENTITY_RESOLUTION:
+        return None
+    if not entity_name and not filer_code:
+        return None
+
+    # Check Redis cache (key covers both inputs)
+    cache_key = (
+        f'entity_resolve:{organization_id}:{filer_code or ""}:{entity_name or ""}'
+    )
+    redis_client = None
+    try:
+        redis_client = await aioredis.from_url(
+            settings.CELERY_BROKER_URL, decode_responses=True
+        )
+        cached = await redis_client.get(cache_key)
+        if cached is not None:
+            logger.debug('query_entity_cache_hit', cache_key=cache_key)
+            return cached if cached != '' else None
+    except Exception:
+        redis_client = None
+
+    resolved_id: str | None = None
+    client = CoreAPIClient()
+
+    # 1. Try filer_code exact match
+    if filer_code:
+        resolved_id = await _try_alias_lookup(
+            client, filer_code, organization_id, 'filer_code'
+        )
+
+    # 2. Try entity_name as full_name, then abbreviation
+    if entity_name and not resolved_id:
+        for alias_type in ('full_name', 'abbreviation'):
+            resolved_id = await _try_alias_lookup(
+                client, entity_name, organization_id, alias_type
+            )
+            if resolved_id:
+                break
+
+    # Cache result (empty string = negative cache to avoid repeated misses)
+    if redis_client:
+        try:
+            await redis_client.set(
+                cache_key, resolved_id or '', ex=_ENTITY_RESOLVE_CACHE_TTL
+            )
+        except Exception:
+            pass
+        finally:
+            await redis_client.close()
+
+    if resolved_id:
+        logger.info(
+            'query_entity_resolved',
+            entity_name=entity_name,
+            filer_code=filer_code,
+            resolved_entity_id=resolved_id,
+        )
+
+    return resolved_id
+
+
 def _build_search_filters(search_params: SearchParameters):
     """
     Build Weaviate query filters from search parameters.
@@ -829,20 +997,23 @@ def _build_search_filters(search_params: SearchParameters):
         weaviate.classes.query.Filter.by_property('chunk_level').equal(CHUNK_LEVEL_TEXT)
     )
 
-    # Apply extracted filters
-    if 'tax_year' in search_params.filters:
-        filters_list.append(
-            weaviate.classes.query.Filter.by_property('tax_year').equal(
-                search_params.filters['tax_year']
-            )
-        )
-
-    if 'doc_type' in search_params.filters:
-        filters_list.append(
-            weaviate.classes.query.Filter.by_property('doc_type').like(
-                f'*{search_params.filters["doc_type"]}*'
-            )
-        )
+    # Simple property filters (like = wildcard match, equal = exact match)
+    _simple_filters = {
+        'doc_type': 'like',
+        'binder_code': 'like',
+        'document_number': 'like',
+        'original_filename': 'like',
+        'tax_year': 'equal',
+        'document_id': 'equal',
+    }
+    for key, match_type in _simple_filters.items():
+        if key in search_params.filters:
+            prop = weaviate.classes.query.Filter.by_property(key)
+            val = search_params.filters[key]
+            if match_type == 'like':
+                filters_list.append(prop.like(f'*{val}*'))
+            else:
+                filters_list.append(prop.equal(val))
 
     if 'jurisdiction' in search_params.filters:
         from app.services.business_logic.jurisdiction_utils import ABBREV_TO_FULL
@@ -858,47 +1029,24 @@ def _build_search_filters(search_params: SearchParameters):
         ).contains_any([full_name, jurisdiction_value])
         filters_list.append(old_filter | new_filter)
 
-    if 'entity_name' in search_params.filters:
-        filters_list.append(
-            weaviate.classes.query.Filter.by_property('entity_name').like(
-                f'*{search_params.filters["entity_name"]}*'
+    # Entity filtering: combine entity_id exact match with text-match fallbacks
+    # via OR so queries work on both old chunks (entity_id="") and new chunks.
+    entity_sub_filters = []
+    if 'entity_id' in search_params.filters:
+        entity_sub_filters.append(
+            weaviate.classes.query.Filter.by_property('entity_id').equal(
+                search_params.filters['entity_id']
             )
         )
-
-    if 'filer_code' in search_params.filters:
-        filters_list.append(
-            weaviate.classes.query.Filter.by_property('filer_code').like(
-                f'*{search_params.filters["filer_code"]}*'
+    for _ekey in ('entity_name', 'filer_code'):
+        if _ekey in search_params.filters:
+            entity_sub_filters.append(
+                weaviate.classes.query.Filter.by_property(_ekey).like(
+                    f'*{search_params.filters[_ekey]}*'
+                )
             )
-        )
-
-    if 'binder_code' in search_params.filters:
-        filters_list.append(
-            weaviate.classes.query.Filter.by_property('binder_code').like(
-                f'*{search_params.filters["binder_code"]}*'
-            )
-        )
-
-    if 'document_number' in search_params.filters:
-        filters_list.append(
-            weaviate.classes.query.Filter.by_property('document_number').like(
-                f'*{search_params.filters["document_number"]}*'
-            )
-        )
-
-    if 'original_filename' in search_params.filters:
-        filters_list.append(
-            weaviate.classes.query.Filter.by_property('original_filename').like(
-                f'*{search_params.filters["original_filename"]}*'
-            )
-        )
-
-    if 'document_id' in search_params.filters:
-        filters_list.append(
-            weaviate.classes.query.Filter.by_property('document_id').equal(
-                search_params.filters['document_id']
-            )
-        )
+    if entity_sub_filters:
+        filters_list.append(reduce(or_, entity_sub_filters))
 
     if search_params.filters.get('is_table') is True:
         filters_list.append(
@@ -915,27 +1063,10 @@ def _build_search_filters(search_params: SearchParameters):
     return filters_list[0] if filters_list else None
 
 
-def _detect_structured_lookup(query: str) -> bool:
-    """Detect if a query is a structured value lookup.
-
-    Heuristics for structured routing:
-    - "What is the value on Line X?"
-    - "How much was [specific field]?"
-    - Query contains specific line references + dollar amount expectations
-    """
-    line_ref = bool(re.search(r'\bLine\s+\d+[a-z]?\b', query, re.IGNORECASE))
-    value_question = bool(
-        re.search(
-            r'\b(what\s+(?:is|was)|how\s+much|amount|value|balance|total)\b',
-            query,
-            re.IGNORECASE,
-        )
-    )
-    return line_ref and value_question
-
-
-def _extract_matching_items(objects, target_line: str | None) -> list[str]:
-    """Extract and format structured data items matching the target line."""
+def _extract_matching_items(objects, kv_reference: dict[str, str] | None) -> list[str]:
+    """Extract and format structured data items matching the kv_reference."""
+    target_line = kv_reference.get('line') if kv_reference else None
+    target_part = kv_reference.get('part') if kv_reference else None
     results: list[str] = []
     for obj in objects:
         sd_json = obj.properties.get('structured_data', '')
@@ -952,6 +1083,8 @@ def _extract_matching_items(objects, target_line: str | None) -> list[str]:
                 continue
             if target_line and item.get('line', '') != target_line:
                 continue
+            if target_part and item.get('part', '') != target_part:
+                continue
 
             doc_type = item.get('form', obj.properties.get('doc_type', ''))
             part = item.get('part', '')
@@ -965,14 +1098,19 @@ def _extract_matching_items(objects, target_line: str | None) -> list[str]:
 
 
 async def _search_structured_data(
-    query: str,
     search_params: SearchParameters,
     organization_id: str,
+    kv_reference: dict[str, str] | None = None,
 ) -> str:
-    """Search for structured KV data matching the query.
+    """Search for structured KV data matching the kv_reference.
 
     Queries Weaviate for chunks with populated structured_data fields,
-    then searches the JSON for matching line items.
+    then searches the JSON for matching line/part items.
+
+    Args:
+        search_params: Search parameters with metadata filters
+        organization_id: Tenant ID
+        kv_reference: LLM-extracted form/part/line reference
 
     Returns:
         Formatted structured data context string, or empty string.
@@ -1013,11 +1151,7 @@ async def _search_structured_data(
             return_properties=['chunk_id', 'structured_data', 'doc_type', 'tax_year'],
         )
 
-        # Extract line number from query
-        line_match = re.search(r'\bLine\s+(\d+[a-z]?)\b', query, re.IGNORECASE)
-        target_line = line_match.group(1) if line_match else None
-
-        structured_results = _extract_matching_items(results.objects, target_line)
+        structured_results = _extract_matching_items(results.objects, kv_reference)
 
         if structured_results:
             return (
@@ -1226,14 +1360,12 @@ def _classify_result_type(doc_type: str) -> str:
     return 'workpaper'
 
 
-def _should_broaden_search(
-    candidates: list[ChunkCandidate],
-    query: str,
-) -> bool:
-    """Determine if search should be broadened to find workpapers.
+def _results_need_broadening(candidates: list[ChunkCandidate]) -> bool:
+    """Check if search results are dominated by returns and lack workpapers.
 
-    Triggers broadening when most results are returns (not workpapers)
-    and the query asks for supporting detail or breakdown.
+    Used together with intent.broaden_search: the LLM decides whether the
+    user *wants* supporting docs, this function checks whether the results
+    actually *need* broadening (i.e., mostly returns, few workpapers).
     """
     if not candidates:
         return False
@@ -1246,16 +1378,7 @@ def _should_broaden_search(
         return False  # Already have workpapers
 
     return_ratio = type_counts['return'] / len(candidates)
-    if return_ratio < MIN_RETURN_RATIO:
-        return False
-
-    detail_patterns = [
-        r'\b(support|supporting|backup|detail|breakdown|explain|workpaper|schedule)\b',
-        r'\b(how\s+(is|was|are|were)\s+.+\s+(calculated|computed|determined))\b',
-        r'\b(where\s+does?\s+.+\s+(come\s+from|originate))\b',
-    ]
-    query_lower = query.lower()
-    return any(re.search(p, query_lower) for p in detail_patterns)
+    return return_ratio >= MIN_RETURN_RATIO
 
 
 async def _broaden_search(
@@ -1272,7 +1395,14 @@ async def _broaden_search(
     workpapers that support the initially-found returns.
     """
     broadened_filters: dict[str, Any] = {}
-    for key in ('tax_year', 'jurisdiction', 'entity_name', 'filer_code', 'binder_code'):
+    for key in (
+        'tax_year',
+        'jurisdiction',
+        'entity_id',
+        'entity_name',
+        'filer_code',
+        'binder_code',
+    ):
         if key in search_params.filters:
             broadened_filters[key] = search_params.filters[key]
 
@@ -2150,8 +2280,9 @@ def _build_filter_relaxation_levels(
         'binder_code': 2,
         'filer_code': 2,
         'tax_year': 3,
-        'doc_type': 4,
+        'entity_id': 4,
         'entity_name': 4,
+        'doc_type': 4,
         'jurisdiction': 5,
         'original_filename': 5,
         'document_number': 5,
@@ -2251,10 +2382,23 @@ async def process_chat(
 
         # Step 2: Analyze query and dispatch to search strategy
         intent = await _dispatch_query(message)
-        search_params = intent.to_search_params()
 
-        # Step 3: Generate query embedding (with Redis cache)
-        query_embedding = await _get_query_embedding(message)
+        # Step 3: Generate query embedding + resolve entity aliases (parallel)
+        query_embedding, resolved_entity_id = await asyncio.gather(
+            _get_query_embedding(message),
+            _resolve_query_entity(
+                entity_name=intent.filters.get('entity_name'),
+                filer_code=intent.filters.get('filer_code'),
+                organization_id=organization_id,
+            ),
+        )
+
+        # Enrich filters with resolved entity_id (keeps entity_name/filer_code
+        # as relaxation fallbacks — _build_search_filters prefers entity_id)
+        if resolved_entity_id:
+            intent.filters['entity_id'] = resolved_entity_id
+
+        search_params = intent.to_search_params()
 
         # Step 4: Execute hybrid search on Weaviate
         candidates = await _hybrid_search(
@@ -2317,9 +2461,9 @@ async def process_chat(
         )
 
         # Step 5b: Automatic query broadening
-        # If results are mostly returns and query asks for supporting detail,
-        # run a second search to find related workpapers
-        if _should_broaden_search(reranked_candidates, message):
+        # LLM decides if user wants supporting docs; code checks if results
+        # actually need broadening (mostly returns, few workpapers)
+        if intent.broaden_search and _results_need_broadening(reranked_candidates):
             existing_doc_ids = {c.document_id for c in reranked_candidates}
             broadened_candidates = await _broaden_search(
                 query_embedding=query_embedding,
@@ -2366,19 +2510,20 @@ async def process_chat(
                 agent_task_id=agent_task_id,
             )
 
-        # Step 7: Assemble context window with token tracking
+        # Step 7: Assemble context window with token budget from query type
         reranked_chunk_ids = {c.chunk_id for c in reranked_candidates}
         context = await _assemble_context_window(
             parent_contexts=parent_contexts,
             reranked_chunk_ids=reranked_chunk_ids,
+            max_tokens=intent.token_budget,
         )
 
         # P5: Append structured data lookup results if applicable
         if intent.should_search_structured:
             structured_context = await _search_structured_data(
-                query=message,
                 search_params=search_params,
                 organization_id=organization_id,
+                kv_reference=intent.kv_reference,
             )
             if structured_context:
                 context = context + '\n' + structured_context

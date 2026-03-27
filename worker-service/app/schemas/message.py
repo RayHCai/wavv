@@ -95,6 +95,10 @@ class DocumentEmbedRequest(BaseModel):
         description='SharePoint site ID (optional, not all documents are from SharePoint)',
     )
     filename: str | None = Field(None, description='Filename for job description')
+    original_filename: str | None = Field(
+        None,
+        description='Original filename of the uploaded document, stored in embedding metadata',
+    )
     resume: bool = Field(
         default=False,
         description='If true, skip chunks already in Weaviate instead of re-embedding everything',

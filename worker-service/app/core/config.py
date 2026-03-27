@@ -138,6 +138,7 @@ class Settings(BaseSettings):
     ENABLE_HAIKU_CLASSIFICATION: bool = True
     ENABLE_ENHANCED_CROSS_REF: bool = True
     ENABLE_DYNAMIC_ALPHA: bool = True
+    ENABLE_QUERY_ENTITY_RESOLUTION: bool = True
 
     # Form Detection (two-pass: regex + Haiku fallback)
     FORM_DETECTION_MODEL: str = 'claude-haiku-4-5-20251001'
