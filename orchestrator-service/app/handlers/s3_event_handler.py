@@ -958,6 +958,7 @@ class S3EventHandler:
         document_id = response_data.get('documentId')
         sharepoint_site_id = response_data.get('sharepointSiteId')
         organization_id = response_data.get('organizationId')
+        original_name = response_data.get('originalName')
 
         logger.info(
             'ocr_download_url_obtained',
@@ -1067,6 +1068,7 @@ class S3EventHandler:
                 'child_job_id': child_job_id,
                 'organization_id': organization_id,
                 'filename': filename,
+                'original_filename': original_name,
             },
         )
 
