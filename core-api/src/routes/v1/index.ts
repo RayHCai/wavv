@@ -22,6 +22,7 @@ import taxLibraryDocumentRoutes from './tax-library-document.routes';
 import agentTaskRoutes from './agent-task.routes';
 import guestRequestRoutes from './guest-request.routes';
 import adminRoutes from './admin.routes';
+import entityAliasRoutes from './entity-alias.routes';
 
 const router = Router();
 
@@ -48,6 +49,7 @@ router.use('/jobs', serviceJobRoutes);
 router.use('/signup-requests', signupRequestRoutes);
 router.use('/tax-library-documents', taxLibraryDocumentRoutes);
 router.use('/admin', adminRoutes);
+router.use('/entity-aliases', entityAliasRoutes);
 
 // Internal service routes (require SERVICE_SECRET authentication)
 router.use('/internal/auth', internalAuthRoutes);

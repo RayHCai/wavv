@@ -64,6 +64,9 @@ model Document {
   // ServiceJob relations
   serviceJobs ServiceJob[]
 
+  // EntityAlias relations
+  entityAliases EntityAlias[]
+
   // Timestamps
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -98,4 +101,31 @@ model SelectedSharePointSite {
   @@unique([organizationId, siteId])
   @@index([organizationId])
   @@map("selected_sharepoint_sites")
+}
+
+enum AliasType {
+  PERSON
+  COMPANY
+  TRUST
+  ENTITY
+}
+
+model EntityAlias {
+  id             String    @id @default(cuid())
+  entityId       String
+  alias          String
+  documentId     String
+  organizationId String
+  aliasType      AliasType
+  confidence     Float
+  createdAt      DateTime  @default(now())
+
+  document     Document     @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([alias, organizationId, aliasType])
+  @@index([entityId])
+  @@index([organizationId])
+  @@index([entityId, organizationId])
+  @@map("entity_aliases")
 }
