@@ -23,11 +23,19 @@ logger = structlog.get_logger()
 
 _FUZZY_MATCH_MIN_CONFIDENCE = 0.7
 
+# Per-type confidence thresholds for fuzzy matching
+_FUZZY_THRESHOLDS: dict[str, float] = {
+    'full_name': 0.7,
+    'abbreviation': 0.85,
+    'filer_code': 0.85,
+    'ein': 1.0,  # effectively disabled — EINs skip fuzzy entirely
+}
+
 ENTITY_MATCH_PROMPT = """\
 You are an entity resolution assistant for tax documents. Determine if these \
 two entity references refer to the same real-world entity.
 
-Reference from document: "{document_alias}" (type: {alias_type})
+Reference from document: "{document_alias}" (category: {entity_category}, type: {alias_type})
 Candidate from database: "{candidate_alias}" (type: {candidate_type})
 
 Consider:
@@ -77,6 +85,8 @@ async def _try_fuzzy_match(
     alias_type: str,
     organization_id: str,
     document_id: str,
+    min_confidence: float = _FUZZY_MATCH_MIN_CONFIDENCE,
+    entity_category: str = 'COMPANY',
 ) -> str | None:
     """Try fuzzy match against existing aliases with Haiku confirmation.
 
@@ -104,6 +114,7 @@ async def _try_fuzzy_match(
 
         prompt = ENTITY_MATCH_PROMPT.format(
             document_alias=alias,
+            entity_category=entity_category,
             alias_type=alias_type,
             candidate_alias=candidate_alias,
             candidate_type=candidate_type,
@@ -128,10 +139,7 @@ async def _try_fuzzy_match(
             )
             continue
 
-        if (
-            result.get('match')
-            and result.get('confidence', 0) >= _FUZZY_MATCH_MIN_CONFIDENCE
-        ):
+        if result.get('match') and result.get('confidence', 0) >= min_confidence:
             await _create_alias(
                 client,
                 alias=alias,
@@ -172,7 +180,8 @@ async def _resolve_single_reference(
     if not alias:
         return None
 
-    alias_type = ref.alias_type  # 'PERSON' or 'COMPANY'
+    # Use granular reference_type as aliasType for Core API
+    alias_type = ref.reference_type  # 'full_name', 'abbreviation', 'filer_code', 'ein'
 
     # --- Tier 1: Exact match ---
     try:
@@ -191,19 +200,26 @@ async def _resolve_single_reference(
     except Exception:
         logger.warning('entity_exact_match_failed', alias=alias)
 
-    # --- Tier 2: Fuzzy match + Haiku confirmation ---
-    try:
-        fuzzy_entity_id = await _try_fuzzy_match(
-            client,
-            alias,
-            alias_type,
-            organization_id,
-            document_id,
+    # --- Tier 2: Fuzzy match + Haiku confirmation (skip for deterministic EINs) ---
+    if ref.reference_type != 'ein':
+        fuzzy_threshold = _FUZZY_THRESHOLDS.get(
+            ref.reference_type,
+            _FUZZY_MATCH_MIN_CONFIDENCE,
         )
-        if fuzzy_entity_id:
-            return fuzzy_entity_id
-    except Exception:
-        logger.warning('entity_fuzzy_match_failed', alias=alias)
+        try:
+            fuzzy_entity_id = await _try_fuzzy_match(
+                client,
+                alias,
+                alias_type,
+                organization_id,
+                document_id,
+                min_confidence=fuzzy_threshold,
+                entity_category=ref.alias_type,  # PERSON or COMPANY for Haiku context
+            )
+            if fuzzy_entity_id:
+                return fuzzy_entity_id
+        except Exception:
+            logger.warning('entity_fuzzy_match_failed', alias=alias)
 
     # --- Tier 3: Create new alias (no existing match) ---
     try:

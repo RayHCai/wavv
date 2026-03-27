@@ -6,6 +6,7 @@ Runs after Docling processing but before chunking/embedding.
 """
 
 import json
+import re
 from dataclasses import asdict, dataclass, field
 
 import structlog
@@ -19,6 +20,9 @@ logger = structlog.get_logger()
 
 # Minimum remaining tokens to bother with partial text
 MIN_PARTIAL_TOKENS = 50
+
+# Standard EIN length (digits only, before formatting as XX-XXXXXXX)
+EIN_DIGIT_COUNT = 9
 
 
 @dataclass
@@ -95,6 +99,24 @@ any secondary entities, abbreviated names, filer codes, and EINs. Each gets its 
 entry in entity_references. For alias_type, use PERSON for individuals (names on W-2s, \
 K-1s, personal returns) and COMPANY for businesses, LLCs, corporations, trusts, etc.
 
+IMPORTANT — Do NOT include these as entity references:
+- Government agencies or tax authorities (e.g., IRS, Department of Revenue, \
+Franchise Tax Board, FTB, Maine Revenue Service, Comptroller of Public Accounts)
+- Elected officials or form signatories (e.g., Gavin Newsom, Glenn Hegar) — \
+these appear on forms but are not entities associated with the filing
+- Form names or numbers (e.g., Form 4891, Form 4905, Schedule C) — these belong \
+in doc_type, not entity_references
+- Generic placeholders (e.g., PARENT, COMPANY A, Member A, Taxpayer ABC, \
+Filer, Spouse)
+- Entity classification types (e.g., C Corporation, C CORP, S Corporation, LLC, \
+Partnership) — these describe business structure, not entity names
+- Jurisdictions used as entity names (e.g., do not list "California" or \
+"Connecticut" as a COMPANY — those are jurisdictions, not resolvable entities)
+
+If text appears concatenated (e.g., "NatSmith WAVV LLC Northwest Registered \
+Agent, LLC"), split it into separate entity references — one per real-world \
+entity. Do not extract the concatenated string as a single reference.
+
 Return ONLY the JSON object, no other text."""
 
 EXCEL_EXTRACTION_PROMPT_TEMPLATE = """\
@@ -148,6 +170,24 @@ Extract ALL entity references found in the workbook — include the primary enti
 any secondary entities, abbreviated names, filer codes, and EINs. Each gets its own \
 entry in entity_references. For alias_type, use PERSON for individuals and COMPANY \
 for businesses, LLCs, corporations, trusts, etc.
+
+IMPORTANT — Do NOT include these as entity references:
+- Government agencies or tax authorities (e.g., IRS, Department of Revenue, \
+Franchise Tax Board, FTB, Maine Revenue Service, Comptroller of Public Accounts)
+- Elected officials or form signatories (e.g., Gavin Newsom, Glenn Hegar) — \
+these appear on forms but are not entities associated with the filing
+- Form names or numbers (e.g., Form 4891, Form 4905, Schedule C) — these belong \
+in doc_type, not entity_references
+- Generic placeholders (e.g., PARENT, COMPANY A, Member A, Taxpayer ABC, \
+Filer, Spouse)
+- Entity classification types (e.g., C Corporation, C CORP, S Corporation, LLC, \
+Partnership) — these describe business structure, not entity names
+- Jurisdictions used as entity names (e.g., do not list "California" or \
+"Connecticut" as a COMPANY — those are jurisdictions, not resolvable entities)
+
+If text appears concatenated (e.g., "NatSmith WAVV LLC Northwest Registered \
+Agent, LLC"), split it into separate entity references — one per real-world \
+entity. Do not extract the concatenated string as a single reference.
 
 Return ONLY the JSON object, no other text."""
 
@@ -345,6 +385,45 @@ def _parse_metadata_response(response_text: str) -> DocumentMetadata:
     )
 
 
+def _normalize_entity_references(
+    refs: list[EntityReference],
+) -> list[EntityReference]:
+    """Normalize and deduplicate entity references.
+
+    - Strips leading/trailing whitespace, collapses internal multi-spaces
+    - Normalizes EINs to XX-XXXXXXX format
+    - Deduplicates by (uppercase name, reference_type) keeping first occurrence
+    """
+    seen: set[tuple[str, str]] = set()
+    result: list[EntityReference] = []
+
+    for ref in refs:
+        cleaned_name = ' '.join(ref.name.split())
+        if not cleaned_name:
+            continue
+
+        # Normalize EINs to XX-XXXXXXX format
+        if ref.reference_type == 'ein':
+            digits = re.sub(r'\D', '', cleaned_name)
+            if len(digits) == EIN_DIGIT_COUNT:
+                cleaned_name = f'{digits[:2]}-{digits[2:]}'
+
+        dedup_key = (cleaned_name.upper(), ref.reference_type)
+        if dedup_key in seen:
+            continue
+        seen.add(dedup_key)
+
+        result.append(
+            EntityReference(
+                name=cleaned_name,
+                alias_type=ref.alias_type,
+                reference_type=ref.reference_type,
+            )
+        )
+
+    return result
+
+
 async def extract_document_metadata(
     docling_json: dict,
     filename: str | None = None,
@@ -397,6 +476,9 @@ async def extract_document_metadata(
         return DocumentMetadata()
 
     metadata = _parse_metadata_response(response_text)
+    metadata.entity_references = _normalize_entity_references(
+        metadata.entity_references
+    )
 
     # Populate sheet_names from detection if not returned by LLM
     if is_excel and not metadata.sheet_names and sheet_names:
