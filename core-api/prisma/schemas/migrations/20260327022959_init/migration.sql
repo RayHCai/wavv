@@ -23,9 +23,6 @@ CREATE TYPE "DocumentStatus" AS ENUM ('UPLOADING', 'PROCESSING', 'EMBEDDING', 'R
 CREATE TYPE "DocumentSource" AS ENUM ('SHAREPOINT_SYNC', 'TAX_LIBRARY_UPLOAD', 'USER_UPLOAD', 'CHAT_UPLOAD', 'TASK_UPLOAD');
 
 -- CreateEnum
-CREATE TYPE "AliasType" AS ENUM ('PERSON', 'COMPANY', 'TRUST', 'ENTITY');
-
--- CreateEnum
 CREATE TYPE "GuestRequestStatus" AS ENUM ('PENDING', 'APPROVED', 'REJECTED');
 
 -- CreateEnum
@@ -186,7 +183,7 @@ CREATE TABLE "entity_aliases" (
     "alias" TEXT NOT NULL,
     "documentId" TEXT NOT NULL,
     "organizationId" TEXT NOT NULL,
-    "aliasType" "AliasType" NOT NULL,
+    "aliasType" TEXT NOT NULL,
     "confidence" DOUBLE PRECISION NOT NULL,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 

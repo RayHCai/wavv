@@ -3,9 +3,6 @@ import { Response } from 'express';
 import { EntityAliasService } from '@/services/entity-alias.service';
 import { ResponseUtil } from '@/utils/response';
 import { ServiceAuthRequest } from '@/types';
-import { AliasType } from '@prisma/client';
-
-const VALID_ALIAS_TYPES: string[] = Object.values(AliasType);
 
 export class EntityAliasController {
     /**
@@ -28,19 +25,10 @@ export class EntityAliasController {
             return;
         }
 
-        if (!VALID_ALIAS_TYPES.includes(aliasType as string)) {
-            ResponseUtil.error(
-                res,
-                `Invalid aliasType. Must be one of: ${VALID_ALIAS_TYPES.join(', ')}`,
-                400,
-            );
-            return;
-        }
-
         const entityAlias = await EntityAliasService.fetchByAlias(
             alias as string,
             organizationId as string,
-            aliasType as AliasType,
+            aliasType as string,
         );
 
         ResponseUtil.success(res, entityAlias);
@@ -66,19 +54,10 @@ export class EntityAliasController {
             return;
         }
 
-        if (!VALID_ALIAS_TYPES.includes(aliasType as string)) {
-            ResponseUtil.error(
-                res,
-                `Invalid aliasType. Must be one of: ${VALID_ALIAS_TYPES.join(', ')}`,
-                400,
-            );
-            return;
-        }
-
         const aliases = await EntityAliasService.matchAlias(
             alias as string,
             organizationId as string,
-            aliasType as AliasType,
+            aliasType as string,
         );
 
         ResponseUtil.success(res, aliases);
@@ -112,15 +91,6 @@ export class EntityAliasController {
             ResponseUtil.error(
                 res,
                 'Missing required fields: alias, documentId, organizationId, aliasType, confidence',
-                400,
-            );
-            return;
-        }
-
-        if (!VALID_ALIAS_TYPES.includes(aliasType)) {
-            ResponseUtil.error(
-                res,
-                `Invalid aliasType. Must be one of: ${VALID_ALIAS_TYPES.join(', ')}`,
                 400,
             );
             return;

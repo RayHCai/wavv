@@ -103,20 +103,13 @@ model SelectedSharePointSite {
   @@map("selected_sharepoint_sites")
 }
 
-enum AliasType {
-  PERSON
-  COMPANY
-  TRUST
-  ENTITY
-}
-
 model EntityAlias {
   id             String    @id @default(cuid())
   entityId       String
   alias          String
   documentId     String
   organizationId String
-  aliasType      AliasType
+  aliasType      String
   confidence     Float
   createdAt      DateTime  @default(now())
 

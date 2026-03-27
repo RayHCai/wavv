@@ -1,14 +1,13 @@
 import crypto from 'crypto';
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/utils/logger';
-import { AliasType } from '@prisma/client';
 
 export interface CreateEntityAliasParams {
     entityId?: string;
     alias: string;
     documentId: string;
     organizationId: string;
-    aliasType: AliasType;
+    aliasType: string;
     confidence: number;
 }
 
@@ -20,7 +19,7 @@ export class EntityAliasService {
     static async fetchByAlias(
         alias: string,
         organizationId: string,
-        aliasType: AliasType,
+        aliasType: string,
     ) {
         try {
             const entityAlias = await prisma.entityAlias.findUnique({
@@ -53,7 +52,7 @@ export class EntityAliasService {
     static async matchAlias(
         alias: string,
         organizationId: string,
-        aliasType: AliasType,
+        aliasType: string,
     ) {
         try {
             const aliases = await prisma.entityAlias.findMany({
