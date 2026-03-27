@@ -553,6 +553,7 @@ export class DocumentController {
                 signedS3Url: downloadUrl,
                 expiresIn: expiresIn || 3600,
                 documentId: document.id,
+                originalName: document.originalName,
                 sharepointSiteId: document.sharepointSiteId,
                 organizationId: document.organizationId,
             });
