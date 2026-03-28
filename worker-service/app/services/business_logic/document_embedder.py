@@ -1295,12 +1295,21 @@ def _resolve_table_jurisdiction(
     chunk: DocumentChunk,
     state_lookup: dict[str, dict[str, str]],
 ) -> None:
-    """Set jurisdiction on a table chunk when its header covers exactly one state."""
+    """Set jurisdiction on a table chunk when its header covers exactly one state.
+
+    Matches full state names, parenthesized abbreviations like "(CT)", and bare
+    word-bounded abbreviations like "CT" that appear as column headers in Excel
+    workpapers where cell content may be numbers only.
+    """
     header_line = chunk.content.split('\n', 1)[0] if chunk.content else ''
     matched_states: set[str] = set()
     for state_name, ident in state_lookup.items():
         abbr = ident.get('abbr', '')
-        if state_name in header_line or f'({abbr})' in header_line:
+        if (
+            state_name in header_line
+            or (abbr and f'({abbr})' in header_line)
+            or (abbr and re.search(rf'\b{re.escape(abbr)}\b', header_line))
+        ):
             matched_states.add(state_name)
     if len(matched_states) == 1:
         chunk.jurisdiction = matched_states.pop()
@@ -1380,6 +1389,10 @@ def _populate_jurisdictions(chunks: list[DocumentChunk]) -> None:
     For single-state documents: sets jurisdictions = [jurisdiction].
     For entity-specific chunks (already enriched with specific jurisdiction):
     sets jurisdictions = [that_state].
+
+    Chunks in a multi-state document with no detected state content are left
+    with jurisdictions = [] so they don't pollute every state's result set.
+    They surface via parent context expansion when a sibling chunk matches.
     """
     from app.services.business_logic.jurisdiction_utils import detect_states_in_text
 
@@ -1396,16 +1409,12 @@ def _populate_jurisdictions(chunks: list[DocumentChunk]) -> None:
 
     if is_multi_state:
         # Scan all Level 2 chunks for state mentions
-        all_detected_states: set[str] = set()
         per_chunk_states: dict[str, set[str]] = {}
 
         for chunk in chunks:
             if chunk.chunk_level == CHUNK_LEVEL_TEXT:
                 detected = detect_states_in_text(chunk.content)
                 per_chunk_states[chunk.chunk_id] = detected
-                all_detected_states.update(detected)
-
-        sorted_all = sorted(all_detected_states)
 
         for chunk in chunks:
             if (
@@ -1417,9 +1426,7 @@ def _populate_jurisdictions(chunks: list[DocumentChunk]) -> None:
                 chunk.jurisdictions = [chunk.jurisdiction]
             elif per_chunk_states.get(chunk.chunk_id):
                 chunk.jurisdictions = sorted(per_chunk_states[chunk.chunk_id])
-            else:
-                # Propagate all detected states to chunks without specific mentions
-                chunk.jurisdictions = sorted_all
+            # else: leave jurisdictions = [] — no state content detected
     else:
         for chunk in chunks:
             if chunk.jurisdiction:
@@ -1633,11 +1640,16 @@ async def chunk_docling_document(
     # Propagate metadata, then override jurisdiction on entity-labeled chunks.
     # _enrich_entity_jurisdiction runs first (content-based extraction);
     # _enrich_excel_entity_chunks can refine further using column identities.
+    # _populate_jurisdictions is tax-scoped only: contracts and correspondence
+    # that mention states incidentally should not have jurisdictions populated,
+    # since the field semantically means "tax jurisdictions covered."
+    tax_doc_categories = frozenset({'tax_return', 'spreadsheet_schedule', 'workpaper'})
     if metadata is not None:
         _propagate_metadata(chunks, metadata)
         _enrich_entity_jurisdiction(chunks)
         _enrich_excel_entity_chunks(chunks, metadata, docling_json)
-        _populate_jurisdictions(chunks)
+        if doc_category in tax_doc_categories:
+            _populate_jurisdictions(chunks)
 
     logger.info(
         'document_chunked',

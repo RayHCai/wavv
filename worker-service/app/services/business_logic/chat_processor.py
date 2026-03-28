@@ -33,6 +33,10 @@ MIN_WORKPAPER_COUNT = 2
 MIN_RETURN_RATIO = 0.7
 _IDENTIFIER_HIGH_COUNT = 3
 _IDENTIFIER_MEDIUM_COUNT = 2
+
+# Entity-related filter keys used in relaxation and broadening
+_ENTITY_FILTER_KEYS = frozenset({'entity_id', 'entity_name', 'filer_code'})
+_ENTITY_TEXT_FILTER_KEYS = frozenset({'entity_name', 'filer_code'})
 _AMBIGUOUS_MIN_ALPHA = 0.6
 
 # Token budget per query type (passed to context window assembly)
@@ -68,6 +72,7 @@ Core rules:
 5. Do NOT add background or educational explanations unless explicitly asked.
 6. Prefer concrete facts (amounts, dates, entities, form names, limits) over general statements.
 7. EVERY reference to a document chunk MUST include a citation. No exceptions. If you state a fact from a document, cite it.
+8. If a query asks for a specific document type, workpaper, or source and it is absent from the retrieved context, explicitly state this gap. Do not answer confidently from partial or substituted evidence without flagging that the expected source is missing.
 
 Completeness rule:
 - When the question lists multiple items, provide an overview answer first, then structure the details so each item has its own clearly labeled section.
@@ -80,6 +85,7 @@ Clear, neutral, and concise."""
 DOCUMENT_ONLY_CITATION_RULES = """
 Citation rules:
 - Every factual statement derived from a document MUST include a citation in the form [ID: chunk_id].
+- Use EXACTLY the format [ID: chunk_id] — do not shorten, reformat, combine multiple IDs, or omit the space after the colon. The parser matches this exact pattern and unmatched citations break source attribution.
 - This is mandatory, not optional. If you reference, quote, paraphrase, or rely on any document chunk, you MUST cite it.
 - Place citations at the end of the bullet or sentence that uses the information.
 - When the answer is NOT found in the documents, distinguish precisely:
@@ -95,8 +101,11 @@ You have two sources of information for this query:
 
 SOURCE 1 - User Documents:
 These are the user's actual tax/financial documents. When referencing
-these, you MUST cite as [DOC: chunk_id]. Every factual claim drawn
-from a document chunk requires a citation — this is mandatory.
+these, you MUST cite as [DOC: chunk_id]. Use EXACTLY this format —
+do not shorten, reformat, combine multiple IDs, or omit the space
+after the colon. The parser matches this exact pattern and unmatched
+citations break source attribution. Every factual claim drawn from a
+document chunk requires a citation — this is mandatory.
 
 SOURCE 2 - Your Tax Knowledge:
 Your knowledge of US federal and state tax law, including statutes,
@@ -223,6 +232,8 @@ QUERY_ANALYSIS_SYSTEM_PROMPT = """Extract search filters from a user query about
 - "filter_confidence": For each non-null filter you extracted above, indicate whether it is "required" (the user explicitly and unambiguously stated this constraint — ignoring it would change the meaning of the query) or "optional" (inferred, uncertain, or the query's core intent would survive without it). Return as an object mapping filter field names to "required" or "optional". Example: {"jurisdiction": "required", "tax_year": "required", "entity_name": "optional"}. Only include filters that have non-null values above.
 
 IMPORTANT: If the query is about general documents (emails, memos, correspondence, engagement letters, invoices, receipts, internal communications) that do not have tax-specific attributes, leave jurisdiction, tax_year, and form_type as null. Only extract these fields when clearly present in the query. For doc_type_category, use descriptive terms like "general correspondence", "engagement letter", "memo", or "invoice" — do not force tax-related categories.
+
+CRITICAL: Leave any filter field as null if it is not clearly and explicitly stated in the query. Do not infer, assume, or fill fields based on vague context or background knowledge. A null value is always safer than a guessed value — a hallucinated filter silently excludes relevant documents from search results. When in doubt, leave it null.
 
 Respond with ONLY the JSON object. No markdown, no explanation."""
 
@@ -1245,7 +1256,17 @@ def _build_search_filters(
         new_filter = weaviate.classes.query.Filter.by_property(
             'jurisdictions'
         ).contains_any([full_name, jurisdiction_value])
-        filters_list.append(old_filter | new_filter)
+        # Also include multi-state/various umbrella documents — they span multiple
+        # jurisdictions by definition, so they are always candidates for any
+        # single-state query. The reranker will surface only relevant chunks.
+        umbrella_filter = weaviate.classes.query.Filter.by_property(
+            'jurisdiction'
+        ).like('*multi*') | weaviate.classes.query.Filter.by_property(
+            'jurisdiction'
+        ).like('*various*')
+        jurisdiction_filter = old_filter | new_filter | umbrella_filter
+
+        filters_list.append(jurisdiction_filter)
 
     # Entity filtering: when entity_id was resolved via Core API, use exact
     # entity_id match only. Otherwise, fall back to OR of entity_id +
@@ -1676,29 +1697,45 @@ async def _broaden_search(
             entity_resolved=False,
         )
     elif broadening_reason == 'document_concentration':
-        # Keep original filters but remove document_id pinning
+        # Drop document_id pinning AND entity text filters (name/filer_code).
+        # Keep entity_id only when resolved (precise UUID from Core API);
+        # drop it when unresolved since it may have come from text matching.
+        _drop_keys = {'document_id'} | _ENTITY_TEXT_FILTER_KEYS
+        if not search_params.entity_resolved:
+            _drop_keys.add('entity_id')
         broadened_filters = {
-            k: v for k, v in search_params.filters.items() if k != 'document_id'
+            k: v for k, v in search_params.filters.items() if k not in _drop_keys
         }
         broadened_params = SearchParameters(
             alpha=search_params.alpha,
             filters=broadened_filters,
             has_specific_identifiers=bool(broadened_filters),
+            entity_resolved=search_params.entity_resolved
+            and 'entity_id' in broadened_filters,
+        )
+        logger.info(
+            'document_concentration_broadening_relaxed_entity',
+            original_filters=list(search_params.filters.keys()),
+            broadened_filters=list(broadened_filters.keys()),
             entity_resolved=search_params.entity_resolved,
         )
     else:
-        # Diversity gap: drop doc_type, keep entity/scope filters
+        # Diversity gap: drop doc_type, keep scope filters.
+        # When entity was NOT resolved, also drop entity text filters
+        # (name/filer_code) since text matching may be too restrictive.
         broadened_filters = {}
-        for key in (
-            'tax_year',
-            'jurisdiction',
-            'entity_id',
-            'entity_name',
-            'filer_code',
-            'binder_code',
-        ):
+        for key in ('tax_year', 'jurisdiction', 'binder_code'):
             if key in search_params.filters:
                 broadened_filters[key] = search_params.filters[key]
+
+        if search_params.entity_resolved:
+            # Resolved: keep all entity keys (precise UUID + text for scoring)
+            for key in ('entity_id', 'entity_name', 'filer_code'):
+                if key in search_params.filters:
+                    broadened_filters[key] = search_params.filters[key]
+        elif 'entity_id' in search_params.filters:
+            # Unresolved but entity_id present: keep ID, drop text filters
+            broadened_filters['entity_id'] = search_params.filters['entity_id']
 
         broadened_params = SearchParameters(
             alpha=settings.DEFAULT_HYBRID_ALPHA,
@@ -1706,6 +1743,12 @@ async def _broaden_search(
             has_specific_identifiers=bool(broadened_filters),
             entity_resolved=search_params.entity_resolved
             and 'entity_id' in broadened_filters,
+        )
+        logger.info(
+            'diversity_gap_broadening',
+            original_filters=list(search_params.filters.keys()),
+            broadened_filters=list(broadened_filters.keys()),
+            entity_resolved=search_params.entity_resolved,
         )
 
     candidates = await _hybrid_search(
@@ -2557,12 +2600,14 @@ def _build_filter_relaxation_levels(
     filters: dict[str, Any],
     filter_confidence: dict[str, str] | None = None,
     original_alpha: float = 0.7,
+    entity_resolved: bool = False,
 ) -> list[tuple[dict[str, Any], float]]:
     """Build progressively relaxed (filter, alpha) pairs for fallback search.
 
     Each level relaxes filters and/or alpha to cast a wider net:
     Level 0: all filters, original alpha
     Level 1: required-only filters, original alpha (if different from L0)
+    Level 1.5: drop entity constraints, keep scope filters, original alpha
     Level 2: no filters, mid alpha (intermediate step)
     Level 3: no filters, pure BM25 (if keyword fallback enabled)
     """
@@ -2577,16 +2622,30 @@ def _build_filter_relaxation_levels(
         (dict(filters), original_alpha),
     ]
 
-    # Drop optional filters
+    # L1: Drop optional filters
     if optional_keys:
         remaining = {k: v for k, v in filters.items() if k in required_keys}
         if remaining and remaining != filters:
             levels.append((remaining, original_alpha))
 
-    # No filters, mid alpha (intermediate step before pure BM25)
+    # L1.5: Drop entity constraints, keep scope filters.
+    # When entity_resolved, keep entity_id (precise); otherwise drop all entity keys.
+    entity_keys_in_filters = _ENTITY_FILTER_KEYS & set(filters)
+    if entity_keys_in_filters:
+        drop_keys = (
+            _ENTITY_TEXT_FILTER_KEYS
+            if entity_resolved and 'entity_id' in filters
+            else _ENTITY_FILTER_KEYS
+        )
+        scope_only = {k: v for k, v in filters.items() if k not in drop_keys}
+        last_filters = levels[-1][0]
+        if scope_only and scope_only != last_filters:
+            levels.append((scope_only, original_alpha))
+
+    # L2: No filters, mid alpha (intermediate step before pure BM25)
     levels.append(({}, settings.RELAXATION_MID_ALPHA))
 
-    # No filters, pure BM25 (last resort)
+    # L3: No filters, pure BM25 (last resort)
     if settings.ENABLE_KEYWORD_FALLBACK:
         levels.append(({}, settings.RELAXATION_FALLBACK_ALPHA))
 
@@ -2673,11 +2732,21 @@ async def process_chat(
             ),
         )
 
-        # Enrich filters with resolved entity_id (keeps entity_name/filer_code
-        # as relaxation fallbacks — _build_search_filters prefers entity_id)
+        # Enrich filters with resolved entity_id and drop the text identifiers.
+        # entity_id is the canonical entity reference; entity_name/filer_code are
+        # removed so no code path can fall back to imprecise text matching for
+        # documents stored under coded filer names (e.g. "LPC", "PAR").
         entity_was_resolved = bool(resolved_entity_id)
         if resolved_entity_id:
             intent.filters['entity_id'] = resolved_entity_id
+            intent.filters.pop('entity_name', None)
+            intent.filters.pop('filer_code', None)
+            # Sync filter_confidence so relaxation cascade treats entity_id
+            # correctly: remove stale text-field entries, mark entity_id required
+            # so it isn't dropped at the optional-filter level (L1).
+            intent.filter_confidence.pop('entity_name', None)
+            intent.filter_confidence.pop('filer_code', None)
+            intent.filter_confidence['entity_id'] = 'required'
 
         search_params = intent.to_search_params()
         search_params.entity_resolved = entity_was_resolved
@@ -2698,6 +2767,7 @@ async def process_chat(
                 search_params.filters,
                 filter_confidence=search_params.filter_confidence,
                 original_alpha=search_params.alpha,
+                entity_resolved=entity_was_resolved,
             )
             for relax_idx, (relaxed_filters, relaxed_alpha) in enumerate(
                 relaxation_levels[1:], start=1
@@ -2753,7 +2823,7 @@ async def process_chat(
         # Step 5b: Automatic query broadening
         # Type mismatch and document concentration trigger unconditionally.
         # Diversity gap requires intent.broaden_search (LLM-determined).
-        target_doc_type = intent.filters.get('doc_type')
+        target_doc_type = intent.filters.get('doc_type') or intent.doc_type_category
         _, broadening_reason = _results_need_broadening(
             reranked_candidates, target_doc_type=target_doc_type
         )
@@ -2791,6 +2861,17 @@ async def process_chat(
                     broadened_count=len(broadened_reranked),
                 )
 
+        # Detect potential retrieval miss for document_discovery queries.
+        # When a discovery query returns results from very few unique documents
+        # (≤2), it likely indicates the requested documents weren't retrieved —
+        # the model should surface this gap rather than answer confidently.
+        unique_source_count = len({c.document_id for c in reranked_candidates})
+        low_source_diversity = (
+            intent.query_type == 'document_discovery'
+            and bool(reranked_candidates)
+            and unique_source_count <= 2
+        )
+
         # Step 6: Expand to parent context (small-to-big retrieval)
         parent_contexts = await _expand_to_parent_context(
             candidates=reranked_candidates,
@@ -2826,6 +2907,24 @@ async def process_chat(
             reranked_chunk_ids=reranked_chunk_ids,
             max_tokens=effective_budget,
         )
+
+        # When a document-discovery query returns very few unique sources, prepend
+        # a retrieval note so the model flags the potential gap to the user
+        # rather than answering confidently from incomplete evidence.
+        if low_source_diversity:
+            logger.warning(
+                'document_discovery_low_source_diversity',
+                message_id=message_id,
+                unique_source_count=unique_source_count,
+                query_type=intent.query_type,
+            )
+            context = (
+                f'[RETRIEVAL NOTE: This document discovery query returned results '
+                f'from only {unique_source_count} unique source(s). '
+                f'Additional relevant documents may not have been retrieved. '
+                f'Flag any potential gaps in your response rather than answering '
+                f'confidently from partial evidence.]\n\n'
+            ) + context
 
         # P5: Append structured data lookup results if applicable
         if intent.should_search_structured:
@@ -2883,6 +2982,9 @@ async def process_chat(
             'filter_fields_used': [
                 k for k, v in search_params.filters.items() if v is not None
             ],
+            'entity_resolved': entity_was_resolved,
+            'unique_source_count': unique_source_count,
+            'low_source_diversity': low_source_diversity,
         }
 
         logger.info(
