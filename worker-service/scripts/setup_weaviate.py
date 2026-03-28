@@ -115,6 +115,11 @@ def _desired_properties() -> list[Property]:
         Property(name='document_category', data_type=DataType.TEXT),
         # Phase 5: Enriched content for BM25 (separate from raw content for embedding)
         Property(name='content_searchable', data_type=DataType.TEXT),
+        # Phase 3: Per-chunk content classification and quality signals
+        Property(name='retrieval_description', data_type=DataType.TEXT),
+        Property(name='content_type', data_type=DataType.TEXT),
+        Property(name='ocr_quality_score', data_type=DataType.NUMBER),
+        Property(name='is_amended', data_type=DataType.BOOL),
         # Phase 6: Correspondence metadata
         Property(name='correspondence_sender', data_type=DataType.TEXT),
         Property(name='correspondence_recipient', data_type=DataType.TEXT),

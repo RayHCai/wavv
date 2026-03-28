@@ -2403,9 +2403,21 @@ async def insert_chunks_to_vector_db(
                     )
                 inserted_count += 1
 
+        # Surface any per-object batch failures so schema mismatches don't
+        # silently swallow inserts (inserted_count counts queued, not accepted).
+        failed_objects = batch.failed_objects
+        if failed_objects:
+            logger.error(
+                'batch_insert_failures',
+                failed_count=len(failed_objects),
+                first_error=str(failed_objects[0].message) if failed_objects else '',
+                organization_id=organization_id,
+            )
+
         logger.info(
             'chunks_inserted_successfully',
             inserted_count=inserted_count,
+            failed_count=len(failed_objects) if failed_objects else 0,
             chunks_without_embedding=skipped_count,
             organization_id=organization_id,
         )
