@@ -30,7 +30,7 @@ const clerkAppearance = {
         profileSection:
             'bg-white rounded-lg border border-[#e2e2df] p-5 mb-3 shadow-sm',
         profileSectionTitle:
-            'font-serif text-[15px] font-medium text-[#2e3b44] pb-3 mb-3 border-b border-[#ededeb]',
+            'text-[15px] font-medium text-[#2e3b44] pb-3 mb-3 border-b border-[#ededeb]',
         profileSectionContent: 'text-[#3d4a52] text-[13px]',
         profileSectionPrimaryButton:
             'text-[#5a7f9a] hover:text-[#7ba3bf] text-[13px] font-medium transition-colors',
@@ -73,7 +73,7 @@ export default function UserSettingsPage() {
             {/* Header - Fixed */}
             <header className="shrink-0 flex items-center px-7 py-3.5 bg-[rgba(245,245,243,0.85)] backdrop-blur-xl border-b border-dashboard-border animate-fade-up">
                 <div className="flex flex-col gap-1">
-                    <h1 className="font-serif text-[20px] font-medium leading-tight tracking-tight text-dashboard-text-primary">
+                    <h1 className="text-[20px] font-medium leading-tight tracking-tight text-dashboard-text-primary">
                         <span className="italic">Profile</span> Settings
                     </h1>
                     <p className="font-sans text-[10px] font-normal text-dashboard-text-muted">

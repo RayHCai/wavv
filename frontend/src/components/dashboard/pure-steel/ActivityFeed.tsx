@@ -105,7 +105,7 @@ export function ActivityFeed({
             )}
         >
             <CardHeader className="px-4.5 pt-4.5 pb-4 border-b-0 gap-0 shrink-0">
-                <CardTitle className="font-serif text-[14px] font-semibold tracking-tight text-dashboard-text-primary leading-none">
+                <CardTitle className="text-[14px] font-semibold tracking-tight text-dashboard-text-primary leading-none">
                     Recent Activity
                 </CardTitle>
             </CardHeader>
@@ -238,7 +238,7 @@ export function ActivityFeed({
                                           </div>
 
                                           {/* Value */}
-                                          <div className="font-serif text-lg font-semibold tracking-tight text-dashboard-text-primary">
+                                          <div className="text-lg font-semibold tracking-tight text-dashboard-text-primary">
                                               {stat.value}
                                           </div>
 

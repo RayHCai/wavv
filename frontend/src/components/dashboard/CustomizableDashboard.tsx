@@ -575,7 +575,7 @@ export function CustomizableDashboard({
     );
 
     return (
-        <div className="h-full flex flex-col bg-dashboard-bg">
+        <div className="h-full flex flex-col bg-white">
             <DashboardHeader
                 userName={userName}
                 className="animate-fade-up"
@@ -658,7 +658,7 @@ export function CustomizableDashboard({
                                     <div className="text-(--accent) opacity-80 shrink-0">
                                         {WIDGET_META[activeWidget.type].icon}
                                     </div>
-                                    <span className="font-serif text-sm font-semibold text-dashboard-text-primary">
+                                    <span className="text-sm font-semibold text-dashboard-text-primary">
                                         {WIDGET_META[activeWidget.type].label}
                                     </span>
                                 </div>

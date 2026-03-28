@@ -115,7 +115,7 @@ function HeroSection() {
                                 delay: 0.05,
                                 ease: 'easeOut',
                             }}
-                            className="text-3xl md:text-4xl lg:text-5xl font-serif tracking-tight mb-4 leading-[1.05] text-steel-950"
+                            className="text-3xl md:text-4xl lg:text-5xl tracking-tight mb-4 leading-[1.05] text-steel-950"
                         >
                             Tax Intelligence,
                             <br />
@@ -610,7 +610,7 @@ function ProblemSection() {
                     transition={{ duration: 0.65, ease: 'easeOut' }}
                     className="text-center mb-12"
                 >
-                    <h2 className="text-3xl md:text-4xl font-serif mb-4 leading-tight text-steel-950">
+                    <h2 className="text-3xl md:text-4xl mb-4 leading-tight text-steel-950">
                         The Reality of Tax Work
                     </h2>
                     <p className="text-base max-w-2xl mx-auto leading-relaxed text-steel-500">
@@ -642,7 +642,7 @@ function ProblemSection() {
                                     >
                                         <problem.icon className="w-4 h-4 text-white" />
                                     </div>
-                                    <CardTitle className="text-base font-serif text-steel-950">
+                                    <CardTitle className="text-base text-steel-950">
                                         {problem.title}
                                     </CardTitle>
                                 </CardHeader>
@@ -713,7 +713,7 @@ function SolutionSection() {
                     transition={{ duration: 0.65, ease: 'easeOut' }}
                     className="text-center mb-12"
                 >
-                    <h2 className="text-3xl md:text-4xl font-serif mb-4 leading-tight text-steel-950">
+                    <h2 className="text-3xl md:text-4xl mb-4 leading-tight text-steel-950">
                         One Hub. All Answers.
                     </h2>
                     <p className="text-base max-w-2xl mx-auto leading-relaxed text-steel-500">
@@ -766,7 +766,7 @@ function SolutionSection() {
                                             </TooltipContent>
                                         </Tooltip>
                                         <div>
-                                            <h4 className="font-serif text-sm mb-1 text-steel-950">
+                                            <h4 className="text-sm mb-1 text-steel-950">
                                                 {feature.title}
                                             </h4>
                                             <p className="text-sm leading-relaxed text-steel-500">
@@ -789,7 +789,7 @@ function SolutionSection() {
                                             <feature.icon className="w-4 h-4 text-white" />
                                         </div>
                                         <div>
-                                            <p className="font-serif text-sm mb-1 text-steel-950">
+                                            <p className="text-sm mb-1 text-steel-950">
                                                 {feature.title}
                                             </p>
                                             <p className="text-xs leading-relaxed text-steel-500">
@@ -966,7 +966,7 @@ function KnowledgeGraphVisualization() {
                                         <node.icon className="w-3.5 h-3.5 text-white" />
                                     </div>
                                     <div>
-                                        <p className="font-serif text-sm mb-1 text-steel-950">
+                                        <p className="text-sm mb-1 text-steel-950">
                                             {node.label}
                                         </p>
                                         <p className="text-steel-500">
@@ -1010,7 +1010,7 @@ function FeaturesSection() {
                     transition={{ duration: 0.65, ease: 'easeOut' }}
                     className="text-center mb-12"
                 >
-                    <h2 className="text-3xl md:text-4xl font-serif mb-4 leading-tight text-steel-950">
+                    <h2 className="text-3xl md:text-4xl mb-4 leading-tight text-steel-950">
                         Built for How You Work
                     </h2>
                     <p className="text-base max-w-2xl mx-auto leading-relaxed text-steel-500">
@@ -1030,7 +1030,7 @@ function FeaturesSection() {
                             ease: 'easeOut',
                         }}
                     >
-                        <h3 className="text-xl md:text-2xl font-serif mb-5 leading-tight text-steel-950">
+                        <h3 className="text-xl md:text-2xl mb-5 leading-tight text-steel-950">
                             Automated Review Workflows
                         </h3>
 
@@ -1115,7 +1115,7 @@ function TestimonialSection() {
                     <div className="inline-flex items-center gap-2 px-2 py-1 rounded-full border border-steel-200 bg-steel-50 text-xs font-medium text-steel-600 tracking-wide uppercase mb-4">
                         Backed by Industry Veterans
                     </div>
-                    <h2 className="text-3xl md:text-4xl font-serif leading-tight text-steel-950">
+                    <h2 className="text-3xl md:text-4xl leading-tight text-steel-950">
                         Built with practitioners,
                         <br />
                         <span className="italic font-normal text-steel-500">
@@ -1145,7 +1145,7 @@ function TestimonialSection() {
                         </div>
 
                         <div className="relative z-10">
-                            <blockquote className="text-base md:text-lg font-serif leading-relaxed text-steel-800 mb-6">
+                            <blockquote className="text-base md:text-lg leading-relaxed text-steel-800 mb-6">
                                 I've spent over two decades navigating some of
                                 the most complex tax environments in the world —
                                 Big 4 firms, Fortune 500 treasury departments.
@@ -1247,7 +1247,7 @@ function FAQSection() {
                     transition={{ duration: 0.65, ease: 'easeOut' }}
                     className="text-center mb-12"
                 >
-                    <h2 className="text-3xl md:text-4xl font-serif mb-4 leading-tight text-steel-950">
+                    <h2 className="text-3xl md:text-4xl mb-4 leading-tight text-steel-950">
                         Common Questions
                     </h2>
                     <p className="text-base max-w-xl mx-auto leading-relaxed text-steel-500">
@@ -1274,7 +1274,7 @@ function FAQSection() {
                                 className="border-b"
                                 style={{ borderColor: '#e2e8f0' }}
                             >
-                                <AccordionTrigger className="font-serif text-sm text-left hover:no-underline py-5 text-steel-950 cursor-pointer">
+                                <AccordionTrigger className="text-sm text-left hover:no-underline py-5 text-steel-950 cursor-pointer">
                                     {faq.question}
                                 </AccordionTrigger>
                                 <AccordionContent className="text-sm leading-relaxed pb-5 text-steel-500">
@@ -1325,7 +1325,7 @@ function CTASection() {
                         style={{ backgroundColor: '#0f172a' }}
                     />
 
-                    <h2 className="text-3xl md:text-4xl lg:text-5xl font-serif mb-5 leading-tight text-steel-950">
+                    <h2 className="text-3xl md:text-4xl lg:text-5xl mb-5 leading-tight text-steel-950">
                         Join the firms that work like the 1%.
                     </h2>
 

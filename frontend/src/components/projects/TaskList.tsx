@@ -80,6 +80,7 @@ import {
     type User as ApiUser,
     type OrganizationDocument,
     type Section,
+    type ApprovalStatus,
     customFieldApi,
     taskApi,
     approvalApi,
@@ -117,6 +118,7 @@ import { cn, formatDateOnly, parseDateOnly } from '@/lib/utils';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Calendar as CalendarComponent } from '@/components/ui/calendar';
 import { StatusPill } from './StatusPill';
+import { StatusIcon, getStatusLabel } from './StatusIcon';
 
 export interface TaskListRef {
     startCreatingTask: () => void;
@@ -552,7 +554,7 @@ function SortableRow({
             style={{ transform: CSS.Transform.toString(transform), transition }}
         >
             {isDragging ? (
-                <div className="h-9 border border-dashed border-blue-300/60 rounded-sm bg-blue-50/20 mx-0.5 my-px" />
+                <div className="h-9 border border-dashed border-[#5a7f9a]/20 rounded bg-[#5a7f9a]/5 mx-0.5 my-px" />
             ) : (
                 children({ ...attributes, ...listeners })
             )}
@@ -660,7 +662,7 @@ function ColumnResizeHandle({
         <div
             onPointerDown={handlePointerDown}
             onClick={(e) => e.stopPropagation()}
-            className="absolute right-0 top-0 h-full w-1 cursor-col-resize opacity-0 group-hover:opacity-100 hover:opacity-100 hover:bg-accent-blue/40 transition-opacity z-10 select-none"
+            className="absolute right-0 top-0 h-full w-1 cursor-col-resize opacity-0 group-hover:opacity-100 hover:opacity-100 hover:bg-[#5a7f9a]/30 transition-opacity z-10 select-none"
         />
     );
 }
@@ -2417,10 +2419,10 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                 >
                     <div className="min-w-max h-full">
                         {/* Table Header - Sticky Top */}
-                        <div className="sticky top-0 z-30 flex border-b border-dashboard-border bg-[#f8f9fb]">
+                        <div className="sticky top-0 z-30 flex border-b border-[#e4e4e7] bg-white">
                             {/* Bulk Action Bar Overlay */}
                             {selectedTaskIds.size > 0 && (
-                                <div className="absolute inset-0 z-50 bg-accent-subtle backdrop-blur-sm flex items-center justify-between px-4 border-b border-dashboard-border">
+                                <div className="absolute inset-0 z-50 bg-[#5a7f9a]/8 backdrop-blur-sm flex items-center justify-between px-4 border-b border-[#e4e4e7]">
                                     <div className="flex items-center gap-3">
                                         <Checkbox
                                             checked={true}
@@ -2429,7 +2431,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                             }
                                             aria-label="Deselect all"
                                         />
-                                        <span className="text-[12px] font-medium text-dashboard-text-primary">
+                                        <span className="text-[12px] font-medium text-[#1a1a2e]">
                                             {selectedTaskIds.size} selected
                                         </span>
                                     </div>
@@ -2723,14 +2725,14 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                             <Trash2 className="h-3.5 w-3.5" />
                                             Delete
                                         </Button>
-                                        <div className="h-4 w-px bg-dashboard-border mx-1" />
+                                        <div className="h-4 w-px bg-[#ebebeb] mx-1" />
                                         <Button
                                             variant="ghost"
                                             size="icon"
                                             onClick={() =>
                                                 setSelectedTaskIds(new Set())
                                             }
-                                            className="h-7 w-7 text-dashboard-text-muted cursor-pointer"
+                                            className="h-7 w-7 text-[#a1a1aa] cursor-pointer"
                                         >
                                             <X className="h-3.5 w-3.5" />
                                         </Button>
@@ -2739,7 +2741,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                             )}
                             {/* Task Name Column Header - Sticky Left & Top */}
                             <div
-                                className="sticky left-0 z-40 shrink-0 px-3 py-1.5 border-r border-dashboard-border bg-[#f8f9fb] flex items-center justify-between shadow-[1px_0_0_0_theme(colors.dashboard-border)] group relative"
+                                className="sticky left-0 z-40 shrink-0 px-3 py-1.5 border-r border-[#e4e4e7] bg-white flex items-center justify-between shadow-[1px_0_0_0_#e4e4e7] group relative"
                                 style={{ width: nameColWidth }}
                             >
                                 <div className="flex items-center gap-3">
@@ -2760,10 +2762,9 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                             className="translate-y-[1px]"
                                         />
                                     </div>
-                                    <div className="flex items-center gap-1.5 text-[11px] font-medium tracking-wide text-dashboard-text-muted uppercase">
-                                        <Type className="h-3.5 w-3.5 text-dashboard-text-muted" />
-                                        Task name
-                                    </div>
+                                    <span className="text-[11px] font-medium tracking-wide text-[#a1a1aa] uppercase">
+                                        Task
+                                    </span>
                                 </div>
                                 <ColumnResizeHandle
                                     fieldId="__name__"
@@ -2779,11 +2780,10 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
 
                             {/* System Status Column Header */}
                             <div
-                                className="shrink-0 px-3 py-1.5 border-r border-dashboard-border bg-[#f8f9fb] flex items-center gap-1.5"
+                                className="shrink-0 px-3 py-1.5 border-r border-[#e4e4e7] bg-white flex items-center gap-1.5"
                                 style={{ width: STATUS_COL_WIDTH }}
                             >
-                                <Activity className="h-3.5 w-3.5 text-dashboard-text-muted" />
-                                <span className="text-[11px] font-medium tracking-wide text-dashboard-text-muted uppercase">
+                                <span className="text-[11px] font-medium tracking-wide text-[#a1a1aa] uppercase">
                                     Status
                                 </span>
                             </div>
@@ -2834,7 +2834,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                 }}
                                             >
                                                 {(dragHandleProps) => (
-                                                    <div className="px-2 py-1.5 border-r border-dashboard-border flex items-center gap-1.5 bg-[#f8f9fb] group relative h-full">
+                                                    <div className="px-2 py-1.5 border-r border-[#e4e4e7] flex items-center gap-1.5 bg-white group relative h-full">
                                                         {/* Column drag handle */}
                                                         <div
                                                             {...dragHandleProps}
@@ -2888,7 +2888,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                 <Button
                                                                     variant="ghost"
                                                                     size="icon"
-                                                                    className="h-5 w-5 shrink-0 opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 transition-opacity hover:bg-dashboard-bg rounded"
+                                                                    className="h-5 w-5 shrink-0 opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 transition-opacity hover:bg-[#f5f5f3] rounded"
                                                                     onClick={(
                                                                         e,
                                                                     ) =>
@@ -2938,7 +2938,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                             </DndContext>
 
                             {/* Add Column Button */}
-                            <div className="w-[150px] shrink-0 px-2 py-1.5 bg-[#f8f9fb] border-r border-dashboard-border">
+                            <div className="w-[150px] shrink-0 px-2 py-1.5 bg-white border-r border-[#e4e4e7]">
                                 <Popover
                                     open={isCreatingField}
                                     onOpenChange={setIsCreatingField}
@@ -2947,7 +2947,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                         <Button
                                             variant="ghost"
                                             size="sm"
-                                            className="w-full justify-start text-dashboard-text-muted hover:text-dashboard-text-primary"
+                                            className="w-full justify-start text-[#a1a1aa] hover:text-[#1a1a2e]"
                                         >
                                             <Plus className="h-4 w-4 mr-2" />
                                             New field
@@ -3186,43 +3186,90 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                           groups[key].push(task);
                                       });
 
-                                      return Object.entries(groups).map(
+                                      // Sort groups: for status grouping, use a fixed order
+                                      const STATUS_ORDER: Record<
+                                          string,
+                                          number
+                                      > = {
+                                          IN_REVIEW: 0,
+                                          IN_PREPARATION: 1,
+                                          COMPLETED: 2,
+                                      };
+                                      const sortedEntries = Object.entries(
+                                          groups,
+                                      ).sort(([a], [b]) => {
+                                          if (groupByField === 'status') {
+                                              return (
+                                                  (STATUS_ORDER[a] ?? 99) -
+                                                  (STATUS_ORDER[b] ?? 99)
+                                              );
+                                          }
+                                          return a.localeCompare(b);
+                                      });
+
+                                      return sortedEntries.map(
                                           ([groupName, groupTasks]) => {
                                               const isCollapsed =
                                                   collapsedGroups[groupName];
 
                                               return (
                                                   <div key={groupName}>
-                                                      {/* Group Header */}
+                                                      {/* Group Header — Linear style */}
                                                       <div
-                                                          className="border-y border-dashboard-border bg-[#f0f2f5]"
+                                                          className="border-b border-[#e4e4e7]"
                                                           style={{
                                                               minWidth: '100%',
                                                           }}
                                                       >
-                                                          <div className="sticky left-0 flex items-center gap-2 px-4 py-2 w-max bg-[#f0f2f5] font-medium text-sm text-dashboard-text-body">
+                                                          <div className="sticky left-0 flex items-center gap-2.5 px-4 py-2.5 w-max">
                                                               <button
                                                                   onClick={() =>
                                                                       toggleGroup(
                                                                           groupName,
                                                                       )
                                                                   }
-                                                                  className="p-0.5 hover:bg-muted rounded cursor-pointer"
+                                                                  className="p-0.5 hover:bg-[#f4f4f5] rounded cursor-pointer text-[#a1a1aa]"
                                                               >
                                                                   {isCollapsed ? (
-                                                                      <ChevronRight className="h-4 w-4" />
+                                                                      <ChevronRight className="h-3.5 w-3.5" />
                                                                   ) : (
-                                                                      <ChevronDown className="h-4 w-4" />
+                                                                      <ChevronDown className="h-3.5 w-3.5" />
                                                                   )}
                                                               </button>
-                                                              <span className="truncate">
-                                                                  {groupName}
+                                                              {groupByField ===
+                                                                  'status' && (
+                                                                  <StatusIcon
+                                                                      status={
+                                                                          groupName as ApprovalStatus
+                                                                      }
+                                                                      size={16}
+                                                                  />
+                                                              )}
+                                                              <span className="text-[13px] font-semibold text-[#1a1a2e] truncate">
+                                                                  {groupByField ===
+                                                                  'status'
+                                                                      ? getStatusLabel(
+                                                                            groupName as ApprovalStatus,
+                                                                        )
+                                                                      : groupName}
                                                               </span>
-                                                              <span className="text-muted-foreground text-xs ml-1 bg-muted px-1.5 py-0.5 rounded-full">
+                                                              <span className="text-[12px] text-[#a1a1aa] font-medium tabular-nums">
                                                                   {
                                                                       groupTasks.length
                                                                   }
                                                               </span>
+                                                              {!readOnly && (
+                                                                  <button
+                                                                      onClick={() => {
+                                                                          setIsCreatingTask(
+                                                                              true,
+                                                                          );
+                                                                      }}
+                                                                      className="p-0.5 hover:bg-[#f4f4f5] rounded cursor-pointer text-[#a1a1aa] hover:text-[#1a1a2e] transition-colors opacity-0 group-hover:opacity-100 ml-1"
+                                                                  >
+                                                                      <Plus className="h-3.5 w-3.5" />
+                                                                  </button>
+                                                              )}
                                                           </div>
                                                       </div>
 
@@ -3234,14 +3281,14 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                       key={
                                                                           task.id
                                                                       }
-                                                                      className="flex border-b border-dashboard-border hover:bg-accent-hover transition-colors group min-w-max relative"
+                                                                      className="flex border-b border-[#f0f0f2] hover:bg-[#f8f9fa] transition-colors group min-w-max relative"
                                                                   >
                                                                       {/* Same Task Row Content as below, duplicate logic or extract component? 
                                                         For minimal edits, I will inline or use the existing mapping if possible but structure text differs. 
                                                         Let's just duplicate the row markup for now to access closures.
                                                     */}
                                                                       <div
-                                                                          className="sticky left-0 z-20 shrink-0 px-3 py-1 border-r border-dashboard-border bg-dashboard-surface group-hover:bg-accent-row-hover transition-colors shadow-[1px_0_0_0_var(--dashboard-border)] flex items-center gap-3"
+                                                                          className="sticky left-0 z-20 shrink-0 px-3 py-1.5 border-r border-[#f0f0f2] bg-white group-hover:bg-[#f8f9fa] transition-colors shadow-[1px_0_0_0_#f0f0f2] flex items-center gap-3"
                                                                           style={{
                                                                               width: nameColWidth,
                                                                           }}
@@ -3271,7 +3318,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                           {editingTaskId ===
                                                                           task.id ? (
                                                                               <input
-                                                                                  className="flex-1 min-w-0 text-sm font-medium text-dashboard-text-primary bg-transparent border-none outline-none focus:outline-none rounded px-1 -mx-1"
+                                                                                  className="flex-1 min-w-0 text-[13px] font-medium text-[#1a1a2e] bg-transparent border-none outline-none focus:outline-none rounded px-1 -mx-1"
                                                                                   value={
                                                                                       editingTaskName
                                                                                   }
@@ -3338,11 +3385,11 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                                       }
                                                                                   }}
                                                                               >
-                                                                                  <span className="text-sm font-medium text-dashboard-text-primary truncate flex items-center gap-1.5 hover:text-accent-blue transition-colors">
+                                                                                  <span className="text-[13px] font-medium text-[#1a1a2e] truncate flex items-center gap-2 hover:text-[#5a7f9a] transition-colors">
                                                                                       {formatTaskId(
                                                                                           task.taskNumber,
                                                                                       ) && (
-                                                                                          <span className="text-[10px] font-mono text-muted-foreground/60 shrink-0">
+                                                                                          <span className="text-[11px] font-mono text-[#a1a1aa] shrink-0">
                                                                                               {formatTaskId(
                                                                                                   task.taskNumber,
                                                                                               )}
@@ -3354,7 +3401,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                                                   .id
                                                                                           ] ??
                                                                                               task.name) || (
-                                                                                              <span className="text-muted-foreground/50 italic font-normal">
+                                                                                              <span className="text-[#a1a1aa] italic font-normal">
                                                                                                   Untitled
                                                                                               </span>
                                                                                           )}
@@ -3363,7 +3410,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                               </button>
                                                                           )}
                                                                           <button
-                                                                              className="opacity-0 group-hover:opacity-60 hover:!opacity-100 transition-opacity shrink-0 ml-1 text-dashboard-text-muted hover:text-accent-blue cursor-pointer"
+                                                                              className="opacity-0 group-hover:opacity-60 hover:!opacity-100 transition-opacity shrink-0 ml-1 text-[#a1a1aa] hover:text-[#5a7f9a] cursor-pointer"
                                                                               onClick={(
                                                                                   e,
                                                                               ) => {
@@ -3380,7 +3427,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
 
                                                                       {/* System Status Cell */}
                                                                       <div
-                                                                          className="shrink-0 px-3 py-1 border-r border-dashboard-border flex items-center"
+                                                                          className="shrink-0 px-3 py-1.5 border-r border-[#f0f0f2] flex items-center"
                                                                           style={{
                                                                               width: STATUS_COL_WIDTH,
                                                                           }}
@@ -3412,7 +3459,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                                           ] ??
                                                                                           150,
                                                                                   }}
-                                                                                  className="shrink-0 px-3 py-1 border-r border-dashboard-border flex items-center"
+                                                                                  className="shrink-0 px-3 py-1.5 border-r border-[#f0f0f2] flex items-center"
                                                                               >
                                                                                   <div className="w-full">
                                                                                       {renderCustomFieldCell(
@@ -3425,7 +3472,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                       )}
 
                                                                       {/* Actions Column */}
-                                                                      <div className="w-[150px] shrink-0 px-3 py-1 flex items-center justify-end">
+                                                                      <div className="w-[150px] shrink-0 px-3 py-1.5 flex items-center justify-end">
                                                                           <DropdownMenu>
                                                                               <DropdownMenuTrigger
                                                                                   asChild
@@ -3712,7 +3759,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                               {(dragHandleProps) => (
                                                   <div
                                                       className={cn(
-                                                          'flex border-b border-dashboard-border hover:bg-accent-row-hover transition-colors group min-w-max',
+                                                          'flex border-b border-[#f0f0f2] hover:bg-[#f8f9fa] transition-colors group min-w-max',
                                                           task.id.startsWith(
                                                               'optimistic-',
                                                           ) &&
@@ -3721,7 +3768,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                   >
                                                       {/* Task Name - Sticky */}
                                                       <div
-                                                          className="sticky left-0 z-20 shrink-0 px-3 py-1 border-r border-dashboard-border bg-dashboard-surface group-hover:bg-accent-row-hover transition-colors shadow-[1px_0_0_0_var(--dashboard-border)] flex items-center gap-3"
+                                                          className="sticky left-0 z-20 shrink-0 px-3 py-1.5 border-r border-[#f0f0f2] bg-white group-hover:bg-[#f8f9fa] transition-colors shadow-[1px_0_0_0_#f0f0f2] flex items-center gap-3"
                                                           style={{
                                                               width: nameColWidth,
                                                           }}
@@ -3734,7 +3781,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                   e.stopPropagation()
                                                               }
                                                           >
-                                                              <GripVertical className="h-3.5 w-3.5 text-muted-foreground" />
+                                                              <GripVertical className="h-3.5 w-3.5 text-[#d4d4d8]" />
                                                           </div>
                                                           <div
                                                               onClick={(e) =>
@@ -3760,7 +3807,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                           {editingTaskId ===
                                                           task.id ? (
                                                               <input
-                                                                  className="flex-1 min-w-0 text-sm font-medium text-dashboard-text-primary bg-transparent border-none outline-none focus:outline-none rounded px-1 -mx-1"
+                                                                  className="flex-1 min-w-0 text-[13px] font-medium text-[#1a1a2e] bg-transparent border-none outline-none focus:outline-none rounded px-1 -mx-1"
                                                                   value={
                                                                       editingTaskName
                                                                   }
@@ -3827,11 +3874,11 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                       }
                                                                   }}
                                                               >
-                                                                  <span className="text-sm font-medium text-dashboard-text-primary truncate flex items-center gap-1.5 hover:text-accent-blue transition-colors">
+                                                                  <span className="text-[13px] font-medium text-[#1a1a2e] truncate flex items-center gap-2 hover:text-[#5a7f9a] transition-colors">
                                                                       {formatTaskId(
                                                                           task.taskNumber,
                                                                       ) && (
-                                                                          <span className="text-[10px] font-mono text-muted-foreground/60 shrink-0">
+                                                                          <span className="text-[11px] font-mono text-[#a1a1aa] shrink-0">
                                                                               {formatTaskId(
                                                                                   task.taskNumber,
                                                                               )}
@@ -3843,7 +3890,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                                   .id
                                                                           ] ??
                                                                               task.name) || (
-                                                                              <span className="text-muted-foreground/50 italic font-normal">
+                                                                              <span className="text-[#a1a1aa] italic font-normal">
                                                                                   Untitled
                                                                               </span>
                                                                           )}
@@ -3852,7 +3899,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                               </button>
                                                           )}
                                                           <button
-                                                              className="opacity-0 group-hover:opacity-60 hover:!opacity-100 transition-opacity shrink-0 ml-1 text-dashboard-text-muted hover:text-accent-blue cursor-pointer"
+                                                              className="opacity-0 group-hover:opacity-60 hover:!opacity-100 transition-opacity shrink-0 ml-1 text-[#a1a1aa] hover:text-[#5a7f9a] cursor-pointer"
                                                               onClick={(e) => {
                                                                   e.stopPropagation();
                                                                   onTaskClick(
@@ -3867,7 +3914,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
 
                                                       {/* System Status Cell */}
                                                       <div
-                                                          className="shrink-0 px-3 py-1 border-r border-dashboard-border flex items-center"
+                                                          className="shrink-0 px-3 py-1.5 border-r border-[#f0f0f2] flex items-center"
                                                           style={{
                                                               width: STATUS_COL_WIDTH,
                                                           }}
@@ -3895,7 +3942,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                           ] ??
                                                                           150,
                                                                   }}
-                                                                  className="shrink-0 px-3 py-1 border-r border-dashboard-border flex items-center"
+                                                                  className="shrink-0 px-3 py-1.5 border-r border-[#f0f0f2] flex items-center"
                                                               >
                                                                   <div className="w-full">
                                                                       {renderCustomFieldCell(
@@ -3908,7 +3955,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                       )}
 
                                                       {/* Actions Column */}
-                                                      <div className="w-[150px] shrink-0 px-3 py-1 flex items-center justify-end">
+                                                      <div className="w-[150px] shrink-0 px-3 py-1.5 flex items-center justify-end">
                                                           <DropdownMenu>
                                                               <DropdownMenuTrigger
                                                                   asChild
@@ -3916,14 +3963,14 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                   <Button
                                                                       variant="ghost"
                                                                       size="icon"
-                                                                      className="h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity"
+                                                                      className="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity text-[#a1a1aa] hover:text-[#1a1a2e]"
                                                                       onClick={(
                                                                           e,
                                                                       ) =>
                                                                           e.stopPropagation()
                                                                       }
                                                                   >
-                                                                      <MoreVertical className="h-4 w-4 text-muted-foreground" />
+                                                                      <MoreVertical className="h-4 w-4" />
                                                                   </Button>
                                                               </DropdownMenuTrigger>
                                                               <DropdownMenuContent align="end">
@@ -4162,7 +4209,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                       ) => (
                                           <div
                                               key={`add-task-${sectionId ?? 'root'}`}
-                                              className="flex border-b border-dashboard-border hover:bg-accent-subtle/20 transition-colors group min-w-max cursor-pointer"
+                                              className="flex border-b border-[#f0f0f2] hover:bg-[#f8f9fa] transition-colors group min-w-max cursor-pointer"
                                               onClick={() => {
                                                   if (sectionId) {
                                                       setCreatingSectionTask(
@@ -4175,7 +4222,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                               }}
                                           >
                                               <div
-                                                  className="sticky left-0 z-20 shrink-0 px-3 py-1 border-r border-dashboard-border bg-dashboard-surface group-hover:bg-accent-subtle/30 transition-colors shadow-[1px_0_0_0_var(--dashboard-border)] flex items-center gap-2 text-[13px] text-dashboard-text-muted group-hover:text-accent-blue"
+                                                  className="sticky left-0 z-20 shrink-0 px-3 py-1.5 border-r border-[#f0f0f2] bg-white group-hover:bg-[#f8f9fa] transition-colors shadow-[1px_0_0_0_#f0f0f2] flex items-center gap-2 text-[13px] text-[#a1a1aa] group-hover:text-[#5a7f9a]"
                                                   style={{
                                                       width: nameColWidth,
                                                   }}
@@ -4184,7 +4231,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                   Add task
                                               </div>
                                               <div
-                                                  className="shrink-0 border-r border-dashboard-border"
+                                                  className="shrink-0 border-r border-[#f0f0f2]"
                                                   style={{
                                                       width: STATUS_COL_WIDTH,
                                                   }}
@@ -4198,7 +4245,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                   field.id
                                                               ] ?? 150,
                                                       }}
-                                                      className="shrink-0 border-r border-dashboard-border"
+                                                      className="shrink-0 border-r border-[#f0f0f2]"
                                                   />
                                               ))}
                                               <div className="w-[150px] shrink-0" />
@@ -4210,10 +4257,10 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                       ) => (
                                           <div
                                               key={`creating-${sectionId}`}
-                                              className="flex border-b border-dashboard-border bg-accent-subtle/50 min-w-max animate-in fade-in slide-in-from-top-1 duration-150"
+                                              className="flex border-b border-[#f0f0f2] bg-[#5a7f9a]/5 min-w-max animate-in fade-in slide-in-from-top-1 duration-150"
                                           >
                                               <div
-                                                  className="sticky left-0 z-20 shrink-0 px-3 py-1 border-r border-dashboard-border bg-accent-subtle/50 shadow-[1px_0_0_0_var(--dashboard-border)]"
+                                                  className="sticky left-0 z-20 shrink-0 px-3 py-1.5 border-r border-[#f0f0f2] bg-[#5a7f9a]/5 shadow-[1px_0_0_0_#f0f0f2]"
                                                   style={{
                                                       width: nameColWidth,
                                                   }}
@@ -4232,7 +4279,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                   />
                                               </div>
                                               <div
-                                                  className="shrink-0 border-r border-dashboard-border"
+                                                  className="shrink-0 border-r border-[#f0f0f2]"
                                                   style={{
                                                       width: STATUS_COL_WIDTH,
                                                   }}
@@ -4246,7 +4293,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                   field.id
                                                               ] ?? 150,
                                                       }}
-                                                      className="shrink-0 border-r border-dashboard-border"
+                                                      className="shrink-0 border-r border-[#f0f0f2]"
                                                   />
                                               ))}
                                               <div className="w-[150px] shrink-0" />
@@ -4294,10 +4341,10 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                       {isCreatingTask ? (
                                                           <div
                                                               key="creating-root"
-                                                              className="flex border-b border-dashboard-border bg-accent-subtle/50 min-w-max animate-in fade-in slide-in-from-top-1 duration-150"
+                                                              className="flex border-b border-[#f0f0f2] bg-[#5a7f9a]/5 min-w-max animate-in fade-in slide-in-from-top-1 duration-150"
                                                           >
                                                               <div
-                                                                  className="sticky left-0 z-20 shrink-0 px-3 py-1 border-r border-dashboard-border bg-accent-subtle/50 shadow-[1px_0_0_0_var(--dashboard-border)]"
+                                                                  className="sticky left-0 z-20 shrink-0 px-3 py-1 border-r border-[#f0f0f2] bg-[#5a7f9a]/5 shadow-[1px_0_0_0_#f0f0f2]"
                                                                   style={{
                                                                       width: nameColWidth,
                                                                   }}
@@ -4319,7 +4366,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                   />
                                                               </div>
                                                               <div
-                                                                  className="shrink-0 border-r border-dashboard-border"
+                                                                  className="shrink-0 border-r border-[#f0f0f2]"
                                                                   style={{
                                                                       width: STATUS_COL_WIDTH,
                                                                   }}
@@ -4338,7 +4385,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                                   ] ??
                                                                                   150,
                                                                           }}
-                                                                          className="shrink-0 border-r border-dashboard-border"
+                                                                          className="shrink-0 border-r border-[#f0f0f2]"
                                                                       />
                                                                   ),
                                                               )}
@@ -4356,8 +4403,8 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                       }}
                                                   >
                                                       {activeTask ? (
-                                                          <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-white dark:bg-zinc-900 border border-blue-400/50 rounded-lg shadow-lg shadow-blue-500/20 ring-2 ring-blue-300/30 w-fit max-w-50 cursor-grabbing">
-                                                              <GripVertical className="h-3 w-3 text-blue-400/60 shrink-0" />
+                                                          <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-white border border-[#5a7f9a]/30 rounded-lg shadow-lg shadow-[#5a7f9a]/10 ring-2 ring-[#5a7f9a]/20 w-fit max-w-50 cursor-grabbing">
+                                                              <GripVertical className="h-3 w-3 text-[#5a7f9a]/60 shrink-0" />
                                                               <span className="text-xs font-medium text-foreground truncate">
                                                                   {activeTask.name ||
                                                                       'Untitled'}
@@ -4392,7 +4439,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                   className={cn(
                                                                       'transition-colors',
                                                                       isDropOver &&
-                                                                          'outline-2 outline-blue-300/60 -outline-offset-2 rounded-sm bg-blue-50/40',
+                                                                          'outline-2 outline-[#5a7f9a]/30 -outline-offset-2 rounded-sm bg-[#5a7f9a]/5',
                                                                   )}
                                                               >
                                                                   {unsectionedOrdered.map(
@@ -4406,7 +4453,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                               className={cn(
                                                                                   'h-10 flex items-center justify-center text-xs rounded-sm mx-2 my-1 border border-dashed transition-colors',
                                                                                   isDropOver
-                                                                                      ? 'text-blue-500/80 border-blue-400/70 bg-blue-50/60'
+                                                                                      ? 'text-[#5a7f9a]/80 border-[#5a7f9a]/40 bg-[#5a7f9a]/8'
                                                                                       : 'text-muted-foreground/40 border-muted-foreground/20',
                                                                               )}
                                                                           >
@@ -4454,31 +4501,31 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                               isDropOver,
                                                                           ) => (
                                                                               <div
-                                                                                  className="border-y border-dashboard-border group/section"
+                                                                                  className="border-b border-[#e4e4e7] group/section"
                                                                                   style={{
                                                                                       minWidth:
                                                                                           '100%',
                                                                                       backgroundColor:
                                                                                           isDropOver
-                                                                                              ? 'color-mix(in srgb, var(--accent-blue) 12%, transparent)'
+                                                                                              ? 'color-mix(in srgb, #5a7f9a 8%, white)'
                                                                                               : sectionColors[
                                                                                                     section
                                                                                                         .id
                                                                                                 ] ||
-                                                                                                '#f0f2f5',
+                                                                                                'transparent',
                                                                                   }}
                                                                               >
                                                                                   <div
-                                                                                      className="sticky left-0 flex items-center gap-2 px-4 py-2 w-max transition-colors"
+                                                                                      className="sticky left-0 flex items-center gap-2.5 px-4 py-2.5 w-max transition-colors"
                                                                                       style={{
                                                                                           backgroundColor:
                                                                                               isDropOver
-                                                                                                  ? 'color-mix(in srgb, var(--accent-blue) 12%, transparent)'
+                                                                                                  ? 'color-mix(in srgb, #5a7f9a 8%, white)'
                                                                                                   : sectionColors[
                                                                                                         section
                                                                                                             .id
                                                                                                     ] ||
-                                                                                                    '#f0f2f5',
+                                                                                                    'transparent',
                                                                                       }}
                                                                                   >
                                                                                       <button
@@ -4487,18 +4534,18 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                                                   section.id,
                                                                                               )
                                                                                           }
-                                                                                          className="p-0.5 hover:bg-muted rounded cursor-pointer shrink-0"
+                                                                                          className="p-0.5 hover:bg-[#f4f4f5] rounded cursor-pointer shrink-0 text-[#a1a1aa]"
                                                                                       >
                                                                                           {isCollapsed ? (
-                                                                                              <ChevronRight className="h-4 w-4 text-dashboard-text-muted" />
+                                                                                              <ChevronRight className="h-3.5 w-3.5" />
                                                                                           ) : (
-                                                                                              <ChevronDown className="h-4 w-4 text-dashboard-text-muted" />
+                                                                                              <ChevronDown className="h-3.5 w-3.5" />
                                                                                           )}
                                                                                       </button>
 
                                                                                       {isEditing ? (
                                                                                           <input
-                                                                                              className="text-sm font-medium text-dashboard-text-body bg-transparent border-none outline-none focus:outline-none px-0 w-48"
+                                                                                              className="text-[13px] font-semibold text-[#1a1a2e] bg-transparent border-none outline-none focus:outline-none px-0 w-48"
                                                                                               value={
                                                                                                   editingSectionName
                                                                                               }
@@ -4538,7 +4585,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                                           />
                                                                                       ) : (
                                                                                           <span
-                                                                                              className="font-medium text-sm text-dashboard-text-body truncate cursor-pointer hover:text-accent-blue"
+                                                                                              className="text-[13px] font-semibold text-[#1a1a2e] truncate cursor-pointer hover:text-[#5a7f9a]"
                                                                                               onClick={() =>
                                                                                                   startRenamingSection(
                                                                                                       section,
@@ -4551,7 +4598,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                                           </span>
                                                                                       )}
 
-                                                                                      <span className="text-muted-foreground text-xs ml-1 bg-muted px-1.5 py-0.5 rounded-full shrink-0">
+                                                                                      <span className="text-[12px] text-[#a1a1aa] font-medium tabular-nums">
                                                                                           {
                                                                                               sectionTasks.length
                                                                                           }
@@ -4707,9 +4754,9 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                   }}
                                               >
                                                   {activeTask ? (
-                                                      <div className="flex items-center h-9 px-3 gap-3 bg-dashboard-surface border border-blue-300/50 rounded shadow-lg shadow-black/10 min-w-75 opacity-95 cursor-grabbing">
+                                                      <div className="flex items-center h-9 px-3 gap-3 bg-white border border-[#5a7f9a]/30 rounded shadow-lg shadow-black/10 min-w-75 opacity-95 cursor-grabbing">
                                                           <GripVertical className="h-3.5 w-3.5 text-muted-foreground/40 shrink-0" />
-                                                          <span className="text-sm font-medium text-dashboard-text-primary truncate">
+                                                          <span className="text-sm font-medium text-[#1a1a2e] truncate">
                                                               {activeTask.name ||
                                                                   'Untitled'}
                                                           </span>

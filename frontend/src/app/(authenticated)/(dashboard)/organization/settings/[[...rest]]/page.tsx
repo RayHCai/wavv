@@ -815,7 +815,7 @@ function DocumentsTab({
         <>
             {/* Section Header */}
             <div className="mb-5 animate-fade-up">
-                <h2 className="text-lg font-serif text-dashboard-text-primary dark:text-gray-100 tracking-tight mb-1">
+                <h2 className="text-lg text-dashboard-text-primary dark:text-gray-100 tracking-tight mb-1">
                     Document Management
                 </h2>
                 <p className="text-[11px] text-dashboard-text-muted dark:text-gray-400">
@@ -1518,7 +1518,7 @@ function DocumentDetailView({
 
             {/* Jobs Section */}
             <div>
-                <h3 className="text-lg font-serif text-dashboard-text-primary dark:text-gray-100 tracking-tight mb-1">
+                <h3 className="text-lg text-dashboard-text-primary dark:text-gray-100 tracking-tight mb-1">
                     Processing Jobs
                 </h3>
                 <p className="text-[11px] text-dashboard-text-muted dark:text-gray-400 mb-4">
@@ -2232,7 +2232,7 @@ function OrganizationTab({ organizationId }: OrganizationTabProps) {
         <>
             {/* Section Header */}
             <div className="mb-5 animate-fade-up">
-                <h2 className="text-lg font-serif text-dashboard-text-primary dark:text-gray-100 tracking-tight mb-1">
+                <h2 className="text-lg text-dashboard-text-primary dark:text-gray-100 tracking-tight mb-1">
                     Organization
                 </h2>
                 <p className="text-[11px] text-dashboard-text-muted dark:text-gray-400">
@@ -2544,7 +2544,7 @@ function SharePointTab({
         <>
             {/* Section Header */}
             <div className="mb-5 animate-fade-up">
-                <h2 className="text-lg font-serif text-dashboard-text-primary dark:text-gray-100 tracking-tight mb-1">
+                <h2 className="text-lg text-dashboard-text-primary dark:text-gray-100 tracking-tight mb-1">
                     SharePoint Integration
                 </h2>
                 <p className="text-[11px] text-dashboard-text-muted dark:text-gray-400">

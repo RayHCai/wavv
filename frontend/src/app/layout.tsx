@@ -1,25 +1,17 @@
 import { type Metadata } from 'next';
 import { ClerkProvider } from '@clerk/nextjs';
-import { Sora, Lora } from 'next/font/google';
+import { Inter } from 'next/font/google';
 import { Analytics } from '@vercel/analytics/next';
 import { Toaster } from '@/components/ui/sonner';
 import './globals.css';
 
 // ─── GLOBAL FONT CONFIG ───────────────────────────────────────────────────────
-// To change fonts app-wide, update these two imports and their `variable` names,
-// then update --font-sans / --font-serif in globals.css to match.
+// Linear uses Inter as its primary font. Update --font-sans in globals.css to match.
 
-const sora = Sora({
-    variable: '--font-sora',
+const inter = Inter({
+    variable: '--font-inter',
     subsets: ['latin'],
     weight: ['300', '400', '500', '600', '700'],
-});
-
-const lora = Lora({
-    variable: '--font-lora',
-    subsets: ['latin'],
-    weight: ['400', '500', '600', '700'],
-    style: ['normal', 'italic'],
 });
 
 export const metadata: Metadata = {
@@ -35,9 +27,7 @@ export default function RootLayout({
     return (
         <ClerkProvider>
             <html lang="en">
-                <body
-                    className={`${sora.variable} ${lora.variable} antialiased`}
-                >
+                <body className={`${inter.variable} antialiased`}>
                     {children}
                     <Toaster />
                     <Analytics />

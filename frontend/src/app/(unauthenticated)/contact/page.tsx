@@ -121,7 +121,7 @@ export default function ContactPage() {
                                     >
                                         Request Access
                                     </Badge>
-                                    <h1 className="text-4xl md:text-5xl lg:text-6xl font-serif font-bold tracking-tight mb-6 text-steel-950">
+                                    <h1 className="text-4xl md:text-5xl lg:text-6xl font-bold tracking-tight mb-6 text-steel-950">
                                         Let's talk about <br />
                                         <span className="italic text-steel-600">
                                             your firm.
@@ -166,7 +166,7 @@ export default function ContactPage() {
                             >
                                 <Card className="border-steel-200 shadow-2xl">
                                     <CardHeader>
-                                        <CardTitle className="font-serif text-xl text-steel-950">
+                                        <CardTitle className="text-xl text-steel-950">
                                             Get in touch
                                         </CardTitle>
                                         <CardDescription>
@@ -190,7 +190,7 @@ export default function ContactPage() {
                                                 <div className="w-16 h-16 rounded-full bg-steel-100 flex items-center justify-center mx-auto">
                                                     <Send className="w-8 h-8 text-steel-800" />
                                                 </div>
-                                                <h3 className="text-2xl font-serif font-bold text-steel-950">
+                                                <h3 className="text-2xl font-bold text-steel-950">
                                                     Thank you!
                                                 </h3>
                                                 <p className="text-muted-foreground">

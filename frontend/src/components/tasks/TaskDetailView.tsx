@@ -21,7 +21,6 @@ import {
     Edit2,
     Trash2,
     Copy,
-    AlignLeft,
     Paperclip,
     SmilePlus,
     SlidersHorizontal,
@@ -493,8 +492,8 @@ const RichCommentEditor = forwardRef<
         cn(
             'h-6 w-6 inline-flex items-center justify-center rounded transition-colors',
             active
-                ? 'bg-accent-subtle text-accent-blue'
-                : 'text-dashboard-text-muted hover:text-dashboard-text-primary hover:bg-accent-hover',
+                ? 'bg-[#5a7f9a]/5 text-[#5a7f9a]'
+                : 'text-[#a1a1aa] hover:text-[#1a1a2e] hover:bg-[#f4f4f5]',
         );
 
     return (
@@ -502,7 +501,7 @@ const RichCommentEditor = forwardRef<
             {/* Editable area */}
             <div className="relative">
                 {isEmpty && placeholder && (
-                    <span className="absolute inset-0 text-sm text-dashboard-text-muted pointer-events-none select-none">
+                    <span className="absolute inset-0 text-sm text-[#a1a1aa] pointer-events-none select-none">
                         {placeholder}
                     </span>
                 )}
@@ -521,7 +520,7 @@ const RichCommentEditor = forwardRef<
                         setTimeout(() => setMentionOpen(false), 150);
                         onBlur?.(isEmpty);
                     }}
-                    className="text-sm outline-none text-dashboard-text-body leading-relaxed min-h-5 [&_.mention]:text-accent-blue [&_.mention]:font-medium [&_.mention]:bg-accent-subtle [&_.mention]:px-1 [&_.mention]:rounded [&_.mention]:text-xs"
+                    className="text-sm outline-none text-[#27272a] leading-relaxed min-h-5 [&_.mention]:text-[#5a7f9a] [&_.mention]:font-medium [&_.mention]:bg-[#5a7f9a]/5 [&_.mention]:px-1 [&_.mention]:rounded [&_.mention]:text-xs"
                 />
             </div>
 
@@ -537,11 +536,11 @@ const RichCommentEditor = forwardRef<
                             left: mentionPos.left,
                             zIndex: 9999,
                         }}
-                        className="w-56 rounded-lg border border-dashboard-border bg-white shadow-lg overflow-hidden"
+                        className="w-56 rounded-lg border border-[#e4e4e7] bg-white shadow-lg overflow-hidden"
                         onMouseDown={(e) => e.preventDefault()}
                     >
-                        <div className="px-2 py-1 border-b border-dashboard-border/50">
-                            <p className="text-[10px] font-medium text-dashboard-text-muted uppercase tracking-wide">
+                        <div className="px-2 py-1 border-b border-[#e4e4e7]/50">
+                            <p className="text-[10px] font-medium text-[#a1a1aa] uppercase tracking-wide">
                                 Mention someone
                             </p>
                         </div>
@@ -563,18 +562,18 @@ const RichCommentEditor = forwardRef<
                                     className={cn(
                                         'w-full flex items-center gap-2 px-2 py-1.5 text-left transition-colors cursor-pointer',
                                         idx === mentionIndex
-                                            ? 'bg-accent-subtle'
-                                            : 'hover:bg-dashboard-surface',
+                                            ? 'bg-[#5a7f9a]/5'
+                                            : 'hover:bg-white',
                                     )}
                                 >
-                                    <div className="h-6 w-6 rounded-full bg-accent-subtle border border-dashboard-border flex items-center justify-center text-[10px] font-semibold text-accent-blue shrink-0">
+                                    <div className="h-6 w-6 rounded-full bg-[#5a7f9a]/5 border border-[#e4e4e7] flex items-center justify-center text-[10px] font-semibold text-[#5a7f9a] shrink-0">
                                         {initials}
                                     </div>
                                     <div className="flex-1 min-w-0">
-                                        <p className="text-xs font-medium text-dashboard-text-primary truncate">
+                                        <p className="text-xs font-medium text-[#1a1a2e] truncate">
                                             {name}
                                         </p>
-                                        <p className="text-[10px] text-dashboard-text-muted truncate">
+                                        <p className="text-[10px] text-[#a1a1aa] truncate">
                                             {user.email}
                                         </p>
                                     </div>
@@ -587,7 +586,7 @@ const RichCommentEditor = forwardRef<
 
             {/* Formatting toolbar */}
             {showToolbar && (
-                <div className="flex items-center gap-0.5 mt-2 pt-1.5 border-t border-dashboard-border/50">
+                <div className="flex items-center gap-0.5 mt-2 pt-1.5 border-t border-[#e4e4e7]/50">
                     <button
                         type="button"
                         onMouseDown={(e) => {
@@ -1321,71 +1320,290 @@ export function TaskDetailView({
     };
 
     return (
-        <div className="flex flex-col flex-1 min-h-0 bg-dashboard-bg animate-in fade-in slide-in-from-bottom-4 duration-300">
-            {/* ── Sticky Header ─────────────────────────────────────────────── */}
-            <div className="sticky top-0 z-10 bg-white/95 backdrop-blur-xl border-b border-dashboard-border px-8 py-4 flex flex-col gap-3 shrink-0">
-                {/* Back & Breadcrumbs */}
-                <div className="flex items-center gap-4">
-                    <Button
-                        variant="ghost"
-                        size="icon"
+        <div className="flex flex-col h-full bg-white animate-in fade-in slide-in-from-bottom-4 duration-300">
+            {/* ── Sticky Header — Linear style ────────────────────────────── */}
+            <div className="sticky top-0 z-10 bg-white border-b border-[#e4e4e7] px-6 py-2 flex items-center justify-between shrink-0">
+                {/* Breadcrumb */}
+                <div className="flex items-center gap-2 text-[13px] text-[#a1a1aa] min-w-0">
+                    <button
                         onClick={onBack}
-                        className="hover:bg-accent-hover text-dashboard-text-muted hover:text-dashboard-text-primary -ml-2 cursor-pointer"
+                        className="hover:bg-[#f4f4f5] text-[#a1a1aa] hover:text-[#1a1a2e] p-1 rounded-md transition-colors cursor-pointer shrink-0"
                     >
-                        <ArrowLeft className="h-5 w-5" />
-                    </Button>
-                    <div className="text-sm text-dashboard-text-muted flex items-center gap-2">
-                        {workspaceId ? (
-                            <Link
-                                href={`/workspaces/${workspaceSlug ?? workspaceId}`}
-                                className="hover:text-dashboard-text-primary hover:underline transition-colors cursor-pointer"
-                            >
-                                {workspaceName || 'Workspace'}
-                            </Link>
-                        ) : (
-                            <span>{workspaceName || 'Workspace'}</span>
-                        )}
-                        <span className="text-(--dashboard-text-muted)/40">
-                            /
+                        <ArrowLeft className="h-4 w-4" />
+                    </button>
+                    {workspaceId ? (
+                        <Link
+                            href={`/workspaces/${workspaceSlug ?? workspaceId}`}
+                            className="hover:text-[#1a1a2e] transition-colors cursor-pointer shrink-0"
+                        >
+                            {workspaceName || 'Workspace'}
+                        </Link>
+                    ) : (
+                        <span>{workspaceName || 'Workspace'}</span>
+                    )}
+                    <span className="text-[#d4d4d8]">&gt;</span>
+                    {workspaceId && (projectId || task.projectId) ? (
+                        <Link
+                            href={`/workspaces/${workspaceSlug ?? workspaceId}/projects/${projectSlug ?? projectId ?? task.projectId}`}
+                            className="hover:text-[#1a1a2e] transition-colors cursor-pointer shrink-0"
+                        >
+                            {projectName ||
+                                task.project?.description ||
+                                'Project'}
+                        </Link>
+                    ) : (
+                        <span>
+                            {projectName ||
+                                task.project?.description ||
+                                'Project'}
                         </span>
-                        {workspaceId && (projectId || task.projectId) ? (
-                            <Link
-                                href={`/workspaces/${workspaceSlug ?? workspaceId}/projects/${projectSlug ?? projectId ?? task.projectId}`}
-                                className="hover:text-dashboard-text-primary hover:underline transition-colors cursor-pointer"
-                            >
-                                {projectName ||
-                                    task.project?.description ||
-                                    'Project'}
-                            </Link>
-                        ) : (
-                            <span>
-                                {projectName ||
-                                    task.project?.description ||
-                                    'Project'}
-                            </span>
-                        )}
-                        <span className="text-(--dashboard-text-muted)/40">
-                            /
-                        </span>
-                        <span className="font-medium text-dashboard-text-primary flex items-center gap-1.5">
-                            {formattedTaskId && (
-                                <span className="text-[10px] font-mono text-muted-foreground/60 shrink-0">
-                                    {formattedTaskId}
-                                </span>
-                            )}
-                            {task.name}
-                        </span>
-                    </div>
-                </div>
-
-                {/* Title & Actions */}
-                <div className="flex items-center justify-between gap-4">
-                    <div className="flex items-center gap-3 min-w-0">
+                    )}
+                    <span className="text-[#d4d4d8]">&gt;</span>
+                    <span className="text-[#71717a] font-medium truncate">
                         {formattedTaskId && (
-                            <span className="text-xs font-mono text-muted-foreground bg-muted/50 px-2 py-0.5 rounded shrink-0">
+                            <span className="font-mono mr-1.5">
                                 {formattedTaskId}
                             </span>
                         )}
+                        {task.name}
+                    </span>
+                </div>
+                {/* Header actions — approval buttons + more */}
+                <div className="flex items-center gap-1.5 shrink-0">
+                    {canSubmit && (
+                        <Button
+                            size="sm"
+                            className="cursor-pointer bg-[#5a7f9a] hover:bg-[#4a6f8a] text-white h-7 text-[12px]"
+                            onClick={handleSubmitTask}
+                            disabled={isApprovalLoading}
+                        >
+                            <Send className="h-3 w-3 mr-1.5" />
+                            Submit for Review
+                        </Button>
+                    )}
+                    {canForward && (
+                        <Button
+                            size="sm"
+                            className="cursor-pointer bg-[#5a7f9a] hover:bg-[#4a6f8a] text-white h-7 text-[12px]"
+                            onClick={handleSubmitTask}
+                            disabled={isApprovalLoading}
+                        >
+                            <Send className="h-3 w-3 mr-1.5" />
+                            Forward
+                        </Button>
+                    )}
+                    {canApprove && (
+                        <Button
+                            size="sm"
+                            className="cursor-pointer bg-green-600 hover:bg-green-700 text-white h-7 text-[12px] disabled:opacity-50"
+                            onClick={handleSubmitTask}
+                            disabled={
+                                isApprovalLoading || hasUnresolvedComments
+                            }
+                            title={
+                                hasUnresolvedComments
+                                    ? `Resolve all ${openCommentsCount} comment thread${openCommentsCount > 1 ? 's' : ''} before approving`
+                                    : undefined
+                            }
+                        >
+                            <CheckCircle2 className="h-3 w-3 mr-1.5" />
+                            Approve
+                        </Button>
+                    )}
+                    {hasUnresolvedComments && (
+                        <span className="text-[11px] text-amber-600">
+                            {openCommentsCount} unresolved
+                        </span>
+                    )}
+                    {canReject && (
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            className="cursor-pointer border-red-200 text-red-600 hover:bg-red-50 h-7 text-[12px]"
+                            onClick={() => setRejectDialogOpen(true)}
+                            disabled={isApprovalLoading}
+                        >
+                            <XCircle className="h-3 w-3 mr-1.5" />
+                            Reject
+                        </Button>
+                    )}
+                    {canReopen && (
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            className="cursor-pointer h-7 text-[12px]"
+                            onClick={handleReopenTask}
+                            disabled={isApprovalLoading}
+                        >
+                            <RefreshCw className="h-3 w-3 mr-1.5" />
+                            Reopen
+                        </Button>
+                    )}
+                    <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                            <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-7 w-7 cursor-pointer hover:bg-[#f4f4f5]"
+                            >
+                                <MoreVertical className="h-4 w-4 text-[#a1a1aa]" />
+                            </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                            <DropdownMenuItem
+                                onClick={() => setEditDialogOpen(true)}
+                                disabled={isLocked}
+                            >
+                                <Edit2 className="h-4 w-4 mr-2" />
+                                Edit Task
+                                {isLocked && (
+                                    <Lock className="h-3 w-3 ml-auto text-[#a1a1aa]" />
+                                )}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={handleCopyTask}>
+                                <Copy className="h-4 w-4 mr-2" />
+                                Copy Task
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                                onClick={async () => {
+                                    const token = await getToken();
+                                    if (!token) return;
+                                    setIsWatching((w) => !w);
+                                    try {
+                                        const res = await taskApi.toggleWatch(
+                                            token,
+                                            task.projectId,
+                                            task.id,
+                                        );
+                                        if (res.data)
+                                            setIsWatching(res.data.watching);
+                                    } catch {
+                                        setIsWatching((w) => !w);
+                                        toast.error(
+                                            'Failed to update notifications',
+                                        );
+                                    }
+                                }}
+                            >
+                                <Bell
+                                    className={cn(
+                                        'h-4 w-4 mr-2',
+                                        isWatching && 'fill-current',
+                                    )}
+                                />
+                                {isWatching ? 'Watching' : 'Notify'}
+                            </DropdownMenuItem>
+                            {canSubmit && (
+                                <>
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuItem
+                                        onClick={handleSubmitTask}
+                                        disabled={isApprovalLoading}
+                                    >
+                                        <Send className="h-4 w-4 mr-2" />
+                                        Submit for Review
+                                    </DropdownMenuItem>
+                                </>
+                            )}
+                            {canForward && (
+                                <>
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuItem
+                                        onClick={handleSubmitTask}
+                                        disabled={isApprovalLoading}
+                                    >
+                                        <Send className="h-4 w-4 mr-2" />
+                                        Forward
+                                    </DropdownMenuItem>
+                                </>
+                            )}
+                            {canApprove && (
+                                <>
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuItem
+                                        onClick={handleSubmitTask}
+                                        disabled={
+                                            isApprovalLoading ||
+                                            hasUnresolvedComments
+                                        }
+                                        className="text-green-600 focus:text-green-600"
+                                    >
+                                        <CheckCircle2 className="h-4 w-4 mr-2" />
+                                        {hasUnresolvedComments
+                                            ? `Approve (${openCommentsCount} unresolved)`
+                                            : 'Approve'}
+                                    </DropdownMenuItem>
+                                </>
+                            )}
+                            {canReject && (
+                                <DropdownMenuItem
+                                    onClick={() => setRejectDialogOpen(true)}
+                                    disabled={isApprovalLoading}
+                                    className="text-red-600 focus:text-red-600"
+                                >
+                                    <XCircle className="h-4 w-4 mr-2" />
+                                    Reject
+                                </DropdownMenuItem>
+                            )}
+                            {canReopen && (
+                                <DropdownMenuItem
+                                    onClick={handleReopenTask}
+                                    disabled={isApprovalLoading}
+                                >
+                                    <RefreshCw className="h-4 w-4 mr-2" />
+                                    Reopen Task
+                                </DropdownMenuItem>
+                            )}
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                                onClick={() => setAgentPanelOpen(true)}
+                            >
+                                <Bot className="h-4 w-4 mr-2" />
+                                Run Agent
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                                onClick={() => {
+                                    const url = `${window.location.origin}${window.location.pathname}?taskId=${task.id}`;
+                                    navigator.clipboard
+                                        .writeText(url)
+                                        .then(() =>
+                                            toast.success(
+                                                'Link copied to clipboard',
+                                            ),
+                                        );
+                                }}
+                            >
+                                <Link2 className="h-4 w-4 mr-2" />
+                                Share Link
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                                onClick={() => setActivityLogOpen(true)}
+                            >
+                                <Activity className="h-4 w-4 mr-2" />
+                                Activity Log
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                                onClick={() => setDeleteDialogOpen(true)}
+                                className="text-destructive focus:text-destructive"
+                            >
+                                <Trash2 className="h-4 w-4 mr-2" />
+                                Delete Task
+                            </DropdownMenuItem>
+                        </DropdownMenuContent>
+                    </DropdownMenu>
+                </div>
+            </div>
+
+            {/* ── Two-column layout ──────────────────────────────────────────── */}
+            <div className="flex flex-1 min-h-0 overflow-hidden">
+                {/* Main scrollable content */}
+                <div className="flex-1 min-w-0 overflow-y-auto flex flex-col">
+                    {/* ── Title — Linear large title ────────────────────── */}
+                    <div className="px-10 pt-8 pb-2">
                         {isEditingName ? (
                             <input
                                 ref={nameRef}
@@ -1403,7 +1621,7 @@ export function TaskDetailView({
                                         setIsEditingName(false);
                                     }
                                 }}
-                                className="text-2xl font-serif font-semibold tracking-tight text-dashboard-text-primary leading-tight bg-transparent border-none outline-none w-full min-w-0 p-0"
+                                className="text-2xl font-bold tracking-tight text-[#1a1a2e] leading-tight bg-transparent border-none outline-none w-full min-w-0 p-0"
                             />
                         ) : (
                             <h1
@@ -1429,307 +1647,74 @@ export function TaskDetailView({
                                 }
                                 title={isLocked ? undefined : 'Click to rename'}
                                 className={cn(
-                                    'text-2xl font-serif font-semibold tracking-tight text-dashboard-text-primary leading-tight truncate',
+                                    'text-2xl font-bold tracking-tight text-[#1a1a2e] leading-tight',
                                     !isLocked && 'cursor-text',
                                 )}
                             >
                                 {nameValue}
                             </h1>
                         )}
-                        {isLocked && (
-                            <span
-                                title="Task is locked for review"
-                                className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-50 text-amber-700 border border-amber-200"
-                            >
-                                <Lock className="h-3 w-3" />
-                                Locked
-                            </span>
-                        )}
-                        <span
-                            className={cn(
-                                'shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border',
-                                effectiveApprovalStatus === 'COMPLETED' &&
-                                    'bg-green-50 text-green-700 border-green-200',
-                                effectiveApprovalStatus === 'IN_REVIEW' &&
-                                    'bg-blue-50 text-blue-700 border-blue-200',
-                                effectiveApprovalStatus === 'IN_PREPARATION' &&
-                                    'bg-dashboard-surface text-dashboard-text-muted border-dashboard-border',
-                            )}
-                        >
-                            {effectiveApprovalStatus === 'COMPLETED' && (
-                                <CheckCircle2 className="h-3 w-3" />
-                            )}
-                            {effectiveApprovalStatus === 'IN_REVIEW' && (
-                                <Lock className="h-3 w-3" />
-                            )}
-                            {effectiveApprovalStatus === 'IN_PREPARATION' && (
-                                <CircleDot className="h-3 w-3" />
-                            )}
-                            {approvalStatusLabel(
-                                effectiveApprovalStatus,
-                                task.currentStepIndex,
-                                reviewerChain.length,
-                            )}
-                        </span>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                        {/* ── Prominent approval action buttons ─────────── */}
-                        {canSubmit && (
-                            <Button
-                                size="sm"
-                                className="cursor-pointer bg-accent-blue hover:bg-accent-light text-white"
-                                onClick={handleSubmitTask}
-                                disabled={isApprovalLoading}
-                            >
-                                <Send className="h-3.5 w-3.5 mr-1.5" />
-                                Submit for Review
-                            </Button>
-                        )}
-                        {canForward && (
-                            <Button
-                                size="sm"
-                                className="cursor-pointer bg-accent-blue hover:bg-accent-light text-white"
-                                onClick={handleSubmitTask}
-                                disabled={isApprovalLoading}
-                            >
-                                <Send className="h-3.5 w-3.5 mr-1.5" />
-                                Forward
-                            </Button>
-                        )}
-                        {canApprove && (
-                            <Button
-                                size="sm"
-                                className="cursor-pointer bg-green-600 hover:bg-green-700 text-white disabled:opacity-50 disabled:cursor-not-allowed"
-                                onClick={handleSubmitTask}
-                                disabled={
-                                    isApprovalLoading || hasUnresolvedComments
-                                }
-                                title={
-                                    hasUnresolvedComments
-                                        ? `Resolve all ${openCommentsCount} comment thread${openCommentsCount > 1 ? 's' : ''} before approving`
-                                        : undefined
-                                }
-                            >
-                                <CheckCircle2 className="h-3.5 w-3.5 mr-1.5" />
-                                Approve
-                            </Button>
-                        )}
-                        {hasUnresolvedComments && (
-                            <span className="text-xs text-amber-600">
-                                {openCommentsCount} unresolved thread
-                                {openCommentsCount > 1 ? 's' : ''}
-                            </span>
-                        )}
-                        {canReject && (
-                            <Button
-                                size="sm"
-                                variant="outline"
-                                className="cursor-pointer border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
-                                onClick={() => setRejectDialogOpen(true)}
-                                disabled={isApprovalLoading}
-                            >
-                                <XCircle className="h-3.5 w-3.5 mr-1.5" />
-                                Reject
-                            </Button>
-                        )}
-                        {canReopen && (
-                            <Button
-                                size="sm"
-                                variant="outline"
-                                className="cursor-pointer"
-                                onClick={handleReopenTask}
-                                disabled={isApprovalLoading}
-                            >
-                                <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
-                                Reopen Task
-                            </Button>
-                        )}
-                        <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                                <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-8 w-8 cursor-pointer hover:bg-accent-hover"
-                                >
-                                    <MoreVertical className="h-5 w-5 text-dashboard-text-muted" />
-                                </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end">
-                                <DropdownMenuItem
-                                    onClick={() => setEditDialogOpen(true)}
-                                    disabled={isLocked}
-                                >
-                                    <Edit2 className="h-4 w-4 mr-2" />
-                                    Edit Task
-                                    {isLocked && (
-                                        <Lock className="h-3 w-3 ml-auto text-dashboard-text-muted" />
-                                    )}
-                                </DropdownMenuItem>
-                                <DropdownMenuItem onClick={handleCopyTask}>
-                                    <Copy className="h-4 w-4 mr-2" />
-                                    Copy Task
-                                </DropdownMenuItem>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuItem
-                                    onClick={async () => {
-                                        const token = await getToken();
-                                        if (!token) return;
-                                        setIsWatching((w) => !w);
-                                        try {
-                                            const res =
-                                                await taskApi.toggleWatch(
-                                                    token,
-                                                    task.projectId,
-                                                    task.id,
-                                                );
-                                            if (res.data)
-                                                setIsWatching(
-                                                    res.data.watching,
-                                                );
-                                        } catch {
-                                            setIsWatching((w) => !w);
-                                            toast.error(
-                                                'Failed to update notifications',
-                                            );
-                                        }
-                                    }}
-                                >
-                                    <Bell
-                                        className={cn(
-                                            'h-4 w-4 mr-2',
-                                            isWatching && 'fill-current',
-                                        )}
-                                    />
-                                    {isWatching ? 'Watching' : 'Notify'}
-                                </DropdownMenuItem>
-                                {canSubmit && (
-                                    <>
-                                        <DropdownMenuSeparator />
-                                        <DropdownMenuItem
-                                            onClick={handleSubmitTask}
-                                            disabled={isApprovalLoading}
-                                        >
-                                            <Send className="h-4 w-4 mr-2" />
-                                            Submit for Review
-                                        </DropdownMenuItem>
-                                    </>
-                                )}
-                                {canForward && (
-                                    <>
-                                        <DropdownMenuSeparator />
-                                        <DropdownMenuItem
-                                            onClick={handleSubmitTask}
-                                            disabled={isApprovalLoading}
-                                        >
-                                            <Send className="h-4 w-4 mr-2" />
-                                            Forward
-                                        </DropdownMenuItem>
-                                    </>
-                                )}
-                                {canApprove && (
-                                    <>
-                                        <DropdownMenuSeparator />
-                                        <DropdownMenuItem
-                                            onClick={handleSubmitTask}
-                                            disabled={
-                                                isApprovalLoading ||
-                                                hasUnresolvedComments
-                                            }
-                                            className="text-green-600 focus:text-green-600"
-                                        >
-                                            <CheckCircle2 className="h-4 w-4 mr-2" />
-                                            {hasUnresolvedComments
-                                                ? `Approve (${openCommentsCount} unresolved)`
-                                                : 'Approve'}
-                                        </DropdownMenuItem>
-                                    </>
-                                )}
-                                {canReject && (
-                                    <DropdownMenuItem
-                                        onClick={() =>
-                                            setRejectDialogOpen(true)
-                                        }
-                                        disabled={isApprovalLoading}
-                                        className="text-red-600 focus:text-red-600"
-                                    >
-                                        <XCircle className="h-4 w-4 mr-2" />
-                                        Reject
-                                    </DropdownMenuItem>
-                                )}
-                                {canReopen && (
-                                    <DropdownMenuItem
-                                        onClick={handleReopenTask}
-                                        disabled={isApprovalLoading}
-                                    >
-                                        <RefreshCw className="h-4 w-4 mr-2" />
-                                        Reopen Task
-                                    </DropdownMenuItem>
-                                )}
-                                <DropdownMenuSeparator />
-                                <DropdownMenuItem
-                                    onClick={() => setAgentPanelOpen(true)}
-                                >
-                                    <Bot className="h-4 w-4 mr-2" />
-                                    Run Agent
-                                </DropdownMenuItem>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuItem
-                                    onClick={() => {
-                                        const url = `${window.location.origin}${window.location.pathname}?taskId=${task.id}`;
-                                        navigator.clipboard
-                                            .writeText(url)
-                                            .then(() =>
-                                                toast.success(
-                                                    'Link copied to clipboard',
-                                                ),
-                                            );
-                                    }}
-                                >
-                                    <Link2 className="h-4 w-4 mr-2" />
-                                    Share Link
-                                </DropdownMenuItem>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuItem
-                                    onClick={() => setActivityLogOpen(true)}
-                                >
-                                    <Activity className="h-4 w-4 mr-2" />
-                                    Activity Log
-                                </DropdownMenuItem>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuItem
-                                    onClick={() => setDeleteDialogOpen(true)}
-                                    className="text-destructive focus:text-destructive"
-                                >
-                                    <Trash2 className="h-4 w-4 mr-2" />
-                                    Delete Task
-                                </DropdownMenuItem>
-                            </DropdownMenuContent>
-                        </DropdownMenu>
-                    </div>
-                </div>
-            </div>
 
-            {/* ── Two-column layout ──────────────────────────────────────────── */}
-            <div className="flex flex-1 min-h-0 overflow-hidden">
-                {/* Main scrollable content */}
-                <div className="flex-1 min-w-0 overflow-y-auto p-8 flex flex-col gap-6">
-                    {/* ── Comments ─────────────────────────────────────────── */}
-                    <div>
+                    {/* ── Description — inline editable ────────────────── */}
+                    <div className="px-10 pb-4">
+                        {isEditingDesc ? (
+                            <textarea
+                                ref={descRef}
+                                value={descValue}
+                                autoFocus
+                                rows={4}
+                                onChange={(e) => setDescValue(e.target.value)}
+                                onBlur={() => handleSaveDescription(descValue)}
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Escape') {
+                                        setDescValue(task.description || '');
+                                        setIsEditingDesc(false);
+                                    }
+                                }}
+                                className="w-full text-[15px] leading-relaxed text-[#27272a] bg-transparent border-none outline-none resize-none p-0"
+                                placeholder="Add a description…"
+                            />
+                        ) : (
+                            <div
+                                role={isLocked ? undefined : 'button'}
+                                tabIndex={isLocked ? undefined : 0}
+                                onClick={
+                                    isLocked
+                                        ? undefined
+                                        : () => setIsEditingDesc(true)
+                                }
+                                className={cn(
+                                    'text-[15px] leading-relaxed min-h-[1.5em]',
+                                    descValue
+                                        ? 'text-[#27272a]'
+                                        : 'text-[#a1a1aa] italic',
+                                    !isLocked &&
+                                        'cursor-text hover:bg-[#f4f4f5]/50 rounded-md -mx-2 px-2 py-1 transition-colors',
+                                )}
+                            >
+                                {descValue || 'Add a description…'}
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="border-t border-[#e4e4e7] mx-10" />
+
+                    {/* ── Activity & Comments ──────────────────────────── */}
+                    <div className="px-10 py-5 flex-1">
                         {/* Section header */}
-                        <div className="flex items-center justify-between mb-4 px-1">
-                            <h3 className="font-serif font-semibold text-lg text-dashboard-text-primary flex items-center gap-2">
-                                <span>Comments</span>
-                                <Badge
-                                    variant="secondary"
-                                    className="rounded-full px-2 h-5 text-xs bg-accent-subtle text-accent-blue border-dashboard-border"
-                                >
-                                    {comments.length}
-                                </Badge>
+                        <div className="flex items-center justify-between mb-4">
+                            <h3 className="font-semibold text-[14px] text-[#1a1a2e] flex items-center gap-2">
+                                <span>Activity</span>
+                                <span className="text-[12px] font-normal text-[#a1a1aa]">
+                                    {comments.length} comment
+                                    {comments.length !== 1 ? 's' : ''}
+                                </span>
                             </h3>
                             {openCommentsCount > 0 && (
                                 <Badge
                                     variant="outline"
-                                    className="text-xs text-dashboard-text-muted border-dashboard-border font-normal"
+                                    className="text-xs text-[#a1a1aa] border-[#e4e4e7] font-normal"
                                 >
                                     {openCommentsCount} open
                                 </Badge>
@@ -1744,10 +1729,10 @@ export function TaskDetailView({
                                         key={i}
                                         className="flex gap-3 animate-pulse"
                                     >
-                                        <div className="h-8 w-8 bg-accent-subtle rounded-full shrink-0" />
+                                        <div className="h-8 w-8 bg-[#5a7f9a]/5 rounded-full shrink-0" />
                                         <div className="flex-1 space-y-2">
-                                            <div className="h-3.5 bg-accent-subtle rounded w-1/4" />
-                                            <div className="h-12 bg-accent-subtle rounded-lg" />
+                                            <div className="h-3.5 bg-[#5a7f9a]/5 rounded w-1/4" />
+                                            <div className="h-12 bg-[#5a7f9a]/5 rounded-lg" />
                                         </div>
                                     </div>
                                 ))}
@@ -1800,10 +1785,10 @@ export function TaskDetailView({
                         {/* Comment input – Linear style */}
                         <div
                             className={cn(
-                                'rounded-lg border bg-dashboard-surface transition-all duration-150 cursor-text',
+                                'rounded-lg border bg-white transition-all duration-150 cursor-text',
                                 isCreatingThread
-                                    ? 'border-dashboard-border shadow-sm ring-1 ring-accent-blue/15'
-                                    : 'border-dashboard-border hover:border-accent-blue/20',
+                                    ? 'border-[#e4e4e7] shadow-sm ring-1 ring-[#5a7f9a]/15'
+                                    : 'border-[#e4e4e7] hover:border-[#5a7f9a]/20',
                             )}
                             onClick={() => {
                                 if (!isCreatingThread)
@@ -1847,14 +1832,14 @@ export function TaskDetailView({
                                                             true,
                                                         )
                                                     }
-                                                    className="h-6 w-6 inline-flex items-center justify-center rounded transition-colors text-dashboard-text-muted hover:text-dashboard-text-primary hover:bg-accent-hover"
+                                                    className="h-6 w-6 inline-flex items-center justify-center rounded transition-colors text-[#a1a1aa] hover:text-[#1a1a2e] hover:bg-[#f4f4f5]"
                                                     title="Attach file"
                                                 >
                                                     <Paperclip className="h-3.5 w-3.5" />
                                                 </button>
                                                 <Button
                                                     size="icon"
-                                                    className="h-6 w-6 bg-accent-blue text-white hover:bg-accent-light disabled:opacity-40"
+                                                    className="h-6 w-6 bg-[#5a7f9a] text-white hover:bg-[#4a6f8a] disabled:opacity-40"
                                                     onClick={
                                                         handleCreateComment
                                                     }
@@ -1875,93 +1860,73 @@ export function TaskDetailView({
                     </div>
                 </div>
 
-                {/* ── Right Sidebar ──────────────────────────────────────────── */}
-                <div className="w-72 xl:w-80 shrink-0 border-l border-dashboard-border bg-dashboard-surface overflow-y-auto flex flex-col">
-                    {/* Description */}
-                    <div className="px-5 py-5 border-b border-dashboard-border">
-                        <div className="flex items-center gap-2 mb-3">
-                            <AlignLeft className="h-3.5 w-3.5 text-dashboard-text-muted" />
-                            <h4 className="text-xs font-semibold text-dashboard-text-muted uppercase tracking-wider">
-                                Description
-                            </h4>
-                        </div>
-                        {isEditingDesc ? (
-                            <textarea
-                                ref={descRef}
-                                value={descValue}
-                                autoFocus
-                                onChange={(e) => {
-                                    setDescValue(e.target.value);
-                                    const el = e.currentTarget;
-                                    el.style.height = 'auto';
-                                    el.style.height = `${el.scrollHeight}px`;
-                                }}
-                                onBlur={() => handleSaveDescription(descValue)}
-                                onKeyDown={(e) => {
-                                    if (e.key === 'Escape') {
-                                        setDescValue(task.description || '');
-                                        setIsEditingDesc(false);
-                                    }
-                                }}
-                                className="w-full resize-none border-none focus:outline-none bg-accent-subtle/50 rounded px-2 py-1.5 text-sm text-dashboard-text-body leading-relaxed min-h-[80px]"
-                            />
-                        ) : (
-                            <div
-                                role={isLocked ? undefined : 'button'}
-                                tabIndex={isLocked ? undefined : 0}
-                                onClick={
-                                    isLocked
-                                        ? undefined
-                                        : () => setIsEditingDesc(true)
-                                }
-                                onKeyDown={
-                                    isLocked
-                                        ? undefined
-                                        : (e) => {
-                                              if (
-                                                  e.key === 'Enter' ||
-                                                  e.key === ' '
-                                              ) {
-                                                  e.preventDefault();
-                                                  setIsEditingDesc(true);
-                                              }
-                                          }
-                                }
+                {/* ── Right Sidebar — Linear style ─────────────────────────── */}
+                <div className="w-72 xl:w-80 shrink-0 border-l border-[#e4e4e7] bg-white overflow-y-auto">
+                    {/* Status */}
+                    <div className="px-5 py-4 border-b border-[#e4e4e7]">
+                        <div className="flex items-center justify-between">
+                            <span className="text-[13px] font-semibold text-[#27272a]">
+                                Status
+                            </span>
+                            <span
                                 className={cn(
-                                    'group',
-                                    isLocked ? 'cursor-default' : 'cursor-text',
+                                    'inline-flex items-center gap-1.5 text-[13px] font-medium',
+                                    effectiveApprovalStatus === 'COMPLETED' &&
+                                        'text-green-600',
+                                    effectiveApprovalStatus === 'IN_REVIEW' &&
+                                        'text-amber-600',
+                                    effectiveApprovalStatus ===
+                                        'IN_PREPARATION' && 'text-[#a1a1aa]',
                                 )}
-                                title={
-                                    isLocked
-                                        ? 'Task is locked for review'
-                                        : 'Click to edit description'
-                                }
                             >
-                                <p
-                                    className={cn(
-                                        'text-sm leading-relaxed whitespace-pre-line rounded px-1 py-0.5 -mx-1 transition-colors',
-                                        !isLocked &&
-                                            'group-hover:bg-accent-subtle/50',
-                                        descValue
-                                            ? 'text-dashboard-text-body'
-                                            : 'text-dashboard-text-muted/50 italic',
-                                    )}
-                                >
-                                    {descValue || 'Add a description…'}
-                                </p>
+                                {effectiveApprovalStatus === 'COMPLETED' && (
+                                    <CheckCircle2 className="h-3.5 w-3.5" />
+                                )}
+                                {effectiveApprovalStatus === 'IN_REVIEW' && (
+                                    <Lock className="h-3.5 w-3.5" />
+                                )}
+                                {effectiveApprovalStatus ===
+                                    'IN_PREPARATION' && (
+                                    <CircleDot className="h-3.5 w-3.5" />
+                                )}
+                                {approvalStatusLabel(
+                                    effectiveApprovalStatus,
+                                    task.currentStepIndex,
+                                    reviewerChain.length,
+                                )}
+                            </span>
+                        </div>
+                        {formattedTaskId && (
+                            <div className="flex items-center justify-between mt-3">
+                                <span className="text-[13px] text-[#a1a1aa]">
+                                    ID
+                                </span>
+                                <span className="text-[13px] font-mono text-[#71717a]">
+                                    {formattedTaskId}
+                                </span>
+                            </div>
+                        )}
+                        {isLocked && (
+                            <div className="flex items-center justify-between mt-3">
+                                <span className="text-[13px] text-[#a1a1aa]">
+                                    Lock
+                                </span>
+                                <span className="inline-flex items-center gap-1 text-[12px] text-amber-600">
+                                    <Lock className="h-3 w-3" />
+                                    Locked for review
+                                </span>
                             </div>
                         )}
                     </div>
 
                     {/* Properties / Custom Fields */}
-                    <div className="px-5 py-5 border-b border-dashboard-border">
-                        <div className="flex items-center gap-2 mb-4">
-                            <SlidersHorizontal className="h-3.5 w-3.5 text-dashboard-text-muted" />
-                            <h4 className="text-xs font-semibold text-dashboard-text-muted uppercase tracking-wider">
+                    <div className="px-5 py-4 border-b border-[#e4e4e7]">
+                        <div className="flex items-center justify-between mb-3">
+                            <span className="text-[13px] font-semibold text-[#27272a]">
                                 Properties
-                            </h4>
+                            </span>
                             {customFields.length > 0 && (
-                                <span className="ml-auto text-xs text-dashboard-text-muted/50">
+                                <span className="text-[12px] text-[#a1a1aa]">
                                     {customFields.length}
                                 </span>
                             )}
@@ -2012,22 +1977,17 @@ export function TaskDetailView({
                                         return (
                                             <div
                                                 key={field.id}
-                                                className="flex items-start justify-between gap-3 py-3 border-b border-dashboard-border/50 last:border-0"
+                                                className="flex items-start justify-between gap-3 py-3 border-b border-[#f0f0f2] last:border-0"
                                             >
-                                                <div className="flex flex-col gap-0.5 min-w-0 shrink-0 max-w-[45%]">
-                                                    <span className="text-[11px] font-medium text-dashboard-text-muted truncate">
-                                                        {field.name}
-                                                    </span>
-                                                    <span className="text-[10px] text-dashboard-text-muted/50 capitalize">
-                                                        {field.dataType.toLowerCase()}
-                                                    </span>
-                                                </div>
+                                                <span className="text-[13px] text-[#a1a1aa] truncate min-w-0 shrink-0 max-w-[45%]">
+                                                    {field.name}
+                                                </span>
                                                 <span
                                                     className={cn(
-                                                        'text-xs font-medium text-right max-w-[50%] break-words',
+                                                        'text-[13px] text-right max-w-[50%] break-words',
                                                         raw
-                                                            ? 'text-dashboard-text-body'
-                                                            : 'text-dashboard-text-muted/40 italic',
+                                                            ? 'text-[#27272a] font-medium'
+                                                            : 'text-[#d4d4d8]',
                                                     )}
                                                 >
                                                     {displayValue}
@@ -2037,7 +1997,7 @@ export function TaskDetailView({
                                     })}
                             </div>
                         ) : (
-                            <p className="text-xs text-dashboard-text-muted/50 italic">
+                            <p className="text-xs text-[#a1a1aa]/50 italic">
                                 No properties configured
                             </p>
                         )}
@@ -2045,13 +2005,12 @@ export function TaskDetailView({
 
                     {/* Attachments */}
                     <div className="px-5 py-4 flex-1">
-                        <div className="flex items-center gap-2 mb-3">
-                            <Paperclip className="h-3.5 w-3.5 text-dashboard-text-muted" />
-                            <h4 className="text-xs font-semibold text-dashboard-text-muted uppercase tracking-wider">
+                        <div className="flex items-center justify-between mb-3">
+                            <span className="text-[13px] font-semibold text-[#27272a]">
                                 Attachments
-                            </h4>
+                            </span>
                             {isLocked && (
-                                <Lock className="h-3 w-3 text-dashboard-text-muted ml-1" />
+                                <Lock className="h-3 w-3 text-[#a1a1aa]" />
                             )}
                             {!isLocked && (
                                 <div className="ml-auto flex items-center gap-1">
@@ -2060,7 +2019,7 @@ export function TaskDetailView({
                                         size="icon"
                                         onClick={handleOpenLinkDoc}
                                         title="Link from library"
-                                        className="h-5 w-5 text-dashboard-text-muted hover:text-accent-blue"
+                                        className="h-5 w-5 text-[#a1a1aa] hover:text-[#5a7f9a]"
                                     >
                                         <Library className="h-3 w-3" />
                                     </Button>
@@ -2071,7 +2030,7 @@ export function TaskDetailView({
                                             setUploadDialogOpen(true)
                                         }
                                         title="Upload file"
-                                        className="h-5 w-5 text-dashboard-text-muted hover:text-accent-blue"
+                                        className="h-5 w-5 text-[#a1a1aa] hover:text-[#5a7f9a]"
                                     >
                                         <Upload className="h-3 w-3" />
                                     </Button>
@@ -2083,7 +2042,7 @@ export function TaskDetailView({
                                 {linkedFiles.map((file) => (
                                     <div
                                         key={file.id}
-                                        className="group flex items-center gap-2 p-2 rounded-lg border border-dashboard-border hover:border-accent-blue/30 hover:bg-accent-hover transition-all"
+                                        className="group flex items-center gap-2 p-2 rounded-lg border border-[#e4e4e7] hover:border-[#5a7f9a]/30 hover:bg-[#f4f4f5] transition-all"
                                     >
                                         <button
                                             className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer"
@@ -2091,14 +2050,14 @@ export function TaskDetailView({
                                                 handleDownloadFile(file.id)
                                             }
                                         >
-                                            <div className="h-7 w-7 bg-accent-subtle rounded-md flex items-center justify-center text-accent-blue shrink-0">
+                                            <div className="h-7 w-7 bg-[#5a7f9a]/5 rounded-md flex items-center justify-center text-[#5a7f9a] shrink-0">
                                                 <FileText className="h-3.5 w-3.5" />
                                             </div>
                                             <div className="min-w-0 text-left">
-                                                <p className="font-medium text-xs text-dashboard-text-body group-hover:text-accent-blue transition-colors truncate">
+                                                <p className="font-medium text-xs text-[#27272a] group-hover:text-[#5a7f9a] transition-colors truncate">
                                                     {file.originalName}
                                                 </p>
-                                                <p className="text-[10px] text-dashboard-text-muted">
+                                                <p className="text-[10px] text-[#a1a1aa]">
                                                     {(
                                                         file.filesize / 1024
                                                     ).toFixed(0)}{' '}
@@ -2111,7 +2070,7 @@ export function TaskDetailView({
                                                 onClick={() =>
                                                     handleRemoveFile(file.id)
                                                 }
-                                                className="opacity-0 group-hover:opacity-100 shrink-0 text-dashboard-text-muted hover:text-destructive transition-all cursor-pointer"
+                                                className="opacity-0 group-hover:opacity-100 shrink-0 text-[#a1a1aa] hover:text-destructive transition-all cursor-pointer"
                                             >
                                                 <XCircle className="h-3.5 w-3.5" />
                                             </button>
@@ -2120,13 +2079,13 @@ export function TaskDetailView({
                                 ))}
                             </div>
                         ) : isLocked ? (
-                            <p className="text-xs text-dashboard-text-muted text-center py-3">
+                            <p className="text-xs text-[#a1a1aa] text-center py-3">
                                 No attachments
                             </p>
                         ) : (
                             <button
                                 onClick={() => setUploadDialogOpen(true)}
-                                className="w-full py-3 text-center border border-dashed border-dashboard-border rounded-lg text-xs text-dashboard-text-muted hover:text-accent-blue hover:border-accent-blue/40 transition-colors cursor-pointer"
+                                className="w-full py-3 text-center border border-dashed border-[#e4e4e7] rounded-lg text-xs text-[#a1a1aa] hover:text-[#5a7f9a] hover:border-[#5a7f9a]/40 transition-colors cursor-pointer"
                             >
                                 Upload a file
                             </button>
@@ -2161,7 +2120,7 @@ export function TaskDetailView({
                     </DialogHeader>
                     <div
                         className={cn(
-                            'flex flex-col items-center justify-center border-2 border-dashed border-dashboard-border rounded-lg cursor-pointer hover:border-accent-blue/40 hover:bg-accent-subtle/20 transition-colors',
+                            'flex flex-col items-center justify-center border-2 border-dashed border-[#e4e4e7] rounded-lg cursor-pointer hover:border-[#5a7f9a]/40 hover:bg-[#5a7f9a]/5/20 transition-colors',
                             stagedFiles.length > 0 ? 'py-4' : 'py-10',
                         )}
                         onClick={() =>
@@ -2191,11 +2150,11 @@ export function TaskDetailView({
                                 e.target.value = '';
                             }}
                         />
-                        <Upload className="h-6 w-6 text-dashboard-text-muted mb-2" />
-                        <p className="text-sm font-medium text-dashboard-text-body">
+                        <Upload className="h-6 w-6 text-[#a1a1aa] mb-2" />
+                        <p className="text-sm font-medium text-[#27272a]">
                             Click or drag files here
                         </p>
-                        <p className="text-xs text-dashboard-text-muted mt-1">
+                        <p className="text-xs text-[#a1a1aa] mt-1">
                             Any file type supported
                         </p>
                     </div>
@@ -2206,13 +2165,13 @@ export function TaskDetailView({
                             {stagedFiles.map((file, idx) => (
                                 <div
                                     key={`${file.name}-${idx}`}
-                                    className="flex items-center gap-2 px-3 py-2 rounded-lg border border-dashboard-border bg-muted/20"
+                                    className="flex items-center gap-2 px-3 py-2 rounded-lg border border-[#e4e4e7] bg-muted/20"
                                 >
-                                    <FileText className="h-3.5 w-3.5 text-dashboard-text-muted shrink-0" />
-                                    <span className="text-xs text-dashboard-text-body truncate flex-1">
+                                    <FileText className="h-3.5 w-3.5 text-[#a1a1aa] shrink-0" />
+                                    <span className="text-xs text-[#27272a] truncate flex-1">
                                         {file.name}
                                     </span>
-                                    <span className="text-[10px] text-dashboard-text-muted shrink-0">
+                                    <span className="text-[10px] text-[#a1a1aa] shrink-0">
                                         {(file.size / 1024).toFixed(0)} KB
                                     </span>
                                     {!isUploading && (
@@ -2221,7 +2180,7 @@ export function TaskDetailView({
                                                 e.stopPropagation();
                                                 removeStagedFile(idx);
                                             }}
-                                            className="shrink-0 text-dashboard-text-muted hover:text-destructive transition-colors cursor-pointer"
+                                            className="shrink-0 text-[#a1a1aa] hover:text-destructive transition-colors cursor-pointer"
                                         >
                                             <X className="h-3.5 w-3.5" />
                                         </button>
@@ -2267,7 +2226,7 @@ export function TaskDetailView({
                         </DialogDescription>
                     </DialogHeader>
                     <div className="relative">
-                        <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-dashboard-text-muted pointer-events-none" />
+                        <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#a1a1aa] pointer-events-none" />
                         <Input
                             placeholder="Search documents…"
                             value={docSearch}
@@ -2278,7 +2237,7 @@ export function TaskDetailView({
                     <div className="max-h-72 overflow-y-auto space-y-1">
                         {isLoadingOrgDocs ? (
                             <div className="py-8 flex items-center justify-center">
-                                <div className="h-5 w-5 rounded-full border-2 border-accent-blue border-t-transparent animate-spin" />
+                                <div className="h-5 w-5 rounded-full border-2 border-[#5a7f9a] border-t-transparent animate-spin" />
                             </div>
                         ) : (
                             (() => {
@@ -2289,7 +2248,7 @@ export function TaskDetailView({
                                 );
                                 if (filtered.length === 0) {
                                     return (
-                                        <p className="py-8 text-center text-sm text-dashboard-text-muted">
+                                        <p className="py-8 text-center text-sm text-[#a1a1aa]">
                                             No documents found.
                                         </p>
                                     );
@@ -2305,16 +2264,16 @@ export function TaskDetailView({
                                                 handleLinkDocument(doc)
                                             }
                                             disabled={already}
-                                            className="w-full flex items-center gap-2.5 px-2 py-2 rounded-lg hover:bg-accent-subtle/40 disabled:opacity-50 disabled:cursor-default transition-colors text-left"
+                                            className="w-full flex items-center gap-2.5 px-2 py-2 rounded-lg hover:bg-[#5a7f9a]/5/40 disabled:opacity-50 disabled:cursor-default transition-colors text-left"
                                         >
-                                            <div className="h-7 w-7 bg-accent-subtle rounded-md flex items-center justify-center text-accent-blue shrink-0">
+                                            <div className="h-7 w-7 bg-[#5a7f9a]/5 rounded-md flex items-center justify-center text-[#5a7f9a] shrink-0">
                                                 <FileText className="h-3.5 w-3.5" />
                                             </div>
                                             <div className="min-w-0 flex-1">
-                                                <p className="text-xs font-medium text-dashboard-text-body truncate">
+                                                <p className="text-xs font-medium text-[#27272a] truncate">
                                                     {doc.originalName}
                                                 </p>
-                                                <p className="text-[10px] text-dashboard-text-muted">
+                                                <p className="text-[10px] text-[#a1a1aa]">
                                                     {(
                                                         doc.filesize / 1024
                                                     ).toFixed(0)}{' '}
@@ -2322,7 +2281,7 @@ export function TaskDetailView({
                                                 </p>
                                             </div>
                                             {already && (
-                                                <Check className="h-3.5 w-3.5 text-accent-blue shrink-0" />
+                                                <Check className="h-3.5 w-3.5 text-[#5a7f9a] shrink-0" />
                                             )}
                                         </button>
                                     );
@@ -2381,7 +2340,7 @@ export function TaskDetailView({
                 <DialogContent className="sm:max-w-lg">
                     <DialogHeader>
                         <DialogTitle className="flex items-center gap-2">
-                            <Activity className="h-4 w-4 text-dashboard-text-muted" />
+                            <Activity className="h-4 w-4 text-[#a1a1aa]" />
                             Activity Log
                         </DialogTitle>
                         <DialogDescription>
@@ -2391,22 +2350,22 @@ export function TaskDetailView({
                     <div className="max-h-[360px] overflow-y-auto -mx-1 py-2">
                         {activityItems.length > 0 ? (
                             <div className="relative">
-                                <div className="absolute left-[13px] top-2 bottom-2 w-px bg-dashboard-border" />
+                                <div className="absolute left-[13px] top-2 bottom-2 w-px bg-[#ebebeb]" />
                                 <div className="flex flex-col gap-0">
                                     {activityItems.map((item) => (
                                         <div
                                             key={item.id}
-                                            className="flex items-start gap-3 px-2 py-2.5 rounded-md hover:bg-dashboard-surface transition-colors"
+                                            className="flex items-start gap-3 px-2 py-2.5 rounded-md hover:bg-white transition-colors"
                                         >
                                             <div
                                                 className={cn(
-                                                    'relative z-10 mt-0.5 flex h-3 w-3 shrink-0 items-center justify-center rounded-full ring-2 ring-dashboard-bg',
+                                                    'relative z-10 mt-0.5 flex h-3 w-3 shrink-0 items-center justify-center rounded-full ring-2 ring-white',
                                                     item.type === 'created' &&
-                                                        'bg-accent-blue',
+                                                        'bg-[#5a7f9a]',
                                                     item.type === 'assigned' &&
-                                                        'bg-dashboard-text-muted',
+                                                        'bg-[#8c969e]',
                                                     item.type === 'field' &&
-                                                        'bg-dashboard-border border border-dashboard-border bg-dashboard-surface',
+                                                        'bg-[#ebebeb] border border-[#e4e4e7] bg-white',
                                                 )}
                                             >
                                                 {item.type === 'created' && (
@@ -2416,14 +2375,14 @@ export function TaskDetailView({
                                                     <UserCheck className="h-2 w-2 text-white" />
                                                 )}
                                                 {item.type === 'field' && (
-                                                    <SlidersHorizontal className="h-1.5 w-1.5 text-dashboard-text-muted" />
+                                                    <SlidersHorizontal className="h-1.5 w-1.5 text-[#a1a1aa]" />
                                                 )}
                                             </div>
                                             <div className="flex-1 min-w-0">
-                                                <p className="text-sm text-dashboard-text-body">
+                                                <p className="text-sm text-[#27272a]">
                                                     {item.text}
                                                 </p>
-                                                <p className="text-xs text-dashboard-text-muted mt-0.5">
+                                                <p className="text-xs text-[#a1a1aa] mt-0.5">
                                                     {formatRelativeTime(
                                                         new Date(
                                                             item.timestamp,
@@ -2437,8 +2396,8 @@ export function TaskDetailView({
                             </div>
                         ) : (
                             <div className="py-10 text-center">
-                                <Activity className="h-8 w-8 mx-auto text-dashboard-text-muted/30 mb-2" />
-                                <p className="text-sm text-dashboard-text-muted">
+                                <Activity className="h-8 w-8 mx-auto text-[#a1a1aa]/30 mb-2" />
+                                <p className="text-sm text-[#a1a1aa]">
                                     No activity yet
                                 </p>
                             </div>
@@ -2655,8 +2614,8 @@ function CommentBubble({
 
     return (
         <div className="group/bubble relative flex items-start gap-3 min-w-0">
-            <Avatar className="h-7 w-7 border border-dashboard-border shrink-0 mt-0.5">
-                <AvatarFallback className="bg-accent-subtle text-accent-blue text-xs font-medium">
+            <Avatar className="h-7 w-7 border border-[#e4e4e7] shrink-0 mt-0.5">
+                <AvatarFallback className="bg-[#5a7f9a]/5 text-[#5a7f9a] text-xs font-medium">
                     {comment.user.firstName?.[0]}
                     {comment.user.lastName?.[0]}
                 </AvatarFallback>
@@ -2664,7 +2623,7 @@ function CommentBubble({
 
             <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-1.5 mb-1 flex-wrap">
-                    <span className="font-medium text-sm text-dashboard-text-primary">
+                    <span className="font-medium text-sm text-[#1a1a2e]">
                         {comment.user.firstName} {comment.user.lastName}
                     </span>
                     <span className="text-xs text-muted-foreground">
@@ -2695,7 +2654,7 @@ function CommentBubble({
                     />
                 ) : (
                     <div
-                        className="text-sm text-dashboard-text-body leading-relaxed wrap-break-word [&_b]:font-bold [&_strong]:font-bold [&_u]:underline [&_s]:line-through [&_strike]:line-through [&_img]:max-w-full [&_img]:rounded-md [&_img]:mt-1 [&_img]:block [&_img]:cursor-zoom-in [&_.mention]:text-accent-blue [&_.mention]:font-medium [&_.mention]:bg-accent-subtle [&_.mention]:px-1 [&_.mention]:rounded [&_.mention]:text-xs"
+                        className="text-sm text-[#27272a] leading-relaxed wrap-break-word [&_b]:font-bold [&_strong]:font-bold [&_u]:underline [&_s]:line-through [&_strike]:line-through [&_img]:max-w-full [&_img]:rounded-md [&_img]:mt-1 [&_img]:block [&_img]:cursor-zoom-in [&_.mention]:text-[#5a7f9a] [&_.mention]:font-medium [&_.mention]:bg-[#5a7f9a]/5 [&_.mention]:px-1 [&_.mention]:rounded [&_.mention]:text-xs"
                         dangerouslySetInnerHTML={{
                             __html: sanitizeCommentHtml(commentContent),
                         }}
@@ -2716,8 +2675,8 @@ function CommentBubble({
                                         className={cn(
                                             'inline-flex items-center gap-0.5 h-5 px-1.5 rounded-full text-[11px] border transition-colors cursor-pointer',
                                             hasReacted
-                                                ? 'bg-accent-subtle border-accent-blue/30 text-accent-blue'
-                                                : 'bg-transparent border-dashboard-border text-dashboard-text-muted hover:bg-accent-hover',
+                                                ? 'bg-[#5a7f9a]/5 border-[#5a7f9a]/30 text-[#5a7f9a]'
+                                                : 'bg-transparent border-[#e4e4e7] text-[#a1a1aa] hover:bg-[#f4f4f5]',
                                         )}
                                     >
                                         <span>{emoji}</span>
@@ -2737,7 +2696,7 @@ function CommentBubble({
                 className={cn(
                     'absolute right-0 top-0 z-10',
                     'flex items-center gap-0.5 px-0.5 py-0.5',
-                    'bg-background border border-dashboard-border rounded-md shadow-sm',
+                    'bg-background border border-[#e4e4e7] rounded-md shadow-sm',
                     'opacity-0 group-hover/bubble:opacity-100 transition-opacity duration-100',
                 )}
             >
@@ -2746,7 +2705,7 @@ function CommentBubble({
                         <Button
                             variant="ghost"
                             size="icon"
-                            className="h-7 w-7 text-dashboard-text-muted hover:text-dashboard-text-primary"
+                            className="h-7 w-7 text-[#a1a1aa] hover:text-[#1a1a2e]"
                             title="Add reaction"
                         >
                             <SmilePlus className="h-3.5 w-3.5" />
@@ -2771,7 +2730,7 @@ function CommentBubble({
                                 <button
                                     key={emoji}
                                     onClick={() => handleReaction(emoji)}
-                                    className="p-1.5 hover:bg-accent-hover rounded text-base leading-none transition-colors cursor-pointer"
+                                    className="p-1.5 hover:bg-[#f4f4f5] rounded text-base leading-none transition-colors cursor-pointer"
                                 >
                                     {emoji}
                                 </button>
@@ -2784,7 +2743,7 @@ function CommentBubble({
                     <Button
                         variant="ghost"
                         size="icon"
-                        className="h-7 w-7 text-dashboard-text-muted hover:text-green-600"
+                        className="h-7 w-7 text-[#a1a1aa] hover:text-green-600"
                         onClick={onResolve}
                         title="Resolve thread"
                     >
@@ -2797,7 +2756,7 @@ function CommentBubble({
                         <Button
                             variant="ghost"
                             size="icon"
-                            className="h-7 w-7 text-dashboard-text-muted hover:text-dashboard-text-primary"
+                            className="h-7 w-7 text-[#a1a1aa] hover:text-[#1a1a2e]"
                         >
                             <MoreHorizontal className="h-3.5 w-3.5" />
                         </Button>
@@ -3086,15 +3045,15 @@ function CommentThread({
                 'rounded-lg border overflow-hidden shadow-sm',
                 'animate-in fade-in slide-in-from-bottom-2 duration-200',
                 isResolved
-                    ? 'border-dashboard-border/50 bg-dashboard-surface/60'
-                    : 'border-dashboard-border bg-dashboard-surface',
+                    ? 'border-[#e4e4e7]/50 bg-white/60'
+                    : 'border-[#e4e4e7] bg-white',
             )}
         >
             {/* ── Root comment ─────────────────────────────────────── */}
             <div className="group/root relative px-4 pt-3 pb-3">
                 <div className="flex items-start gap-3">
-                    <Avatar className="h-7 w-7 border border-dashboard-border shrink-0 mt-0.5">
-                        <AvatarFallback className="bg-accent-subtle text-accent-blue text-xs font-medium">
+                    <Avatar className="h-7 w-7 border border-[#e4e4e7] shrink-0 mt-0.5">
+                        <AvatarFallback className="bg-[#5a7f9a]/5 text-[#5a7f9a] text-xs font-medium">
                             {comment.user.firstName?.[0]}
                             {comment.user.lastName?.[0]}
                         </AvatarFallback>
@@ -3102,10 +3061,10 @@ function CommentThread({
 
                     <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-1.5 mb-1">
-                            <span className="text-xs font-mono text-dashboard-text-muted/60 select-none">
+                            <span className="text-xs font-mono text-[#a1a1aa]/60 select-none">
                                 #{index}
                             </span>
-                            <span className="font-medium text-sm text-dashboard-text-primary">
+                            <span className="font-medium text-sm text-[#1a1a2e]">
                                 {comment.user.firstName} {comment.user.lastName}
                             </span>
                             <span className="text-xs text-muted-foreground">
@@ -3121,7 +3080,7 @@ function CommentThread({
                         </div>
 
                         {isCollapsed && (
-                            <p className="text-sm text-dashboard-text-muted truncate">
+                            <p className="text-sm text-[#a1a1aa] truncate">
                                 {(comment.comment || '')
                                     .replace(/<[^>]*>/g, '')
                                     .trim()
@@ -3146,7 +3105,7 @@ function CommentThread({
                                     />
                                 ) : (
                                     <div
-                                        className="text-sm text-dashboard-text-body leading-relaxed wrap-break-word [&_b]:font-bold [&_strong]:font-bold [&_u]:underline [&_s]:line-through [&_strike]:line-through"
+                                        className="text-sm text-[#27272a] leading-relaxed wrap-break-word [&_b]:font-bold [&_strong]:font-bold [&_u]:underline [&_s]:line-through [&_strike]:line-through"
                                         dangerouslySetInnerHTML={{
                                             __html: sanitizeCommentHtml(
                                                 comment.comment || '',
@@ -3174,8 +3133,8 @@ function CommentThread({
                                                         className={cn(
                                                             'inline-flex items-center gap-0.5 h-5 px-1.5 rounded-full text-[11px] border transition-colors cursor-pointer',
                                                             hasReacted
-                                                                ? 'bg-accent-subtle border-accent-blue/30 text-accent-blue'
-                                                                : 'bg-transparent border-dashboard-border text-dashboard-text-muted hover:bg-accent-hover',
+                                                                ? 'bg-[#5a7f9a]/5 border-[#5a7f9a]/30 text-[#5a7f9a]'
+                                                                : 'bg-transparent border-[#e4e4e7] text-[#a1a1aa] hover:bg-[#f4f4f5]',
                                                         )}
                                                     >
                                                         <span>{emoji}</span>
@@ -3195,7 +3154,7 @@ function CommentThread({
                     {/* Collapse toggle – always visible */}
                     <button
                         onClick={() => setIsCollapsed((c) => !c)}
-                        className="shrink-0 h-6 w-6 flex items-center justify-center rounded text-muted-foreground hover:text-dashboard-text-primary hover:bg-accent-hover transition-colors cursor-pointer"
+                        className="shrink-0 h-6 w-6 flex items-center justify-center rounded text-muted-foreground hover:text-[#1a1a2e] hover:bg-[#f4f4f5] transition-colors cursor-pointer"
                         title={
                             isCollapsed ? 'Expand thread' : 'Collapse thread'
                         }
@@ -3215,7 +3174,7 @@ function CommentThread({
                         className={cn(
                             'absolute right-12 top-2 z-10',
                             'flex items-center gap-0.5 px-0.5 py-0.5',
-                            'bg-background border border-dashboard-border rounded-md shadow-sm',
+                            'bg-background border border-[#e4e4e7] rounded-md shadow-sm',
                             'opacity-0 group-hover/root:opacity-100 transition-opacity duration-100',
                         )}
                     >
@@ -3224,7 +3183,7 @@ function CommentThread({
                                 <Button
                                     variant="ghost"
                                     size="icon"
-                                    className="h-7 w-7 text-dashboard-text-muted hover:text-dashboard-text-primary"
+                                    className="h-7 w-7 text-[#a1a1aa] hover:text-[#1a1a2e]"
                                     title="Add reaction"
                                 >
                                     <SmilePlus className="h-3.5 w-3.5" />
@@ -3251,7 +3210,7 @@ function CommentThread({
                                             onClick={() =>
                                                 handleRootReaction(emoji)
                                             }
-                                            className="p-1.5 hover:bg-accent-hover rounded text-base leading-none transition-colors cursor-pointer"
+                                            className="p-1.5 hover:bg-[#f4f4f5] rounded text-base leading-none transition-colors cursor-pointer"
                                         >
                                             {emoji}
                                         </button>
@@ -3264,7 +3223,7 @@ function CommentThread({
                             <Button
                                 variant="ghost"
                                 size="icon"
-                                className="h-7 w-7 text-dashboard-text-muted hover:text-green-600"
+                                className="h-7 w-7 text-[#a1a1aa] hover:text-green-600"
                                 onClick={handleResolve}
                                 disabled={isSubmitting}
                                 title="Resolve thread"
@@ -3278,7 +3237,7 @@ function CommentThread({
                                 <Button
                                     variant="ghost"
                                     size="icon"
-                                    className="h-7 w-7 text-dashboard-text-muted hover:text-dashboard-text-primary"
+                                    className="h-7 w-7 text-[#a1a1aa] hover:text-[#1a1a2e]"
                                 >
                                     <MoreHorizontal className="h-3.5 w-3.5" />
                                 </Button>
@@ -3310,7 +3269,7 @@ function CommentThread({
                     {replies.map((reply, i) => (
                         <div
                             key={reply.id}
-                            className="border-t border-dashboard-border/40 px-4 py-3 animate-in fade-in slide-in-from-bottom-1 duration-150"
+                            className="border-t border-[#e4e4e7]/40 px-4 py-3 animate-in fade-in slide-in-from-bottom-1 duration-150"
                         >
                             <CommentBubble
                                 comment={{
@@ -3346,14 +3305,14 @@ function CommentThread({
 
                     {/* Resolution log */}
                     {isResolved && (
-                        <div className="border-t border-dashboard-border/40 px-4 py-2.5 flex items-center gap-2">
+                        <div className="border-t border-[#e4e4e7]/40 px-4 py-2.5 flex items-center gap-2">
                             <div className="h-4 w-4 rounded-full bg-green-100 flex items-center justify-center shrink-0">
                                 <Check className="h-2.5 w-2.5 text-green-600" />
                             </div>
                             <p className="text-xs text-muted-foreground flex-1">
                                 {comment.resolvedBy?.firstName ? (
                                     <>
-                                        <span className="font-medium text-dashboard-text-body">
+                                        <span className="font-medium text-[#27272a]">
                                             {comment.resolvedBy.firstName}
                                             {comment.resolvedBy.lastName
                                                 ? ` ${comment.resolvedBy.lastName}`
@@ -3363,7 +3322,7 @@ function CommentThread({
                                         {replies.length > 0 && (
                                             <>
                                                 {' with '}
-                                                <span className="font-medium text-dashboard-text-body">
+                                                <span className="font-medium text-[#27272a]">
                                                     {
                                                         replies[
                                                             replies.length - 1
@@ -3382,7 +3341,7 @@ function CommentThread({
                             <button
                                 onClick={handleReopen}
                                 disabled={isSubmitting}
-                                className="text-xs text-muted-foreground hover:text-dashboard-text-primary transition-colors flex items-center gap-1 disabled:opacity-50 cursor-pointer"
+                                className="text-xs text-muted-foreground hover:text-[#1a1a2e] transition-colors flex items-center gap-1 disabled:opacity-50 cursor-pointer"
                             >
                                 <RotateCcw className="h-3 w-3" />
                                 Reopen
@@ -3393,7 +3352,7 @@ function CommentThread({
                     {/* Reply input */}
                     {!isResolved && (
                         <div
-                            className="border-t border-dashboard-border/40 px-4 py-2.5 cursor-text"
+                            className="border-t border-[#e4e4e7]/40 px-4 py-2.5 cursor-text"
                             onClick={() => {
                                 if (!isReplyFocused)
                                     replyInputRef.current?.focus();
@@ -3423,7 +3382,7 @@ function CommentThread({
                                 </div>
                                 <div className="flex items-center gap-1.5 shrink-0 pb-0.5">
                                     <button
-                                        className="text-muted-foreground hover:text-dashboard-text-primary transition-colors cursor-pointer"
+                                        className="text-muted-foreground hover:text-[#1a1a2e] transition-colors cursor-pointer"
                                         title="Attach file"
                                         tabIndex={-1}
                                         onMouseDown={(e) => e.preventDefault()}
@@ -3444,7 +3403,7 @@ function CommentThread({
                                             'h-6 w-6 rounded-full flex items-center justify-center transition-colors',
                                             isReplyEmpty || isSubmitting
                                                 ? 'bg-muted text-muted-foreground cursor-not-allowed'
-                                                : 'bg-accent-blue text-white hover:bg-accent-light cursor-pointer',
+                                                : 'bg-[#5a7f9a] text-white hover:bg-[#4a6f8a] cursor-pointer',
                                         )}
                                         title="Send reply (⌘↵)"
                                     >

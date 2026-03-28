@@ -120,7 +120,7 @@ export default function MemberSetupPage() {
                                 </AvatarFallback>
                             </Avatar>
                         </div>
-                        <CardTitle className="font-serif text-xl text-dashboard-text-primary">
+                        <CardTitle className="text-xl text-dashboard-text-primary">
                             Complete Your Profile
                         </CardTitle>
                         <CardDescription>

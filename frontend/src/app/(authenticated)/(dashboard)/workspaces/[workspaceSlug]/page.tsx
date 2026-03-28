@@ -338,28 +338,76 @@ export default function WorkspaceDetailsPage() {
 
     return (
         <>
-            <div className="flex flex-col h-full bg-dashboard-bg overflow-hidden animate-in fade-in duration-300">
-                {/* Header */}
-                <div className="sticky top-0 z-10 border-b border-dashboard-border px-6 py-4 flex items-center justify-between shrink-0 bg-white/95 backdrop-blur-xl">
-                    <div className="flex flex-col gap-1 max-w-2xl">
-                        <div className="flex items-center gap-2 mb-1">
-                            <Link href="/workspaces">
+            <div className="flex flex-col h-full bg-white overflow-hidden animate-in fade-in duration-300">
+                {/* Header — Linear style */}
+                <div className="sticky top-0 z-10 border-b border-[#e4e4e7] px-5 py-2 flex items-center justify-between shrink-0 bg-white">
+                    <div className="flex items-center gap-2 min-w-0">
+                        <Link
+                            href="/workspaces"
+                            className="flex items-center gap-2 text-[#a1a1aa] hover:text-[#1a1a2e] transition-colors cursor-pointer shrink-0"
+                        >
+                            <ArrowLeft className="h-3.5 w-3.5" />
+                            <span className="text-[13px] font-medium">
+                                Workspaces
+                            </span>
+                        </Link>
+                        <span className="text-[#d4d4d8] text-[13px]">/</span>
+                        <span className="text-[14px] font-semibold text-[#1a1a2e] truncate">
+                            {workspace.name}
+                        </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            className="gap-1.5 text-[#71717a] hover:text-[#1a1a2e] hover:bg-[#f4f4f5] cursor-pointer h-7 text-[12px]"
+                            onClick={handleCreateProject}
+                        >
+                            <Plus className="h-3.5 w-3.5" />
+                            New Project
+                        </Button>
+                        <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
                                 <Button
                                     variant="ghost"
                                     size="icon"
-                                    className="h-6 w-6 -ml-1 text-dashboard-text-muted hover:text-dashboard-text-primary cursor-pointer"
+                                    className="h-7 w-7 text-[#a1a1aa] hover:text-[#1a1a2e] hover:bg-[#f4f4f5] cursor-pointer"
                                 >
-                                    <ArrowLeft className="h-4 w-4" />
+                                    <MoreHorizontal className="h-4 w-4" />
                                 </Button>
-                            </Link>
-                            <span className="text-sm text-dashboard-text-muted">
-                                Workspaces
-                            </span>
-                            <span className="text-(--dashboard-text-muted)/40 text-sm">
-                                /
-                            </span>
-                        </div>
-                        {/* Inline-editable name */}
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                                <DropdownMenuItem
+                                    onClick={() =>
+                                        nameInputRef.current?.focus()
+                                    }
+                                >
+                                    <Edit2 className="mr-2 h-4 w-4" />
+                                    Edit Name / Description
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                    onClick={() => setMembersDialogOpen(true)}
+                                >
+                                    <Users className="mr-2 h-4 w-4" />
+                                    Manage Members
+                                </DropdownMenuItem>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem
+                                    onClick={() => setDeleteDialogOpen(true)}
+                                    className="text-destructive focus:text-destructive"
+                                >
+                                    <Trash2 className="mr-2 h-4 w-4" />
+                                    Delete Workspace
+                                </DropdownMenuItem>
+                            </DropdownMenuContent>
+                        </DropdownMenu>
+                    </div>
+                </div>
+
+                {/* Content */}
+                <div className="flex-1 overflow-auto">
+                    {/* Workspace title & description — editable inline */}
+                    <div className="px-10 pt-8 pb-2">
                         <input
                             ref={nameInputRef}
                             value={editWorkspaceName}
@@ -379,10 +427,9 @@ export default function WorkspaceDetailsPage() {
                                     e.currentTarget.blur();
                                 }
                             }}
-                            className="text-2xl font-serif font-semibold tracking-tight text-dashboard-text-primary bg-transparent border border-transparent hover:bg-muted/30 focus:bg-muted/40 focus:border-dashboard-border focus:outline-none rounded px-1 -mx-1 py-0.5 w-full transition-colors"
+                            className="text-2xl font-bold tracking-tight text-[#1a1a2e] bg-transparent border-none outline-none w-full p-0 cursor-text hover:bg-[#f4f4f5]/50 rounded-md px-2 -mx-2 py-1 transition-colors focus:bg-[#f4f4f5]/50"
                             title="Click to edit workspace name"
                         />
-                        {/* Inline-editable description */}
                         <textarea
                             value={editWorkspaceDescription}
                             onChange={(e) =>
@@ -404,69 +451,22 @@ export default function WorkspaceDetailsPage() {
                             }}
                             placeholder="Add a description..."
                             rows={1}
-                            className="text-sm text-dashboard-text-muted bg-transparent border border-transparent hover:bg-muted/30 focus:bg-muted/40 focus:border-dashboard-border focus:outline-none rounded px-1 -mx-1 py-0.5 w-full resize-none transition-colors placeholder:text-muted-foreground/40 placeholder:italic"
+                            className="text-[15px] text-[#71717a] bg-transparent border-none outline-none w-full resize-none p-0 mt-1 cursor-text hover:bg-[#f4f4f5]/50 rounded-md px-2 -mx-2 py-1 transition-colors focus:bg-[#f4f4f5]/50 placeholder:text-[#d4d4d8] placeholder:italic"
                             title="Click to edit workspace description"
                         />
                     </div>
-                    <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                className="gap-2 hover:bg-accent-hover text-dashboard-text-muted hover:text-dashboard-text-primary"
-                            >
-                                <MoreHorizontal className="h-4 w-4" />
-                                Options
-                            </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                            <DropdownMenuItem
-                                onClick={() => nameInputRef.current?.focus()}
-                            >
-                                <Edit2 className="mr-2 h-4 w-4" />
-                                Edit Name / Description
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                                onClick={() => setMembersDialogOpen(true)}
-                            >
-                                <Users className="mr-2 h-4 w-4" />
-                                Manage Members
-                            </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem
-                                onClick={() => setDeleteDialogOpen(true)}
-                                className="text-destructive focus:text-destructive"
-                            >
-                                <Trash2 className="mr-2 h-4 w-4" />
-                                Delete Workspace
-                            </DropdownMenuItem>
-                        </DropdownMenuContent>
-                    </DropdownMenu>
-                </div>
 
-                {/* Toolbar */}
-                <div className="px-6 py-3 flex items-center justify-between shrink-0 border-b border-dashboard-border bg-dashboard-surface/50">
-                    <div className="flex items-center gap-2">
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            className="gap-2 h-8 bg-dashboard-surface border-dashboard-border text-dashboard-text-body hover:bg-accent-subtle hover:text-dashboard-text-primary hover:border-accent-blue font-medium transition-all"
-                            onClick={handleCreateProject}
-                        >
-                            <Plus className="h-3.5 w-3.5" />
-                            New Project
-                        </Button>
+                    <div className="border-t border-[#e4e4e7] mx-10 my-4" />
+
+                    {/* Projects list */}
+                    <div className="px-10 pb-8">
+                        <ProjectListView
+                            projects={projects}
+                            tasks={tasks}
+                            allTasks={tasks}
+                            onRefresh={handleSuccess}
+                        />
                     </div>
-                </div>
-
-                {/* Content */}
-                <div className="flex-1 overflow-auto px-6 pb-6 pt-4">
-                    <ProjectListView
-                        projects={projects}
-                        tasks={tasks}
-                        allTasks={tasks}
-                        onRefresh={handleSuccess}
-                    />
                 </div>
             </div>
 

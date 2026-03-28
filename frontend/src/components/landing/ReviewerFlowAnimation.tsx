@@ -72,7 +72,7 @@ function ReviewerFlowAnimationComponent({
                         borderColor: '#e2e8f0',
                     }}
                 >
-                    <span className="text-[#0b1120] text-sm font-semibold tracking-wide font-serif">
+                    <span className="text-[#0b1120] text-sm font-semibold tracking-wide">
                         Task Review Workflow
                     </span>
                     <div className="flex gap-1.5">
@@ -211,7 +211,7 @@ function ReviewerFlowAnimationComponent({
                                 {activeStage < STAGES.length ? (
                                     <>
                                         <Clock className="w-4 h-4 text-[#475569]" />
-                                        <span className="text-sm text-[#0b1120] font-serif">
+                                        <span className="text-sm text-[#0b1120]">
                                             {activeStage === 0 &&
                                                 'Initializing task...'}
                                             {activeStage === 1 &&
@@ -227,7 +227,7 @@ function ReviewerFlowAnimationComponent({
                                 ) : (
                                     <>
                                         <Check className="w-4 h-4 text-[#64748b]" />
-                                        <span className="text-sm text-[#64748b] font-serif font-medium">
+                                        <span className="text-sm text-[#64748b] font-medium">
                                             Task approved and finalized
                                         </span>
                                     </>

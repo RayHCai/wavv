@@ -432,7 +432,7 @@ export default function OnboardingPage() {
                 return (
                     <>
                         <CardHeader className="border-b border-[var(--dashboard-border-light)] pb-4">
-                            <CardTitle className="font-serif text-lg font-semibold tracking-tight text-[var(--dashboard-text-primary)]">
+                            <CardTitle className="text-lg font-semibold tracking-tight text-[var(--dashboard-text-primary)]">
                                 Your Profile
                             </CardTitle>
                             <CardDescription className="font-sans text-[13px] text-[var(--dashboard-text-body)] mt-1.5">
@@ -497,7 +497,7 @@ export default function OnboardingPage() {
                 return (
                     <>
                         <CardHeader className="border-b border-[var(--dashboard-border-light)] pb-4">
-                            <CardTitle className="font-serif text-lg font-semibold tracking-tight text-[var(--dashboard-text-primary)]">
+                            <CardTitle className="text-lg font-semibold tracking-tight text-[var(--dashboard-text-primary)]">
                                 Create Your Organization
                             </CardTitle>
                             <CardDescription className="font-sans text-[13px] text-[var(--dashboard-text-body)] mt-1.5">
@@ -652,7 +652,7 @@ export default function OnboardingPage() {
                 return (
                     <>
                         <CardHeader className="border-b border-[var(--dashboard-border-light)] pb-4">
-                            <CardTitle className="font-serif text-lg font-semibold tracking-tight text-[var(--dashboard-text-primary)]">
+                            <CardTitle className="text-lg font-semibold tracking-tight text-[var(--dashboard-text-primary)]">
                                 Connect SharePoint Sites
                             </CardTitle>
                             <CardDescription className="font-sans text-[13px] text-[var(--dashboard-text-body)] mt-1.5">
@@ -806,7 +806,7 @@ export default function OnboardingPage() {
                 return (
                     <>
                         <CardHeader className="border-b border-[var(--dashboard-border-light)] pb-4">
-                            <CardTitle className="font-serif text-lg font-semibold tracking-tight text-[var(--dashboard-text-primary)]">
+                            <CardTitle className="text-lg font-semibold tracking-tight text-[var(--dashboard-text-primary)]">
                                 Invite Team Members
                             </CardTitle>
                             <CardDescription className="font-sans text-[13px] text-[var(--dashboard-text-body)] mt-1.5">
@@ -899,9 +899,9 @@ export default function OnboardingPage() {
                 <div className="max-w-4xl mx-auto space-y-5">
                     {/* Header Section */}
                     <div className="text-center space-y-2 animate-fade-up">
-                        <h1 className="font-serif text-[32px] font-normal tracking-tight text-[var(--dashboard-text-primary)]">
+                        <h1 className="text-[32px] font-normal tracking-tight text-[var(--dashboard-text-primary)]">
                             Welcome to{' '}
-                            <span className="font-serif italic text-[var(--accent)]">
+                            <span className="italic text-[var(--accent)]">
                                 Wavv
                             </span>
                         </h1>
@@ -998,7 +998,7 @@ export default function OnboardingPage() {
                     >
                         <DialogContent className="bg-[var(--dashboard-surface)] border-[var(--dashboard-border)] rounded-xl shadow-[0_8px_32px_rgba(90,127,154,0.12)]">
                             <DialogHeader>
-                                <DialogTitle className="font-serif text-lg font-semibold tracking-tight text-[var(--dashboard-text-primary)]">
+                                <DialogTitle className="text-lg font-semibold tracking-tight text-[var(--dashboard-text-primary)]">
                                     Exit Setup?
                                 </DialogTitle>
                                 <DialogDescription className="font-sans text-[13px] text-[var(--dashboard-text-body)] mt-1.5">

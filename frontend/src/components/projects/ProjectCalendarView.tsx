@@ -313,7 +313,7 @@ export function ProjectCalendarView({
                         <ChevronLeft className="h-4 w-4" />
                     </Button>
 
-                    <span className="font-semibold text-lg text-dashboard-text-primary min-w-35 text-center font-serif">
+                    <span className="font-semibold text-lg text-dashboard-text-primary min-w-35 text-center">
                         {viewMode === 'week'
                             ? weekDates[0].toLocaleDateString('en-US', {
                                   month: 'long',

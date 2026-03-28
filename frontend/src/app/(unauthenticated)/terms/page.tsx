@@ -256,7 +256,7 @@ export default function TermsPage() {
 
                     <div className="mb-12">
                         <h1
-                            className="font-serif text-4xl md:text-5xl font-bold mb-4"
+                            className="text-4xl md:text-5xl font-bold mb-4"
                             style={{ color: 'var(--mono-black)' }}
                         >
                             Terms of Service
@@ -308,7 +308,7 @@ export default function TermsPage() {
                                         </div>
                                         <div>
                                             <h2
-                                                className="font-serif text-xl font-semibold mb-3"
+                                                className="text-xl font-semibold mb-3"
                                                 style={{
                                                     color: 'var(--mono-black)',
                                                 }}
@@ -340,7 +340,7 @@ export default function TermsPage() {
                             }}
                         >
                             <h2
-                                className="font-serif text-xl font-semibold mb-3"
+                                className="text-xl font-semibold mb-3"
                                 style={{ color: 'var(--mono-black)' }}
                             >
                                 Questions?

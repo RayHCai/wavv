@@ -77,7 +77,7 @@ export default function NewChatPage() {
             <div className="w-full max-w-2xl space-y-8 animate-fade-up">
                 {/* Greeting */}
                 <div className="text-center space-y-2">
-                    <h1 className="font-serif text-[32px] md:text-[43px] font-normal tracking-tight text-dashboard-text-primary">
+                    <h1 className="text-[32px] md:text-[43px] font-normal tracking-tight text-dashboard-text-primary">
                         {getGreeting()},{' '}
                         <span className="italic">
                             {user?.firstName || 'there'}

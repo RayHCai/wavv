@@ -180,7 +180,7 @@ export function CalendarSection({
             {/* Header */}
             <div className="flex items-center justify-between px-[18px] py-3 border-b border-[var(--dashboard-border)]">
                 <div className="flex items-center gap-3">
-                    <h2 className="font-serif text-sm font-semibold tracking-tight text-[var(--dashboard-text-primary)]">
+                    <h2 className="text-sm font-semibold tracking-tight text-[var(--dashboard-text-primary)]">
                         Calendar
                     </h2>
                     {/* Week / Month toggle */}

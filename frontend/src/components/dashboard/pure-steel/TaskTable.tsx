@@ -80,7 +80,7 @@ export function TaskTable({
                 {/* Header */}
                 <div className="flex items-center justify-between px-4.5 py-3 border-b border-dashboard-border">
                     {/* Title */}
-                    <h2 className="font-serif text-[14px] font-semibold tracking-tight text-dashboard-text-primary">
+                    <h2 className="text-[14px] font-semibold tracking-tight text-dashboard-text-primary">
                         Tasks
                     </h2>
 

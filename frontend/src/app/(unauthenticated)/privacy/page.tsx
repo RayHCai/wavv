@@ -250,7 +250,7 @@ export default function PrivacyPage() {
 
                     <div className="mb-12">
                         <h1
-                            className="font-serif text-4xl md:text-5xl font-bold mb-4"
+                            className="text-4xl md:text-5xl font-bold mb-4"
                             style={{ color: 'var(--mono-black)' }}
                         >
                             Privacy Policy
@@ -303,7 +303,7 @@ export default function PrivacyPage() {
                                         </div>
                                         <div>
                                             <h2
-                                                className="font-serif text-xl font-semibold mb-3"
+                                                className="text-xl font-semibold mb-3"
                                                 style={{
                                                     color: 'var(--mono-black)',
                                                 }}
@@ -335,7 +335,7 @@ export default function PrivacyPage() {
                             }}
                         >
                             <h2
-                                className="font-serif text-xl font-semibold mb-3"
+                                className="text-xl font-semibold mb-3"
                                 style={{ color: 'var(--mono-black)' }}
                             >
                                 Contact Us

@@ -136,7 +136,7 @@ export default function WorkspacesPage() {
                 {/* Sticky Header */}
                 <div className="sticky top-0 z-10 bg-white/95 backdrop-blur-xl border-b border-dashboard-border px-8 py-4 flex items-center justify-between shrink-0">
                     <div>
-                        <h1 className="text-2xl font-serif font-semibold tracking-tight text-dashboard-text-primary">
+                        <h1 className="text-2xl font-semibold tracking-tight text-dashboard-text-primary">
                             Workspaces
                         </h1>
                         <p className="text-sm text-dashboard-text-muted mt-0.5">

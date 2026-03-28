@@ -7,9 +7,8 @@
 @theme inline {
     --color-background: var(--background);
     --color-foreground: var(--foreground);
-    /* ── Global font switches ── change these two lines to retheme the whole app */
-    --font-sans: var(--font-sora);
-    --font-serif: var(--font-lora);
+    /* ── Global font switch ── Linear uses Inter */
+    --font-sans: var(--font-inter);
     --color-chart-5: var(--chart-5);
     --color-chart-4: var(--chart-4);
     --color-chart-3: var(--chart-3);
@@ -178,16 +177,16 @@
 
     /* ============ PURE STEEL LIGHT - DASHBOARD SYSTEM ============ */
     /* Base Palette */
-    --dashboard-bg: #f5f5f3; /* Warm off-white - page & sidebar background */
+    --dashboard-bg: #ffffff; /* Clean white - page background */
     --dashboard-surface: #ffffff; /* Pure white - card backgrounds */
-    --dashboard-border: #e2e2df; /* Soft taupe - primary borders */
-    --dashboard-border-light: #ededeb; /* Subtle inner borders, dividers */
+    --dashboard-border: #e4e4e7; /* Clean borders */
+    --dashboard-border-light: #f0f0f2; /* Subtle inner borders, dividers */
 
     /* Text Hierarchy */
-    --dashboard-text-primary: #2e3b44; /* Headings, client names, emphasis */
-    --dashboard-text-body: #3d4a52; /* Default body text */
-    --dashboard-text-muted: #8c969e; /* Secondary text, labels */
-    --dashboard-text-faint: #b8c0c6; /* Tertiary text, timestamps */
+    --dashboard-text-primary: #1a1a2e; /* Headings, emphasis */
+    --dashboard-text-body: #27272a; /* Default body text */
+    --dashboard-text-muted: #a1a1aa; /* Secondary text, labels */
+    --dashboard-text-faint: #d4d4d8; /* Tertiary text, timestamps */
 
     /* Steel Blue Accent System */
     --accent: #5a7f9a; /* Primary interactive color */

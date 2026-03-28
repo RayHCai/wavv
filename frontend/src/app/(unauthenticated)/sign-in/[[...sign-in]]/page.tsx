@@ -61,7 +61,7 @@ export default function SignInPage() {
                                     className="mb-1"
                                 >
                                     <h1
-                                        className="text-2xl font-serif font-bold tracking-tight mb-2"
+                                        className="text-2xl font-bold tracking-tight mb-2"
                                         style={{ color: 'var(--mono-black)' }}
                                     >
                                         Welcome Back

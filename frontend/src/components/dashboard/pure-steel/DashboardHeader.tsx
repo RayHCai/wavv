@@ -23,7 +23,6 @@ function getFormattedDate(): string {
     const date = new Date();
     return date.toLocaleDateString('en-US', {
         weekday: 'long',
-        year: 'numeric',
         month: 'long',
         day: 'numeric',
     });
@@ -41,24 +40,24 @@ export function DashboardHeader({
         <header
             className={cn(
                 'sticky top-0 z-10 flex items-center justify-between',
-                'px-7 py-3.5',
-                'bg-[rgba(245,245,243,0.85)] backdrop-blur-xl',
-                'border-b border-dashboard-border',
+                'px-5 py-2',
+                'bg-white',
+                'border-b border-[#e4e4e7]',
                 className,
             )}
         >
             {/* Greeting */}
-            <div className="flex flex-col gap-1">
-                <h1 className="font-serif text-[20px] font-medium leading-tight tracking-tight text-dashboard-text-primary">
-                    {greeting}, <span className="italic">{userName}</span>
+            <div className="flex items-center gap-3">
+                <h1 className="text-[14px] font-semibold text-[#1a1a2e] tracking-tight">
+                    {greeting}, {userName}
                 </h1>
-                <p className="font-sans text-[10px] font-normal text-dashboard-text-muted">
+                <span className="text-[12px] text-[#a1a1aa]">
                     {formattedDate}
-                </p>
+                </span>
             </div>
 
             {/* Actions */}
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
                 <SearchTrigger />
                 {actions}
                 <NotificationBell />
