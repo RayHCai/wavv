@@ -4,6 +4,9 @@ import { prisma } from '@/lib/prisma';
 import { ResponseUtil } from '@/utils/response';
 import { logger } from '@/utils/logger';
 import { config } from '@/config/env';
+import { DocumentService } from '@/services/document.service';
+import { s3Service } from '@/services/s3.service';
+import { SQSService } from '@/services/sqs.service';
 
 export class AdminController {
     /**
@@ -308,6 +311,117 @@ export class AdminController {
         catch (error) {
             logger.error('Admin doc search error', { error });
             return ResponseUtil.error(res, 'Failed to search documents', 500);
+        }
+    }
+
+    /**
+     * DELETE /api/v1/admin/documents/:id
+     * Delete a document (super-admin only, no org restriction).
+     * Sets DELETING status, removes S3 files, publishes SQS for Weaviate cleanup.
+     */
+    static async deleteDocument(req: ServiceAuthRequest, res: Response) {
+        const { id } = req.params;
+
+        if (!id) {
+            return ResponseUtil.error(res, 'Document ID is required', 400);
+        }
+
+        try {
+            const document = await DocumentService.findDocumentById(id);
+
+            if (!document) {
+                return ResponseUtil.success(res, {
+                    message: 'Document already deleted',
+                    alreadyDeleted: true,
+                });
+            }
+
+            if (document.status === 'DELETING' || document.deletedAt) {
+                return ResponseUtil.success(res, {
+                    message: 'Document already deleted',
+                    alreadyDeleted: true,
+                });
+            }
+
+            // Set status to DELETING
+            const deletingDoc = await DocumentService.deleteDocument(id);
+
+            if (!deletingDoc) {
+                return ResponseUtil.success(res, {
+                    message: 'Document already deleted',
+                    alreadyDeleted: true,
+                });
+            }
+
+            // Delete S3 files (non-blocking failures)
+            const s3Deletions = [];
+
+            if (document.s3Key) {
+                s3Deletions.push(
+                    s3Service.deleteFile(document.s3Key).catch((error) => {
+                        logger.error(
+                            'Admin: Failed to delete original S3 file',
+                            {
+                                error,
+                                s3Key: document.s3Key,
+                                documentId: id,
+                            },
+                        );
+                    }),
+                );
+            }
+
+            if (document.ocrS3Key) {
+                s3Deletions.push(
+                    s3Service.deleteFile(document.ocrS3Key).catch((error) => {
+                        logger.error('Admin: Failed to delete OCR S3 file', {
+                            error,
+                            ocrS3Key: document.ocrS3Key,
+                            documentId: id,
+                        });
+                    }),
+                );
+            }
+
+            await Promise.all(s3Deletions);
+
+            // Publish deletion message to SQS for Weaviate cleanup
+            try {
+                await SQSService.publishMessage({
+                    messageType: 'delete-document',
+                    data: {
+                        documentId: document.id,
+                        organizationId: document.organizationId,
+                        s3Key: document.s3Key,
+                        ocrS3Key: document.ocrS3Key,
+                    },
+                    queueUrl: config.aws.sqs.deletionQueueUrl,
+                });
+            }
+            catch (sqsError) {
+                logger.error('Admin: Failed to publish deletion SQS message', {
+                    error: sqsError,
+                    documentId: id,
+                });
+            }
+
+            logger.info('Admin deleted document', {
+                documentId: id,
+                organizationId: document.organizationId,
+                adminClerkId: req.clerkUserId,
+            });
+
+            return ResponseUtil.success(res, {
+                message: 'Document deletion initiated',
+                documentId: id,
+            });
+        }
+        catch (error) {
+            logger.error('Admin document deletion error', {
+                error,
+                documentId: id,
+            });
+            return ResponseUtil.error(res, 'Failed to delete document', 500);
         }
     }
 }

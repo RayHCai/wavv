@@ -60,4 +60,11 @@ router.get(
     asyncHandler(AdminController.searchDocuments),
 );
 
+// Document deletion (super-admin only)
+router.delete(
+    '/documents/:id',
+    ...adminMiddleware,
+    asyncHandler(AdminController.deleteDocument),
+);
+
 export default router;
