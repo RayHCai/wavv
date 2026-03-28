@@ -91,6 +91,12 @@ export default function InviteAcceptPage() {
                     return;
                 }
 
+                // Route guest links to the dedicated guest acceptance page
+                if (link.type === 'GUEST') {
+                    router.replace(`/invite/guest/${accessLinkId}`);
+                    return;
+                }
+
                 setStatus('valid');
 
                 // Store accessLinkId for the callback to use
