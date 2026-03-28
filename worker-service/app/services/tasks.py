@@ -2030,6 +2030,14 @@ def embed_document_task(
 
             # Step 9: Serialize and batch embeddable chunks
             batch_size = settings.EMBEDDING_BATCH_SIZE
+            if embeddable_chunks:
+                sample = embeddable_chunks[0]
+                logger.info(
+                    'pre_serialize_debug',
+                    jurisdictions=sample.jurisdictions,
+                    resolved_entity_id=sample.resolved_entity_id,
+                    document_category=sample.document_category,
+                )
             serialized_chunks = [serialize_chunk(c) for c in embeddable_chunks]
             batches = [
                 serialized_chunks[i : i + batch_size]

@@ -1,7 +1,7 @@
 import hashlib
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 import structlog
@@ -123,37 +123,7 @@ def serialize_chunk(chunk: DocumentChunk) -> dict[str, Any]:
     Returns:
         JSON-serializable dictionary
     """
-    return {
-        'chunk_id': chunk.chunk_id,
-        'document_id': chunk.document_id,
-        'content': chunk.content,
-        'parent_id': chunk.parent_id,
-        'chunk_level': chunk.chunk_level,
-        'section_header': chunk.section_header,
-        'page_number': chunk.page_number,
-        'is_table': chunk.is_table,
-        'embedding': chunk.embedding,
-        'doc_type': chunk.doc_type,
-        'tax_year': chunk.tax_year,
-        'entity_name': chunk.entity_name,
-        'entity_id': chunk.entity_id,
-        'resolved_entity_id': chunk.resolved_entity_id,
-        'jurisdiction': chunk.jurisdiction,
-        'doc_description': chunk.doc_description,
-        'chunk_description': chunk.chunk_description,
-        'structured_data': chunk.structured_data,
-        'original_filename': chunk.original_filename,
-        'filer_code': chunk.filer_code,
-        'binder_code': chunk.binder_code,
-        'document_number': chunk.document_number,
-        'jurisdictions': chunk.jurisdictions,
-        'supports_form_line': chunk.supports_form_line,
-        'retrieval_description': chunk.retrieval_description,
-        'content_type': chunk.content_type,
-        'ocr_quality_score': chunk.ocr_quality_score,
-        'is_amended': chunk.is_amended,
-        'document_category': chunk.document_category,
-    }
+    return asdict(chunk)
 
 
 def deserialize_chunk(data: dict[str, Any]) -> DocumentChunk:
