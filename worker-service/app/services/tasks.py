@@ -1992,10 +1992,21 @@ def embed_document_task(
             )
 
             # Step 7: Insert non-embeddable chunks directly into Weaviate
+            # Non-fatal: L0/L1 are context-only; failure must not abort L2 dispatch.
             if non_embeddable_chunks:
-                run_async(
-                    insert_chunks_to_vector_db(non_embeddable_chunks, organization_id)
-                )
+                try:
+                    run_async(
+                        insert_chunks_to_vector_db(
+                            non_embeddable_chunks, organization_id
+                        )
+                    )
+                except Exception as _non_embed_err:
+                    logger.exception(
+                        'non_embeddable_chunk_insert_failed_continuing',
+                        error=str(_non_embed_err),
+                        document_id=document_id,
+                        non_embeddable_count=len(non_embeddable_chunks),
+                    )
                 _heartbeat_job(child_job_id)
 
             # Step 8: If no embeddable chunks remain, mark job COMPLETED and return

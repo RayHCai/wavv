@@ -17,6 +17,7 @@ from tenacity import (
 )
 
 from app.core.config import settings
+from app.services.business_logic import weaviate_schema as _ws
 from app.services.business_logic.metadata_extractor import DocumentMetadata
 from app.services.business_logic.patterns import (
     CHUNK_LEVEL_DOCUMENT,
@@ -109,6 +110,15 @@ class DocumentChunk:
     document_category: str = (
         ''  # 'tax_return', 'tax_workpaper', 'correspondence', 'general'
     )
+    # P0: Filing period (from DocumentMetadata)
+    filing_period_start: str = ''
+    filing_period_end: str = ''
+    # P6: Correspondence metadata (from CorrespondenceMetadata)
+    correspondence_sender: str = ''
+    correspondence_recipient: str = ''
+    correspondence_date: str = ''
+    correspondence_subject: str = ''
+    notice_type: str = ''
 
 
 def serialize_chunk(chunk: DocumentChunk) -> dict[str, Any]:
@@ -165,7 +175,81 @@ def deserialize_chunk(data: dict[str, Any]) -> DocumentChunk:
         ocr_quality_score=data.get('ocr_quality_score', 1.0),
         is_amended=data.get('is_amended', False),
         document_category=data.get('document_category', ''),
+        filing_period_start=data.get('filing_period_start', ''),
+        filing_period_end=data.get('filing_period_end', ''),
+        correspondence_sender=data.get('correspondence_sender', ''),
+        correspondence_recipient=data.get('correspondence_recipient', ''),
+        correspondence_date=data.get('correspondence_date', ''),
+        correspondence_subject=data.get('correspondence_subject', ''),
+        notice_type=data.get('notice_type', ''),
     )
+
+
+def chunk_to_properties(
+    chunk: DocumentChunk,
+    stored_content: str,
+    searchable_content: str,
+) -> dict[str, Any]:
+    """Build the complete Weaviate properties dict for a DocumentChunk.
+
+    This is the single canonical place where DocumentChunk fields are mapped to
+    Weaviate property names. Every schema property is always present in the
+    returned dict with a type-safe default (empty string / 0 / False / []) so
+    Weaviate never receives None.
+
+    Args:
+        chunk: The DocumentChunk to serialize.
+        stored_content: The text stored in the ``content`` field (may differ from
+            ``chunk.content`` when ENABLE_SEPARATE_BM25_FIELD is off).
+        searchable_content: The enriched text stored in ``content_searchable``.
+    """
+    return {
+        # Core identity
+        _ws.PROP_CHUNK_ID: chunk.chunk_id,
+        _ws.PROP_DOCUMENT_ID: chunk.document_id,
+        _ws.PROP_PARENT_ID: chunk.parent_id or '',
+        _ws.PROP_CHUNK_LEVEL: chunk.chunk_level,
+        # Content
+        _ws.PROP_CONTENT: stored_content,
+        _ws.PROP_CONTENT_SEARCHABLE: searchable_content,
+        # Structure / quality
+        _ws.PROP_SECTION_HEADER: chunk.section_header or '',
+        _ws.PROP_PAGE_NUMBER: chunk.page_number or 0,
+        _ws.PROP_IS_TABLE: chunk.is_table,
+        _ws.PROP_CONTENT_TYPE: chunk.content_type or '',
+        _ws.PROP_OCR_QUALITY_SCORE: chunk.ocr_quality_score,
+        # Document-level metadata
+        _ws.PROP_DOC_TYPE: chunk.doc_type or '',
+        _ws.PROP_TAX_YEAR: chunk.tax_year or 0,
+        _ws.PROP_FILING_PERIOD_START: chunk.filing_period_start or '',
+        _ws.PROP_FILING_PERIOD_END: chunk.filing_period_end or '',
+        _ws.PROP_IS_AMENDED: chunk.is_amended,
+        _ws.PROP_DOCUMENT_CATEGORY: chunk.document_category or '',
+        _ws.PROP_ORIGINAL_FILENAME: chunk.original_filename or '',
+        # Entity fields
+        _ws.PROP_ENTITY_NAME: chunk.entity_name or '',
+        _ws.PROP_ENTITY_ID: chunk.entity_id or '',
+        _ws.PROP_RESOLVED_ENTITY_ID: chunk.resolved_entity_id or '',
+        _ws.PROP_FILER_CODE: chunk.filer_code or '',
+        _ws.PROP_BINDER_CODE: chunk.binder_code or '',
+        # Jurisdiction
+        _ws.PROP_JURISDICTION: chunk.jurisdiction or '',
+        _ws.PROP_JURISDICTIONS: chunk.jurisdictions or [],
+        # Discovery / descriptions
+        _ws.PROP_DOCUMENT_NUMBER: chunk.document_number or '',
+        _ws.PROP_DOC_DESCRIPTION: chunk.doc_description or '',
+        _ws.PROP_RETRIEVAL_DESCRIPTION: chunk.retrieval_description or '',
+        _ws.PROP_CHUNK_DESCRIPTION: chunk.chunk_description or '',
+        # P5: Structured KV extraction
+        _ws.PROP_STRUCTURED_DATA: chunk.structured_data or '',
+        _ws.PROP_SUPPORTS_FORM_LINE: chunk.supports_form_line or '',
+        # P6: Correspondence metadata
+        _ws.PROP_CORRESPONDENCE_SENDER: chunk.correspondence_sender or '',
+        _ws.PROP_CORRESPONDENCE_RECIPIENT: chunk.correspondence_recipient or '',
+        _ws.PROP_CORRESPONDENCE_DATE: chunk.correspondence_date or '',
+        _ws.PROP_CORRESPONDENCE_SUBJECT: chunk.correspondence_subject or '',
+        _ws.PROP_NOTICE_TYPE: chunk.notice_type or '',
+    }
 
 
 def _generate_deterministic_chunk_id(
@@ -1253,6 +1337,9 @@ def _propagate_metadata(
         chunk.binder_code = getattr(metadata, 'binder_code', '')
         chunk.document_number = getattr(metadata, 'document_number', '')
         chunk.retrieval_description = getattr(metadata, 'retrieval_description', '')
+        chunk.filing_period_start = metadata.filing_period_start
+        chunk.filing_period_end = metadata.filing_period_end
+        chunk.is_amended = metadata.is_amended
         # Propagate document_category as fallback — segment metadata may have already
         # set a segment-specific value; only fill in if the chunk has none.
         if not chunk.document_category:
@@ -1267,6 +1354,29 @@ def _propagate_metadata(
             content_type=chunk.content_type,
             page_number=chunk.page_number,
         )
+
+
+def _apply_correspondence_metadata(
+    chunks: list[DocumentChunk],
+    corr_meta: Any,
+) -> None:
+    """Copy CorrespondenceMetadata fields onto every chunk in the list.
+
+    Kept as a standalone helper (rather than inlined at the call site) so the
+    correspondence fields are propagated in a single, auditable place — parallel
+    to _propagate_metadata() for document-level metadata.
+
+    Args:
+        chunks: Chunks produced by chunk_correspondence().
+        corr_meta: A CorrespondenceMetadata instance (typed as Any to avoid a
+            circular import with correspondence_chunker).
+    """
+    for chunk in chunks:
+        chunk.correspondence_sender = corr_meta.sender or ''
+        chunk.correspondence_recipient = corr_meta.recipient or ''
+        chunk.correspondence_date = corr_meta.date or ''
+        chunk.correspondence_subject = corr_meta.subject or ''
+        chunk.notice_type = corr_meta.notice_type or ''
 
 
 def _resolve_table_jurisdiction(
@@ -1497,7 +1607,8 @@ async def chunk_docling_document(
             overlap_tokens,
         )
         if corr_result:
-            corr_chunks, _corr_meta = corr_result
+            corr_chunks, corr_meta = corr_result
+            _apply_correspondence_metadata(corr_chunks, corr_meta)
             chunks.extend(corr_chunks)
             # Skip form splitting and fallback paths for correspondence
             segments: list[Any] = []
@@ -2352,37 +2463,9 @@ async def insert_chunks_to_vector_db(
                     stored_content = chunk.content
                 else:
                     stored_content = searchable_content
-                properties = {
-                    'chunk_id': chunk.chunk_id,
-                    'document_id': chunk.document_id,
-                    'content': stored_content,
-                    'content_searchable': searchable_content,
-                    'parent_id': chunk.parent_id or '',
-                    'chunk_level': chunk.chunk_level,
-                    'section_header': chunk.section_header or '',
-                    'page_number': chunk.page_number or 0,
-                    'is_table': chunk.is_table,
-                    'doc_type': chunk.doc_type or '',
-                    'tax_year': chunk.tax_year or 0,
-                    'entity_name': chunk.entity_name or '',
-                    'entity_id': chunk.entity_id or '',
-                    'resolved_entity_id': chunk.resolved_entity_id or '',
-                    'jurisdiction': chunk.jurisdiction or '',
-                    'doc_description': chunk.doc_description or '',
-                    'chunk_description': chunk.chunk_description or '',
-                    'structured_data': chunk.structured_data or '',
-                    'original_filename': chunk.original_filename or '',
-                    'filer_code': chunk.filer_code or '',
-                    'binder_code': chunk.binder_code or '',
-                    'document_number': chunk.document_number or '',
-                    'jurisdictions': chunk.jurisdictions or [],
-                    'supports_form_line': chunk.supports_form_line or '',
-                    'retrieval_description': chunk.retrieval_description or '',
-                    'content_type': chunk.content_type or '',
-                    'ocr_quality_score': chunk.ocr_quality_score,
-                    'is_amended': chunk.is_amended,
-                    'document_category': chunk.document_category or '',
-                }
+                properties = chunk_to_properties(
+                    chunk, stored_content, searchable_content
+                )
 
                 # Add object to batch with embedding vector (if available)
                 if chunk.embedding is not None:

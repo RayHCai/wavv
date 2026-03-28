@@ -15,6 +15,7 @@ import voyageai
 import weaviate
 
 from app.core.config import settings
+from app.services.business_logic import weaviate_schema as _ws
 from app.services.business_logic.entity_normalization import normalize_entity_name
 from app.services.business_logic.haiku_helpers import parse_json_response
 from app.services.business_logic.jurisdiction_utils import (
@@ -35,8 +36,10 @@ _IDENTIFIER_HIGH_COUNT = 3
 _IDENTIFIER_MEDIUM_COUNT = 2
 
 # Entity-related filter keys used in relaxation and broadening
-_ENTITY_FILTER_KEYS = frozenset({'entity_id', 'entity_name', 'filer_code'})
-_ENTITY_TEXT_FILTER_KEYS = frozenset({'entity_name', 'filer_code'})
+_ENTITY_FILTER_KEYS = frozenset(
+    {_ws.PROP_ENTITY_ID, _ws.PROP_ENTITY_NAME, _ws.PROP_FILER_CODE}
+)
+_ENTITY_TEXT_FILTER_KEYS = frozenset({_ws.PROP_ENTITY_NAME, _ws.PROP_FILER_CODE})
 _AMBIGUOUS_MIN_ALPHA = 0.6
 
 # Token budget per query type (passed to context window assembly)
@@ -1224,17 +1227,19 @@ def _build_search_filters(
 
     # Only retrieve Level 2 chunks
     filters_list.append(
-        weaviate.classes.query.Filter.by_property('chunk_level').equal(CHUNK_LEVEL_TEXT)
+        weaviate.classes.query.Filter.by_property(_ws.PROP_CHUNK_LEVEL).equal(
+            CHUNK_LEVEL_TEXT
+        )
     )
 
     # Simple property filters (like = wildcard match, equal = exact match)
     _simple_filters = {
-        'doc_type': 'like',
-        'binder_code': 'like',
-        'document_number': 'like',
-        'original_filename': 'like',
-        'tax_year': 'equal',
-        'document_id': 'equal',
+        _ws.PROP_DOC_TYPE: 'like',
+        _ws.PROP_BINDER_CODE: 'like',
+        _ws.PROP_DOCUMENT_NUMBER: 'like',
+        _ws.PROP_ORIGINAL_FILENAME: 'like',
+        _ws.PROP_TAX_YEAR: 'equal',
+        _ws.PROP_DOCUMENT_ID: 'equal',
     }
     for key, match_type in _simple_filters.items():
         if key in search_params.filters:
@@ -1245,29 +1250,29 @@ def _build_search_filters(
             else:
                 filters_list.append(prop.equal(val))
 
-    if 'jurisdiction' in search_params.filters:
+    if _ws.PROP_JURISDICTION in search_params.filters:
         from app.services.business_logic.jurisdiction_utils import ABBREV_TO_FULL
 
-        jurisdiction_value = search_params.filters['jurisdiction']
+        jurisdiction_value = search_params.filters[_ws.PROP_JURISDICTION]
         full_name = ABBREV_TO_FULL.get(jurisdiction_value, jurisdiction_value)
         # OR: match old TEXT field OR new TEXT_ARRAY field (backward compat).
         # The jurisdictions array provides precise per-chunk state matching, so
         # umbrella (multi-state/various) docs are excluded at L0 to keep the
         # candidate pool clean. They are re-admitted at L1.5 via the
         # _include_umbrella_jurisdiction sentinel set by the relaxation cascade.
-        old_filter = weaviate.classes.query.Filter.by_property('jurisdiction').like(
-            f'*{jurisdiction_value}*'
-        )
+        old_filter = weaviate.classes.query.Filter.by_property(
+            _ws.PROP_JURISDICTION
+        ).like(f'*{jurisdiction_value}*')
         new_filter = weaviate.classes.query.Filter.by_property(
-            'jurisdictions'
+            _ws.PROP_JURISDICTIONS
         ).contains_any([full_name, jurisdiction_value])
         jurisdiction_filter = old_filter | new_filter
 
         if search_params.filters.get('_include_umbrella_jurisdiction'):
             umbrella_filter = weaviate.classes.query.Filter.by_property(
-                'jurisdiction'
+                _ws.PROP_JURISDICTION
             ).like('*multi*') | weaviate.classes.query.Filter.by_property(
-                'jurisdiction'
+                _ws.PROP_JURISDICTION
             ).like('*various*')
             jurisdiction_filter = jurisdiction_filter | umbrella_filter
 
@@ -1276,21 +1281,21 @@ def _build_search_filters(
     # Entity filtering: when entity_id was resolved via Core API, use exact
     # entity_id match only. Otherwise, fall back to OR of entity_id +
     # entity_name + filer_code text matching for backward compatibility.
-    if entity_resolved and 'entity_id' in search_params.filters:
+    if entity_resolved and _ws.PROP_ENTITY_ID in search_params.filters:
         filters_list.append(
-            weaviate.classes.query.Filter.by_property('entity_id').equal(
-                search_params.filters['entity_id']
+            weaviate.classes.query.Filter.by_property(_ws.PROP_ENTITY_ID).equal(
+                search_params.filters[_ws.PROP_ENTITY_ID]
             )
         )
     else:
         entity_sub_filters = []
-        if 'entity_id' in search_params.filters:
+        if _ws.PROP_ENTITY_ID in search_params.filters:
             entity_sub_filters.append(
-                weaviate.classes.query.Filter.by_property('entity_id').equal(
-                    search_params.filters['entity_id']
+                weaviate.classes.query.Filter.by_property(_ws.PROP_ENTITY_ID).equal(
+                    search_params.filters[_ws.PROP_ENTITY_ID]
                 )
             )
-        for _ekey in ('entity_name', 'filer_code'):
+        for _ekey in (_ws.PROP_ENTITY_NAME, _ws.PROP_FILER_CODE):
             if _ekey in search_params.filters:
                 entity_sub_filters.append(
                     weaviate.classes.query.Filter.by_property(_ekey).like(
@@ -1300,9 +1305,9 @@ def _build_search_filters(
         if entity_sub_filters:
             filters_list.append(reduce(or_, entity_sub_filters))
 
-    if search_params.filters.get('is_table') is True:
+    if search_params.filters.get(_ws.PROP_IS_TABLE) is True:
         filters_list.append(
-            weaviate.classes.query.Filter.by_property('is_table').equal(True)
+            weaviate.classes.query.Filter.by_property(_ws.PROP_IS_TABLE).equal(True)
         )
 
     # Combine filters with AND
@@ -1400,7 +1405,12 @@ async def _search_structured_data(
         results = tenant_collection.query.fetch_objects(
             filters=combined_filter,
             limit=50,
-            return_properties=['chunk_id', 'structured_data', 'doc_type', 'tax_year'],
+            return_properties=[
+                _ws.PROP_CHUNK_ID,
+                _ws.PROP_STRUCTURED_DATA,
+                _ws.PROP_DOC_TYPE,
+                _ws.PROP_TAX_YEAR,
+            ],
         )
 
         structured_results = _extract_matching_items(results.objects, kv_reference)

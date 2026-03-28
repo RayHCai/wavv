@@ -77,7 +77,12 @@ def _get_weaviate_client() -> weaviate.WeaviateClient:
 
 
 def _desired_properties() -> list[Property]:
-    """Return the canonical list of properties for the collection."""
+    """Return the canonical list of properties for the collection.
+
+    IMPORTANT: Property name strings here must stay in sync with the PROP_*
+    constants in app/services/business_logic/weaviate_schema.py.  When adding a
+    new property, follow the checklist in that module's docstring.
+    """
     return [
         Property(name='chunk_id', data_type=DataType.TEXT),
         Property(name='document_id', data_type=DataType.TEXT),
