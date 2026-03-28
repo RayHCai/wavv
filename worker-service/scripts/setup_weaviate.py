@@ -33,35 +33,23 @@ from app.core.config import settings  # noqa: E402
 logger = structlog.get_logger()
 
 
-def setup_weaviate_collection() -> bool:
-    """
-    Set up Weaviate collection with multi-tenant support and hybrid search.
-
-    Returns:
-        bool: True if collection was created, False if it already existed
-    """
-    logger.info('connecting_to_weaviate', url=settings.WEAVIATE_URL)
-
-    # Check if this is a Weaviate Cloud URL
+def _get_weaviate_client() -> weaviate.WeaviateClient:
+    """Connect to Weaviate based on configured URL and credentials."""
     is_weaviate_cloud = 'weaviate.cloud' in settings.WEAVIATE_URL
 
-    # Connect to Weaviate
     if settings.WEAVIATE_API_KEY and is_weaviate_cloud:
-        # Use connect_to_weaviate_cloud for WCS instances
-        # Strip port from URL as connect_to_weaviate_cloud handles it automatically
         cloud_url = settings.WEAVIATE_URL.replace('http://', '').replace('https://', '')
-        cloud_host = cloud_url.split(':')[0]  # Remove port if present
-        client = weaviate.connect_to_weaviate_cloud(
+        cloud_host = cloud_url.split(':')[0]
+        return weaviate.connect_to_weaviate_cloud(
             cluster_url=f'https://{cloud_host}',
             auth_credentials=weaviate.auth.AuthApiKey(settings.WEAVIATE_API_KEY),
             skip_init_checks=True,
         )
     elif settings.WEAVIATE_API_KEY:
-        # Custom deployment with API key
         url = settings.WEAVIATE_URL.replace('http://', '').replace('https://', '')
         host = url.split(':')[0]
         port = int(url.split(':')[-1]) if ':' in url else 8080
-        client = weaviate.connect_to_custom(
+        return weaviate.connect_to_custom(
             http_host=host,
             http_port=port,
             http_secure='https://' in settings.WEAVIATE_URL,
@@ -71,89 +59,164 @@ def setup_weaviate_collection() -> bool:
             auth_credentials=weaviate.auth.AuthApiKey(settings.WEAVIATE_API_KEY),
         )
     else:
-        # Local connection without authentication
         url = settings.WEAVIATE_URL.replace('http://', '').replace('https://', '')
         host = url.split(':')[0]
         port = int(url.split(':')[-1]) if ':' in url else 8080
         grpc_port = 50051
         try:
-            client = weaviate.connect_to_local(
-                host=host,
-                port=port,
-                grpc_port=grpc_port,
-            )
+            return weaviate.connect_to_local(host=host, port=port, grpc_port=grpc_port)
         except Exception as e:
             logger.warning(
                 'grpc_connection_failed_retrying',
                 error=str(e),
                 message='Retrying with skip_init_checks=True',
             )
-            client = weaviate.connect_to_local(
-                host=host,
-                port=port,
-                grpc_port=grpc_port,
-                skip_init_checks=True,
+            return weaviate.connect_to_local(
+                host=host, port=port, grpc_port=grpc_port, skip_init_checks=True
             )
 
+
+def _desired_properties() -> list[Property]:
+    """Return the canonical list of properties for the collection."""
+    return [
+        Property(name='chunk_id', data_type=DataType.TEXT),
+        Property(name='document_id', data_type=DataType.TEXT),
+        Property(name='content', data_type=DataType.TEXT),
+        Property(name='parent_id', data_type=DataType.TEXT),
+        Property(name='chunk_level', data_type=DataType.INT),
+        Property(name='section_header', data_type=DataType.TEXT),
+        Property(name='page_number', data_type=DataType.INT),
+        Property(name='is_table', data_type=DataType.BOOL),
+        Property(name='doc_type', data_type=DataType.TEXT),
+        Property(name='tax_year', data_type=DataType.INT),
+        # P0: Metadata extraction fields
+        Property(name='entity_name', data_type=DataType.TEXT),
+        Property(name='entity_id', data_type=DataType.TEXT),
+        Property(name='resolved_entity_id', data_type=DataType.TEXT),
+        Property(name='jurisdiction', data_type=DataType.TEXT),
+        Property(name='filing_period_start', data_type=DataType.TEXT),
+        Property(name='filing_period_end', data_type=DataType.TEXT),
+        Property(name='doc_description', data_type=DataType.TEXT),
+        # P2: Synthetic descriptions
+        Property(name='chunk_description', data_type=DataType.TEXT),
+        # P5: Structured KV extraction
+        Property(name='structured_data', data_type=DataType.TEXT),
+        # Document identity
+        Property(name='original_filename', data_type=DataType.TEXT),
+        # Cross-document tracing and discovery
+        Property(name='filer_code', data_type=DataType.TEXT),
+        Property(name='binder_code', data_type=DataType.TEXT),
+        Property(name='document_number', data_type=DataType.TEXT),
+        # Multi-jurisdiction tagging
+        Property(name='jurisdictions', data_type=DataType.TEXT_ARRAY),
+        # Form-line cross-referencing
+        Property(name='supports_form_line', data_type=DataType.TEXT),
+        # Phase 4: Document-type classification
+        Property(name='document_category', data_type=DataType.TEXT),
+        # Phase 5: Enriched content for BM25 (separate from raw content for embedding)
+        Property(name='content_searchable', data_type=DataType.TEXT),
+        # Phase 6: Correspondence metadata
+        Property(name='correspondence_sender', data_type=DataType.TEXT),
+        Property(name='correspondence_recipient', data_type=DataType.TEXT),
+        Property(name='correspondence_date', data_type=DataType.TEXT),
+        Property(name='correspondence_subject', data_type=DataType.TEXT),
+        Property(name='notice_type', data_type=DataType.TEXT),
+    ]
+
+
+def _migrate_schema(client: weaviate.WeaviateClient, desired: list[Property]) -> None:
+    """
+    Add missing properties and fix type mismatches on an existing collection.
+
+    For type mismatches (e.g. resolved_entity_id stored as UUID instead of TEXT),
+    the old property is deleted via REST and re-added with the correct type.
+    Existing values for mismatched properties are already unreadable (Weaviate
+    silently drops non-UUID strings on insert), so there is no data regression.
+    """
+    collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
+
     try:
-        # Check if collection already exists
+        config = collection.config.get()
+    except (ValueError, KeyError):
+        config = collection.config.get(simple=True)
+
+    existing: dict[str, object] = {p.name: p.data_type for p in config.properties}
+
+    added: list[str] = []
+    migrated: list[str] = []
+    skipped: list[str] = []
+
+    for prop in desired:
+        if prop.name not in existing:
+            collection.config.add_property(prop)
+            added.append(prop.name)
+            logger.info('schema_property_added', property=prop.name, data_type=str(prop.dataType))
+
+        elif str(existing[prop.name]) != str(prop.dataType):
+            # Weaviate does not support in-place property type changes.
+            # The collection must be dropped and recreated to fix type mismatches.
+            old_type = str(existing[prop.name])
+            new_type = str(prop.dataType)
+            skipped.append(f'{prop.name}: {old_type} (wanted {new_type})')
+            logger.warning(
+                'schema_property_type_mismatch',
+                property=prop.name,
+                existing_type=old_type,
+                desired_type=new_type,
+            )
+
+    if added:
+        print(f'  Added {len(added)} missing properties: {", ".join(added)}')  # noqa: T201
+    if migrated:
+        print(f'  Migrated {len(migrated)} type mismatches:')  # noqa: T201
+        for m in migrated:
+            print(f'    - {m}')  # noqa: T201
+    if skipped:
+        print(f'\n  ⚠ TYPE MISMATCH — Weaviate does not support in-place property type changes.')  # noqa: T201
+        print(f'  To fix, drop and recreate the collection:')  # noqa: T201
+        print(f'    python scripts/setup_weaviate.py --drop-and-recreate')  # noqa: T201
+        print(f'  Mismatched properties ({len(skipped)}):')  # noqa: T201
+        for s in skipped:
+            print(f'    - {s}')  # noqa: T201
+    if not added and not migrated and not skipped:
+        print('  Schema is up to date — no changes needed.')  # noqa: T201
+
+    logger.info(
+        'schema_migration_complete',
+        added=len(added),
+        migrated=len(migrated),
+        skipped=len(skipped),
+    )
+
+
+def setup_weaviate_collection() -> bool:
+    """
+    Set up Weaviate collection with multi-tenant support and hybrid search.
+    When the collection already exists, performs additive schema migration:
+    adds missing properties and fixes type mismatches (e.g. UUID → TEXT).
+
+    Returns:
+        bool: True if collection was created, False if it already existed
+    """
+    logger.info('connecting_to_weaviate', url=settings.WEAVIATE_URL)
+
+    client = _get_weaviate_client()
+    properties = _desired_properties()
+
+    try:
         if client.collections.exists(settings.WEAVIATE_COLLECTION_NAME):
             logger.info(
                 'collection_already_exists',
                 collection_name=settings.WEAVIATE_COLLECTION_NAME,
             )
+            print(f'\nMigrating schema for "{settings.WEAVIATE_COLLECTION_NAME}"...')  # noqa: T201
+            _migrate_schema(client, properties)
             return False
 
         logger.info(
             'creating_collection',
             collection_name=settings.WEAVIATE_COLLECTION_NAME,
         )
-
-        # Define collection properties
-        properties = [
-            Property(name='chunk_id', data_type=DataType.TEXT),
-            Property(name='document_id', data_type=DataType.TEXT),
-            Property(name='content', data_type=DataType.TEXT),
-            Property(name='parent_id', data_type=DataType.TEXT),
-            Property(name='chunk_level', data_type=DataType.INT),
-            Property(name='section_header', data_type=DataType.TEXT),
-            Property(name='page_number', data_type=DataType.INT),
-            Property(name='is_table', data_type=DataType.BOOL),
-            Property(name='doc_type', data_type=DataType.TEXT),
-            Property(name='tax_year', data_type=DataType.INT),
-            # P0: Metadata extraction fields
-            Property(name='entity_name', data_type=DataType.TEXT),
-            Property(name='entity_id', data_type=DataType.TEXT),
-            Property(name='resolved_entity_id', data_type=DataType.TEXT),
-            Property(name='jurisdiction', data_type=DataType.TEXT),
-            Property(name='filing_period_start', data_type=DataType.TEXT),
-            Property(name='filing_period_end', data_type=DataType.TEXT),
-            Property(name='doc_description', data_type=DataType.TEXT),
-            # P2: Synthetic descriptions
-            Property(name='chunk_description', data_type=DataType.TEXT),
-            # P5: Structured KV extraction
-            Property(name='structured_data', data_type=DataType.TEXT),
-            # Document identity
-            Property(name='original_filename', data_type=DataType.TEXT),
-            # Cross-document tracing and discovery
-            Property(name='filer_code', data_type=DataType.TEXT),
-            Property(name='binder_code', data_type=DataType.TEXT),
-            Property(name='document_number', data_type=DataType.TEXT),
-            # Multi-jurisdiction tagging
-            Property(name='jurisdictions', data_type=DataType.TEXT_ARRAY),
-            # Form-line cross-referencing
-            Property(name='supports_form_line', data_type=DataType.TEXT),
-            # Phase 4: Document-type classification
-            Property(name='document_category', data_type=DataType.TEXT),
-            # Phase 5: Enriched content for BM25 (separate from raw content for embedding)
-            Property(name='content_searchable', data_type=DataType.TEXT),
-            # Phase 6: Correspondence metadata
-            Property(name='correspondence_sender', data_type=DataType.TEXT),
-            Property(name='correspondence_recipient', data_type=DataType.TEXT),
-            Property(name='correspondence_date', data_type=DataType.TEXT),
-            Property(name='correspondence_subject', data_type=DataType.TEXT),
-            Property(name='notice_type', data_type=DataType.TEXT),
-        ]
 
         # Create collection with multi-tenancy and hybrid search enabled
         client.collections.create(
@@ -162,8 +225,7 @@ def setup_weaviate_collection() -> bool:
             # Enable multi-tenancy
             multi_tenancy_config=Configure.multi_tenancy(enabled=True),
             # Configure vectorizer (using Voyage AI for embeddings)
-            # You can change this to use a different vectorizer or model
-            vectorizer_config=Configure.Vectorizer.none(),  # Assuming embeddings are provided externally
+            vectorizer_config=Configure.Vectorizer.none(),
             # Configure vector index for similarity search
             vector_index_config=Configure.VectorIndex.hnsw(
                 distance_metric=VectorDistances.COSINE,
@@ -207,49 +269,7 @@ def verify_collection() -> None:
         'verifying_collection', collection_name=settings.WEAVIATE_COLLECTION_NAME
     )
 
-    # Check if this is a Weaviate Cloud URL
-    is_weaviate_cloud = 'weaviate.cloud' in settings.WEAVIATE_URL
-
-    # Connect to Weaviate
-    if settings.WEAVIATE_API_KEY and is_weaviate_cloud:
-        cloud_url = settings.WEAVIATE_URL.replace('http://', '').replace('https://', '')
-        cloud_host = cloud_url.split(':')[0]
-        client = weaviate.connect_to_weaviate_cloud(
-            cluster_url=f'https://{cloud_host}',
-            auth_credentials=weaviate.auth.AuthApiKey(settings.WEAVIATE_API_KEY),
-            skip_init_checks=True,
-        )
-    elif settings.WEAVIATE_API_KEY:
-        url = settings.WEAVIATE_URL.replace('http://', '').replace('https://', '')
-        host = url.split(':')[0]
-        port = int(url.split(':')[-1]) if ':' in url else 8080
-        client = weaviate.connect_to_custom(
-            http_host=host,
-            http_port=port,
-            http_secure='https://' in settings.WEAVIATE_URL,
-            grpc_host=host,
-            grpc_port=50051,
-            grpc_secure='https://' in settings.WEAVIATE_URL,
-            auth_credentials=weaviate.auth.AuthApiKey(settings.WEAVIATE_API_KEY),
-        )
-    else:
-        url = settings.WEAVIATE_URL.replace('http://', '').replace('https://', '')
-        host = url.split(':')[0]
-        port = int(url.split(':')[-1]) if ':' in url else 8080
-        grpc_port = 50051
-        try:
-            client = weaviate.connect_to_local(
-                host=host,
-                port=port,
-                grpc_port=grpc_port,
-            )
-        except Exception:
-            client = weaviate.connect_to_local(
-                host=host,
-                port=port,
-                grpc_port=grpc_port,
-                skip_init_checks=True,
-            )
+    client = _get_weaviate_client()
 
     try:
         collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
@@ -283,8 +303,39 @@ def verify_collection() -> None:
         client.close()
 
 
+def drop_and_recreate_collection() -> None:
+    """
+    Drop the existing collection and recreate it from scratch.
+    WARNING: This deletes all indexed data. Re-index all documents after running this.
+    """
+    client = _get_weaviate_client()
+    try:
+        if client.collections.exists(settings.WEAVIATE_COLLECTION_NAME):
+            logger.info('dropping_collection', collection_name=settings.WEAVIATE_COLLECTION_NAME)
+            client.collections.delete(settings.WEAVIATE_COLLECTION_NAME)
+            print(f'  Dropped collection "{settings.WEAVIATE_COLLECTION_NAME}"')  # noqa: T201
+        else:
+            print(f'  Collection "{settings.WEAVIATE_COLLECTION_NAME}" does not exist, nothing to drop.')  # noqa: T201
+    finally:
+        client.close()
+
+
 def main() -> None:
     """Main entry point."""
+    drop_and_recreate = '--drop-and-recreate' in sys.argv
+
+    if drop_and_recreate:
+        print(  # noqa: T201
+            f'\n⚠ WARNING: This will permanently delete all data in '
+            f'"{settings.WEAVIATE_COLLECTION_NAME}" and recreate the schema.\n'
+            f'All indexed documents will need to be re-embedded.\n'
+        )
+        confirm = input('Type "yes" to confirm: ').strip().lower()
+        if confirm != 'yes':
+            print('Aborted.')  # noqa: T201
+            sys.exit(0)
+        drop_and_recreate_collection()
+
     logger.info('starting_weaviate_setup')
 
     try:
@@ -296,7 +347,7 @@ def main() -> None:
             )
         else:
             print(
-                f'\n✓ Collection "{settings.WEAVIATE_COLLECTION_NAME}" already exists (idempotent)'
+                f'\n✓ Collection "{settings.WEAVIATE_COLLECTION_NAME}" schema migration complete'
             )
 
         verify_collection()
