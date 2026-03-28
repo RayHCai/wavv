@@ -14,6 +14,7 @@ import {
     Search,
     Loader2,
     ShieldCheck,
+    Trash2,
 } from 'lucide-react';
 import {
     adminApi,
@@ -28,6 +29,18 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Separator } from '@/components/ui/separator';
+import { Button } from '@/components/ui/button';
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+    AlertDialogTrigger,
+} from '@/components/ui/alert-dialog';
 import {
     Table,
     TableBody,
@@ -74,6 +87,9 @@ export default function AdminPage() {
     const [orgSearch, setOrgSearch] = useState('');
     const [userSearch, setUserSearch] = useState('');
     const [docSearch, setDocSearch] = useState('');
+    const [deletingDocIds, setDeletingDocIds] = useState<Set<string>>(
+        new Set(),
+    );
     const [isLoading, setIsLoading] = useState(true);
 
     useEffect(() => {
@@ -166,6 +182,34 @@ export default function AdminPage() {
         const t = setTimeout(() => searchDocs(docSearch), 300);
         return () => clearTimeout(t);
     }, [docSearch, searchDocs]);
+
+    const handleDeleteDocument = useCallback(
+        async (docId: string) => {
+            const token = await getToken();
+            if (!token) return;
+            setDeletingDocIds((prev) => new Set(prev).add(docId));
+            try {
+                const res = await adminApi.deleteDocument(token, docId);
+                if (res.success) {
+                    toast.success('Document deletion initiated');
+                    setDocuments((prev) => prev.filter((d) => d.id !== docId));
+                } else {
+                    toast.error(
+                        res.error?.message || 'Failed to delete document',
+                    );
+                }
+            } catch {
+                toast.error('Failed to delete document');
+            } finally {
+                setDeletingDocIds((prev) => {
+                    const next = new Set(prev);
+                    next.delete(docId);
+                    return next;
+                });
+            }
+        },
+        [getToken],
+    );
 
     if (isAuthorized === null || isAuthorized === false) {
         return (
@@ -439,6 +483,7 @@ export default function AdminPage() {
                                         <TableHead>Organization</TableHead>
                                         <TableHead>Size</TableHead>
                                         <TableHead>Created</TableHead>
+                                        <TableHead className="w-16" />
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
@@ -490,12 +535,72 @@ export default function AdminPage() {
                                                     doc.createdAt,
                                                 ).toLocaleDateString()}
                                             </TableCell>
+                                            <TableCell>
+                                                <AlertDialog>
+                                                    <AlertDialogTrigger asChild>
+                                                        <Button
+                                                            variant="ghost"
+                                                            size="icon"
+                                                            className="h-8 w-8 text-muted-foreground hover:text-destructive cursor-pointer"
+                                                            disabled={deletingDocIds.has(
+                                                                doc.id,
+                                                            )}
+                                                        >
+                                                            {deletingDocIds.has(
+                                                                doc.id,
+                                                            ) ? (
+                                                                <Loader2 className="h-4 w-4 animate-spin" />
+                                                            ) : (
+                                                                <Trash2 className="h-4 w-4" />
+                                                            )}
+                                                        </Button>
+                                                    </AlertDialogTrigger>
+                                                    <AlertDialogContent>
+                                                        <AlertDialogHeader>
+                                                            <AlertDialogTitle>
+                                                                Delete document
+                                                            </AlertDialogTitle>
+                                                            <AlertDialogDescription>
+                                                                This will
+                                                                permanently
+                                                                delete{' '}
+                                                                <span className="font-medium text-foreground">
+                                                                    {
+                                                                        doc.originalName
+                                                                    }
+                                                                </span>{' '}
+                                                                including its S3
+                                                                files and
+                                                                Weaviate
+                                                                embeddings. This
+                                                                action cannot be
+                                                                undone.
+                                                            </AlertDialogDescription>
+                                                        </AlertDialogHeader>
+                                                        <AlertDialogFooter>
+                                                            <AlertDialogCancel>
+                                                                Cancel
+                                                            </AlertDialogCancel>
+                                                            <AlertDialogAction
+                                                                onClick={() =>
+                                                                    handleDeleteDocument(
+                                                                        doc.id,
+                                                                    )
+                                                                }
+                                                                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                                                            >
+                                                                Delete
+                                                            </AlertDialogAction>
+                                                        </AlertDialogFooter>
+                                                    </AlertDialogContent>
+                                                </AlertDialog>
+                                            </TableCell>
                                         </TableRow>
                                     ))}
                                     {documents.length === 0 && (
                                         <TableRow>
                                             <TableCell
-                                                colSpan={6}
+                                                colSpan={7}
                                                 className="text-center py-8 text-muted-foreground"
                                             >
                                                 No documents found

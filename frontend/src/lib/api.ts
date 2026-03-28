@@ -2401,6 +2401,13 @@ export const adminApi = {
             { method: 'GET', token },
         );
     },
+
+    deleteDocument: async (token: string, id: string) => {
+        return apiRequest<{ message: string; documentId: string }>(
+            `/api/v1/admin/documents/${id}`,
+            { method: 'DELETE', token },
+        );
+    },
 };
 
 // Guest Request types and API functions
