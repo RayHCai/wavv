@@ -23,6 +23,7 @@ import {
     chatApi,
     type ChatConversation,
     type ChatMessage,
+    type ChatMessageFeedback,
     type ChunkDetail,
 } from '@/lib/api';
 import { colors } from '@/lib/colors';
@@ -478,6 +479,48 @@ export default function ChatDetailPage() {
         );
         setCopiedId(messageId);
         setTimeout(() => setCopiedId(null), 1500);
+    };
+
+    const handleFeedback = async (
+        messageId: string,
+        feedback: ChatMessageFeedback,
+    ) => {
+        const token = await getToken();
+        if (!token) return;
+        const msg = conversation?.messages?.find((m) => m.id === messageId);
+        if (!msg) return;
+
+        // Toggle: if same feedback already set, clear it
+        const newFeedback = msg.feedback === feedback ? null : feedback;
+
+        // Optimistic update
+        setConversation((prev) => {
+            if (!prev) return prev;
+            return {
+                ...prev,
+                messages: prev.messages.map((m) =>
+                    m.id === messageId ? { ...m, feedback: newFeedback } : m,
+                ),
+            };
+        });
+
+        try {
+            await chatApi.updateMessageFeedback(token, messageId, newFeedback);
+        } catch {
+            // Revert on failure
+            setConversation((prev) => {
+                if (!prev) return prev;
+                return {
+                    ...prev,
+                    messages: prev.messages.map((m) =>
+                        m.id === messageId
+                            ? { ...m, feedback: msg.feedback }
+                            : m,
+                    ),
+                };
+            });
+            toast.error('Failed to save feedback');
+        }
     };
 
     const handleFollowUp = async (e?: React.FormEvent) => {
@@ -947,20 +990,42 @@ export default function ChatDetailPage() {
                                                                 </span>
                                                             </button>
                                                             <div className="action-divider" />
-                                                            <button className="action-btn">
+                                                            <button
+                                                                className={`action-btn${msg.feedback === 'POSITIVE' ? ' feedback-active' : ''}`}
+                                                                onClick={() =>
+                                                                    handleFeedback(
+                                                                        msg.id,
+                                                                        'POSITIVE',
+                                                                    )
+                                                                }
+                                                            >
                                                                 <ThumbsUp
                                                                     size={12}
                                                                 />
                                                                 <span className="action-tooltip">
-                                                                    Good
+                                                                    {msg.feedback ===
+                                                                    'POSITIVE'
+                                                                        ? 'Remove rating'
+                                                                        : 'Good'}
                                                                 </span>
                                                             </button>
-                                                            <button className="action-btn">
+                                                            <button
+                                                                className={`action-btn${msg.feedback === 'NEGATIVE' ? ' feedback-active' : ''}`}
+                                                                onClick={() =>
+                                                                    handleFeedback(
+                                                                        msg.id,
+                                                                        'NEGATIVE',
+                                                                    )
+                                                                }
+                                                            >
                                                                 <ThumbsDown
                                                                     size={12}
                                                                 />
                                                                 <span className="action-tooltip">
-                                                                    Bad
+                                                                    {msg.feedback ===
+                                                                    'NEGATIVE'
+                                                                        ? 'Remove rating'
+                                                                        : 'Bad'}
                                                                 </span>
                                                             </button>
                                                         </div>
@@ -1424,6 +1489,11 @@ const styles = `
 
   .action-btn.copied {
     color: ${colors.steelAlt[700]};
+  }
+
+  .action-btn.feedback-active {
+    color: ${colors.steelAlt[700]};
+    background: ${colors.steelAlt[100]};
   }
 
   .action-divider {

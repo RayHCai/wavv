@@ -14,11 +14,18 @@ import {
     MapPin,
     SquarePen,
     Trash2,
+    ThumbsUp,
+    ThumbsDown,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { chatApi, type ChatConversation, type ChatMessage } from '@/lib/api';
+import {
+    chatApi,
+    type ChatConversation,
+    type ChatMessage,
+    type ChatMessageFeedback,
+} from '@/lib/api';
 import { useChatPanel } from '@/contexts/ChatPanelContext';
 import { Button } from '@/components/ui/button';
 import { Toggle } from '@/components/ui/toggle';
@@ -51,12 +58,15 @@ interface MessageEntry {
     id: string;
     message: string;
     response: string | null;
+    feedback?: ChatMessageFeedback;
     createdAt: string;
 }
 
 /** Floating action button to toggle the chat side panel */
 export function GlobalChatFab() {
     const { isOpen, toggleChat } = useChatPanel();
+
+    if (isOpen) return null;
 
     return (
         <TooltipProvider delayDuration={300}>
@@ -65,23 +75,14 @@ export function GlobalChatFab() {
                     <Button
                         onClick={toggleChat}
                         size="icon"
-                        className={cn(
-                            'fixed bottom-5 right-5 z-50 h-11 w-11 rounded-xl transition-all duration-200',
-                            isOpen
-                                ? 'bg-accent-subtle text-(--accent) shadow-sm hover:bg-accent-hover border border-dashboard-border'
-                                : 'bg-[var(--accent)] text-white shadow-[0_2px_16px_rgba(90,127,154,0.2)] hover:bg-accent-light hover:shadow-[0_4px_20px_rgba(90,127,154,0.3)] hover:scale-105',
-                        )}
-                        aria-label={isOpen ? 'Close chat' : 'Open chat'}
+                        className="fixed bottom-5 right-5 z-50 h-11 w-11 rounded-xl transition-all duration-200 bg-[var(--accent)] text-white shadow-[0_2px_16px_rgba(90,127,154,0.2)] hover:bg-accent-light hover:shadow-[0_4px_20px_rgba(90,127,154,0.3)] hover:scale-105"
+                        aria-label="Open chat"
                     >
-                        {isOpen ? (
-                            <X className="h-4.5 w-4.5" />
-                        ) : (
-                            <MessageSquare className="h-4.5 w-4.5" />
-                        )}
+                        <MessageSquare className="h-4.5 w-4.5" />
                     </Button>
                 </TooltipTrigger>
                 <TooltipContent side="left">
-                    <p>{isOpen ? 'Close chat' : 'Open chat'}</p>
+                    <p>Open chat</p>
                 </TooltipContent>
             </Tooltip>
         </TooltipProvider>
@@ -172,6 +173,7 @@ export function GlobalChatPanel() {
                             id: m.id,
                             message: m.message,
                             response: m.response,
+                            feedback: m.feedback,
                             createdAt: m.createdAt,
                         })),
                     );
@@ -364,6 +366,44 @@ export function GlobalChatPanel() {
         getToken,
     ]);
 
+    const handleFeedback = useCallback(
+        async (messageId: string, feedback: 'POSITIVE' | 'NEGATIVE') => {
+            const msg = messages.find((m) => m.id === messageId);
+            if (!msg) return;
+
+            const newFeedback: ChatMessageFeedback =
+                msg.feedback === feedback ? null : feedback;
+
+            // Optimistic update
+            setMessages((prev) =>
+                prev.map((m) =>
+                    m.id === messageId ? { ...m, feedback: newFeedback } : m,
+                ),
+            );
+
+            try {
+                const token = await getToken();
+                if (!token) return;
+                await chatApi.updateMessageFeedback(
+                    token,
+                    messageId,
+                    newFeedback,
+                );
+            } catch {
+                // Revert
+                setMessages((prev) =>
+                    prev.map((m) =>
+                        m.id === messageId
+                            ? { ...m, feedback: msg.feedback }
+                            : m,
+                    ),
+                );
+                toast.error('Failed to save feedback');
+            }
+        },
+        [messages, getToken],
+    );
+
     const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
         if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
@@ -502,7 +542,7 @@ export function GlobalChatPanel() {
             )}
 
             {/* Messages */}
-            <ScrollArea className="flex-1" ref={scrollRef}>
+            <ScrollArea className="flex-1 min-h-0" ref={scrollRef}>
                 <div className="p-4.5 space-y-3">
                     {isLoadingConversation ? (
                         <div className="flex flex-col items-center justify-center py-12">
@@ -537,17 +577,69 @@ export function GlobalChatPanel() {
 
                                 {/* Assistant response */}
                                 {msg.response !== null ? (
-                                    <div className="flex gap-2.5">
-                                        <div className="h-5 w-5 rounded-lg bg-accent-subtle flex items-center justify-center shrink-0 mt-0.5">
-                                            <Bot className="h-3 w-3 text-(--accent)" />
+                                    <div className="space-y-1">
+                                        <div className="flex gap-2.5">
+                                            <div className="h-5 w-5 rounded-lg bg-accent-subtle flex items-center justify-center shrink-0 mt-0.5">
+                                                <Bot className="h-3 w-3 text-(--accent)" />
+                                            </div>
+                                            <div className="prose prose-sm dark:prose-invert max-w-none font-sans text-[12px] leading-relaxed text-dashboard-text-body [&_p]:mb-1.5 [&_p:last-child]:mb-0 [&_ul]:my-1 [&_li]:my-0 prose-code:text-[11px] prose-code:bg-accent-subtle prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded prose-code:text-(--accent) prose-a:text-(--accent) prose-strong:text-dashboard-text-primary">
+                                                <ReactMarkdown
+                                                    remarkPlugins={[remarkGfm]}
+                                                >
+                                                    {msg.response}
+                                                </ReactMarkdown>
+                                            </div>
                                         </div>
-                                        <div className="prose prose-sm dark:prose-invert max-w-none font-sans text-[12px] leading-relaxed text-dashboard-text-body [&_p]:mb-1.5 [&_p:last-child]:mb-0 [&_ul]:my-1 [&_li]:my-0 prose-code:text-[11px] prose-code:bg-accent-subtle prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded prose-code:text-(--accent) prose-a:text-(--accent) prose-strong:text-dashboard-text-primary">
-                                            <ReactMarkdown
-                                                remarkPlugins={[remarkGfm]}
-                                            >
-                                                {msg.response}
-                                            </ReactMarkdown>
-                                        </div>
+                                        {!msg.id.startsWith('opt-') && (
+                                            <div className="flex items-center gap-0.5 ml-7.5">
+                                                <button
+                                                    onClick={() =>
+                                                        handleFeedback(
+                                                            msg.id,
+                                                            'POSITIVE',
+                                                        )
+                                                    }
+                                                    className={cn(
+                                                        'h-5 w-5 rounded flex items-center justify-center transition-all cursor-pointer',
+                                                        msg.feedback ===
+                                                            'POSITIVE'
+                                                            ? 'text-dashboard-text-primary bg-accent-subtle'
+                                                            : 'text-dashboard-text-muted hover:text-dashboard-text-body hover:bg-accent-subtle/50',
+                                                    )}
+                                                    title={
+                                                        msg.feedback ===
+                                                        'POSITIVE'
+                                                            ? 'Remove rating'
+                                                            : 'Good response'
+                                                    }
+                                                >
+                                                    <ThumbsUp className="h-2.5 w-2.5" />
+                                                </button>
+                                                <button
+                                                    onClick={() =>
+                                                        handleFeedback(
+                                                            msg.id,
+                                                            'NEGATIVE',
+                                                        )
+                                                    }
+                                                    className={cn(
+                                                        'h-5 w-5 rounded flex items-center justify-center transition-all cursor-pointer',
+                                                        msg.feedback ===
+                                                            'NEGATIVE'
+                                                            ? 'text-dashboard-text-primary bg-accent-subtle'
+                                                            : 'text-dashboard-text-muted hover:text-dashboard-text-body hover:bg-accent-subtle/50',
+                                                    )}
+                                                    title={
+                                                        msg.feedback ===
+                                                        'NEGATIVE'
+                                                            ? 'Remove rating'
+                                                            : 'Bad response'
+                                                    }
+                                                >
+                                                    <ThumbsDown className="h-2.5 w-2.5" />
+                                                </button>
+                                            </div>
+                                        )}
                                     </div>
                                 ) : isPending ? (
                                     <div className="flex gap-2.5 items-center">

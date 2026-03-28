@@ -1423,11 +1423,14 @@ export interface ChunkDetail {
     sharepoint_site_id: string | null;
 }
 
+export type ChatMessageFeedback = 'POSITIVE' | 'NEGATIVE' | null;
+
 export interface ChatMessage {
     id: string;
     message: string;
     response: string | null;
     externalSearchEnabled: boolean;
+    feedback: ChatMessageFeedback;
     conversationId: string;
     createdAt: string;
     updatedAt: string;
@@ -1866,6 +1869,21 @@ export const chatApi = {
                 clearTimeout(timeoutId);
             }
         };
+    },
+
+    updateMessageFeedback: async (
+        token: string,
+        messageId: string,
+        feedback: ChatMessageFeedback,
+    ): Promise<ApiResponse<ChatMessage>> => {
+        return apiRequest<ChatMessage>(
+            `/api/v1/chats/messages/${messageId}/feedback`,
+            {
+                method: 'PATCH',
+                token,
+                body: JSON.stringify({ feedback }),
+            },
+        );
     },
 };
 
