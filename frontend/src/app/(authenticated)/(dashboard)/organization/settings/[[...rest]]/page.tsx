@@ -6,15 +6,12 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
     Loader2,
-    CheckCircle2,
     RefreshCw,
-    Mail,
     FileText,
     RotateCcw,
     Search,
     Filter,
     Users,
-    Trash2,
     Building2,
     Database,
     Table,
@@ -39,12 +36,11 @@ import {
     OrganizationDocument,
     OrganizationDocumentsResponse,
     OrganizationDetails,
-    OrganizationMember,
-    OrganizationRole,
     jobsApi,
     ServiceJob,
     DocumentDetail,
 } from '@/lib/api';
+import { MembersTab } from '@/components/organization/MembersTab';
 import {
     Select,
     SelectContent,
@@ -55,14 +51,6 @@ import {
 import { useUser } from '@/contexts/UserContext';
 import { PermissionGuard } from '@/components/auth/PermissionGuard';
 import { toast } from 'sonner';
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from '@/components/ui/dialog';
 
 interface SharePointSite {
     id: string;
@@ -101,13 +89,6 @@ export default function SettingsPage() {
     const [isSaving, setIsSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
-    // Invite member state
-    const [inviteEmail, setInviteEmail] = useState('');
-    const [inviteFirstName, setInviteFirstName] = useState('');
-    const [inviteLastName, setInviteLastName] = useState('');
-    const [isInviting, setIsInviting] = useState(false);
-    const [inviteSuccess, setInviteSuccess] = useState<string | null>(null);
-
     // Documents state
     const [documents, setDocuments] = useState<OrganizationDocument[]>([]);
     const [isLoadingDocuments, setIsLoadingDocuments] = useState(false);
@@ -119,16 +100,6 @@ export default function SettingsPage() {
     const [selectedDocumentId, setSelectedDocumentId] = useState<string | null>(
         null,
     );
-
-    // Members state
-    const [members, setMembers] = useState<OrganizationMember[]>([]);
-    const [isLoadingMembers, setIsLoadingMembers] = useState(false);
-    const [memberToRemove, setMemberToRemove] =
-        useState<OrganizationMember | null>(null);
-    const [isRemovingMember, setIsRemovingMember] = useState(false);
-    const [updatingRoleForUserId, setUpdatingRoleForUserId] = useState<
-        string | null
-    >(null);
 
     const organizationId = user?.organization?.id;
 
@@ -148,7 +119,6 @@ export default function SettingsPage() {
         if (isLoaded && organizationId) {
             loadSharePointData();
             loadDocuments(organizationId);
-            loadMembers();
         }
     }, [isLoaded, getToken, organizationId]);
 
@@ -292,137 +262,6 @@ export default function SettingsPage() {
         const sizes = ['Bytes', 'KB', 'MB', 'GB'];
         const i = Math.floor(Math.log(bytes) / Math.log(k));
         return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
-    };
-
-    const handleInviteMember = async (e: React.FormEvent) => {
-        e.preventDefault();
-        if (!inviteEmail.trim() || !organizationId) return;
-
-        try {
-            setIsInviting(true);
-            setInviteSuccess(null);
-
-            const token = await getToken();
-            if (!token) {
-                toast.error('Authentication required');
-                return;
-            }
-
-            await organizationApi.inviteMember(
-                token,
-                organizationId,
-                inviteEmail.trim(),
-                inviteFirstName.trim() || undefined,
-                inviteLastName.trim() || undefined,
-            );
-            toast.success(`Invitation sent to ${inviteEmail}`);
-            setInviteSuccess(`Invitation sent to ${inviteEmail}`);
-            setInviteEmail('');
-            setInviteFirstName('');
-            setInviteLastName('');
-        } catch (err) {
-            console.error('Error inviting member:', err);
-            const errorMessage =
-                err instanceof Error
-                    ? err.message
-                    : 'Failed to send invitation';
-            toast.error(errorMessage);
-        } finally {
-            setIsInviting(false);
-        }
-    };
-
-    const loadMembers = async () => {
-        if (!organizationId) return;
-
-        try {
-            setIsLoadingMembers(true);
-            const token = await getToken();
-            if (!token) return;
-
-            const response = await organizationApi.getMembers(
-                token,
-                organizationId,
-            );
-            setMembers(response.data || []);
-        } catch (err) {
-            console.error('Error loading members:', err);
-            const errorMessage =
-                err instanceof Error ? err.message : 'Failed to load members';
-            toast.error(errorMessage);
-        } finally {
-            setIsLoadingMembers(false);
-        }
-    };
-
-    const handleRoleChange = async (userId: string, newRoleId: string) => {
-        if (!organizationId) return;
-
-        try {
-            setUpdatingRoleForUserId(userId);
-            const token = await getToken();
-            if (!token) {
-                toast.error('Authentication required');
-                return;
-            }
-
-            await organizationApi.updateMemberRole(
-                token,
-                organizationId,
-                userId,
-                newRoleId as OrganizationRole,
-            );
-            toast.success('Member role updated successfully');
-            await loadMembers();
-        } catch (err) {
-            console.error('Error updating member role:', err);
-            toast.error(
-                err instanceof Error
-                    ? err.message
-                    : 'Failed to update member role',
-            );
-        } finally {
-            setUpdatingRoleForUserId(null);
-        }
-    };
-
-    const handleRemoveMember = async () => {
-        if (!organizationId || !memberToRemove) return;
-
-        try {
-            setIsRemovingMember(true);
-            const token = await getToken();
-            if (!token) {
-                toast.error('Authentication required');
-                return;
-            }
-
-            await organizationApi.removeMember(
-                token,
-                organizationId,
-                memberToRemove.id,
-            );
-            toast.success(
-                `${memberToRemove.email} has been removed from the organization`,
-            );
-            setMemberToRemove(null);
-            await loadMembers();
-        } catch (err) {
-            console.error('Error removing member:', err);
-            toast.error(
-                err instanceof Error ? err.message : 'Failed to remove member',
-            );
-        } finally {
-            setIsRemovingMember(false);
-        }
-    };
-
-    const getMemberRole = (member: OrganizationMember): OrganizationRole => {
-        return member.organizationRole;
-    };
-
-    const isCurrentUser = (member: OrganizationMember) => {
-        return member.id === user?.id;
     };
 
     const loadSharePointData = async () => {
@@ -637,28 +476,7 @@ export default function SettingsPage() {
                             <div
                                 className={`transition-opacity duration-200 ease-out ${activeTab === 'users' ? 'opacity-100 z-[1]' : 'opacity-0 pointer-events-none'}`}
                             >
-                                <UsersTab
-                                    members={members}
-                                    isLoadingMembers={isLoadingMembers}
-                                    organizationId={organizationId}
-                                    updatingRoleForUserId={
-                                        updatingRoleForUserId
-                                    }
-                                    getMemberRole={getMemberRole}
-                                    isCurrentUser={isCurrentUser}
-                                    handleRoleChange={handleRoleChange}
-                                    setMemberToRemove={setMemberToRemove}
-                                    loadMembers={loadMembers}
-                                    inviteEmail={inviteEmail}
-                                    setInviteEmail={setInviteEmail}
-                                    inviteFirstName={inviteFirstName}
-                                    setInviteFirstName={setInviteFirstName}
-                                    inviteLastName={inviteLastName}
-                                    setInviteLastName={setInviteLastName}
-                                    isInviting={isInviting}
-                                    inviteSuccess={inviteSuccess}
-                                    handleInviteMember={handleInviteMember}
-                                />
+                                <MembersTab organizationId={organizationId} />
                             </div>
 
                             <div
@@ -688,46 +506,7 @@ export default function SettingsPage() {
                 </div>
             </div>
 
-            {/* Confirmation Dialog for Member Removal */}
-            <Dialog
-                open={!!memberToRemove}
-                onOpenChange={(open) => !open && setMemberToRemove(null)}
-            >
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>Remove Member</DialogTitle>
-                        <DialogDescription>
-                            Are you sure you want to remove{' '}
-                            {memberToRemove?.email} from the organization? This
-                            action will deactivate their account and remove all
-                            their access.
-                        </DialogDescription>
-                    </DialogHeader>
-                    <DialogFooter>
-                        <Button
-                            variant="outline"
-                            onClick={() => setMemberToRemove(null)}
-                            disabled={isRemovingMember}
-                        >
-                            Cancel
-                        </Button>
-                        <Button
-                            variant="destructive"
-                            onClick={handleRemoveMember}
-                            disabled={isRemovingMember}
-                        >
-                            {isRemovingMember ? (
-                                <>
-                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                    Removing...
-                                </>
-                            ) : (
-                                'Remove Member'
-                            )}
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
+            {/* Member removal is now handled within MembersTab */}
         </PermissionGuard>
     );
 }
@@ -1719,333 +1498,6 @@ function DocumentDetailView({
                 </div>
             </div>
         </div>
-    );
-}
-
-interface UsersTabProps {
-    members: OrganizationMember[];
-    isLoadingMembers: boolean;
-    organizationId?: string;
-    updatingRoleForUserId: string | null;
-    getMemberRole: (member: OrganizationMember) => OrganizationRole;
-    isCurrentUser: (member: OrganizationMember) => boolean;
-    handleRoleChange: (userId: string, newRoleId: string) => void;
-    setMemberToRemove: (member: OrganizationMember) => void;
-    loadMembers: () => void;
-    inviteEmail: string;
-    setInviteEmail: (value: string) => void;
-    inviteFirstName: string;
-    setInviteFirstName: (value: string) => void;
-    inviteLastName: string;
-    setInviteLastName: (value: string) => void;
-    isInviting: boolean;
-    inviteSuccess: string | null;
-    handleInviteMember: (e: React.FormEvent) => void;
-}
-
-function UsersTab({
-    members,
-    isLoadingMembers,
-    organizationId,
-    updatingRoleForUserId,
-    getMemberRole,
-    isCurrentUser,
-    handleRoleChange,
-    setMemberToRemove,
-    inviteEmail,
-    setInviteEmail,
-    inviteFirstName,
-    setInviteFirstName,
-    inviteLastName,
-    setInviteLastName,
-    isInviting,
-    inviteSuccess,
-    handleInviteMember,
-}: UsersTabProps) {
-    const [memberSearch, setMemberSearch] = useState('');
-
-    // Filter members based on search
-    const filteredMembers = members.filter((member) => {
-        const matchesSearch =
-            memberSearch === '' ||
-            member.email.toLowerCase().includes(memberSearch.toLowerCase()) ||
-            (member.firstName &&
-                member.firstName
-                    .toLowerCase()
-                    .includes(memberSearch.toLowerCase())) ||
-            (member.lastName &&
-                member.lastName
-                    .toLowerCase()
-                    .includes(memberSearch.toLowerCase()));
-
-        return matchesSearch;
-    });
-
-    return (
-        <>
-            {/* Team Members Card */}
-            <div className="bg-dashboard-surface dark:bg-gray-900 rounded-2xl shadow-[0_1px_3px_rgba(14,17,23,0.04),0_4px_16px_rgba(14,17,23,0.03)] overflow-hidden animate-fade-up animate-delay-100">
-                {/* Search Bar */}
-                <div className="px-5 py-4 border-b border-dashboard-border-light dark:border-gray-800">
-                    <div className="relative">
-                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-dashboard-text-muted" />
-                        <Input
-                            placeholder="Search members..."
-                            value={memberSearch}
-                            onChange={(e) => setMemberSearch(e.target.value)}
-                            className="pl-9 h-9 rounded-xl border-[1.5px] border-dashboard-border dark:border-gray-700 text-[11px] focus:border-dashboard-text-faint focus:ring-1 focus:ring-dashboard-text-faint/20"
-                        />
-                    </div>
-                </div>
-
-                {/* Card Content */}
-                {!organizationId ? (
-                    <div className="text-center py-12 text-dashboard-text-muted dark:text-gray-400 text-[11px]">
-                        <p>Unable to load organization information.</p>
-                    </div>
-                ) : isLoadingMembers ? null : filteredMembers.length === 0 ? (
-                    <div className="text-center py-12 text-dashboard-text-muted dark:text-gray-400">
-                        <Users className="h-10 w-10 mx-auto mb-2.5 opacity-40" />
-                        <p className="text-[11px]">
-                            {memberSearch
-                                ? 'No members match your search.'
-                                : 'No members found in your organization.'}
-                        </p>
-                    </div>
-                ) : (
-                    <div className="p-4 space-y-2">
-                        {filteredMembers.map((member) => {
-                            const memberRole = getMemberRole(member);
-                            const isMe = isCurrentUser(member);
-                            const isUpdating =
-                                updatingRoleForUserId === member.id;
-
-                            // Get initials for avatar
-                            const initials =
-                                member.firstName && member.lastName
-                                    ? `${member.firstName[0]}${member.lastName[0]}`.toUpperCase()
-                                    : member.email
-                                          .substring(0, 2)
-                                          .toUpperCase();
-
-                            return (
-                                <div
-                                    key={member.id}
-                                    className="flex items-center justify-between p-4 rounded-xl hover:bg-accent-hover/50 dark:hover:bg-gray-800/30 transition-colors"
-                                >
-                                    {/* Left: Avatar + Info */}
-                                    <div className="flex items-center gap-3 flex-1 min-w-0">
-                                        {/* Circular Avatar */}
-                                        <div className="h-10 w-10 rounded-full bg-dashboard-text-primary dark:bg-gray-700 flex items-center justify-center shrink-0">
-                                            <span className="text-[11px] font-bold text-white dark:text-gray-200">
-                                                {initials}
-                                            </span>
-                                        </div>
-
-                                        {/* Name and Email + Badge + Status */}
-                                        <div className="flex-1 min-w-0">
-                                            <div className="flex items-center gap-2 mb-1">
-                                                <div className="text-[12px] font-semibold text-dashboard-text-primary dark:text-gray-100 truncate">
-                                                    {member.firstName &&
-                                                    member.lastName
-                                                        ? `${member.firstName} ${member.lastName}`
-                                                        : member.email}
-                                                </div>
-                                                {isMe && (
-                                                    <span className="inline-flex items-center px-2 py-0.5 rounded text-[9px] font-bold bg-accent-subtle text-dashboard-text-muted dark:bg-gray-800 dark:text-gray-400 uppercase">
-                                                        YOU
-                                                    </span>
-                                                )}
-                                            </div>
-                                            <div className="text-[11px] text-dashboard-text-muted dark:text-gray-400 truncate">
-                                                {member.email}
-                                            </div>
-                                            <div className="flex items-center gap-2 mt-1.5">
-                                                {/* Status Dot + Text */}
-                                                <div className="flex items-center gap-1.5">
-                                                    <span className="w-1.5 h-1.5 rounded-full bg-green-500"></span>
-                                                    <span className="text-[10px] text-dashboard-text-muted dark:text-gray-400">
-                                                        Active
-                                                    </span>
-                                                </div>
-                                                <span className="text-dashboard-border dark:text-gray-700">
-                                                    •
-                                                </span>
-                                                <span className="text-[10px] text-dashboard-text-muted dark:text-gray-400">
-                                                    {new Date(
-                                                        member.createdAt,
-                                                    ).toLocaleDateString()}
-                                                </span>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    {/* Right: Role Dropdown + Actions */}
-                                    <div className="flex items-center gap-2 ml-4">
-                                        <Select
-                                            value={memberRole}
-                                            onValueChange={(newRole) =>
-                                                handleRoleChange(
-                                                    member.id,
-                                                    newRole,
-                                                )
-                                            }
-                                            disabled={isMe || isUpdating}
-                                        >
-                                            <SelectTrigger className="w-[140px] h-8 rounded-lg border-dashboard-border dark:border-gray-700 text-[11px]">
-                                                <SelectValue>
-                                                    {isUpdating ? (
-                                                        <div className="flex items-center gap-1.5">
-                                                            <Loader2 className="h-3 w-3 animate-spin" />
-                                                            <span className="text-[10px]">
-                                                                Updating...
-                                                            </span>
-                                                        </div>
-                                                    ) : (
-                                                        <span className="text-[11px] font-medium text-dashboard-text-primary dark:text-gray-100">
-                                                            {memberRole ===
-                                                            'ADMIN'
-                                                                ? 'Admin'
-                                                                : memberRole ===
-                                                                    'GUEST'
-                                                                  ? 'Guest'
-                                                                  : 'Member'}
-                                                        </span>
-                                                    )}
-                                                </SelectValue>
-                                            </SelectTrigger>
-                                            <SelectContent>
-                                                <SelectItem value="ADMIN">
-                                                    Admin
-                                                </SelectItem>
-                                                <SelectItem value="MEMBER">
-                                                    Member
-                                                </SelectItem>
-                                                <SelectItem value="GUEST">
-                                                    Guest
-                                                </SelectItem>
-                                            </SelectContent>
-                                        </Select>
-
-                                        <Button
-                                            variant="ghost"
-                                            size="icon-sm"
-                                            onClick={() =>
-                                                setMemberToRemove(member)
-                                            }
-                                            disabled={isMe}
-                                            title={
-                                                isMe
-                                                    ? 'You cannot remove yourself'
-                                                    : 'Remove member'
-                                            }
-                                            className="rounded-lg hover:bg-accent-subtle dark:hover:bg-gray-800 h-8 w-8"
-                                        >
-                                            <Trash2 className="h-3.5 w-3.5" />
-                                        </Button>
-                                    </div>
-                                </div>
-                            );
-                        })}
-                    </div>
-                )}
-            </div>
-
-            {/* Invite Members Card */}
-            <div className="bg-dashboard-surface dark:bg-gray-900 rounded-2xl shadow-[0_1px_3px_rgba(14,17,23,0.04),0_4px_16px_rgba(14,17,23,0.03)] overflow-hidden animate-fade-up animate-delay-140 mt-4">
-                <div className="p-5">
-                    {inviteSuccess && (
-                        <div className="mb-3 p-2.5 rounded-xl bg-green-50 dark:bg-green-900/20 text-green-600 dark:text-green-400 text-[11px] flex items-center gap-1.5">
-                            <CheckCircle2 className="h-3 w-3" />
-                            {inviteSuccess}
-                        </div>
-                    )}
-
-                    {!organizationId ? (
-                        <div className="text-center py-10 text-dashboard-text-muted dark:text-gray-400 text-[11px]">
-                            <p>Unable to load organization information.</p>
-                        </div>
-                    ) : (
-                        <div className="flex items-start gap-4">
-                            {/* Mail Icon */}
-                            <div className="w-12 h-12 rounded-xl bg-dashboard-bg dark:bg-gray-800 flex items-center justify-center shrink-0">
-                                <Mail className="h-5 w-5 text-dashboard-text-muted dark:text-gray-400" />
-                            </div>
-
-                            {/* Content */}
-                            <div className="flex-1 min-w-0">
-                                <h3 className="text-[13px] font-semibold text-dashboard-text-primary dark:text-gray-100 mb-1">
-                                    Invite a team member
-                                </h3>
-                                <p className="text-[11px] text-dashboard-text-muted dark:text-gray-400 mb-3">
-                                    They'll receive a link to join your
-                                    organization
-                                </p>
-
-                                {/* Invite Form */}
-                                <form onSubmit={handleInviteMember}>
-                                    <div className="flex items-center gap-2 mb-2">
-                                        <Input
-                                            type="text"
-                                            placeholder="First name"
-                                            value={inviteFirstName}
-                                            onChange={(e) =>
-                                                setInviteFirstName(
-                                                    e.target.value,
-                                                )
-                                            }
-                                            className="flex-1 h-9 rounded-xl border-[1.5px] border-dashboard-border dark:border-gray-700 text-[11px]"
-                                        />
-                                        <Input
-                                            type="text"
-                                            placeholder="Last name"
-                                            value={inviteLastName}
-                                            onChange={(e) =>
-                                                setInviteLastName(
-                                                    e.target.value,
-                                                )
-                                            }
-                                            className="flex-1 h-9 rounded-xl border-[1.5px] border-dashboard-border dark:border-gray-700 text-[11px]"
-                                        />
-                                    </div>
-                                    <div className="flex items-center gap-2">
-                                        <Input
-                                            type="email"
-                                            placeholder="email@example.com"
-                                            value={inviteEmail}
-                                            onChange={(e) =>
-                                                setInviteEmail(e.target.value)
-                                            }
-                                            className="flex-1 h-9 rounded-xl border-[1.5px] border-dashboard-border dark:border-gray-700 text-[11px]"
-                                            required
-                                        />
-                                        <Button
-                                            type="submit"
-                                            variant="default"
-                                            size="default"
-                                            disabled={
-                                                isInviting ||
-                                                !inviteEmail.trim()
-                                            }
-                                            className="rounded-xl h-9 text-[11px] px-4"
-                                        >
-                                            {isInviting ? (
-                                                <>
-                                                    <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
-                                                    Sending...
-                                                </>
-                                            ) : (
-                                                'Send Invite'
-                                            )}
-                                        </Button>
-                                    </div>
-                                </form>
-                            </div>
-                        </div>
-                    )}
-                </div>
-            </div>
-        </>
     );
 }
 

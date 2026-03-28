@@ -552,6 +552,52 @@ export const organizationApi = {
             },
         );
     },
+
+    listAccessLinks: async (
+        token: string,
+        organizationId: string,
+        params?: { type?: string; status?: string },
+    ) => {
+        const searchParams = new URLSearchParams();
+        if (params?.type) searchParams.set('type', params.type);
+        if (params?.status) searchParams.set('status', params.status);
+        const query = searchParams.toString();
+        return apiRequest<AccessLinkListItem[]>(
+            `/api/v1/organizations/${organizationId}/access-links${query ? `?${query}` : ''}`,
+            {
+                method: 'GET',
+                token,
+            },
+        );
+    },
+
+    resendInvite: async (
+        token: string,
+        organizationId: string,
+        linkId: string,
+    ) => {
+        return apiRequest(
+            `/api/v1/organizations/${organizationId}/access-links/${linkId}/resend`,
+            {
+                method: 'POST',
+                token,
+            },
+        );
+    },
+
+    archiveInvite: async (
+        token: string,
+        organizationId: string,
+        linkId: string,
+    ) => {
+        return apiRequest(
+            `/api/v1/organizations/${organizationId}/access-links/${linkId}`,
+            {
+                method: 'DELETE',
+                token,
+            },
+        );
+    },
 };
 
 // SharePoint API functions
@@ -831,6 +877,49 @@ export const projectApi = {
             method: 'PATCH',
             token,
         });
+    },
+
+    getMembers: async (token: string, projectId: string) => {
+        return apiRequest<ProjectMember[]>(
+            `/api/v1/projects/${projectId}/members`,
+            {
+                method: 'GET',
+                token,
+            },
+        );
+    },
+
+    updateMemberRole: async (
+        token: string,
+        projectId: string,
+        userId: string,
+        role: MembershipRole,
+    ) => {
+        return apiRequest<Project>(
+            `/api/v1/projects/${projectId}/members/${userId}/role`,
+            {
+                method: 'PATCH',
+                token,
+                body: JSON.stringify({ role }),
+            },
+        );
+    },
+
+    listAccessLinks: async (
+        token: string,
+        projectId: string,
+        params?: { status?: string },
+    ) => {
+        const searchParams = new URLSearchParams();
+        if (params?.status) searchParams.set('status', params.status);
+        const query = searchParams.toString();
+        return apiRequest<AccessLinkListItem[]>(
+            `/api/v1/projects/${projectId}/access-links${query ? `?${query}` : ''}`,
+            {
+                method: 'GET',
+                token,
+            },
+        );
     },
 };
 
@@ -1484,6 +1573,45 @@ export interface AccessLink {
         id: string;
         name: string;
     } | null;
+}
+
+export interface AccessLinkListItem {
+    id: string;
+    type: 'MEMBER' | 'GUEST';
+    email: string;
+    firstName?: string | null;
+    lastName?: string | null;
+    status: 'pending' | 'accepted' | 'expired' | 'archived';
+    expiresAt: string | null;
+    createdAt: string;
+    accessedAt?: string | null;
+    createdBy: {
+        id: string;
+        email: string;
+        firstName?: string | null;
+        lastName?: string | null;
+    } | null;
+    usedBy?: {
+        id: string;
+        email: string;
+        firstName?: string | null;
+        lastName?: string | null;
+    } | null;
+    project?: {
+        id: string;
+        name: string;
+    } | null;
+}
+
+export interface ProjectMember {
+    id: string;
+    clerkId: string;
+    email: string;
+    firstName?: string | null;
+    lastName?: string | null;
+    organizationRole: OrganizationRole;
+    projectRole: MembershipRole;
+    membershipId: string;
 }
 
 export const accessLinkApi = {
