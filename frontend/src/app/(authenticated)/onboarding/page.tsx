@@ -79,7 +79,7 @@ const SIZE_OPTIONS = ['1–10', '11–50', '51–200', '201–500', '500+'];
 
 export default function OnboardingPage() {
     const { isLoaded, isSignedIn, getToken } = useAuth();
-    const { isLoaded: isClerkUserLoaded } = useClerkUser();
+    const { isLoaded: isClerkUserLoaded, user: clerkUser } = useClerkUser();
     const { signOut } = useClerk();
     const router = useRouter();
 
@@ -235,6 +235,14 @@ export default function OnboardingPage() {
                 lastName: lastName.trim(),
                 organizationName: orgName.trim(),
             });
+
+            // Sync first/last name to Clerk so it's available via useUser()
+            if (clerkUser) {
+                await clerkUser.update({
+                    firstName: firstName.trim(),
+                    lastName: lastName.trim(),
+                });
+            }
 
             const orgId = response.data?.organization?.id;
             setIsOrgCreated(true);

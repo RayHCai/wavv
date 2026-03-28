@@ -44,18 +44,12 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     const getTokenRef = useRef(getToken);
     getTokenRef.current = getToken;
 
-    // Use a ref so pathname is never a useCallback dependency — every client-side
-    // navigation changes pathname, which would recreate fetchUser, re-run the
-    // effect, set isLoading=true, and fire a new GET /users/me on every page change.
-    const pathnameRef = useRef(pathname);
-    pathnameRef.current = pathname;
+    // Derive a stable boolean so fetchUser re-runs only when fetch-eligibility
+    // changes (e.g. navigating from /onboarding to /home), not on every navigation.
+    const shouldFetch = !SKIP_FETCH_PATHS.some((p) => pathname?.startsWith(p));
 
     const fetchUser = useCallback(async () => {
-        const isExcluded = SKIP_FETCH_PATHS.some((p) =>
-            pathnameRef.current?.startsWith(p),
-        );
-
-        if (!isLoaded || !isSignedIn || isExcluded) {
+        if (!isLoaded || !isSignedIn || !shouldFetch) {
             setIsLoading(false);
             return;
         }
@@ -86,7 +80,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
         } finally {
             setIsLoading(false);
         }
-    }, [isLoaded, isSignedIn]); // getToken + pathname accessed via refs — see getTokenRef/pathnameRef above
+    }, [isLoaded, isSignedIn, shouldFetch]); // getToken accessed via ref — see getTokenRef above
 
     // Initial fetch
     useEffect(() => {
