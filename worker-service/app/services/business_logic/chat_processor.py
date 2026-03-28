@@ -2,7 +2,7 @@ import asyncio
 import hashlib
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import reduce
 from operator import or_
 from typing import Any
@@ -15,6 +15,7 @@ import voyageai
 import weaviate
 
 from app.core.config import settings
+from app.services.business_logic.entity_normalization import normalize_entity_name
 from app.services.business_logic.haiku_helpers import parse_json_response
 from app.services.business_logic.jurisdiction_utils import (
     extract_jurisdiction_from_query,
@@ -218,13 +219,17 @@ QUERY_ANALYSIS_SYSTEM_PROMPT = """Extract search filters from a user query about
   - "conceptual": general question about documents or tax topics.
 - "broaden_search": true if the user wants supporting documents, workpapers, backup detail, breakdowns, or asks how something was calculated or where a figure comes from. false otherwise.
 - "kv_reference": If the user asks about a specific form line, part, or field, extract the reference as an object with any of these keys: "form", "part", "line". Only include keys that are mentioned. null if no specific line/field reference is present.
+- "doc_type_category": What type of document the user is looking for, described naturally (e.g. "workpaper", "depreciation schedule", "compliance filing", "tax return", "apportionment spreadsheet", "trial balance"). null if the query doesn't target a specific document type. This is free-text, not a fixed list.
+- "filter_confidence": For each non-null filter you extracted above, indicate whether it is "required" (the user explicitly and unambiguously stated this constraint — ignoring it would change the meaning of the query) or "optional" (inferred, uncertain, or the query's core intent would survive without it). Return as an object mapping filter field names to "required" or "optional". Example: {"jurisdiction": "required", "tax_year": "required", "entity_name": "optional"}. Only include filters that have non-null values above.
+
+IMPORTANT: If the query is about general documents (emails, memos, correspondence, engagement letters, invoices, receipts, internal communications) that do not have tax-specific attributes, leave jurisdiction, tax_year, and form_type as null. Only extract these fields when clearly present in the query. For doc_type_category, use descriptive terms like "general correspondence", "engagement letter", "memo", or "invoice" — do not force tax-related categories.
 
 Respond with ONLY the JSON object. No markdown, no explanation."""
 
 QUERY_ANALYSIS_MODEL = 'claude-haiku-4-5-20251001'
 
-# Document-type terms that signal a jurisdiction+doc-type query
-# (shared across _analyze_query_regex, _analyze_query_llm, _compute_dynamic_alpha)
+# Document-type terms — regex fallback only (_analyze_query_regex).
+# The LLM path uses doc_type_category instead.
 _DOC_TYPE_TERMS: set[str] = {
     'workpaper',
     'return',
@@ -234,6 +239,37 @@ _DOC_TYPE_TERMS: set[str] = {
     'apportionment',
     'depreciation',
     'reconciliation',
+}
+
+# Structured content terms — regex fallback only (_analyze_query_regex).
+# The LLM path uses doc_type_category instead.
+_STRUCTURED_CONTENT_TERMS: set[str] = {
+    'workpaper',
+    'worksheet',
+    'spreadsheet',
+    'trial balance',
+    'schedule',
+    'detail',
+    'breakdown',
+    'reconciliation',
+    'roll forward',
+    'rollforward',
+    'computation',
+    'calculation',
+}
+
+# General (non-tax) document categories — skip metadata filtering for these
+_GENERAL_DOC_CATEGORIES: set[str] = {
+    'general correspondence',
+    'correspondence',
+    'email',
+    'memo',
+    'memorandum',
+    'engagement letter',
+    'invoice',
+    'receipt',
+    'letter',
+    'internal communication',
 }
 
 
@@ -247,6 +283,13 @@ class SearchParameters:
     query_type: str = 'conceptual'  # LLM-classified or regex-derived
     broaden_search: bool = False  # Whether user wants supporting docs
     kv_reference: dict[str, str] | None = None  # Structured form/part/line ref
+    entity_resolved: bool = False  # Whether entity_id was resolved via Core API
+    doc_type_category: str | None = (
+        None  # LLM free-text: what doc type the query targets
+    )
+    filter_confidence: dict[str, str] = field(
+        default_factory=dict
+    )  # filter → "required"/"optional"
 
 
 @dataclass
@@ -262,6 +305,12 @@ class QueryIntent:
     broaden_search: bool = False  # LLM-determined: user wants supporting docs
     kv_reference: dict[str, str] | None = None  # LLM-extracted form/part/line ref
     token_budget: int = 20_000  # Context window budget from query type
+    doc_type_category: str | None = (
+        None  # LLM free-text: what doc type the query targets
+    )
+    filter_confidence: dict[str, str] = field(
+        default_factory=dict
+    )  # filter → "required"/"optional"
 
     def to_search_params(self) -> 'SearchParameters':
         """Convert to SearchParameters for backward compatibility."""
@@ -269,6 +318,7 @@ class QueryIntent:
             alpha=self.alpha,
             filters=self.filters,
             has_specific_identifiers=self.has_specific_identifiers,
+            filter_confidence=self.filter_confidence,
         )
 
 
@@ -484,6 +534,22 @@ def _analyze_query_regex(query: str) -> SearchParameters:
         {'line': line_match.group(1)} if (line_match and value_question) else None
     )
 
+    # Doc type category (regex fallback) — scan term sets
+    query_lower = query.lower()
+    doc_type_category: str | None = None
+    for term in _DOC_TYPE_TERMS:
+        if term in query_lower:
+            doc_type_category = term
+            break
+    if not doc_type_category:
+        for term in _STRUCTURED_CONTENT_TERMS:
+            if term in query_lower:
+                doc_type_category = term
+                break
+
+    # Filter confidence (regex fallback) — all required (conservative)
+    filter_confidence = dict.fromkeys(filters, 'required')
+
     logger.info(
         'query_analyzed',
         alpha=alpha,
@@ -492,6 +558,7 @@ def _analyze_query_regex(query: str) -> SearchParameters:
         has_exact_match=has_exact_match,
         has_form_number=has_form_number,
         query_type=query_type,
+        doc_type_category=doc_type_category,
     )
 
     return SearchParameters(
@@ -501,6 +568,8 @@ def _analyze_query_regex(query: str) -> SearchParameters:
         query_type=query_type,
         broaden_search=broaden_search,
         kv_reference=kv_reference,
+        doc_type_category=doc_type_category,
+        filter_confidence=filter_confidence,
     )
 
 
@@ -522,7 +591,10 @@ def _build_filters_from_llm(parsed: dict[str, Any]) -> dict[str, Any]:
         filters['tax_year'] = int(parsed['tax_year'])
     for src, dst in _str_fields.items():
         if parsed.get(src):
-            filters[dst] = str(parsed[src])
+            value = str(parsed[src])
+            if dst == 'entity_name' and settings.ENABLE_ENTITY_NAME_NORMALIZATION:
+                value = normalize_entity_name(value)
+            filters[dst] = value
     if parsed.get('is_table') is True:
         filters['is_table'] = True
     return filters
@@ -551,7 +623,7 @@ async def _analyze_query_llm(query: str) -> SearchParameters:
     response_text = await call_haiku(
         prompt=f'Query: "{query}"',
         system=QUERY_ANALYSIS_SYSTEM_PROMPT,
-        max_tokens=256,
+        max_tokens=512,
         model=QUERY_ANALYSIS_MODEL,
     )
 
@@ -566,6 +638,24 @@ async def _analyze_query_llm(query: str) -> SearchParameters:
     raw_kv = parsed.get('kv_reference')
     kv_reference = raw_kv if isinstance(raw_kv, dict) else None
 
+    # LLM free-text doc type category
+    doc_type_category = parsed.get('doc_type_category')
+    if not isinstance(doc_type_category, str) or not doc_type_category.strip():
+        doc_type_category = None
+
+    # Strip tax-specific filters for general (non-tax) document queries
+    if doc_type_category and doc_type_category.lower() in _GENERAL_DOC_CATEGORIES:
+        filters.pop('jurisdiction', None)
+        filters.pop('tax_year', None)
+
+    # LLM per-filter confidence
+    raw_confidence = parsed.get('filter_confidence')
+    filter_confidence: dict[str, str] = {}
+    if isinstance(raw_confidence, dict):
+        for k, v in raw_confidence.items():
+            if isinstance(v, str) and v in ('required', 'optional'):
+                filter_confidence[k] = v
+
     # Set alpha based on query type
     if query_type == 'exact_lookup':
         alpha = settings.EXACT_MATCH_ALPHA  # 0.3 keyword-heavy
@@ -578,7 +668,7 @@ async def _analyze_query_llm(query: str) -> SearchParameters:
     if (
         alpha == settings.DEFAULT_HYBRID_ALPHA
         and filters.get('jurisdiction')
-        and any(term in query.lower() for term in _DOC_TYPE_TERMS)
+        and doc_type_category is not None
     ):
         alpha = settings.JURISDICTION_DOC_TYPE_ALPHA
 
@@ -589,6 +679,8 @@ async def _analyze_query_llm(query: str) -> SearchParameters:
         query_type=query_type,
         broaden_search=broaden_search,
         kv_reference=kv_reference,
+        doc_type_category=doc_type_category,
+        filter_confidence=filter_confidence,
     )
 
     return SearchParameters(
@@ -598,6 +690,8 @@ async def _analyze_query_llm(query: str) -> SearchParameters:
         query_type=query_type,
         broaden_search=broaden_search,
         kv_reference=kv_reference,
+        doc_type_category=doc_type_category,
+        filter_confidence=filter_confidence,
     )
 
 
@@ -657,25 +751,27 @@ async def _compute_dynamic_alpha(
     query_type: str,
     filters: dict[str, Any],
     base_alpha: float,
+    doc_type_category: str | None = None,
 ) -> float:
     """Compute alpha dynamically based on query intent analysis.
 
-    Starts from the base alpha for the query type, then adjusts for
-    identifier density, jurisdiction presence, and entity names.
-    For genuinely ambiguous cases, falls back to Haiku.
+    When ENABLE_CONTINUOUS_ALPHA is True, uses a continuous function that
+    adjusts alpha based on the number and type of identifiers in the query
+    instead of discrete caps.
 
-    Args:
-        query: User query text
-        query_type: Classified query type
-        filters: Extracted metadata filters
-        base_alpha: Starting alpha from static classification
+    When ENABLE_DEFAULT_DYNAMIC_ALPHA is True, Haiku is called for ALL
+    queries. Static identifier caps and doc_type_category cap still apply
+    first as guardrails; Haiku refines the final value.
 
-    Returns:
-        Adjusted alpha in [0.0, 1.0]
+    When ENABLE_DEFAULT_DYNAMIC_ALPHA is False, preserves legacy behavior:
+    Haiku is only called for the narrow ambiguous case (conceptual +
+    identifiers + alpha >= 0.6).
+
+    On Haiku failure, falls back to the rule-based alpha.
     """
     alpha = base_alpha
 
-    # Rule-based adjustments before considering Haiku
+    # Rule-based adjustments
     identifier_count = sum(
         1
         for k in (
@@ -690,27 +786,56 @@ async def _compute_dynamic_alpha(
         if filters.get(k)
     )
 
-    # More identifiers → more keyword weight
-    if identifier_count >= _IDENTIFIER_HIGH_COUNT:
-        alpha = min(alpha, 0.4)
-    elif identifier_count >= _IDENTIFIER_MEDIUM_COUNT:
-        alpha = min(alpha, 0.5)
+    if settings.ENABLE_CONTINUOUS_ALPHA:
+        # Phase 7: Continuous alpha adjustment instead of discrete caps
+        # Each signal nudges alpha toward keyword-heavy (lower alpha)
+        has_dollar = bool(re.search(r'\$[\d,]+', query))
+        has_form = bool(filters.get('doc_type'))
 
-    # Jurisdiction + doc-type keyword combination → boost keyword
-    if filters.get('jurisdiction') and any(
-        term in query.lower() for term in _DOC_TYPE_TERMS
-    ):
-        alpha = min(alpha, settings.JURISDICTION_DOC_TYPE_ALPHA)
+        alpha -= 0.05 * identifier_count  # more identifiers → more keyword
+        alpha -= 0.10 * int(has_dollar)  # dollar amounts are exact-match
+        alpha -= 0.05 * int(has_form)  # form numbers benefit from keywords
+        alpha -= 0.05 * int(doc_type_category is not None)
+        alpha = max(0.15, min(0.85, alpha))
 
-    # Ambiguous case: conceptual query with some specific identifiers
-    # Use Haiku only for these edge cases
-    is_ambiguous = (
-        query_type == 'conceptual'
-        and identifier_count >= 1
-        and base_alpha >= _AMBIGUOUS_MIN_ALPHA
-    )
+        logger.debug(
+            'continuous_alpha_computed',
+            base=base_alpha,
+            identifiers=identifier_count,
+            has_dollar=has_dollar,
+            has_form=has_form,
+            doc_type_category=doc_type_category,
+            result=alpha,
+        )
+    else:
+        # Legacy: discrete caps
+        if identifier_count >= _IDENTIFIER_HIGH_COUNT:
+            alpha = min(alpha, 0.4)
+        elif identifier_count >= _IDENTIFIER_MEDIUM_COUNT:
+            alpha = min(alpha, 0.5)
 
-    if is_ambiguous and settings.ENABLE_DYNAMIC_ALPHA:
+        if doc_type_category is not None:
+            alpha = min(alpha, settings.STRUCTURED_CONTENT_ALPHA)
+            logger.debug(
+                'doc_type_category_alpha_cap',
+                query_type=query_type,
+                doc_type_category=doc_type_category,
+                capped_alpha=alpha,
+            )
+
+    # Determine whether to call Haiku for dynamic alpha
+    should_call_haiku = False
+    if settings.ENABLE_DEFAULT_DYNAMIC_ALPHA:
+        should_call_haiku = True
+    elif settings.ENABLE_DYNAMIC_ALPHA:
+        # Legacy narrow trigger
+        should_call_haiku = (
+            query_type == 'conceptual'
+            and identifier_count >= 1
+            and base_alpha >= _AMBIGUOUS_MIN_ALPHA
+        )
+
+    if should_call_haiku:
         try:
             from app.services.business_logic.haiku_helpers import call_haiku
 
@@ -742,6 +867,52 @@ async def _compute_dynamic_alpha(
     return alpha
 
 
+def _adjust_token_budget(
+    base_budget: int,
+    candidates: list[ChunkCandidate],
+) -> int:
+    """Scale token budget by result set diversity.
+
+    When results span many documents, doc types, or entities, the context
+    window needs more room to represent the variety. Conversely, a
+    homogeneous result set can use the base budget.
+
+    Args:
+        base_budget: Base token budget from query type
+        candidates: Reranked search results
+
+    Returns:
+        Adjusted budget, capped at MAX_CONTEXT_TOKENS
+    """
+    diversity_factor = 1.0
+    unique_docs = len({c.document_id for c in candidates})
+    unique_types = len({c.doc_type for c in candidates if c.doc_type})
+    unique_entities = len({c.entity_name for c in candidates if c.entity_name})
+
+    if unique_docs > 5:
+        diversity_factor += 0.2
+    if unique_types > 2:
+        diversity_factor += 0.15
+    if unique_entities > 1:
+        diversity_factor += 0.15
+
+    adjusted = int(base_budget * diversity_factor)
+    result = min(adjusted, settings.MAX_CONTEXT_TOKENS)
+
+    if diversity_factor > 1.0:
+        logger.debug(
+            'token_budget_adjusted',
+            base=base_budget,
+            adjusted=result,
+            diversity_factor=diversity_factor,
+            unique_docs=unique_docs,
+            unique_types=unique_types,
+            unique_entities=unique_entities,
+        )
+
+    return result
+
+
 async def _dispatch_query(query: str) -> QueryIntent:
     """Analyze query and dispatch to appropriate search strategy.
 
@@ -764,7 +935,11 @@ async def _dispatch_query(query: str) -> QueryIntent:
     # Step 3: Dynamic alpha computation
     if settings.ENABLE_DYNAMIC_ALPHA:
         alpha = await _compute_dynamic_alpha(
-            query, query_type, search_params.filters, search_params.alpha
+            query,
+            query_type,
+            search_params.filters,
+            search_params.alpha,
+            doc_type_category=search_params.doc_type_category,
         )
     else:
         alpha = search_params.alpha
@@ -793,6 +968,8 @@ async def _dispatch_query(query: str) -> QueryIntent:
         broaden_search=search_params.broaden_search,
         kv_reference=search_params.kv_reference,
         token_budget=token_budget,
+        doc_type_category=search_params.doc_type_category,
+        filter_confidence=search_params.filter_confidence,
     )
 
     logger.info(
@@ -907,6 +1084,24 @@ async def _try_alias_lookup(
         return None
 
 
+_LEGAL_SUFFIXES = re.compile(
+    r',?\s+(?:LLC|Inc\.?|Corp\.?|Corporation|LP|LLP|Ltd\.?|L\.L\.C\.?|'
+    r'P\.?C\.?|Co\.?|Company|Group|Holdings|Partners|'
+    r'L\.?P\.?|Limited\s+Partnership)\s*$',
+    re.IGNORECASE,
+)
+
+
+def _normalize_entity_name_for_lookup(name: str) -> str:
+    """Normalize an entity name for fuzzy lookup.
+
+    Strips legal suffixes, punctuation, and normalizes whitespace.
+    """
+    normalized = _LEGAL_SUFFIXES.sub('', name)
+    normalized = re.sub(r"[^\w\s\-']", '', normalized)
+    return ' '.join(normalized.split()).strip()
+
+
 async def _resolve_query_entity(
     entity_name: str | None,
     filer_code: str | None,
@@ -915,7 +1110,9 @@ async def _resolve_query_entity(
     """Resolve a query-time entity name or filer code to a resolved_entity_id.
 
     Calls Core API exact-match alias lookup for filer_code and entity_name
-    (trying full_name then abbreviation). Results are cached in Redis.
+    (trying full_name then abbreviation). Falls back to normalized name
+    variants (stripped legal suffixes) if exact matches fail.
+    Results are cached in Redis.
 
     Returns the resolved entity_id, or None if no match is found.
     """
@@ -958,6 +1155,23 @@ async def _resolve_query_entity(
             if resolved_id:
                 break
 
+    # 3. Try normalized entity_name (stripped legal suffixes, punctuation)
+    if entity_name and not resolved_id:
+        normalized = _normalize_entity_name_for_lookup(entity_name)
+        if normalized and normalized.lower() != entity_name.lower():
+            for alias_type in ('full_name', 'abbreviation'):
+                resolved_id = await _try_alias_lookup(
+                    client, normalized, organization_id, alias_type
+                )
+                if resolved_id:
+                    logger.info(
+                        'entity_resolved_via_normalization',
+                        original=entity_name,
+                        normalized=normalized,
+                        resolved_entity_id=resolved_id,
+                    )
+                    break
+
     # Cache result (empty string = negative cache to avoid repeated misses)
     if redis_client:
         try:
@@ -980,12 +1194,16 @@ async def _resolve_query_entity(
     return resolved_id
 
 
-def _build_search_filters(search_params: SearchParameters):
+def _build_search_filters(
+    search_params: SearchParameters, *, entity_resolved: bool = False
+):
     """
     Build Weaviate query filters from search parameters.
 
     Args:
         search_params: Search parameters with filters
+        entity_resolved: When True and entity_id is present, use exact entity_id
+            match only (no OR with entity_name/filer_code text matching).
 
     Returns:
         Combined Weaviate filter object or None
@@ -1029,24 +1247,32 @@ def _build_search_filters(search_params: SearchParameters):
         ).contains_any([full_name, jurisdiction_value])
         filters_list.append(old_filter | new_filter)
 
-    # Entity filtering: combine entity_id exact match with text-match fallbacks
-    # via OR so queries work on both old chunks (entity_id="") and new chunks.
-    entity_sub_filters = []
-    if 'entity_id' in search_params.filters:
-        entity_sub_filters.append(
+    # Entity filtering: when entity_id was resolved via Core API, use exact
+    # entity_id match only. Otherwise, fall back to OR of entity_id +
+    # entity_name + filer_code text matching for backward compatibility.
+    if entity_resolved and 'entity_id' in search_params.filters:
+        filters_list.append(
             weaviate.classes.query.Filter.by_property('entity_id').equal(
                 search_params.filters['entity_id']
             )
         )
-    for _ekey in ('entity_name', 'filer_code'):
-        if _ekey in search_params.filters:
+    else:
+        entity_sub_filters = []
+        if 'entity_id' in search_params.filters:
             entity_sub_filters.append(
-                weaviate.classes.query.Filter.by_property(_ekey).like(
-                    f'*{search_params.filters[_ekey]}*'
+                weaviate.classes.query.Filter.by_property('entity_id').equal(
+                    search_params.filters['entity_id']
                 )
             )
-    if entity_sub_filters:
-        filters_list.append(reduce(or_, entity_sub_filters))
+        for _ekey in ('entity_name', 'filer_code'):
+            if _ekey in search_params.filters:
+                entity_sub_filters.append(
+                    weaviate.classes.query.Filter.by_property(_ekey).like(
+                        f'*{search_params.filters[_ekey]}*'
+                    )
+                )
+        if entity_sub_filters:
+            filters_list.append(reduce(or_, entity_sub_filters))
 
     if search_params.filters.get('is_table') is True:
         filters_list.append(
@@ -1243,7 +1469,9 @@ async def _hybrid_search(
 
     try:
         collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
-        combined_filter = _build_search_filters(search_params)
+        combined_filter = _build_search_filters(
+            search_params, entity_resolved=search_params.entity_resolved
+        )
 
         # Search the organization tenant
         logger.info('searching_tenant', tenant_id=organization_id)
@@ -1251,14 +1479,19 @@ async def _hybrid_search(
         tenant_collection = collection.with_tenant(organization_id)
 
         # Execute hybrid search
-        response = tenant_collection.query.hybrid(
-            query=query_text,
-            vector=query_embedding,
-            alpha=search_params.alpha,
-            limit=top_k,
-            filters=combined_filter,
-            return_metadata=weaviate.classes.query.MetadataQuery(score=True),
-        )
+        # Phase 5: Route BM25 to content_searchable when separate fields are enabled
+        hybrid_kwargs: dict[str, Any] = {
+            'query': query_text,
+            'vector': query_embedding,
+            'alpha': search_params.alpha,
+            'limit': top_k,
+            'filters': combined_filter,
+            'return_metadata': weaviate.classes.query.MetadataQuery(score=True),
+        }
+        if settings.ENABLE_SEPARATE_BM25_FIELD:
+            hybrid_kwargs['query_properties'] = ['content_searchable']
+
+        response = tenant_collection.query.hybrid(**hybrid_kwargs)
 
         # Convert to ChunkCandidate objects
         all_candidates.extend(
@@ -1360,25 +1593,53 @@ def _classify_result_type(doc_type: str) -> str:
     return 'workpaper'
 
 
-def _results_need_broadening(candidates: list[ChunkCandidate]) -> bool:
-    """Check if search results are dominated by returns and lack workpapers.
+def _results_need_broadening(
+    candidates: list[ChunkCandidate],
+    target_doc_type: str | None = None,
+) -> tuple[bool, str]:
+    """Check if search results need broadening.
 
-    Used together with intent.broaden_search: the LLM decides whether the
-    user *wants* supporting docs, this function checks whether the results
-    actually *need* broadening (i.e., mostly returns, few workpapers).
+    Returns a tuple of (should_broaden, reason) where reason is one of:
+    - 'type_mismatch': query asks for type X but results have none of type X
+    - 'document_concentration': >60% of results from a single document
+    - 'diversity_gap': results dominated by returns, few workpapers
+    - '': no broadening needed
     """
     if not candidates:
-        return False
+        return False, ''
 
+    # Type mismatch: query asks for a specific doc_type but none of the
+    # results match it — this is a retrieval failure, not a diversity issue.
+    if target_doc_type:
+        target_lower = target_doc_type.lower()
+        has_target_type = any(
+            target_lower in (c.doc_type or '').lower() for c in candidates
+        )
+        if not has_target_type:
+            return True, 'type_mismatch'
+
+    # Document concentration: too many results from a single document
+    doc_counts: dict[str, int] = {}
+    for c in candidates:
+        doc_counts[c.document_id] = doc_counts.get(c.document_id, 0) + 1
+    if doc_counts:
+        max_ratio = max(doc_counts.values()) / len(candidates)
+        if max_ratio > settings.MAX_SINGLE_DOC_RATIO:
+            return True, 'document_concentration'
+
+    # Diversity gap: mostly returns, few workpapers (existing logic)
     type_counts = {'return': 0, 'workpaper': 0}
     for c in candidates:
         type_counts[_classify_result_type(c.doc_type)] += 1
 
     if type_counts['workpaper'] >= MIN_WORKPAPER_COUNT:
-        return False  # Already have workpapers
+        return False, ''  # Already have workpapers
 
     return_ratio = type_counts['return'] / len(candidates)
-    return return_ratio >= MIN_RETURN_RATIO
+    if return_ratio >= MIN_RETURN_RATIO:
+        return True, 'diversity_gap'
+
+    return False, ''
 
 
 async def _broaden_search(
@@ -1388,29 +1649,64 @@ async def _broaden_search(
     query_text: str,
     existing_doc_ids: set[str],
     top_k: int = 15,
+    broadening_reason: str = 'diversity_gap',
+    target_doc_type: str | None = None,
 ) -> list[ChunkCandidate]:
     """Execute a broadened second-pass search excluding already-found documents.
 
-    Removes doc_type filter and uses semantic-heavy alpha to find related
-    workpapers that support the initially-found returns.
+    Strategy depends on broadening_reason:
+    - 'type_mismatch': Keep target doc_type filter, relax entity constraints.
+    - 'document_concentration': Keep all filters, exclude the concentrated document.
+    - 'diversity_gap': Remove doc_type filter, keep entity filters.
     """
-    broadened_filters: dict[str, Any] = {}
-    for key in (
-        'tax_year',
-        'jurisdiction',
-        'entity_id',
-        'entity_name',
-        'filer_code',
-        'binder_code',
-    ):
-        if key in search_params.filters:
-            broadened_filters[key] = search_params.filters[key]
+    if broadening_reason == 'type_mismatch' and target_doc_type:
+        # Keep target doc_type + required filters, drop entity fields unconditionally
+        broadened_filters: dict[str, Any] = {'doc_type': target_doc_type}
+        confidence = search_params.filter_confidence or {}
+        for key, val in search_params.filters.items():
+            if key in ('entity_id', 'entity_name', 'filer_code', 'doc_type'):
+                continue
+            if confidence.get(key) == 'required':
+                broadened_filters[key] = val
 
-    broadened_params = SearchParameters(
-        alpha=settings.DEFAULT_HYBRID_ALPHA,
-        filters=broadened_filters,
-        has_specific_identifiers=bool(broadened_filters),
-    )
+        broadened_params = SearchParameters(
+            alpha=settings.FORM_QUERY_ALPHA,
+            filters=broadened_filters,
+            has_specific_identifiers=bool(broadened_filters),
+            entity_resolved=False,
+        )
+    elif broadening_reason == 'document_concentration':
+        # Keep original filters but remove document_id pinning
+        broadened_filters = {
+            k: v for k, v in search_params.filters.items() if k != 'document_id'
+        }
+        broadened_params = SearchParameters(
+            alpha=search_params.alpha,
+            filters=broadened_filters,
+            has_specific_identifiers=bool(broadened_filters),
+            entity_resolved=search_params.entity_resolved,
+        )
+    else:
+        # Diversity gap: drop doc_type, keep entity/scope filters
+        broadened_filters = {}
+        for key in (
+            'tax_year',
+            'jurisdiction',
+            'entity_id',
+            'entity_name',
+            'filer_code',
+            'binder_code',
+        ):
+            if key in search_params.filters:
+                broadened_filters[key] = search_params.filters[key]
+
+        broadened_params = SearchParameters(
+            alpha=settings.DEFAULT_HYBRID_ALPHA,
+            filters=broadened_filters,
+            has_specific_identifiers=bool(broadened_filters),
+            entity_resolved=search_params.entity_resolved
+            and 'entity_id' in broadened_filters,
+        )
 
     candidates = await _hybrid_search(
         query_embedding=query_embedding,
@@ -2259,56 +2555,40 @@ async def _create_early_return_response(
 
 def _build_filter_relaxation_levels(
     filters: dict[str, Any],
-) -> list[dict[str, Any]]:
-    """Build progressively relaxed filter sets for fallback search.
+    filter_confidence: dict[str, str] | None = None,
+    original_alpha: float = 0.7,
+) -> list[tuple[dict[str, Any], float]]:
+    """Build progressively relaxed (filter, alpha) pairs for fallback search.
 
-    Drops lowest-priority filters first, keeping the most specific
-    constraints (document_id, binder/filer) until last.
-
-    Priority tiers (lower number = keep longer):
-    1. document_id  (explicit document scope)
-    2. binder_code, filer_code  (cross-document identity)
-    3. tax_year  (temporal scope)
-    4. doc_type, entity_name  (content scope)
-    5. jurisdiction, original_filename, document_number, is_table  (broadest)
+    Each level relaxes filters and/or alpha to cast a wider net:
+    Level 0: all filters, original alpha
+    Level 1: required-only filters, original alpha (if different from L0)
+    Level 2: no filters, mid alpha (intermediate step)
+    Level 3: no filters, pure BM25 (if keyword fallback enabled)
     """
     if not filters:
-        return [{}]
+        return [({}, original_alpha)]
 
-    tier_map = {
-        'document_id': 1,
-        'binder_code': 2,
-        'filer_code': 2,
-        'tax_year': 3,
-        'entity_id': 4,
-        'entity_name': 4,
-        'doc_type': 4,
-        'jurisdiction': 5,
-        'original_filename': 5,
-        'document_number': 5,
-        'is_table': 5,
-    }
+    confidence = filter_confidence or {}
+    optional_keys = [k for k in filters if confidence.get(k) == 'optional']
+    required_keys = [k for k in filters if k not in optional_keys]
 
-    # Group filter keys by tier
-    tiers: dict[int, list[str]] = {}
-    for key in filters:
-        tier = tier_map.get(key, 5)
-        tiers.setdefault(tier, []).append(key)
+    levels: list[tuple[dict[str, Any], float]] = [
+        (dict(filters), original_alpha),
+    ]
 
-    # Build levels: start with all filters, drop lowest-priority tier each step
-    levels = [dict(filters)]
-    sorted_tier_nums = sorted(tiers.keys(), reverse=True)
+    # Drop optional filters
+    if optional_keys:
+        remaining = {k: v for k, v in filters.items() if k in required_keys}
+        if remaining and remaining != filters:
+            levels.append((remaining, original_alpha))
 
-    current = dict(filters)
-    for tier_num in sorted_tier_nums:
-        for key in tiers[tier_num]:
-            current.pop(key, None)
-        if current and current != levels[-1]:
-            levels.append(dict(current))
+    # No filters, mid alpha (intermediate step before pure BM25)
+    levels.append(({}, settings.RELAXATION_MID_ALPHA))
 
-    # Final level: no filters
-    if levels[-1]:
-        levels.append({})
+    # No filters, pure BM25 (last resort)
+    if settings.ENABLE_KEYWORD_FALLBACK:
+        levels.append(({}, settings.RELAXATION_FALLBACK_ALPHA))
 
     return levels
 
@@ -2395,10 +2675,12 @@ async def process_chat(
 
         # Enrich filters with resolved entity_id (keeps entity_name/filer_code
         # as relaxation fallbacks — _build_search_filters prefers entity_id)
+        entity_was_resolved = bool(resolved_entity_id)
         if resolved_entity_id:
             intent.filters['entity_id'] = resolved_entity_id
 
         search_params = intent.to_search_params()
+        search_params.entity_resolved = entity_was_resolved
 
         # Step 4: Execute hybrid search on Weaviate
         candidates = await _hybrid_search(
@@ -2409,24 +2691,31 @@ async def process_chat(
             top_k=intent.suggested_top_k,
         )
 
-        # Progressive filter relaxation: try less restrictive filter sets
+        # Progressive filter + alpha relaxation (unified cascade)
+        relaxation_level_used = 0  # 0 = original filters worked
         if not candidates and search_params.filters:
-            relaxation_levels = _build_filter_relaxation_levels(search_params.filters)
-            for relaxed_filters in relaxation_levels[1:]:
+            relaxation_levels = _build_filter_relaxation_levels(
+                search_params.filters,
+                filter_confidence=search_params.filter_confidence,
+                original_alpha=search_params.alpha,
+            )
+            for relax_idx, (relaxed_filters, relaxed_alpha) in enumerate(
+                relaxation_levels[1:], start=1
+            ):
                 logger.info(
                     'retrying_search_with_relaxed_filters',
                     message_id=message_id,
                     original_filters=search_params.filters,
                     relaxed_filters=relaxed_filters,
+                    alpha=relaxed_alpha,
+                    level=relax_idx,
                 )
                 relaxed_params = SearchParameters(
-                    alpha=(
-                        search_params.alpha
-                        if relaxed_filters
-                        else settings.DEFAULT_HYBRID_ALPHA
-                    ),
+                    alpha=relaxed_alpha,
                     filters=relaxed_filters,
                     has_specific_identifiers=bool(relaxed_filters),
+                    entity_resolved=entity_was_resolved
+                    and 'entity_id' in relaxed_filters,
                 )
                 candidates = await _hybrid_search(
                     query_embedding=query_embedding,
@@ -2436,6 +2725,7 @@ async def process_chat(
                     top_k=settings.HYBRID_SEARCH_TOP_K,
                 )
                 if candidates:
+                    relaxation_level_used = relax_idx
                     break
 
         # Check if we found any candidates
@@ -2461,9 +2751,18 @@ async def process_chat(
         )
 
         # Step 5b: Automatic query broadening
-        # LLM decides if user wants supporting docs; code checks if results
-        # actually need broadening (mostly returns, few workpapers)
-        if intent.broaden_search and _results_need_broadening(reranked_candidates):
+        # Type mismatch and document concentration trigger unconditionally.
+        # Diversity gap requires intent.broaden_search (LLM-determined).
+        target_doc_type = intent.filters.get('doc_type')
+        _, broadening_reason = _results_need_broadening(
+            reranked_candidates, target_doc_type=target_doc_type
+        )
+        should_execute_broadening = broadening_reason in (
+            'type_mismatch',
+            'document_concentration',
+        ) or (intent.broaden_search and broadening_reason == 'diversity_gap')
+
+        if should_execute_broadening:
             existing_doc_ids = {c.document_id for c in reranked_candidates}
             broadened_candidates = await _broaden_search(
                 query_embedding=query_embedding,
@@ -2471,6 +2770,8 @@ async def process_chat(
                 organization_id=organization_id,
                 query_text=message,
                 existing_doc_ids=existing_doc_ids,
+                broadening_reason=broadening_reason,
+                target_doc_type=target_doc_type,
             )
 
             if broadened_candidates:
@@ -2485,6 +2786,7 @@ async def process_chat(
                 logger.info(
                     'query_broadened',
                     message_id=message_id,
+                    broadening_reason=broadening_reason,
                     original_count=len(existing_doc_ids),
                     broadened_count=len(broadened_reranked),
                 )
@@ -2511,11 +2813,18 @@ async def process_chat(
             )
 
         # Step 7: Assemble context window with token budget from query type
+        # Phase 7: Scale budget by result set diversity
+        effective_budget = intent.token_budget
+        if settings.ENABLE_DYNAMIC_TOKEN_BUDGET and reranked_candidates:
+            effective_budget = _adjust_token_budget(
+                intent.token_budget, reranked_candidates
+            )
+
         reranked_chunk_ids = {c.chunk_id for c in reranked_candidates}
         context = await _assemble_context_window(
             parent_contexts=parent_contexts,
             reranked_chunk_ids=reranked_chunk_ids,
-            max_tokens=intent.token_budget,
+            max_tokens=effective_budget,
         )
 
         # P5: Append structured data lookup results if applicable
@@ -2548,6 +2857,34 @@ async def process_chat(
             response=formatted_response['answer'],
         )
 
+        # Compute retrieval quality feedback metrics
+        cited_chunk_ids = {s['chunk_id'] for s in formatted_response['sources']}
+        reranked_chunk_ids_set = {c.chunk_id for c in reranked_candidates}
+        unused_chunks = reranked_chunk_ids_set - cited_chunk_ids
+        unused_chunk_ratio = len(unused_chunks) / max(len(reranked_chunk_ids_set), 1)
+
+        doc_counts: dict[str, int] = {}
+        for c in reranked_candidates:
+            doc_counts[c.document_id] = doc_counts.get(c.document_id, 0) + 1
+        single_doc_ratio = (
+            max(doc_counts.values()) / max(len(reranked_candidates), 1)
+            if doc_counts
+            else 0.0
+        )
+
+        retrieval_feedback = {
+            'unused_chunk_ratio': round(unused_chunk_ratio, 3),
+            'single_doc_ratio': round(single_doc_ratio, 3),
+            'broadening_triggered': should_execute_broadening,
+            'broadening_reason': broadening_reason
+            if should_execute_broadening
+            else None,
+            'relaxation_level_used': relaxation_level_used,
+            'filter_fields_used': [
+                k for k, v in search_params.filters.items() if v is not None
+            ],
+        }
+
         logger.info(
             'chat_processed_successfully',
             message_id=message_id,
@@ -2559,6 +2896,7 @@ async def process_chat(
             num_parent_contexts=len(parent_contexts),
             num_sources=len(formatted_response['sources']),
             history_turns=len(conversation_history),
+            **retrieval_feedback,
         )
 
         return {
@@ -2582,6 +2920,7 @@ async def process_chat(
                     'filters': search_params.filters,
                     'has_specific_identifiers': search_params.has_specific_identifiers,
                 },
+                'retrieval_feedback': retrieval_feedback,
             },
             'created_at': created_at,
         }

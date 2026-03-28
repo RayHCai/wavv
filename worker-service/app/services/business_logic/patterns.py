@@ -96,6 +96,8 @@ def extract_page_number(prov_list: list[dict[str, Any]]) -> int | None:
 def strip_boilerplate(text: str) -> str:
     """Remove barcode strings, portal URLs, revision codes, and page footers.
 
+    Uses regex patterns first, then optionally applies statistical line-level
+    classification (Phase 3.2) when ENABLE_STATISTICAL_BOILERPLATE is on.
     Collapses resulting multi-space and empty lines.
     """
     result = text
@@ -104,4 +106,16 @@ def strip_boilerplate(text: str) -> str:
     # Collapse resulting multi-space / empty lines
     result = re.sub(r'[ \t]{2,}', ' ', result)
     result = re.sub(r'\n\s*\n\s*\n+', '\n\n', result)
-    return result.strip()
+    result = result.strip()
+
+    # Statistical boilerplate (Phase 3.2)
+    from app.core.config import settings
+
+    if settings.ENABLE_STATISTICAL_BOILERPLATE:
+        from app.services.business_logic.boilerplate_classifier import (
+            strip_boilerplate_statistical,
+        )
+
+        result = strip_boilerplate_statistical(result)
+
+    return result

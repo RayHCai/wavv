@@ -142,6 +142,16 @@ def setup_weaviate_collection() -> bool:
             Property(name='jurisdictions', data_type=DataType.TEXT_ARRAY),
             # Form-line cross-referencing
             Property(name='supports_form_line', data_type=DataType.TEXT),
+            # Phase 4: Document-type classification
+            Property(name='doc_category', data_type=DataType.TEXT),
+            # Phase 5: Enriched content for BM25 (separate from raw content for embedding)
+            Property(name='content_searchable', data_type=DataType.TEXT),
+            # Phase 6: Correspondence metadata
+            Property(name='correspondence_sender', data_type=DataType.TEXT),
+            Property(name='correspondence_recipient', data_type=DataType.TEXT),
+            Property(name='correspondence_date', data_type=DataType.TEXT),
+            Property(name='correspondence_subject', data_type=DataType.TEXT),
+            Property(name='notice_type', data_type=DataType.TEXT),
         ]
 
         # Create collection with multi-tenancy and hybrid search enabled

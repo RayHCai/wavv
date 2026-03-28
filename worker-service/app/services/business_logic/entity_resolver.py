@@ -260,7 +260,7 @@ async def _resolve_single_reference(
         return entity_id
 
 
-async def resolve_entity_references(  # noqa: PLR0912
+async def resolve_entity_references(
     metadata: DocumentMetadata,
     organization_id: str,
     document_id: str,

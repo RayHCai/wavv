@@ -1,0 +1,37 @@
+[
+  {
+    "query": "What is the total federal taxable income for Perrigo in 2023?",
+    "expected_doc_types": ["Form 1120", "Form CT-1120CU"],
+    "expected_entity": "Perrigo",
+    "expected_jurisdiction": "Federal",
+    "expected_tax_year": 2023
+  },
+  {
+    "query": "Show me the Connecticut apportionment factors",
+    "expected_doc_types": ["CT-1120CU", "Apportionment"],
+    "expected_entity": "",
+    "expected_jurisdiction": "Connecticut",
+    "expected_tax_year": 0
+  },
+  {
+    "query": "What depreciation was claimed on Schedule C?",
+    "expected_doc_types": ["Schedule C", "Form 4562"],
+    "expected_entity": "",
+    "expected_jurisdiction": "",
+    "expected_tax_year": 0
+  },
+  {
+    "query": "SLS entity combined income 2022",
+    "expected_doc_types": ["Form 1120"],
+    "expected_entity": "SLS",
+    "expected_jurisdiction": "",
+    "expected_tax_year": 2022
+  },
+  {
+    "query": "IRS notice CP2000 response",
+    "expected_doc_types": ["Notice CP2000", "correspondence"],
+    "expected_entity": "",
+    "expected_jurisdiction": "Federal",
+    "expected_tax_year": 0
+  }
+]

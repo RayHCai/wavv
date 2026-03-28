@@ -101,6 +101,13 @@ class DocumentChunk:
     document_number: str = ''
     jurisdictions: list[str] = field(default_factory=list)
     supports_form_line: str = ''
+    retrieval_description: str = ''
+    content_type: str = ''  # 'structured', 'narrative', 'tabular_narrative'
+    ocr_quality_score: float = 1.0
+    is_amended: bool = False
+    document_category: str = (
+        ''  # 'tax_return', 'tax_workpaper', 'correspondence', 'general'
+    )
 
 
 def serialize_chunk(chunk: DocumentChunk) -> dict[str, Any]:
@@ -139,6 +146,11 @@ def serialize_chunk(chunk: DocumentChunk) -> dict[str, Any]:
         'document_number': chunk.document_number,
         'jurisdictions': chunk.jurisdictions,
         'supports_form_line': chunk.supports_form_line,
+        'retrieval_description': chunk.retrieval_description,
+        'content_type': chunk.content_type,
+        'ocr_quality_score': chunk.ocr_quality_score,
+        'is_amended': chunk.is_amended,
+        'document_category': chunk.document_category,
     }
 
 
@@ -175,6 +187,11 @@ def deserialize_chunk(data: dict[str, Any]) -> DocumentChunk:
         document_number=data.get('document_number', ''),
         jurisdictions=data.get('jurisdictions', []),
         supports_form_line=data.get('supports_form_line', ''),
+        retrieval_description=data.get('retrieval_description', ''),
+        content_type=data.get('content_type', ''),
+        ocr_quality_score=data.get('ocr_quality_score', 1.0),
+        is_amended=data.get('is_amended', False),
+        document_category=data.get('document_category', ''),
     )
 
 
@@ -326,58 +343,80 @@ def _create_document_metadata_chunk(
     )
 
 
-def _detect_content_type(text: str) -> tuple[str, int]:
+def _detect_content_type(text: str) -> tuple[str, float]:
     """Detect whether text is structured form content or narrative.
 
-    Uses generalized STRUCTURED_CONTENT_PATTERNS (federal, state,
-    international) instead of hardcoded federal-only patterns.
+    Uses a weighted composite score across five signals instead of
+    binary voting. Returns a continuous score in [0.0, 1.0] where
+    higher values indicate more structured content.
 
     Returns:
-        Tuple of (content_type, signal_count) where signal_count is
-        the number of heuristic signals that fired.  The caller can
-        use signal_count == 1 to decide whether to fall back to Haiku.
+        Tuple of (content_type, score). Score >= threshold → 'structured'.
+        The ambiguous zone (0.4 <= score < threshold) can trigger Haiku
+        classification fallback if enabled.
     """
     if not text.strip():
-        return 'narrative', 0
+        return 'narrative', 0.0
 
     words = text.split()
     if not words:
-        return 'narrative', 0
+        return 'narrative', 0.0
 
-    # Signal 1: High numeric word ratio
+    threshold = settings.CONTENT_CLASSIFICATION_THRESHOLD
+
+    # Signal 1 (weight 0.35): Numeric word ratio, normalized by 0.3
     number_count = sum(
         1 for w in words if re.match(r'^[\d,$.\-%()]+$', w.strip('.,;:'))
     )
     number_ratio = number_count / len(words)
+    s1 = min(number_ratio / 0.3, 1.0)
 
-    # Signal 2: Structured content patterns (generalized)
-    # Count total matches across all pattern types
+    # Signal 2 (weight 0.30): Structured pattern hits, normalized by 3
     structure_hits = sum(
         len(pattern.findall(text)) for pattern in STRUCTURED_CONTENT_PATTERNS
     )
+    s2 = min(structure_hits / 3.0, 1.0)
 
-    # Signal 3: Short lines (typical of forms)
+    # Signal 3 (weight 0.15): Short line ratio, normalized by 0.6
     lines = text.split('\n')
     short_lines = sum(
         1 for line in lines if 0 < len(line.strip()) < SHORT_LINE_MAX_CHARS
     )
     short_line_ratio = short_lines / max(len(lines), 1)
+    s3 = min(short_line_ratio / 0.6, 1.0)
 
-    # Vote
-    structured_signals = 0
-    if number_ratio > NUMBER_RATIO_THRESHOLD:
-        structured_signals += 1
-    if structure_hits >= LINE_PATTERN_MIN_COUNT:
-        structured_signals += 1
-    if short_line_ratio > SHORT_LINE_RATIO_THRESHOLD:
-        structured_signals += 1
+    # Signal 4 (weight 0.10): Line length variance (forms have high variance)
+    line_lengths = [len(line.strip()) for line in lines if line.strip()]
+    if len(line_lengths) >= 2:
+        import statistics
 
-    content_type = (
-        'structured'
-        if structured_signals >= STRUCTURED_SIGNAL_MIN_COUNT
-        else 'narrative'
+        variance = statistics.variance(line_lengths)
+        # Normalize: variance > 1000 is high (typical for forms with short
+        # labels next to long value fields)
+        s4 = min(variance / 1000.0, 1.0)
+    else:
+        s4 = 0.0
+
+    # Signal 5 (weight 0.10): Label:value pattern count
+    # Matches lines like "Gross receipts:  $1,234" or "Line 1.  Total income"
+    label_value_hits = len(
+        re.findall(r'^[A-Z][A-Za-z\s]+[:.]?\s{2,}\S', text, re.MULTILINE)
     )
-    return content_type, structured_signals
+    s5 = min(label_value_hits / 3.0, 1.0)
+
+    score = 0.35 * s1 + 0.30 * s2 + 0.15 * s3 + 0.10 * s4 + 0.10 * s5
+
+    if score >= threshold:
+        content_type = 'structured'
+    elif (
+        settings.ENABLE_TABULAR_NARRATIVE_CATEGORY
+        and score >= settings.TABULAR_NARRATIVE_THRESHOLD
+    ):
+        content_type = 'tabular_narrative'
+    else:
+        content_type = 'narrative'
+
+    return content_type, score
 
 
 def _chunk_structured_content(
@@ -466,7 +505,7 @@ def _split_at_line_numbers(text: str, target_tokens: int) -> list[str]:
     return chunks
 
 
-def _create_level_2_chunks(  # noqa: PLR0915
+def _create_level_2_chunks(
     section_content: list[dict[str, Any]],
     document_id: str,
     section_chunk_id: str,
@@ -496,7 +535,7 @@ def _create_level_2_chunks(  # noqa: PLR0915
     text_parts: list[str] = []
     text_page: int | None = None  # page of the first text item in the run
 
-    def _flush_text() -> None:  # noqa: PLR0912
+    def _flush_text() -> None:
         """Merge accumulated text items, classify per-paragraph, and chunk."""
         nonlocal text_parts, text_page
         if not text_parts:
@@ -514,20 +553,34 @@ def _create_level_2_chunks(  # noqa: PLR0915
         paragraphs = re.split(r'\n\s*\n', merged)
         paragraphs = [p.strip() for p in paragraphs if p.strip()]
 
+        def _chunk_by_type(text: str, ctype: str) -> list[tuple[str, str]]:
+            """Chunk text, returning (chunk_text, content_type) tuples."""
+            if ctype == 'structured':
+                chunks_out = _chunk_structured_content(
+                    text,
+                    settings.STRUCTURED_CHUNK_TARGET_TOKENS,
+                )
+            elif ctype == 'tabular_narrative':
+                chunks_out = chunk_text_by_tokens(
+                    text,
+                    settings.TABULAR_NARRATIVE_CHUNK_TARGET_TOKENS,
+                    overlap_tokens,
+                )
+            else:
+                chunks_out = chunk_text_by_tokens(
+                    text,
+                    settings.NARRATIVE_CHUNK_TARGET_TOKENS,
+                    overlap_tokens,
+                )
+            return [(c, ctype) for c in chunks_out]
+
         if len(paragraphs) <= 1:
             # Single block — classify and chunk directly
             content_type, _signals = _detect_content_type(merged)
-            if content_type == 'structured':
-                text_chunks = _chunk_structured_content(
-                    merged, settings.STRUCTURED_CHUNK_TARGET_TOKENS
-                )
-            else:
-                text_chunks = chunk_text_by_tokens(
-                    merged, settings.NARRATIVE_CHUNK_TARGET_TOKENS, overlap_tokens
-                )
+            typed_chunks = _chunk_by_type(merged, content_type)
         else:
             # Classify each paragraph, group into same-type runs
-            text_chunks = []
+            typed_chunks = []
             current_run: list[str] = []
             current_type: str | None = None
 
@@ -536,21 +589,7 @@ def _create_level_2_chunks(  # noqa: PLR0915
                 if para_type != current_type and current_run:
                     # Flush the run
                     run_text = '\n\n'.join(current_run)
-                    if current_type == 'structured':
-                        text_chunks.extend(
-                            _chunk_structured_content(
-                                run_text,
-                                settings.STRUCTURED_CHUNK_TARGET_TOKENS,
-                            )
-                        )
-                    else:
-                        text_chunks.extend(
-                            chunk_text_by_tokens(
-                                run_text,
-                                settings.NARRATIVE_CHUNK_TARGET_TOKENS,
-                                overlap_tokens,
-                            )
-                        )
+                    typed_chunks.extend(_chunk_by_type(run_text, current_type))
                     current_run = []
                 current_type = para_type
                 current_run.append(para)
@@ -558,23 +597,9 @@ def _create_level_2_chunks(  # noqa: PLR0915
             # Flush final run
             if current_run and current_type:
                 run_text = '\n\n'.join(current_run)
-                if current_type == 'structured':
-                    text_chunks.extend(
-                        _chunk_structured_content(
-                            run_text,
-                            settings.STRUCTURED_CHUNK_TARGET_TOKENS,
-                        )
-                    )
-                else:
-                    text_chunks.extend(
-                        chunk_text_by_tokens(
-                            run_text,
-                            settings.NARRATIVE_CHUNK_TARGET_TOKENS,
-                            overlap_tokens,
-                        )
-                    )
+                typed_chunks.extend(_chunk_by_type(run_text, current_type))
 
-        for text_chunk in text_chunks:
+        for text_chunk, chunk_ctype in typed_chunks:
             text_chunk_id = _generate_deterministic_chunk_id(
                 document_id, text_chunk, CHUNK_LEVEL_TEXT, current_section_header
             )
@@ -588,6 +613,7 @@ def _create_level_2_chunks(  # noqa: PLR0915
                     section_header=current_section_header,
                     page_number=text_page,
                     is_table=False,
+                    content_type=chunk_ctype,
                 )
             )
 
@@ -636,6 +662,7 @@ def _create_level_2_chunks(  # noqa: PLR0915
                     section_header=current_section_header,
                     page_number=item.get('page_number'),
                     is_table=True,
+                    content_type='structured',
                 )
             )
         elif item['type'] == 'text':
@@ -662,6 +689,7 @@ def _create_level_2_chunks(  # noqa: PLR0915
                             section_header=current_section_header,
                             page_number=item.get('page_number'),
                             is_table=False,
+                            content_type='structured',
                         )
                     )
             else:
@@ -675,6 +703,27 @@ def _create_level_2_chunks(  # noqa: PLR0915
     return chunks
 
 
+def _make_standalone_chunk(
+    ref_chunk: DocumentChunk,
+    content: str,
+    page_number: int | None,
+) -> DocumentChunk:
+    """Create a standalone Level 2 text chunk from orphan content."""
+    chunk_id = _generate_deterministic_chunk_id(
+        ref_chunk.document_id, content, CHUNK_LEVEL_TEXT, ref_chunk.section_header
+    )
+    return DocumentChunk(
+        chunk_id=chunk_id,
+        document_id=ref_chunk.document_id,
+        content=content,
+        parent_id=ref_chunk.parent_id,
+        chunk_level=CHUNK_LEVEL_TEXT,
+        section_header=ref_chunk.section_header,
+        page_number=page_number,
+        is_table=False,
+    )
+
+
 def _merge_undersized_chunks(
     chunks: list[DocumentChunk],
     min_chars: int = settings.CHUNK_MIN_CHARS,
@@ -684,31 +733,77 @@ def _merge_undersized_chunks(
     Only merges Level 2 text chunks (not tables, not Level 0/1).
     Undersized fragments are prepended to the next normal-sized chunk,
     or appended to the previous one if no next chunk is available.
+
+    Merge constraints (Phase 2.3):
+    - Both chunks must have the same content_type
+    - Both chunks must have the same parent_id (same section)
+    If either fails, the pending fragment becomes a standalone chunk.
+
+    Merging is skipped if the combined result would exceed the target
+    chunk size, in which case the fragment is kept as a standalone chunk.
     Chunk IDs are regenerated after merging.
     """
     if not chunks:
         return chunks
 
+    max_merged_chars = int(
+        settings.STRUCTURED_CHUNK_TARGET_TOKENS * settings.CHARS_PER_TOKEN
+    )
     result: list[DocumentChunk] = []
     pending_merge: str | None = None
     pending_page: int | None = None
+    pending_content_type: str = ''
+    pending_parent_id: str = ''
+
+    def _can_merge(
+        chunk_a_ctype: str, chunk_a_parent: str, chunk_b_ctype: str, chunk_b_parent: str
+    ) -> bool:
+        """Check if two chunks are compatible for merging."""
+        return chunk_a_ctype == chunk_b_ctype and chunk_a_parent == chunk_b_parent
+
+    def _flush_pending(target_chunk: DocumentChunk) -> None:
+        """Try to append pending merge to target, or create standalone."""
+        nonlocal pending_merge, pending_page, pending_content_type, pending_parent_id
+        if not pending_merge:
+            return
+
+        if (
+            target_chunk.chunk_level == CHUNK_LEVEL_TEXT
+            and not target_chunk.is_table
+            and _can_merge(
+                pending_content_type,
+                pending_parent_id,
+                target_chunk.content_type,
+                target_chunk.parent_id,
+            )
+        ):
+            merged_content = f'{target_chunk.content}\n{pending_merge}'
+            if len(merged_content) <= max_merged_chars:
+                target_chunk.content = merged_content
+                target_chunk.chunk_id = _generate_deterministic_chunk_id(
+                    target_chunk.document_id,
+                    merged_content,
+                    target_chunk.chunk_level,
+                    target_chunk.section_header,
+                )
+                pending_merge = None
+                pending_page = None
+                pending_content_type = ''
+                pending_parent_id = ''
+                return
+
+        # Can't merge — create standalone
+        result.append(_make_standalone_chunk(target_chunk, pending_merge, pending_page))
+        pending_merge = None
+        pending_page = None
+        pending_content_type = ''
+        pending_parent_id = ''
 
     for chunk in chunks:
         # Non-Level-2 or table chunks pass through unchanged
         if chunk.chunk_level != CHUNK_LEVEL_TEXT or chunk.is_table:
             if pending_merge and result:
-                # Append pending to last result chunk
-                last = result[-1]
-                merged_content = f'{last.content}\n{pending_merge}'
-                last.content = merged_content
-                last.chunk_id = _generate_deterministic_chunk_id(
-                    last.document_id,
-                    merged_content,
-                    last.chunk_level,
-                    last.section_header,
-                )
-                pending_merge = None
-                pending_page = None
+                _flush_pending(result[-1])
             result.append(chunk)
             continue
 
@@ -716,54 +811,76 @@ def _merge_undersized_chunks(
 
         if len(content) < min_chars:
             if pending_merge:
-                pending_merge += f'\n{content}'
+                # Only accumulate if compatible
+                if _can_merge(
+                    pending_content_type,
+                    pending_parent_id,
+                    chunk.content_type,
+                    chunk.parent_id,
+                ):
+                    pending_merge += f'\n{content}'
+                else:
+                    # Incompatible — flush existing pending as standalone, start new
+                    if result:
+                        _flush_pending(result[-1])
+                    elif pending_merge:
+                        # No result yet — force standalone from a dummy
+                        result.append(
+                            _make_standalone_chunk(chunk, pending_merge, pending_page)
+                        )
+                        pending_merge = None
+                        pending_page = None
+                    pending_merge = content
+                    pending_page = chunk.page_number
+                    pending_content_type = chunk.content_type
+                    pending_parent_id = chunk.parent_id
             else:
                 pending_merge = content
                 pending_page = chunk.page_number
+                pending_content_type = chunk.content_type
+                pending_parent_id = chunk.parent_id
             continue
 
-        # Normal-sized chunk — prepend any pending text
+        # Normal-sized chunk — prepend any pending text if compatible
         if pending_merge:
-            merged_content = f'{pending_merge}\n{content}'
-            chunk.content = merged_content
-            chunk.page_number = pending_page or chunk.page_number
-            chunk.chunk_id = _generate_deterministic_chunk_id(
-                chunk.document_id,
-                merged_content,
-                chunk.chunk_level,
-                chunk.section_header,
-            )
+            if _can_merge(
+                pending_content_type,
+                pending_parent_id,
+                chunk.content_type,
+                chunk.parent_id,
+            ):
+                merged_content = f'{pending_merge}\n{content}'
+                if len(merged_content) <= max_merged_chars:
+                    chunk.content = merged_content
+                    chunk.page_number = pending_page or chunk.page_number
+                    chunk.chunk_id = _generate_deterministic_chunk_id(
+                        chunk.document_id,
+                        merged_content,
+                        chunk.chunk_level,
+                        chunk.section_header,
+                    )
+                else:
+                    result.append(
+                        _make_standalone_chunk(chunk, pending_merge, pending_page)
+                    )
+            else:
+                # Incompatible — flush pending as standalone
+                result.append(
+                    _make_standalone_chunk(chunk, pending_merge, pending_page)
+                )
             pending_merge = None
             pending_page = None
+            pending_content_type = ''
+            pending_parent_id = ''
 
         result.append(chunk)
 
     # Handle trailing pending merge
     if pending_merge and result:
-        last = result[-1]
-        if last.chunk_level == CHUNK_LEVEL_TEXT and not last.is_table:
-            merged_content = f'{last.content}\n{pending_merge}'
-            last.content = merged_content
-            last.chunk_id = _generate_deterministic_chunk_id(
-                last.document_id, merged_content, last.chunk_level, last.section_header
-            )
-        else:
-            # Create standalone chunk from pending
-            standalone_id = _generate_deterministic_chunk_id(
-                last.document_id, pending_merge, CHUNK_LEVEL_TEXT, last.section_header
-            )
-            result.append(
-                DocumentChunk(
-                    chunk_id=standalone_id,
-                    document_id=last.document_id,
-                    content=pending_merge,
-                    parent_id=last.parent_id,
-                    chunk_level=CHUNK_LEVEL_TEXT,
-                    section_header=last.section_header,
-                    page_number=pending_page,
-                    is_table=False,
-                )
-            )
+        _flush_pending(result[-1])
+    elif pending_merge:
+        # Edge case: pending with no result — shouldn't happen, but safety net
+        pass
 
     return result
 
@@ -828,27 +945,143 @@ def _process_main_text_fallback(
     return chunks
 
 
-def _build_chunk_description(  # noqa: PLR0912
+_STOPWORDS: frozenset[str] = frozenset(
+    {
+        'the',
+        'a',
+        'an',
+        'and',
+        'or',
+        'but',
+        'in',
+        'on',
+        'at',
+        'to',
+        'for',
+        'of',
+        'with',
+        'by',
+        'from',
+        'is',
+        'are',
+        'was',
+        'were',
+        'be',
+        'been',
+        'being',
+        'have',
+        'has',
+        'had',
+        'do',
+        'does',
+        'did',
+        'will',
+        'would',
+        'could',
+        'should',
+        'may',
+        'might',
+        'shall',
+        'can',
+        'this',
+        'that',
+        'these',
+        'those',
+        'it',
+        'its',
+        'not',
+        'no',
+        'if',
+        'as',
+        'so',
+        'than',
+        'other',
+        'which',
+        'who',
+        'whom',
+        'what',
+        'when',
+        'where',
+        'how',
+        'all',
+        'each',
+        'every',
+        'both',
+        'few',
+        'more',
+        'most',
+        'such',
+        'only',
+        'own',
+        'same',
+        'too',
+        'very',
+        'just',
+        'because',
+        'also',
+        'see',
+        'page',
+        'line',
+        'form',
+        'enter',
+        'check',
+        'box',
+        'below',
+        'above',
+        'total',
+        'amount',
+    }
+)
+
+
+def _extract_key_terms(text: str, max_terms: int = 3) -> list[str]:
+    """Extract top key terms from chunk text via frequency-weighted scoring.
+
+    No LLM call — uses simple word frequency with stopword filtering.
+    Prefers multi-word terms that appear together.
+    """
+    if not text or not settings.ENABLE_CHUNK_KEY_TERMS:
+        return []
+
+    # Tokenize: keep alphanumeric + hyphens, lowercase
+    words = re.findall(r'[a-zA-Z][\w-]{2,}', text.lower())
+    if not words:
+        return []
+
+    # Count non-stopword term frequencies
+    freq: dict[str, int] = {}
+    for word in words:
+        if word not in _STOPWORDS and len(word) > 2:
+            freq[word] = freq.get(word, 0) + 1
+
+    if not freq:
+        return []
+
+    # Sort by frequency descending, take top terms
+    sorted_terms = sorted(freq.items(), key=lambda x: (-x[1], x[0]))
+    return [term for term, _count in sorted_terms[:max_terms]]
+
+
+def _build_chunk_description(
     metadata: DocumentMetadata | None,
     section_header: str | None,
-    is_table: bool,
+    is_table: bool = False,  # noqa: ARG001
     chunk_content: str | None = None,
+    content_type: str = '',
+    page_number: int | None = None,
 ) -> str:
-    """Build a synthetic natural-language description for a chunk.
+    """Build chunk description from LLM-generated retrieval description + chunk signals.
 
-    This description bridges the vocabulary gap between form-field content
-    and natural-language queries. It's prepended to the content before
-    embedding but stored separately from the raw content.
-
-    Enhanced with:
-    - Form relationship context (what the form is for)
-    - Content-signal descriptions (what types of data the chunk contains)
+    Combines the document-level retrieval description with chunk-specific
+    signals: section header, content type label, page number, and key terms.
 
     Args:
         metadata: Document metadata (may be None)
         section_header: Section header text
-        is_table: Whether the chunk is table data
-        chunk_content: Optional raw chunk content for content-signal analysis
+        is_table: Whether this is a table chunk
+        chunk_content: Chunk text (used for key term extraction)
+        content_type: Content classification ('structured', 'narrative', 'tabular_narrative')
+        page_number: Page number of the chunk
 
     Returns:
         Description string, or empty string if no metadata available.
@@ -858,57 +1091,27 @@ def _build_chunk_description(  # noqa: PLR0912
 
     parts: list[str] = []
 
-    if metadata.doc_type:
-        desc = metadata.doc_description
-        if desc:
-            parts.append(f'This is {metadata.doc_type} ({desc})')
-        else:
-            parts.append(f'This is {metadata.doc_type}')
-
-        # Form relationship context
-        for form_key, relationship in _FORM_RELATIONSHIPS.items():
-            if form_key.lower() in metadata.doc_type.lower():
-                parts.append(relationship)
-                break
-
-    if metadata.entity_name:
-        parts.append(f'for {metadata.entity_name}')
-
-    if metadata.tax_year:
-        parts.append(f'tax year {metadata.tax_year}')
-
-    if metadata.jurisdiction:
-        parts.append(f'{metadata.jurisdiction}')
+    retrieval_desc = getattr(metadata, 'retrieval_description', '')
+    if retrieval_desc:
+        parts.append(retrieval_desc)
 
     if section_header and section_header not in ('Introduction', 'Document'):
         parts.append(f'Section: {section_header}')
 
-    if is_table:
-        parts.append('(table data)')
+    # Chunk-specific signals (Phase 2.5)
+    if content_type:
+        label = content_type.replace('_', '-')
+        parts.append(f'Content: {label}')
 
-    if metadata.original_filename:
-        parts.append(f'from {metadata.original_filename}')
+    if page_number is not None:
+        parts.append(f'Page {page_number}')
 
-    if getattr(metadata, 'filer_code', ''):
-        parts.append(f'filer: {metadata.filer_code}')
-    if getattr(metadata, 'binder_code', ''):
-        parts.append(f'binder: {metadata.binder_code}')
+    if chunk_content and settings.ENABLE_CHUNK_KEY_TERMS:
+        key_terms = _extract_key_terms(chunk_content)
+        if key_terms:
+            parts.append(f'Terms: {", ".join(key_terms)}')
 
-    # Content-signal descriptions
-    if chunk_content:
-        preview = chunk_content[:300]
-        if re.search(
-            r'\btotal\b|\bgross\b|\bnet\b|\badjusted\b', preview, re.IGNORECASE
-        ):
-            parts.append('contains summary/total amounts')
-        if re.search(r'\bdeduction\b|\bcredit\b|\bexemption\b', preview, re.IGNORECASE):
-            parts.append('contains deduction/credit information')
-        if re.search(r'\bincome\b|\brevenue\b|\breceipts\b', preview, re.IGNORECASE):
-            parts.append('contains income/revenue data')
-        if re.search(r'\bdepreciation\b|\bamortization\b', preview, re.IGNORECASE):
-            parts.append('contains depreciation/amortization data')
-
-    return ', '.join(parts) + '.' if parts else ''
+    return ' | '.join(parts) + '.' if parts else ''
 
 
 def _build_excel_entity_description(
@@ -947,8 +1150,7 @@ def _build_embeddable_text(content: str, description: str) -> str:
     """Combine description + content for embedding.
 
     The description is prepended to the content with a separator.
-    The combined text is what gets embedded; the raw content is
-    stored separately in the 'content' Weaviate property.
+    The combined text is what gets embedded.
 
     Args:
         content: Raw chunk content
@@ -962,18 +1164,55 @@ def _build_embeddable_text(content: str, description: str) -> str:
     return f'{description}\n\n{content}'
 
 
+def _build_searchable_content(content: str, description: str) -> str:
+    """Build enriched content for storage in Weaviate.
+
+    When ENABLE_ENRICHED_CONTENT_STORAGE is True, prepends the chunk
+    description to the raw content. This ensures BM25 keyword matching
+    can find entity names, doc types, filenames, etc. that would
+    otherwise only exist in the embedding vector.
+
+    Args:
+        content: Raw chunk content
+        description: Synthetic description from _build_chunk_description
+
+    Returns:
+        Enriched content if feature enabled, otherwise raw content
+    """
+    if not settings.ENABLE_ENRICHED_CONTENT_STORAGE or not description:
+        return content
+    return f'{description}\n\n{content}'
+
+
 def _process_form_segments(
     segments: list,
     document_id: str,
     parent_chunk_id: str,
     target_tokens: int,
     overlap_tokens: int,
+    segment_metadata_list: list | None = None,
 ) -> list[DocumentChunk]:
-    """Process form segments into Level 1 section and Level 2 text chunks."""
+    """Process form segments into Level 1 section and Level 2 text chunks.
+
+    Args:
+        segments: List of FormSegment objects
+        document_id: Document identifier
+        parent_chunk_id: Level 0 chunk ID
+        target_tokens: Token target per chunk
+        overlap_tokens: Token overlap between chunks
+        segment_metadata_list: Optional per-segment metadata from Phase 1.5.
+            When provided, segment-specific metadata (is_amended, document_category)
+            is propagated to Level 1 and Level 2 chunks during creation.
+    """
     chunks: list[DocumentChunk] = []
-    for segment in segments:
+    for seg_idx, segment in enumerate(segments):
         if not segment.content_items:
             continue
+
+        # Get per-segment metadata if available
+        seg_meta = None
+        if segment_metadata_list and seg_idx < len(segment_metadata_list):
+            seg_meta = segment_metadata_list[seg_idx]
 
         section_text_parts = []
         for item in segment.content_items:
@@ -986,29 +1225,40 @@ def _process_form_segments(
             document_id, segment.form_name, CHUNK_LEVEL_SECTION, segment.form_name
         )
 
-        chunks.append(
-            DocumentChunk(
-                chunk_id=section_chunk_id,
-                document_id=document_id,
-                content='\n\n'.join(section_text_parts),
-                parent_id=parent_chunk_id,
-                chunk_level=CHUNK_LEVEL_SECTION,
-                section_header=segment.form_name,
-                page_number=segment.start_page,
-                is_table=False,
-            )
+        section_chunk = DocumentChunk(
+            chunk_id=section_chunk_id,
+            document_id=document_id,
+            content='\n\n'.join(section_text_parts),
+            parent_id=parent_chunk_id,
+            chunk_level=CHUNK_LEVEL_SECTION,
+            section_header=segment.form_name,
+            page_number=segment.start_page,
+            is_table=False,
         )
 
-        chunks.extend(
-            _create_level_2_chunks(
-                segment.content_items,
-                document_id,
-                section_chunk_id,
-                segment.form_name,
-                target_tokens,
-                overlap_tokens,
-            )
+        # Apply per-segment metadata to section chunk
+        if seg_meta is not None:
+            section_chunk.is_amended = seg_meta.is_amended
+            section_chunk.document_category = seg_meta.document_category
+
+        chunks.append(section_chunk)
+
+        level_2_chunks = _create_level_2_chunks(
+            segment.content_items,
+            document_id,
+            section_chunk_id,
+            segment.form_name,
+            target_tokens,
+            overlap_tokens,
         )
+
+        # Propagate per-segment metadata to Level 2 chunks
+        if seg_meta is not None:
+            for chunk in level_2_chunks:
+                chunk.is_amended = seg_meta.is_amended
+                chunk.document_category = seg_meta.document_category
+
+        chunks.extend(level_2_chunks)
     return chunks
 
 
@@ -1028,6 +1278,7 @@ def _propagate_metadata(
         chunk.filer_code = getattr(metadata, 'filer_code', '')
         chunk.binder_code = getattr(metadata, 'binder_code', '')
         chunk.document_number = getattr(metadata, 'document_number', '')
+        chunk.retrieval_description = getattr(metadata, 'retrieval_description', '')
         chunk.chunk_description = _build_chunk_description(
             metadata,
             chunk.section_header,
@@ -1035,6 +1286,8 @@ def _propagate_metadata(
             chunk_content=chunk.content
             if chunk.chunk_level == CHUNK_LEVEL_TEXT
             else None,
+            content_type=chunk.content_type,
+            page_number=chunk.page_number,
         )
 
 
@@ -1181,6 +1434,7 @@ async def chunk_docling_document(
     target_tokens: int = settings.CHUNK_TARGET_TOKENS,
     overlap_tokens: int = settings.CHUNK_OVERLAP_TOKENS,
     metadata: DocumentMetadata | None = None,
+    doc_category: str = 'tax_return',
 ) -> list[DocumentChunk]:
     """Chunk a Docling JSON document hierarchically.
 
@@ -1190,6 +1444,7 @@ async def chunk_docling_document(
     - Level 2: Text chunks with token limits (primary retrieval units)
 
     Uses two-pass form detection (regex + Haiku) when enabled.
+    Routes to specialized chunking based on doc_category.
 
     Args:
         docling_json: Docling JSON output from S3
@@ -1197,6 +1452,7 @@ async def chunk_docling_document(
         target_tokens: Target tokens per chunk (default: 512)
         overlap_tokens: Overlap tokens between chunks (default: 50)
         metadata: Optional extracted document metadata to propagate to all chunks
+        doc_category: Document type category for pipeline routing
 
     Returns:
         List of DocumentChunk objects ready for embedding
@@ -1218,6 +1474,7 @@ async def chunk_docling_document(
 
     # P1: Split document by form/schedule boundaries, then create
     # Level 1 section chunks per segment.
+    # Routing depends on doc_category.
     from app.services.business_logic.form_splitter import (
         split_document_by_forms,
         split_document_by_forms_enhanced,
@@ -1226,11 +1483,66 @@ async def chunk_docling_document(
     texts = docling_json.get('texts', [])
     tables = docling_json.get('tables', [])
 
-    # Two-pass form detection when enabled
-    if settings.ENABLE_HAIKU_FORM_DETECTION:
+    # Correspondence: use dedicated chunker, skip form splitting entirely
+    if doc_category == 'correspondence' and settings.ENABLE_CORRESPONDENCE_CHUNKER:
+        from app.services.business_logic.correspondence_chunker import (
+            chunk_correspondence,
+        )
+
+        corr_result = chunk_correspondence(
+            texts,
+            document_id,
+            doc_metadata_chunk.chunk_id,
+            target_tokens,
+            overlap_tokens,
+        )
+        if corr_result:
+            corr_chunks, _corr_meta = corr_result
+            chunks.extend(corr_chunks)
+            # Skip form splitting and fallback paths for correspondence
+            segments: list[Any] = []
+        else:
+            segments = []
+        logger.info(
+            'correspondence_chunker_applied',
+            document_id=document_id,
+            corr_chunks=len(corr_result[0]) if corr_result else 0,
+        )
+    elif doc_category in ('correspondence', 'unknown'):
+        # Unknown or correspondence without chunker: skip form splitting,
+        # fall through to narrative fallback path below
+        segments = []
+        logger.info(
+            'skipping_form_splitting_for_category',
+            doc_category=doc_category,
+            document_id=document_id,
+        )
+    elif doc_category == 'workpaper':
+        # Workpapers: regex-only form splitting (no Haiku cost),
+        # relaxed expectations (many workpapers lack form boundaries)
+        segments = split_document_by_forms(texts, tables)
+    # tax_return / spreadsheet_schedule: full two-pass detection
+    elif settings.ENABLE_HAIKU_FORM_DETECTION:
         segments = await split_document_by_forms_enhanced(texts, tables)
     else:
         segments = split_document_by_forms(texts, tables)
+
+    # Per-segment metadata extraction (Phase 1.5 Stage B)
+    segment_metadata_list = None
+    if (
+        segments
+        and metadata is not None
+        and settings.ENABLE_PER_SEGMENT_METADATA
+        and len(segments) > 1
+    ):
+        from app.services.business_logic.segment_metadata_extractor import (
+            extract_segment_metadata_batch,
+        )
+
+        segment_metadata_list = await extract_segment_metadata_batch(
+            segments,
+            metadata,
+        )
 
     chunks.extend(
         _process_form_segments(
@@ -1239,6 +1551,7 @@ async def chunk_docling_document(
             doc_metadata_chunk.chunk_id,
             target_tokens,
             overlap_tokens,
+            segment_metadata_list=segment_metadata_list,
         )
     )
 
@@ -1298,6 +1611,25 @@ async def chunk_docling_document(
     # Merge undersized Level 2 text chunks with adjacent content
     chunks = _merge_undersized_chunks(chunks)
 
+    # OCR quality gate (Phase 3.1): score each Level 2 chunk
+    if settings.ENABLE_OCR_QUALITY_GATE:
+        from app.services.business_logic.ocr_quality import assess_chunk_quality
+
+        low_quality_count = 0
+        for chunk in chunks:
+            if chunk.chunk_level == CHUNK_LEVEL_TEXT:
+                assessment = assess_chunk_quality(chunk.content)
+                chunk.ocr_quality_score = assessment.score
+                if assessment.score < settings.OCR_QUALITY_THRESHOLD:
+                    low_quality_count += 1
+        if low_quality_count:
+            logger.warning(
+                'ocr_quality_low_chunks',
+                document_id=document_id,
+                low_quality_count=low_quality_count,
+                threshold=settings.OCR_QUALITY_THRESHOLD,
+            )
+
     # Propagate metadata, then override jurisdiction on entity-labeled chunks.
     # _enrich_entity_jurisdiction runs first (content-based extraction);
     # _enrich_excel_entity_chunks can refine further using column identities.
@@ -1338,7 +1670,7 @@ def _embed_with_retry(client: voyageai.Client, text: str):
     return client.embed(
         texts=[text],
         model=settings.VOYAGE_EMBEDDING_MODEL,
-        input_type='document',
+        input_type=settings.VOYAGE_EMBEDDING_INPUT_TYPE,
     )
 
 
@@ -1459,7 +1791,7 @@ async def embed_chunks_batch(
             # P5: Extract structured KV data for structured form chunks
             if (
                 not chunk.is_table
-                and _detect_content_type(chunk.content) == 'structured'
+                and _detect_content_type(chunk.content)[0] == 'structured'
             ):
                 from app.services.business_logic.kv_extractor import (
                     extract_structured_kv,
@@ -1509,6 +1841,23 @@ def _parse_dollar_amount(value: str) -> float | None:
         return None
     else:
         return -result if negative else result
+
+
+def _dollar_amounts_match(a: float, b: float) -> bool:
+    """Check if two dollar amounts are within tiered tolerance.
+
+    For small amounts (under ~$10,000): uses absolute minimum from config.
+    For large amounts: uses percentage tolerance from config.
+    """
+    if a == 0 and b == 0:
+        return True
+    if a == 0 or b == 0:
+        return False
+    threshold = max(
+        settings.CROSS_REF_ABSOLUTE_MIN,
+        abs(a) * settings.CROSS_REF_DOLLAR_TOLERANCE,
+    )
+    return abs(a - b) <= threshold
 
 
 def _update_supports_form_line(
@@ -1610,8 +1959,6 @@ def _cross_ref_return_to_workpapers(
         return_properties=['chunk_id', 'document_id', 'structured_data', 'doc_type'],
     )
 
-    tolerance = settings.CROSS_REF_DOLLAR_TOLERANCE
-
     for other_item in other_items:
         target_amount = _parse_dollar_amount(other_item.value)
         if target_amount is None or target_amount == 0:
@@ -1620,10 +1967,7 @@ def _cross_ref_return_to_workpapers(
         doc_totals, doc_chunk_ids = _aggregate_workpaper_totals(results)
 
         for doc_id, total in doc_totals.items():
-            if (
-                abs(target_amount) > 0
-                and abs(total - target_amount) / abs(target_amount) < tolerance
-            ):
+            if _dollar_amounts_match(total, target_amount):
                 form_line_ref = f'{doc_type} {other_item.part} Line {other_item.line}'
                 logger.info(
                     'cross_reference_match',
@@ -1674,8 +2018,6 @@ def _cross_ref_workpaper_to_returns(
         return_properties=['chunk_id', 'document_id', 'structured_data', 'doc_type'],
     )
 
-    tolerance = settings.CROSS_REF_DOLLAR_TOLERANCE
-
     for obj in results.objects:
         ret_doc_type = obj.properties.get('doc_type', '')
         if not re.match(r'Form\s+', ret_doc_type, re.IGNORECASE):
@@ -1689,11 +2031,7 @@ def _cross_ref_workpaper_to_returns(
                 if 'other' not in item.get('description', '').lower():
                     continue
                 val = _parse_dollar_amount(item.get('value', ''))
-                if (
-                    val is not None
-                    and abs(total) > 0
-                    and abs(val - total) / abs(total) < tolerance
-                ):
+                if val is not None and _dollar_amounts_match(val, total):
                     form_line_ref = (
                         f'{ret_doc_type} {item.get("part", "")} '
                         f'Line {item.get("line", "")}'
@@ -1999,10 +2337,21 @@ async def insert_chunks_to_vector_db(
         with tenant_collection.batch.dynamic() as batch:
             for chunk in chunks:
                 # Prepare properties
+                searchable_content = _build_searchable_content(
+                    chunk.content, chunk.chunk_description or ''
+                )
+                # Phase 5: Separate BM25 vs embedding content fields.
+                # content = raw text (matches what the embedding vector represents)
+                # content_searchable = enriched text (for BM25 keyword matching)
+                if settings.ENABLE_SEPARATE_BM25_FIELD:
+                    stored_content = chunk.content
+                else:
+                    stored_content = searchable_content
                 properties = {
                     'chunk_id': chunk.chunk_id,
                     'document_id': chunk.document_id,
-                    'content': chunk.content,
+                    'content': stored_content,
+                    'content_searchable': searchable_content,
                     'parent_id': chunk.parent_id or '',
                     'chunk_level': chunk.chunk_level,
                     'section_header': chunk.section_header or '',
@@ -2022,6 +2371,11 @@ async def insert_chunks_to_vector_db(
                     'document_number': chunk.document_number or '',
                     'jurisdictions': chunk.jurisdictions or [],
                     'supports_form_line': chunk.supports_form_line or '',
+                    'retrieval_description': chunk.retrieval_description or '',
+                    'content_type': chunk.content_type or '',
+                    'ocr_quality_score': chunk.ocr_quality_score,
+                    'is_amended': chunk.is_amended,
+                    'document_category': chunk.document_category or '',
                 }
 
                 # Add object to batch with embedding vector (if available)

@@ -122,6 +122,9 @@ class Settings(BaseSettings):
     EXACT_MATCH_ALPHA: float = 0.3
     FORM_QUERY_ALPHA: float = 0.5
     JURISDICTION_DOC_TYPE_ALPHA: float = 0.4
+    STRUCTURED_CONTENT_ALPHA: float = 0.35
+    RELAXATION_FALLBACK_ALPHA: float = 0.0
+    RELAXATION_MID_ALPHA: float = 0.5  # Intermediate alpha for unfiltered relaxation
     HYBRID_SEARCH_TOP_K: int = 30
     RERANK_TOP_K: int = 10
 
@@ -139,6 +142,37 @@ class Settings(BaseSettings):
     ENABLE_ENHANCED_CROSS_REF: bool = True
     ENABLE_DYNAMIC_ALPHA: bool = True
     ENABLE_QUERY_ENTITY_RESOLUTION: bool = True
+    ENABLE_KEYWORD_FALLBACK: bool = True
+    ENABLE_ENRICHED_CONTENT_STORAGE: bool = True
+    ENABLE_ENTITY_NAME_NORMALIZATION: bool = True
+    ENABLE_REGEX_STRUCTURAL_EXTRACTION: bool = True
+    ENABLE_DEFAULT_DYNAMIC_ALPHA: bool = (
+        True  # Haiku alpha for ALL queries (not just ambiguous)
+    )
+
+    # Structural Metadata Extraction (regex, Phase 2)
+    STRUCTURAL_METADATA_SAMPLE_MAX_TOKENS: int = 5000
+
+    # Content Classification (weighted composite, Phase 3)
+    CONTENT_CLASSIFICATION_THRESHOLD: float = 0.6
+
+    # Document-Type Classifier (Phase 4)
+    ENABLE_DOC_TYPE_CLASSIFIER: bool = True
+    DOC_TYPE_CLASSIFIER_CONFIDENCE_THRESHOLD: float = 0.6
+
+    # Document Routing (Phase 1.4 — reconcile classifier + P0 document_category)
+    ENABLE_DOCUMENT_ROUTING: bool = True
+
+    # Separate BM25 vs Embedding Content Fields (Phase 5)
+    ENABLE_SEPARATE_BM25_FIELD: bool = True
+
+    # Correspondence Chunker + Multi-Document Detection (Phase 6)
+    ENABLE_CORRESPONDENCE_CHUNKER: bool = True
+    ENABLE_MULTI_DOC_DETECTION: bool = True
+
+    # Query-Side Improvements (Phase 7)
+    ENABLE_CONTINUOUS_ALPHA: bool = True
+    ENABLE_DYNAMIC_TOKEN_BUDGET: bool = True
 
     # Form Detection (two-pass: regex + Haiku fallback)
     FORM_DETECTION_MODEL: str = 'claude-haiku-4-5-20251001'
@@ -156,6 +190,37 @@ class Settings(BaseSettings):
     # Enhanced Cross-Referencing
     CROSS_REF_SEMANTIC_SIMILARITY_THRESHOLD: float = 0.7
     CROSS_REF_DOLLAR_TOLERANCE: float = 0.01
+    CROSS_REF_ABSOLUTE_MIN: float = 100.0  # Minimum absolute dollar tolerance
+
+    # Broadening
+    MAX_SINGLE_DOC_RATIO: float = 0.6  # Document concentration trigger for broadening
+
+    # Free-text Jurisdiction (Phase 1.2)
+    ENABLE_FREE_TEXT_JURISDICTION: bool = True
+
+    # Per-Segment Metadata Extraction (Phase 1.5)
+    ENABLE_PER_SEGMENT_METADATA: bool = True
+    SEGMENT_METADATA_MAX_TOKENS: int = 1024
+    SEGMENT_TEXT_SAMPLE_TOKENS: int = 2000
+
+    # Tabular-Narrative Classification (Phase 2.1)
+    ENABLE_TABULAR_NARRATIVE_CATEGORY: bool = True
+    TABULAR_NARRATIVE_CHUNK_TARGET_TOKENS: int = 640
+    TABULAR_NARRATIVE_THRESHOLD: float = 0.35
+
+    # Chunk-Specific Key Terms (Phase 2.5)
+    ENABLE_CHUNK_KEY_TERMS: bool = True
+
+    # OCR Quality Gate (Phase 3.1)
+    ENABLE_OCR_QUALITY_GATE: bool = True
+    OCR_QUALITY_THRESHOLD: float = 0.3
+
+    # Statistical Boilerplate (Phase 3.2)
+    ENABLE_STATISTICAL_BOILERPLATE: bool = True
+    BOILERPLATE_CONFIDENCE_THRESHOLD: float = 0.7
+
+    # Embedding Benchmarking (Phase 4.1)
+    VOYAGE_EMBEDDING_INPUT_TYPE: str = 'document'
 
     model_config = SettingsConfigDict(
         env_file='.env', env_file_encoding='utf-8', case_sensitive=True, extra='ignore'

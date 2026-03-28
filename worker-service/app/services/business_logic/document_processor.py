@@ -1034,7 +1034,7 @@ def _detect_sheet_level_layout(
     for row in all_row_strings[header_idx + 1 :]:
         if any(v.strip() for v in row):
             data_rows.append(row)
-            if len(data_rows) >= 30:  # noqa: PLR2004
+            if len(data_rows) >= 30:
                 break
 
     if not data_rows:
@@ -1050,7 +1050,7 @@ def _detect_sheet_level_layout(
 _MIN_IDENTITY_COLUMNS = 3
 
 
-def _build_column_identity_map(  # noqa: PLR0912
+def _build_column_identity_map(
     all_row_strings: list[list[str]],
     label_col_count: int,
     data_end: int,
@@ -1707,7 +1707,7 @@ def _audit_cell_coverage(
         'missing_sample': sorted(missing)[:20],
     }
 
-    if coverage_pct < 90.0:  # noqa: PLR2004
+    if coverage_pct < 90.0:
         logger.warning('excel_cell_coverage_low', **log_payload)
     else:
         logger.info('excel_cell_coverage_audit', **log_payload)
@@ -1764,7 +1764,7 @@ def _build_formula_row_deps(ws_formula: Any) -> dict[int, set[int]]:
     return deps
 
 
-def _build_formula_segments(  # noqa: PLR0912
+def _build_formula_segments(
     all_row_strings: list[list[str]],
     formula_row_deps: dict[int, set[int]],
 ) -> list[list[list[str]]] | None:
@@ -2005,7 +2005,7 @@ def _merge_total_segments(
     return merged
 
 
-def _process_segment(  # noqa: PLR0912, PLR0915
+def _process_segment(
     segment: list[list[str]],
     sheet_name: str,
     page_number: int,
@@ -2377,7 +2377,7 @@ def _render_formula_lines(
             lines.append(f'  {labels[0]} = {simplified}{suffix}')
         else:
             joined = ', '.join(labels[:5])
-            if len(labels) > 5:  # noqa: PLR2004
+            if len(labels) > 5:
                 joined += f' (+{len(labels) - 5} more)'
             lines.append(f'  {joined} = {simplified}{suffix}')
 
@@ -2401,7 +2401,7 @@ def _extract_formula_preamble_from_ws(
         A ``type: 'text'`` dict item, or ``None`` if no formulas found.
     """
     rows = list(ws_formula.iter_rows())
-    if len(rows) < 2:  # noqa: PLR2004
+    if len(rows) < 2:
         return None
 
     # Build row-label lookup (1-based row number → label string)
@@ -2480,7 +2480,7 @@ def _insert_formula_preamble(
     all_main_text_parts.append(formula_preamble['text'])
 
 
-def _process_excel_with_openpyxl(file_path: str) -> dict[str, Any]:  # noqa: PLR0915
+def _process_excel_with_openpyxl(file_path: str) -> dict[str, Any]:
     """Process an Excel (.xlsx) file using openpyxl, bypassing Docling.
 
     Reads each sheet, splits into segments at blank-row boundaries,

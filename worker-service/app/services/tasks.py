@@ -809,7 +809,7 @@ def _handle_http_error(
     return None  # Signal to retry
 
 
-def _handle_runtime_error(  # noqa: PLR0912
+def _handle_runtime_error(
     e: RuntimeError,
     document_key: str,
     document_id: str | None,
@@ -1410,7 +1410,7 @@ def _check_large_pdf_for_chord(
     max_retries=3,
     default_retry_delay=60,
 )
-def process_document_task(  # noqa: PLR0911
+def process_document_task(
     self,
     document_key: str,
     document_url: str,
@@ -1798,10 +1798,36 @@ def _load_and_split_chunks(
         ext = '.xlsx' if is_excel else '.pdf'
         effective_filename = f'{stem}{ext}'
 
-    # Extract document metadata using LLM before chunking
-    metadata = run_async(extract_document_metadata(docling_json, effective_filename))
+    # Phase 2: Regex structural extraction (tax_year, EIN, jurisdiction, form)
+    structural_hint = None
+    if settings.ENABLE_REGEX_STRUCTURAL_EXTRACTION:
+        from app.services.business_logic.regex_metadata_extractor import (
+            extract_structural_metadata,
+        )
+
+        structural_hint = extract_structural_metadata(docling_json, effective_filename)
+
+    # Phase 4: Document-type classification
+    doc_category = 'tax_return'  # Default for backward compatibility
+    if settings.ENABLE_DOC_TYPE_CLASSIFIER:
+        from app.services.business_logic.document_classifier import classify_document
+
+        classification = run_async(classify_document(docling_json, effective_filename))
+        doc_category = classification.doc_category
+
+    # Extract document metadata using LLM, anchored by regex results
+    metadata = run_async(
+        extract_document_metadata(
+            docling_json, effective_filename, structural_hint=structural_hint
+        )
+    )
     if effective_filename:
         metadata.original_filename = effective_filename
+
+    # Refine doc_category using P0's document_category (if routing enabled)
+    from app.services.business_logic.document_router import classify_document_track
+
+    doc_category = classify_document_track(metadata, classifier_category=doc_category)
 
     # Resolve entity references via Core API alias system
     if organization_id and metadata.entity_references:
@@ -1829,6 +1855,7 @@ def _load_and_split_chunks(
                 'overlap_tokens', settings.CHUNK_OVERLAP_TOKENS
             ),
             metadata=metadata,
+            doc_category=doc_category,
         )
     )
 

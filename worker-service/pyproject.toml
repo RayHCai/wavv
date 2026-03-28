@@ -59,6 +59,10 @@ ignore = [
     "PLR0913", # too many arguments to function call
     "PLC0415", # import not at top-level (intentional for circular import avoidance)
     "ISC001", # conflicts with ruff formatter
+    "PLR2004", # magic value used in comparison (too noisy for numeric thresholds)
+    "PLR0911", # too many return statements
+    "PLR0912", # too many branches
+    "PLR0915", # too many statements
 ]
 
 [tool.ruff.format]
