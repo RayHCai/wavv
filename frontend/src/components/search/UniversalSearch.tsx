@@ -354,7 +354,7 @@ export function SearchTrigger() {
                 });
                 document.dispatchEvent(event);
             }}
-            className="flex items-center gap-2 px-3 py-1.5 text-[12px] text-dashboard-text-muted bg-dashboard-bg border border-dashboard-border rounded-md hover:bg-dashboard-surface hover:border-accent-blue/30 transition-colors cursor-pointer"
+            className="flex items-center gap-2 px-3 py-1.5 min-w-[220px] text-[12px] text-dashboard-text-muted bg-dashboard-bg border border-dashboard-border rounded-md hover:bg-dashboard-surface hover:border-accent-blue/30 transition-colors cursor-pointer"
         >
             <Search className="h-3.5 w-3.5" />
             <span>Search</span>

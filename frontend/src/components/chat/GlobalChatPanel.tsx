@@ -24,7 +24,6 @@ import { Button } from '@/components/ui/button';
 import { Toggle } from '@/components/ui/toggle';
 import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { Separator } from '@/components/ui/separator';
 import {
     Tooltip,
     TooltipContent,
@@ -67,17 +66,17 @@ export function GlobalChatFab() {
                         onClick={toggleChat}
                         size="icon"
                         className={cn(
-                            'fixed bottom-5 right-5 z-50 h-12 w-12 rounded-full shadow-lg transition-all duration-200',
+                            'fixed bottom-5 right-5 z-50 h-11 w-11 rounded-xl transition-all duration-200',
                             isOpen
-                                ? 'bg-muted text-muted-foreground hover:bg-muted/80'
-                                : 'bg-[var(--accent)] text-white hover:bg-accent-light hover:scale-105',
+                                ? 'bg-accent-subtle text-(--accent) shadow-sm hover:bg-accent-hover border border-dashboard-border'
+                                : 'bg-[var(--accent)] text-white shadow-[0_2px_16px_rgba(90,127,154,0.2)] hover:bg-accent-light hover:shadow-[0_4px_20px_rgba(90,127,154,0.3)] hover:scale-105',
                         )}
                         aria-label={isOpen ? 'Close chat' : 'Open chat'}
                     >
                         {isOpen ? (
-                            <X className="h-5 w-5" />
+                            <X className="h-4.5 w-4.5" />
                         ) : (
-                            <MessageSquare className="h-5 w-5" />
+                            <MessageSquare className="h-4.5 w-4.5" />
                         )}
                     </Button>
                 </TooltipTrigger>
@@ -406,18 +405,18 @@ export function GlobalChatPanel() {
     };
 
     return (
-        <div className="flex flex-col h-full bg-background border-l border-border">
+        <div className="flex flex-col h-full bg-dashboard-surface border-l border-dashboard-border">
             {/* Header */}
-            <div className="flex items-center justify-between px-4 py-3 border-b bg-muted/30 shrink-0">
-                <div className="flex items-center gap-2">
-                    <div className="flex items-center justify-center h-6 w-6 rounded-md bg-[var(--accent)] text-white">
-                        <Bot className="h-3.5 w-3.5" />
+            <div className="flex items-center justify-between px-4.5 py-2 border-b border-dashboard-border bg-white shrink-0">
+                <div className="flex items-center gap-2.5">
+                    <div className="flex items-center justify-center h-6 w-6 rounded-lg bg-accent-subtle">
+                        <Bot className="h-3.5 w-3.5 text-(--accent)" />
                     </div>
-                    <span className="text-sm font-semibold">
+                    <span className="text-[14px] font-semibold tracking-tight text-dashboard-text-primary">
                         Wavv Assistant
                     </span>
                 </div>
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-0.5">
                     {conversationId && (
                         <TooltipProvider delayDuration={300}>
                             <div className="flex items-center gap-0.5">
@@ -426,7 +425,7 @@ export function GlobalChatPanel() {
                                         <Button
                                             variant="ghost"
                                             size="icon"
-                                            className="h-7 w-7"
+                                            className="h-7 w-7 text-dashboard-text-muted hover:text-dashboard-text-body hover:bg-accent-hover"
                                             onClick={handleNewChat}
                                         >
                                             <SquarePen className="h-3.5 w-3.5" />
@@ -441,7 +440,7 @@ export function GlobalChatPanel() {
                                         <Button
                                             variant="ghost"
                                             size="icon"
-                                            className="h-7 w-7 hover:text-destructive"
+                                            className="h-7 w-7 text-dashboard-text-muted hover:text-destructive hover:bg-accent-hover"
                                             onClick={handleDeleteChat}
                                         >
                                             <Trash2 className="h-3.5 w-3.5" />
@@ -460,7 +459,7 @@ export function GlobalChatPanel() {
                                 <Button
                                     variant="ghost"
                                     size="icon"
-                                    className="h-7 w-7"
+                                    className="h-7 w-7 text-dashboard-text-muted hover:text-dashboard-text-body hover:bg-accent-hover"
                                     onClick={handleOpenFull}
                                 >
                                     <Maximize2 className="h-3.5 w-3.5" />
@@ -474,7 +473,7 @@ export function GlobalChatPanel() {
                     <Button
                         variant="ghost"
                         size="icon"
-                        className="h-7 w-7"
+                        className="h-7 w-7 text-dashboard-text-muted hover:text-dashboard-text-body hover:bg-accent-hover"
                         onClick={closeChat}
                         aria-label="Close chat panel"
                     >
@@ -486,10 +485,10 @@ export function GlobalChatPanel() {
             {/* Context badge — show for new chats (from page) or loaded conversations */}
             {((!conversationId && pageContext.type !== 'general') ||
                 conversationContext) && (
-                <div className="px-4 py-1.5 border-b bg-muted/20 shrink-0">
+                <div className="px-4.5 py-1.5 border-b border-dashboard-border-light bg-accent-subtle/50 shrink-0">
                     <Badge
-                        variant="secondary"
-                        className="text-[10px] gap-1 font-normal"
+                        variant="outline"
+                        className="font-sans text-[9px] font-medium gap-1 text-(--accent) bg-transparent border-transparent px-0 py-0 h-auto"
                     >
                         <MapPin className="h-2.5 w-2.5" />
                         {conversationContext
@@ -504,23 +503,23 @@ export function GlobalChatPanel() {
 
             {/* Messages */}
             <ScrollArea className="flex-1" ref={scrollRef}>
-                <div className="p-4 space-y-3">
+                <div className="p-4.5 space-y-3">
                     {isLoadingConversation ? (
                         <div className="flex flex-col items-center justify-center py-12">
-                            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-                            <p className="text-xs text-muted-foreground mt-2">
+                            <Loader2 className="h-5 w-5 animate-spin text-dashboard-text-muted" />
+                            <p className="font-sans text-[11px] text-dashboard-text-muted mt-2">
                                 Loading conversation...
                             </p>
                         </div>
                     ) : messages.length === 0 ? (
                         <div className="flex flex-col items-center justify-center py-12 text-center">
-                            <div className="h-10 w-10 rounded-full bg-muted flex items-center justify-center mb-3">
-                                <MessageSquare className="h-5 w-5 text-muted-foreground" />
+                            <div className="h-10 w-10 rounded-xl bg-accent-subtle flex items-center justify-center mb-3">
+                                <MessageSquare className="h-5 w-5 text-(--accent)" />
                             </div>
-                            <p className="text-sm font-medium text-muted-foreground">
+                            <p className="font-sans text-[13px] font-semibold text-dashboard-text-primary tracking-tight">
                                 Ask anything
                             </p>
-                            <p className="text-xs text-muted-foreground/60 mt-1">
+                            <p className="font-sans text-[11px] text-dashboard-text-muted mt-1">
                                 {pageContext.type !== 'general'
                                     ? `Context: ${contextLabel(pageContext.type)}${pageContext.label ? ` - ${pageContext.label}` : ''}`
                                     : 'Start a conversation'}
@@ -531,18 +530,18 @@ export function GlobalChatPanel() {
                             <div key={msg.id} className="space-y-2">
                                 {/* User message */}
                                 <div className="flex justify-end">
-                                    <div className="max-w-[80%] px-3 py-2 rounded-xl rounded-br-sm bg-[var(--accent)] text-white text-xs leading-relaxed">
+                                    <div className="max-w-[80%] px-3 py-2 rounded-xl rounded-br-sm bg-[var(--accent)] text-white font-sans text-[12px] leading-relaxed">
                                         {msg.message}
                                     </div>
                                 </div>
 
                                 {/* Assistant response */}
                                 {msg.response !== null ? (
-                                    <div className="flex gap-2">
-                                        <div className="h-5 w-5 rounded-md bg-muted flex items-center justify-center shrink-0 mt-0.5">
-                                            <Bot className="h-3 w-3 text-muted-foreground" />
+                                    <div className="flex gap-2.5">
+                                        <div className="h-5 w-5 rounded-lg bg-accent-subtle flex items-center justify-center shrink-0 mt-0.5">
+                                            <Bot className="h-3 w-3 text-(--accent)" />
                                         </div>
-                                        <div className="prose prose-sm dark:prose-invert max-w-none text-xs leading-relaxed [&_p]:mb-1.5 [&_p:last-child]:mb-0 [&_ul]:my-1 [&_li]:my-0">
+                                        <div className="prose prose-sm dark:prose-invert max-w-none font-sans text-[12px] leading-relaxed text-dashboard-text-body [&_p]:mb-1.5 [&_p:last-child]:mb-0 [&_ul]:my-1 [&_li]:my-0 prose-code:text-[11px] prose-code:bg-accent-subtle prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded prose-code:text-(--accent) prose-a:text-(--accent) prose-strong:text-dashboard-text-primary">
                                             <ReactMarkdown
                                                 remarkPlugins={[remarkGfm]}
                                             >
@@ -551,13 +550,13 @@ export function GlobalChatPanel() {
                                         </div>
                                     </div>
                                 ) : isPending ? (
-                                    <div className="flex gap-2 items-center">
-                                        <div className="h-5 w-5 rounded-md bg-muted flex items-center justify-center shrink-0">
-                                            <Bot className="h-3 w-3 text-muted-foreground" />
+                                    <div className="flex gap-2.5 items-center">
+                                        <div className="h-5 w-5 rounded-lg bg-accent-subtle flex items-center justify-center shrink-0">
+                                            <Bot className="h-3 w-3 text-(--accent)" />
                                         </div>
                                         <div className="flex items-center gap-1.5">
-                                            <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />
-                                            <span className="text-xs text-muted-foreground">
+                                            <Loader2 className="h-3 w-3 animate-spin text-(--accent)" />
+                                            <span className="font-sans text-[11px] text-dashboard-text-muted">
                                                 Thinking...
                                             </span>
                                         </div>
@@ -569,18 +568,16 @@ export function GlobalChatPanel() {
                 </div>
             </ScrollArea>
 
-            <Separator />
-
             {/* Input area */}
-            <div className="p-3 shrink-0">
-                <div className="flex items-end gap-2 bg-muted/30 border border-border rounded-lg px-2 py-1.5 focus-within:border-[var(--accent)] transition-colors">
+            <div className="px-3 py-1.5 shrink-0 bg-white border-t border-dashboard-border">
+                <div className="flex items-end gap-1.5 bg-accent-subtle/50 border border-dashboard-border rounded-lg px-2 py-0.5 focus-within:border-[var(--accent)] transition-colors">
                     <Toggle
                         pressed={externalSearch}
                         onPressedChange={setExternalSearch}
                         size="sm"
-                        className="shrink-0 h-7 w-7 rounded-md p-0 data-[state=on]:bg-[var(--accent)] data-[state=on]:text-white"
+                        className="shrink-0 h-6 w-6 rounded-md p-0 text-dashboard-text-muted data-[state=on]:bg-[var(--accent)] data-[state=on]:text-white"
                     >
-                        <Globe className="h-3.5 w-3.5" />
+                        <Globe className="h-3 w-3" />
                     </Toggle>
                     <textarea
                         ref={textareaRef}
@@ -590,13 +587,13 @@ export function GlobalChatPanel() {
                         placeholder="Ask me anything..."
                         disabled={isSending || isPending}
                         rows={1}
-                        className="flex-1 min-h-7 max-h-24 resize-none bg-transparent border-0 text-xs placeholder:text-muted-foreground focus:outline-none focus:ring-0 overflow-y-auto py-1.5"
+                        className="flex-1 min-h-6 max-h-24 resize-none bg-transparent border-0 font-sans text-[12px] leading-snug text-dashboard-text-body placeholder:text-dashboard-text-muted focus:outline-none focus:ring-0 overflow-y-auto py-1"
                     />
                     <Button
                         onClick={handleSend}
                         size="icon"
                         disabled={!input.trim() || isSending || isPending}
-                        className="shrink-0 h-7 w-7 rounded-full bg-[var(--accent)] text-white hover:bg-accent-light disabled:opacity-40"
+                        className="shrink-0 h-6 w-6 rounded-full bg-[var(--accent)] text-white hover:bg-accent-light disabled:opacity-40"
                     >
                         {isSending ? (
                             <Loader2 className="h-3 w-3 animate-spin" />

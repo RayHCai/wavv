@@ -266,6 +266,31 @@
         outline-color: hsl(var(--ring) / 0.5);
     }
 
+    /* Ensure all clickable elements show pointer cursor */
+    button,
+    a,
+    [role='button'],
+    [role='link'],
+    [role='tab'],
+    [role='menuitem'],
+    [role='option'],
+    [role='checkbox'],
+    [role='radio'],
+    [role='switch'],
+    input[type='button'],
+    input[type='submit'],
+    input[type='reset'],
+    input[type='checkbox'],
+    input[type='radio'],
+    select,
+    summary,
+    label[for],
+    [onclick],
+    [tabindex]:not([tabindex='-1']),
+    [data-radix-collection-item] {
+        cursor: pointer;
+    }
+
     html {
         background-color: theme('colors.background');
         scroll-behavior: smooth;

@@ -45,7 +45,6 @@ import {
     ServiceJob,
     DocumentDetail,
 } from '@/lib/api';
-import { TaxLibraryTab } from '@/components/tax-library/TaxLibraryTab';
 import {
     Select,
     SelectContent,
@@ -80,12 +79,7 @@ interface SelectedSite {
     webUrl: string;
 }
 
-type TabType =
-    | 'documents'
-    | 'users'
-    | 'sharepoint'
-    | 'organization'
-    | 'taxlibrary';
+type TabType = 'documents' | 'users' | 'sharepoint' | 'organization';
 
 export default function SettingsPage() {
     const { isLoaded, getToken } = useAuth();
@@ -546,11 +540,6 @@ export default function SettingsPage() {
             label: 'Organization',
             icon: <Building2 className="h-3 w-3" />,
         },
-        {
-            id: 'taxlibrary',
-            label: 'Tax Library',
-            icon: <FileText className="h-3 w-3" />,
-        },
     ];
 
     return (
@@ -692,15 +681,6 @@ export default function SettingsPage() {
                             >
                                 <OrganizationTab
                                     organizationId={organizationId}
-                                />
-                            </div>
-
-                            <div
-                                className={`transition-opacity duration-200 ease-out ${activeTab === 'taxlibrary' ? 'opacity-100 z-[1]' : 'opacity-0 pointer-events-none'}`}
-                            >
-                                <TaxLibraryTab
-                                    organizationId={organizationId}
-                                    getToken={getToken}
                                 />
                             </div>
                         </div>

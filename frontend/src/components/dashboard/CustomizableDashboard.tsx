@@ -177,7 +177,12 @@ function SortableWidget({
     };
 
     return (
-        <div ref={setNodeRef} style={style} {...attributes}>
+        <div
+            ref={setNodeRef}
+            style={style}
+            {...attributes}
+            className="flex flex-col"
+        >
             {/* Edit bar — sits above the card, not inside it */}
             {isEditMode && (
                 <div className="flex items-center gap-1 mb-1.5 px-0.5">
@@ -238,12 +243,13 @@ function SortableWidget({
                 </div>
             )}
 
-            {/* Card content — fixed height when tall */}
+            {/* Card content — fixed height when tall, flex-1 to fill row */}
             <div
                 className={cn(
+                    'flex-1 flex flex-col',
                     isEditMode &&
                         'ring-1 ring-border/50 ring-dashed rounded-xl',
-                    isTall && 'flex flex-col overflow-hidden',
+                    isTall && 'overflow-hidden',
                 )}
                 style={isTall ? { height: '560px' } : undefined}
             >
@@ -492,7 +498,6 @@ export function CustomizableDashboard({
     // ── Widget Render ─────────────────────────────────────────────────────────
 
     const renderWidgetContent = (config: WidgetConfig) => {
-        const isTall = config.height === 'tall';
         switch (config.type) {
             case 'tasks':
                 return (
@@ -500,7 +505,7 @@ export function CustomizableDashboard({
                         tasks={mappedTasks}
                         onTaskClick={handleTaskTableClick}
                         isLoading={data.isLoading}
-                        className={isTall ? 'h-full' : undefined}
+                        className="h-full"
                     />
                 );
             case 'recents':
@@ -509,7 +514,7 @@ export function CustomizableDashboard({
                         activities={mappedActivities}
                         stats={mappedStats}
                         isLoading={data.isLoading}
-                        expandHeight={isTall}
+                        expandHeight
                     />
                 );
             case 'calendar':
@@ -594,7 +599,7 @@ export function CustomizableDashboard({
                         items={widgets.map((w) => w.id)}
                         strategy={rectSortingStrategy}
                     >
-                        <div className="grid grid-cols-2 gap-x-4 gap-y-5 items-start">
+                        <div className="grid grid-cols-2 gap-x-4 gap-y-5">
                             {widgets.map((config) => (
                                 <SortableWidget
                                     key={config.id}

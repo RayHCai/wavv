@@ -636,7 +636,7 @@ export function AppSidebar() {
                             title="New chat"
                             className="h-7 w-7 flex items-center justify-center rounded-md hover:bg-sidebar-accent/60 text-sidebar-foreground/40 hover:text-sidebar-foreground transition-colors cursor-pointer"
                         >
-                            <SquarePen className="h-4 w-4" />
+                            <SquarePen className="h-3.5 w-3.5" />
                         </button>
                         <SidebarTrigger className="h-7 w-7 text-sidebar-foreground/40 hover:text-sidebar-foreground hover:bg-transparent" />
                     </div>
@@ -650,7 +650,7 @@ export function AppSidebar() {
                         title="New chat"
                         className="h-7 w-7 flex items-center justify-center rounded-md hover:bg-sidebar-accent/60 text-sidebar-foreground/40 hover:text-sidebar-foreground transition-colors cursor-pointer"
                     >
-                        <SquarePen className="h-4 w-4" />
+                        <SquarePen className="h-3.5 w-3.5" />
                     </button>
                 </div>
             </SidebarHeader>
@@ -668,9 +668,9 @@ export function AppSidebar() {
                                             onClick={onClick}
                                             isActive={isActive}
                                             tooltip={label}
-                                            className="text-[13px] font-medium cursor-pointer rounded-md h-8"
+                                            className="text-[12px] font-normal cursor-pointer rounded-md h-8"
                                         >
-                                            <Icon className="h-4 w-4 shrink-0" />
+                                            <Icon className="h-3.5 w-3.5 shrink-0" />
                                             <span className="tracking-tight">
                                                 {label}
                                             </span>
@@ -764,9 +764,9 @@ export function AppSidebar() {
                                                                         isActive={
                                                                             isWorkspaceActive
                                                                         }
-                                                                        className="text-[13px] font-medium cursor-pointer rounded-md flex-1 min-w-0 h-8"
+                                                                        className="text-[12px] font-normal cursor-pointer rounded-md flex-1 min-w-0 h-8"
                                                                     >
-                                                                        <Folder className="h-4 w-4 shrink-0 text-sidebar-foreground/40" />
+                                                                        <Folder className="h-3.5 w-3.5 shrink-0 text-sidebar-foreground/40" />
                                                                         <span className="truncate tracking-tight">
                                                                             {
                                                                                 workspace.name
@@ -1203,7 +1203,7 @@ export function AppSidebar() {
                                         </AvatarFallback>
                                     </Avatar>
                                     <div className="flex flex-col items-start overflow-hidden group-data-[collapsible=icon]:hidden">
-                                        <span className="font-medium text-[12px] truncate w-full text-sidebar-foreground tracking-tight whitespace-nowrap">
+                                        <span className="font-normal text-[12px] truncate w-full text-sidebar-foreground tracking-tight whitespace-nowrap">
                                             {userDisplayName}
                                         </span>
                                     </div>
