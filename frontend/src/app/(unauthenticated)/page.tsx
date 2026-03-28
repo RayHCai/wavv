@@ -1,31 +1,17 @@
-'use client';
+import type { Metadata } from 'next';
+import HomeClient from './HomeClient';
 
-import { useEffect } from 'react';
-import { useAuth } from '@clerk/nextjs';
-import { useRouter } from 'next/navigation';
-import { LandingPage } from '@/components/landing/LandingPage';
-import { Loader2 } from 'lucide-react';
+export const metadata: Metadata = {
+    title: 'Wavv - AI-Powered Tax Workspace',
+    description:
+        'Streamline your tax workflow with intelligent automation. Wavv is the AI-powered workspace built for tax professionals.',
+    openGraph: {
+        title: 'Wavv - AI-Powered Tax Workspace',
+        description:
+            'Streamline your tax workflow with intelligent automation. Wavv is the AI-powered workspace built for tax professionals.',
+    },
+};
 
 export default function Home() {
-    const router = useRouter();
-    const { isSignedIn, isLoaded } = useAuth();
-
-    useEffect(() => {
-        if (isLoaded && isSignedIn) {
-            router.replace('/home');
-        }
-    }, [isLoaded, isSignedIn, router]);
-
-    if (!isLoaded || isSignedIn) {
-        return (
-            <div className="min-h-screen bg-background flex items-center justify-center">
-                <div className="flex flex-col items-center gap-4">
-                    <Loader2 className="h-8 w-8 animate-spin text-primary" />
-                    <p className="text-muted-foreground text-sm">Loading...</p>
-                </div>
-            </div>
-        );
-    }
-
-    return <LandingPage />;
+    return <HomeClient />;
 }

@@ -14,9 +14,42 @@ const inter = Inter({
     weight: ['300', '400', '500', '600', '700'],
 });
 
+const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://wavv.app';
+
 export const metadata: Metadata = {
-    title: 'Wavv - AI-Powered Tax Workspace',
-    description: 'Integrated AI-powered workspace for tax professionals',
+    title: {
+        default: 'Wavv - AI-Powered Tax Workspace',
+        template: '%s | Wavv',
+    },
+    description:
+        'Streamline your tax workflow with intelligent automation. Wavv is the AI-powered workspace built for tax professionals.',
+    metadataBase: new URL(SITE_URL),
+    openGraph: {
+        type: 'website',
+        locale: 'en_US',
+        url: SITE_URL,
+        siteName: 'Wavv',
+        title: 'Wavv - AI-Powered Tax Workspace',
+        description:
+            'Streamline your tax workflow with intelligent automation. Wavv is the AI-powered workspace built for tax professionals.',
+    },
+    twitter: {
+        card: 'summary_large_image',
+        title: 'Wavv - AI-Powered Tax Workspace',
+        description:
+            'Streamline your tax workflow with intelligent automation. Wavv is the AI-powered workspace built for tax professionals.',
+    },
+    robots: {
+        index: true,
+        follow: true,
+        googleBot: {
+            index: true,
+            follow: true,
+            'max-video-preview': -1,
+            'max-image-preview': 'large',
+            'max-snippet': -1,
+        },
+    },
 };
 
 export default function RootLayout({
