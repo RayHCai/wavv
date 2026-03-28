@@ -26,6 +26,7 @@ import {
     Download,
     Upload,
     UserPlus,
+    Users,
     Activity,
     Bell,
     Lock,
@@ -1096,6 +1097,23 @@ export function ProjectDetailView({
                                     </DropdownMenuItem>
                                 </>
                             )}
+                            <DropdownMenuItem
+                                onClick={() => {
+                                    const wsSegment = project.workspace
+                                        ?.isPersonal
+                                        ? 'my-workspace'
+                                        : (project.workspace?.slug ??
+                                          project.workspaceId);
+                                    const projSegment =
+                                        project.slug ?? project.id;
+                                    router.push(
+                                        `/workspaces/${wsSegment}/projects/${projSegment}/settings`,
+                                    );
+                                }}
+                            >
+                                <Users className="mr-2 h-4 w-4 text-muted-foreground" />
+                                <span>Manage Members</span>
+                            </DropdownMenuItem>
                             <DropdownMenuItem
                                 onClick={() => setActivityLogOpen(true)}
                             >
