@@ -100,6 +100,16 @@ router.patch(
     asyncHandler(OrganizationController.updateMemberRole),
 );
 
+// List access links for organization
+router.get(
+    '/:organizationId/access-links',
+    authenticate,
+    requireAuth('user'),
+    loadAuthContext,
+    requireOrgAdmin(),
+    asyncHandler(AccessLinkController.listOrganizationAccessLinks),
+);
+
 // Member access link management
 router.post(
     '/:organizationId/access-links/member',
@@ -117,6 +127,16 @@ router.delete(
     loadAuthContext,
     requireOrgAdmin(),
     asyncHandler(AccessLinkController.archiveMemberAccessLink),
+);
+
+// Resend access link invitation
+router.post(
+    '/:organizationId/access-links/:linkId/resend',
+    authenticate,
+    requireAuth('user'),
+    loadAuthContext,
+    requireOrgAdmin(),
+    asyncHandler(AccessLinkController.resendMemberAccessLink),
 );
 
 export default router;

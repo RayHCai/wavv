@@ -265,6 +265,257 @@ export class AccessLinkService {
     }
 
     /**
+     * List access links for an organization
+     */
+    static async listOrganizationAccessLinks(
+        organizationId: string,
+        filters?: {
+            type?: 'MEMBER' | 'GUEST';
+            status?: 'pending' | 'accepted' | 'expired' | 'archived';
+        },
+    ) {
+        try {
+            const now = new Date();
+            const where: Prisma.AccessLinkWhereInput = { organizationId };
+
+            if (filters?.type) {
+                where.type = filters.type as AccessLinkType;
+            }
+
+            if (filters?.status) {
+                switch (filters.status) {
+                case 'pending':
+                    where.deletedAt = null;
+                    where.accessedAt = null;
+                    where.expiresAt = { gt: now };
+                    break;
+                case 'accepted':
+                    where.accessedAt = { not: null };
+                    break;
+                case 'expired':
+                    where.deletedAt = null;
+                    where.accessedAt = null;
+                    where.expiresAt = { lt: now };
+                    break;
+                case 'archived':
+                    where.deletedAt = { not: null };
+                    where.accessedAt = null;
+                    break;
+                }
+            }
+
+            const accessLinks = await prisma.accessLink.findMany({
+                where,
+                include: {
+                    createdBy: {
+                        select: {
+                            id: true,
+                            email: true,
+                            firstName: true,
+                            lastName: true,
+                        },
+                    },
+                    usedBy: {
+                        select: {
+                            id: true,
+                            email: true,
+                            firstName: true,
+                            lastName: true,
+                        },
+                    },
+                    project: {
+                        select: {
+                            id: true,
+                            name: true,
+                        },
+                    },
+                },
+                orderBy: { createdAt: 'desc' },
+            });
+
+            // Derive status for each link
+            return accessLinks.map((link) => {
+                let status: 'pending' | 'accepted' | 'expired' | 'archived';
+                if (link.accessedAt) {
+                    status = 'accepted';
+                }
+                else if (link.deletedAt) {
+                    status = 'archived';
+                }
+                else if (link.expiresAt && link.expiresAt < now) {
+                    status = 'expired';
+                }
+                else {
+                    status = 'pending';
+                }
+                return { ...link, status };
+            });
+        }
+        catch (error) {
+            logger.error('Error listing organization access links', {
+                error,
+                organizationId,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * List access links for a project
+     */
+    static async listProjectAccessLinks(
+        projectId: string,
+        filters?: { status?: 'pending' | 'accepted' | 'expired' | 'archived' },
+    ) {
+        try {
+            const now = new Date();
+            const where: Prisma.AccessLinkWhereInput = { projectId };
+
+            if (filters?.status) {
+                switch (filters.status) {
+                case 'pending':
+                    where.deletedAt = null;
+                    where.accessedAt = null;
+                    where.expiresAt = { gt: now };
+                    break;
+                case 'accepted':
+                    where.accessedAt = { not: null };
+                    break;
+                case 'expired':
+                    where.deletedAt = null;
+                    where.accessedAt = null;
+                    where.expiresAt = { lt: now };
+                    break;
+                case 'archived':
+                    where.deletedAt = { not: null };
+                    where.accessedAt = null;
+                    break;
+                }
+            }
+
+            const accessLinks = await prisma.accessLink.findMany({
+                where,
+                include: {
+                    createdBy: {
+                        select: {
+                            id: true,
+                            email: true,
+                            firstName: true,
+                            lastName: true,
+                        },
+                    },
+                    usedBy: {
+                        select: {
+                            id: true,
+                            email: true,
+                            firstName: true,
+                            lastName: true,
+                        },
+                    },
+                },
+                orderBy: { createdAt: 'desc' },
+            });
+
+            return accessLinks.map((link) => {
+                let status: 'pending' | 'accepted' | 'expired' | 'archived';
+                if (link.accessedAt) {
+                    status = 'accepted';
+                }
+                else if (link.deletedAt) {
+                    status = 'archived';
+                }
+                else if (link.expiresAt && link.expiresAt < now) {
+                    status = 'expired';
+                }
+                else {
+                    status = 'pending';
+                }
+                return { ...link, status };
+            });
+        }
+        catch (error) {
+            logger.error('Error listing project access links', {
+                error,
+                projectId,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Resend an access link invitation email
+     */
+    static async resendAccessLink(accessLinkId: string) {
+        try {
+            const accessLink = await prisma.accessLink.findUnique({
+                where: { id: accessLinkId },
+                include: {
+                    createdBy: {
+                        select: {
+                            id: true,
+                            email: true,
+                            firstName: true,
+                            lastName: true,
+                            organization: {
+                                select: {
+                                    id: true,
+                                    name: true,
+                                },
+                            },
+                        },
+                    },
+                    project: {
+                        select: {
+                            id: true,
+                            name: true,
+                        },
+                    },
+                },
+            });
+
+            if (!accessLink) {
+                throw new Error('Access link not found');
+            }
+
+            if (accessLink.deletedAt) {
+                throw new Error('Access link has been archived');
+            }
+
+            if (accessLink.accessedAt) {
+                throw new Error('Access link has already been used');
+            }
+
+            if (accessLink.expiresAt && accessLink.expiresAt < new Date()) {
+                throw new Error('Access link has expired');
+            }
+
+            const inviterName = accessLink.createdBy
+                ? `${accessLink.createdBy.firstName || ''} ${accessLink.createdBy.lastName || ''}`.trim()
+                : undefined;
+
+            await EmailService.sendAccessLinkEmail({
+                email: accessLink.email,
+                accessLinkId: accessLink.id,
+                type: accessLink.type,
+                inviterName: inviterName || undefined,
+                projectName: accessLink.project?.name,
+                organizationName: accessLink.createdBy?.organization?.name,
+            });
+
+            logger.info('Resent access link email', { accessLinkId });
+
+            return accessLink;
+        }
+        catch (error) {
+            logger.error('Error resending access link', {
+                error,
+                accessLinkId,
+            });
+            throw error;
+        }
+    }
+
+    /**
      * Validate and accept a guest access link
      * Creates a user and assigns ProjectMembership (GUEST) + WorkspaceMembership (GUEST)
      */

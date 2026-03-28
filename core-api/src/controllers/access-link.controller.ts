@@ -86,6 +86,165 @@ export class AccessLinkController {
     }
 
     /**
+     * List access links for an organization
+     * GET /api/v1/organizations/:organizationId/access-links
+     * Requires: org admin
+     */
+    static async listOrganizationAccessLinks(
+        req: ServiceAuthRequest,
+        res: Response,
+    ) {
+        try {
+            if (!req.clerkUserId) {
+                return ResponseUtil.error(
+                    res,
+                    'User not authenticated',
+                    401,
+                    'UNAUTHORIZED',
+                );
+            }
+
+            const { organizationId } = req.params;
+            const { type, status } = req.query;
+
+            const accessLinks =
+                await AccessLinkService.listOrganizationAccessLinks(
+                    organizationId,
+                    {
+                        type: type as 'MEMBER' | 'GUEST' | undefined,
+                        status: status as
+                            | 'pending'
+                            | 'accepted'
+                            | 'expired'
+                            | 'archived'
+                            | undefined,
+                    },
+                );
+
+            return ResponseUtil.success(res, accessLinks);
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            return ResponseUtil.error(
+                res,
+                `Failed to list access links: ${errorMessage}`,
+                500,
+                'INTERNAL_ERROR',
+            );
+        }
+    }
+
+    /**
+     * List access links for a project
+     * GET /api/v1/projects/:projectId/access-links
+     * Requires: full project access
+     */
+    static async listProjectAccessLinks(
+        req: ServiceAuthRequest,
+        res: Response,
+    ) {
+        try {
+            if (!req.clerkUserId) {
+                return ResponseUtil.error(
+                    res,
+                    'User not authenticated',
+                    401,
+                    'UNAUTHORIZED',
+                );
+            }
+
+            const { projectId } = req.params;
+            const { status } = req.query;
+
+            const accessLinks = await AccessLinkService.listProjectAccessLinks(
+                projectId,
+                {
+                    status: status as
+                        | 'pending'
+                        | 'accepted'
+                        | 'expired'
+                        | 'archived'
+                        | undefined,
+                },
+            );
+
+            return ResponseUtil.success(res, accessLinks);
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            return ResponseUtil.error(
+                res,
+                `Failed to list project access links: ${errorMessage}`,
+                500,
+                'INTERNAL_ERROR',
+            );
+        }
+    }
+
+    /**
+     * Resend a member access link invitation
+     * POST /api/v1/organizations/:organizationId/access-links/:linkId/resend
+     * Requires: org admin
+     */
+    static async resendMemberAccessLink(
+        req: ServiceAuthRequest,
+        res: Response,
+    ) {
+        try {
+            if (!req.clerkUserId) {
+                return ResponseUtil.error(
+                    res,
+                    'User not authenticated',
+                    401,
+                    'UNAUTHORIZED',
+                );
+            }
+
+            const { linkId } = req.params;
+
+            if (!linkId) {
+                return ResponseUtil.error(
+                    res,
+                    'Access link ID is required',
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
+
+            const accessLink = await AccessLinkService.resendAccessLink(linkId);
+
+            return ResponseUtil.success(res, accessLink);
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+
+            if (
+                errorMessage.includes('not found') ||
+                errorMessage.includes('archived') ||
+                errorMessage.includes('expired') ||
+                errorMessage.includes('already been used')
+            ) {
+                return ResponseUtil.error(
+                    res,
+                    errorMessage,
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
+
+            return ResponseUtil.error(
+                res,
+                `Failed to resend access link: ${errorMessage}`,
+                500,
+                'INTERNAL_ERROR',
+            );
+        }
+    }
+
+    /**
      * Create a guest access link
      * POST /api/v1/projects/:projectId/access-links/guest
      * Requires: PROJECT_MANAGE_MEMBERS

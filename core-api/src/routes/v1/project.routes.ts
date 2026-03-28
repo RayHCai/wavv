@@ -97,6 +97,15 @@ router.post(
 );
 
 // Member management
+router.get(
+    '/:id/members',
+    authenticate,
+    requireAuth('user'),
+    loadAuthContext,
+    resolveProjectParam('id'),
+    requireProjectAccess('guest', 'id'),
+    asyncHandler(ProjectController.getMembers),
+);
 router.post(
     '/:id/members',
     authenticate,
@@ -105,6 +114,15 @@ router.post(
     resolveProjectParam('id'),
     requireProjectAccess('full', 'id'),
     asyncHandler(ProjectController.addMember),
+);
+router.patch(
+    '/:id/members/:userId/role',
+    authenticate,
+    requireAuth('user'),
+    loadAuthContext,
+    resolveProjectParam('id'),
+    requireProjectAccess('full', 'id'),
+    asyncHandler(ProjectController.updateMemberRole),
 );
 router.delete(
     '/:id/members/:userId',
@@ -165,6 +183,17 @@ router.delete(
     resolveProjectParam('projectId'),
     requireProjectAccess('full', 'projectId'),
     asyncHandler(CustomFieldController.deleteCustomField),
+);
+
+// List access links for project
+router.get(
+    '/:projectId/access-links',
+    authenticate,
+    requireAuth('user'),
+    loadAuthContext,
+    resolveProjectParam('projectId'),
+    requireProjectAccess('full', 'projectId'),
+    asyncHandler(AccessLinkController.listProjectAccessLinks),
 );
 
 // Guest access link management
