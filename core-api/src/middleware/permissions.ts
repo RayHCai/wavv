@@ -8,6 +8,12 @@ import {
 import { logger } from '@/utils/logger';
 import { prisma } from '@/lib/prisma';
 import { config } from '@/config/env';
+import {
+    type OrgPermission,
+    type ProjectPermission,
+    orgRoleHasPermission,
+    projectRoleHasPermission,
+} from '@/lib/permissions-registry';
 
 const ACCESS_HIERARCHY: AccessLevel[] = ['none', 'guest', 'member', 'full'];
 
@@ -612,6 +618,144 @@ export function requireSuperAdmin() {
                 next(error);
             }
             else {
+                next(new ForbiddenError('Permission check failed'));
+            }
+        }
+    };
+}
+
+/**
+ * Middleware: require a specific organization permission.
+ * Uses the permissions registry to check if the user's org role has the needed permission.
+ */
+export function requireOrgPermission(permission: OrgPermission) {
+    return async (
+        req: ServiceAuthRequest,
+        _res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            if (req.isServiceAuth) {
+                next();
+                return;
+            }
+
+            if (!req.authContext) {
+                throw new UnauthorizedError(
+                    'Auth context not loaded. Ensure loadAuthContext middleware is applied.',
+                );
+            }
+
+            if (
+                !orgRoleHasPermission(
+                    req.authContext.organizationRole,
+                    permission,
+                )
+            ) {
+                logger.warn('Org permission denied', {
+                    userId: req.authContext.userId,
+                    organizationRole: req.authContext.organizationRole,
+                    requiredPermission: permission,
+                });
+                throw new ForbiddenError(
+                    'You do not have permission to perform this action',
+                );
+            }
+
+            next();
+        }
+        catch (error) {
+            if (
+                error instanceof UnauthorizedError ||
+                error instanceof ForbiddenError
+            ) {
+                next(error);
+            }
+            else {
+                next(new ForbiddenError('Permission check failed'));
+            }
+        }
+    };
+}
+
+/**
+ * Middleware: require a specific project permission.
+ * Resolves the user's project role (via membership or workspace cascade) and checks the registry.
+ */
+export function requireProjectPermission(
+    permission: ProjectPermission,
+    projectIdParam: string = 'projectId',
+) {
+    return async (
+        req: ServiceAuthRequest,
+        _res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            if (req.isServiceAuth) {
+                next();
+                return;
+            }
+
+            if (!req.authContext) {
+                throw new UnauthorizedError(
+                    'Auth context not loaded. Ensure loadAuthContext middleware is applied.',
+                );
+            }
+
+            const projectId = req.params[projectIdParam];
+            if (!projectId) {
+                throw new ForbiddenError(
+                    `Project ID parameter '${projectIdParam}' not found in request`,
+                );
+            }
+
+            // Org admins get all project permissions
+            if (req.authContext.organizationRole === 'ADMIN') {
+                next();
+                return;
+            }
+
+            // Resolve the user's effective project role
+            let effectiveRole = req.authContext.projectMemberships[projectId];
+
+            if (!effectiveRole) {
+                const workspaceId =
+                    req.authContext.projectToWorkspace[projectId];
+                if (workspaceId) {
+                    effectiveRole =
+                        req.authContext.workspaceMemberships[workspaceId];
+                }
+            }
+
+            if (
+                !effectiveRole ||
+                !projectRoleHasPermission(effectiveRole, permission)
+            ) {
+                logger.warn('Project permission denied', {
+                    userId: req.authContext.userId,
+                    projectId,
+                    effectiveRole,
+                    requiredPermission: permission,
+                });
+                throw new ForbiddenError(
+                    'You do not have permission to perform this action',
+                );
+            }
+
+            next();
+        }
+        catch (error) {
+            if (
+                error instanceof UnauthorizedError ||
+                error instanceof ForbiddenError
+            ) {
+                next(error);
+            }
+            else {
+                logger.error('Error checking project permission', {
+                    error: error instanceof Error ? error.message : error,
+                });
                 next(new ForbiddenError('Permission check failed'));
             }
         }
