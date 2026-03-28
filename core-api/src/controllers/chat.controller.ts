@@ -447,6 +447,83 @@ export class ChatController {
     }
 
     /**
+     * Update a message's feedback (thumbs up/down)
+     * PATCH /api/v1/chats/messages/:messageId/feedback
+     */
+    static async updateMessageFeedback(req: ServiceAuthRequest, res: Response) {
+        if (!req.authContext) {
+            return ResponseUtil.error(
+                res,
+                'Auth context required',
+                401,
+                'UNAUTHORIZED',
+            );
+        }
+
+        const { messageId } = req.params;
+        const { feedback } = req.body;
+
+        if (
+            feedback !== 'POSITIVE' &&
+            feedback !== 'NEGATIVE' &&
+            feedback !== null
+        ) {
+            return ResponseUtil.error(
+                res,
+                'Feedback must be "POSITIVE", "NEGATIVE", or null',
+                400,
+                'VALIDATION_ERROR',
+            );
+        }
+
+        const { userId } = req.authContext;
+
+        try {
+            const message = await ChatService.getMessageById(messageId);
+            if (!message) {
+                return ResponseUtil.error(
+                    res,
+                    'Message not found',
+                    404,
+                    'NOT_FOUND',
+                );
+            }
+
+            // Verify the user owns the conversation
+            if (message.conversation.createdById !== userId) {
+                return ResponseUtil.error(
+                    res,
+                    'You do not have permission to provide feedback on this message',
+                    403,
+                    'FORBIDDEN',
+                );
+            }
+
+            const updated = await ChatService.updateMessageFeedback(
+                messageId,
+                feedback,
+            );
+
+            return ResponseUtil.success(res, updated);
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            logger.error('Failed to update message feedback', {
+                error: errorMessage,
+                messageId,
+                userId,
+            });
+            return ResponseUtil.error(
+                res,
+                `Failed to update message feedback: ${errorMessage}`,
+                500,
+                'INTERNAL_SERVER_ERROR',
+            );
+        }
+    }
+
+    /**
      * Get conversation message history (service or agent authentication)
      * GET /api/v1/chats/:id/history
      */

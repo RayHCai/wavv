@@ -46,6 +46,15 @@ router.post(
     asyncHandler(ChatController.addMessageToConversation),
 );
 
+// Update message feedback (thumbs up/down)
+router.patch(
+    '/messages/:messageId/feedback',
+    authenticate,
+    requireAuth('user'),
+    loadAuthContext,
+    asyncHandler(ChatController.updateMessageFeedback),
+);
+
 // Get conversation history (service or agent authentication)
 router.get(
     '/:id/history',

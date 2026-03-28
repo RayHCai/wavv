@@ -265,6 +265,49 @@ export class ChatService {
     }
 
     /**
+     * Update a message's feedback (POSITIVE, NEGATIVE, or null to clear)
+     */
+    static async updateMessageFeedback(
+        messageId: string,
+        feedback: 'POSITIVE' | 'NEGATIVE' | null,
+    ) {
+        try {
+            const message = await prisma.chatMessage.update({
+                where: { id: messageId },
+                data: { feedback },
+            });
+
+            logger.info('Updated message feedback', {
+                messageId,
+                feedback,
+            });
+
+            return message;
+        }
+        catch (error) {
+            logger.error('Error updating message feedback', {
+                error,
+                messageId,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Get a single message by ID
+     */
+    static async getMessageById(messageId: string) {
+        return prisma.chatMessage.findUnique({
+            where: { id: messageId },
+            include: {
+                conversation: {
+                    select: { createdById: true, organizationId: true },
+                },
+            },
+        });
+    }
+
+    /**
      * Delete a conversation and all its messages
      */
     static async deleteConversation(conversationId: string) {

@@ -56,6 +56,9 @@ model ChatMessage {
   response              String?
   externalSearchEnabled Boolean @default(false)
 
+  // User feedback on AI response (POSITIVE or NEGATIVE, null if no feedback)
+  feedback String?
+
   // Parent conversation
   conversationId String
   conversation   ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
