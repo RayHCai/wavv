@@ -124,6 +124,7 @@ def setup_weaviate_collection() -> bool:
             # P0: Metadata extraction fields
             Property(name='entity_name', data_type=DataType.TEXT),
             Property(name='entity_id', data_type=DataType.TEXT),
+            Property(name='resolved_entity_id', data_type=DataType.TEXT),
             Property(name='jurisdiction', data_type=DataType.TEXT),
             Property(name='filing_period_start', data_type=DataType.TEXT),
             Property(name='filing_period_end', data_type=DataType.TEXT),
@@ -143,7 +144,7 @@ def setup_weaviate_collection() -> bool:
             # Form-line cross-referencing
             Property(name='supports_form_line', data_type=DataType.TEXT),
             # Phase 4: Document-type classification
-            Property(name='doc_category', data_type=DataType.TEXT),
+            Property(name='document_category', data_type=DataType.TEXT),
             # Phase 5: Enriched content for BM25 (separate from raw content for embedding)
             Property(name='content_searchable', data_type=DataType.TEXT),
             # Phase 6: Correspondence metadata

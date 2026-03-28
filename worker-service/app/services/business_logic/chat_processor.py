@@ -1250,22 +1250,26 @@ def _build_search_filters(
 
         jurisdiction_value = search_params.filters['jurisdiction']
         full_name = ABBREV_TO_FULL.get(jurisdiction_value, jurisdiction_value)
-        # OR: match old TEXT field OR new TEXT_ARRAY field (backward compat)
+        # OR: match old TEXT field OR new TEXT_ARRAY field (backward compat).
+        # The jurisdictions array provides precise per-chunk state matching, so
+        # umbrella (multi-state/various) docs are excluded at L0 to keep the
+        # candidate pool clean. They are re-admitted at L1.5 via the
+        # _include_umbrella_jurisdiction sentinel set by the relaxation cascade.
         old_filter = weaviate.classes.query.Filter.by_property('jurisdiction').like(
             f'*{jurisdiction_value}*'
         )
         new_filter = weaviate.classes.query.Filter.by_property(
             'jurisdictions'
         ).contains_any([full_name, jurisdiction_value])
-        # Also include multi-state/various umbrella documents — they span multiple
-        # jurisdictions by definition, so they are always candidates for any
-        # single-state query. The reranker will surface only relevant chunks.
-        umbrella_filter = weaviate.classes.query.Filter.by_property(
-            'jurisdiction'
-        ).like('*multi*') | weaviate.classes.query.Filter.by_property(
-            'jurisdiction'
-        ).like('*various*')
-        jurisdiction_filter = old_filter | new_filter | umbrella_filter
+        jurisdiction_filter = old_filter | new_filter
+
+        if search_params.filters.get('_include_umbrella_jurisdiction'):
+            umbrella_filter = weaviate.classes.query.Filter.by_property(
+                'jurisdiction'
+            ).like('*multi*') | weaviate.classes.query.Filter.by_property(
+                'jurisdiction'
+            ).like('*various*')
+            jurisdiction_filter = jurisdiction_filter | umbrella_filter
 
         filters_list.append(jurisdiction_filter)
 
@@ -2676,6 +2680,9 @@ def _build_filter_relaxation_levels(
 
     # L1.5: Drop entity constraints, keep scope filters.
     # When entity_resolved, keep entity_id (precise); otherwise drop all entity keys.
+    # Also re-admit umbrella (multi-state/various) docs when jurisdiction is in scope —
+    # with entity constraints gone, the reranker can surface the relevant chunks from
+    # those documents without the candidate pool being narrowed too aggressively.
     entity_keys_in_filters = _ENTITY_FILTER_KEYS & set(filters)
     if entity_keys_in_filters:
         drop_keys = (
@@ -2684,6 +2691,8 @@ def _build_filter_relaxation_levels(
             else _ENTITY_FILTER_KEYS
         )
         scope_only = {k: v for k, v in filters.items() if k not in drop_keys}
+        if 'jurisdiction' in scope_only:
+            scope_only['_include_umbrella_jurisdiction'] = True
         last_filters = levels[-1][0]
         if scope_only and scope_only != last_filters:
             levels.append((scope_only, original_alpha))

@@ -91,6 +91,7 @@ class DocumentChunk:
     tax_year: int = 0
     entity_name: str = ''
     entity_id: str = ''
+    resolved_entity_id: str = ''
     jurisdiction: str = ''
     doc_description: str = ''
     chunk_description: str = ''
@@ -136,6 +137,7 @@ def serialize_chunk(chunk: DocumentChunk) -> dict[str, Any]:
         'tax_year': chunk.tax_year,
         'entity_name': chunk.entity_name,
         'entity_id': chunk.entity_id,
+        'resolved_entity_id': chunk.resolved_entity_id,
         'jurisdiction': chunk.jurisdiction,
         'doc_description': chunk.doc_description,
         'chunk_description': chunk.chunk_description,
@@ -177,6 +179,7 @@ def deserialize_chunk(data: dict[str, Any]) -> DocumentChunk:
         tax_year=data.get('tax_year', 0),
         entity_name=data.get('entity_name', ''),
         entity_id=data.get('entity_id', ''),
+        resolved_entity_id=data.get('resolved_entity_id', ''),
         jurisdiction=data.get('jurisdiction', ''),
         doc_description=data.get('doc_description', ''),
         chunk_description=data.get('chunk_description', ''),
@@ -1272,6 +1275,7 @@ def _propagate_metadata(
         chunk.tax_year = metadata.tax_year
         chunk.entity_name = metadata.entity_name
         chunk.entity_id = getattr(metadata, 'resolved_entity_id', '')
+        chunk.resolved_entity_id = getattr(metadata, 'resolved_entity_id', '')
         chunk.jurisdiction = metadata.jurisdiction
         chunk.doc_description = metadata.doc_description
         chunk.original_filename = metadata.original_filename
@@ -2392,6 +2396,7 @@ async def insert_chunks_to_vector_db(
                     'tax_year': chunk.tax_year or 0,
                     'entity_name': chunk.entity_name or '',
                     'entity_id': chunk.entity_id or '',
+                    'resolved_entity_id': chunk.resolved_entity_id or '',
                     'jurisdiction': chunk.jurisdiction or '',
                     'doc_description': chunk.doc_description or '',
                     'chunk_description': chunk.chunk_description or '',
