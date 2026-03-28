@@ -738,6 +738,161 @@ export class ProjectService {
     }
 
     /**
+     * Get all members of a project
+     */
+    static async getProjectMembers(projectId: string) {
+        try {
+            const memberships = await prisma.projectMembership.findMany({
+                where: { projectId },
+                include: {
+                    user: {
+                        select: {
+                            id: true,
+                            clerkId: true,
+                            email: true,
+                            firstName: true,
+                            lastName: true,
+                            organizationRole: true,
+                        },
+                    },
+                },
+                orderBy: { createdAt: 'asc' },
+            });
+
+            return memberships.map((m) => ({
+                id: m.user.id,
+                clerkId: m.user.clerkId,
+                email: m.user.email,
+                firstName: m.user.firstName,
+                lastName: m.user.lastName,
+                organizationRole: m.user.organizationRole,
+                projectRole: m.role,
+                membershipId: m.id,
+            }));
+        }
+        catch (error) {
+            logger.error('Error getting project members', {
+                error,
+                projectId,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Update a member's role in a project
+     */
+    static async updateMemberRole(
+        projectId: string,
+        userId: string,
+        role: MembershipRole,
+        actor?: ActorContext,
+    ) {
+        try {
+            const project = await prisma.$transaction(
+                async (tx: Prisma.TransactionClient) => {
+                    const existing = await tx.projectMembership.findUnique({
+                        where: { userId_projectId: { userId, projectId } },
+                        select: { role: true },
+                    });
+
+                    if (!existing) {
+                        throw new Error('Membership not found');
+                    }
+
+                    // Prevent demoting the last OWNER
+                    if (
+                        existing.role === MembershipRole.OWNER &&
+                        role !== MembershipRole.OWNER
+                    ) {
+                        const ownerCount = await tx.projectMembership.count({
+                            where: {
+                                projectId,
+                                role: MembershipRole.OWNER,
+                            },
+                        });
+                        if (ownerCount <= 1) {
+                            throw new Error(
+                                'Cannot change role: project must have at least one owner',
+                            );
+                        }
+                    }
+
+                    await tx.projectMembership.update({
+                        where: { userId_projectId: { userId, projectId } },
+                        data: { role },
+                    });
+
+                    // Record action
+                    if (actor) {
+                        const memberUser = await tx.user.findUnique({
+                            where: { id: userId },
+                            select: {
+                                email: true,
+                                firstName: true,
+                                lastName: true,
+                            },
+                        });
+
+                        const memberName = memberUser
+                            ? `${memberUser.firstName ?? ''} ${memberUser.lastName ?? ''}`.trim()
+                            : '';
+
+                        await ActionService.createAction(
+                            {
+                                type: 'MEMBER_ROLE_CHANGED',
+                                entityType: 'PROJECT',
+                                entityId: projectId,
+                                changes: {
+                                    member: {
+                                        from: {
+                                            userId,
+                                            email: memberUser?.email,
+                                            name: memberName,
+                                            role: existing.role,
+                                        },
+                                        to: {
+                                            userId,
+                                            email: memberUser?.email,
+                                            name: memberName,
+                                            role,
+                                        },
+                                    },
+                                },
+                                userId: actor.userId,
+                                organizationId: actor.organizationId,
+                            },
+                            tx,
+                        );
+                    }
+
+                    return tx.project.findUnique({
+                        where: { id: projectId },
+                        include: PROJECT_INCLUDE,
+                    });
+                },
+            );
+
+            logger.info('Updated member role in project', {
+                projectId,
+                userId,
+                role,
+            });
+
+            return project;
+        }
+        catch (error) {
+            logger.error('Error updating member role in project', {
+                error,
+                projectId,
+                userId,
+                role,
+            });
+            throw error;
+        }
+    }
+
+    /**
      * Check if a user is an owner of a project
      */
     static async isUserOwner(

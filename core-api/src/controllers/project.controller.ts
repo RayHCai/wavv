@@ -770,6 +770,125 @@ export class ProjectController {
     }
 
     /**
+     * Get project members
+     * GET /api/v1/projects/:id/members
+     */
+    static async getMembers(req: ServiceAuthRequest, res: Response) {
+        if (!req.clerkUserId) {
+            return ResponseUtil.error(
+                res,
+                'User not authenticated',
+                401,
+                'UNAUTHORIZED',
+            );
+        }
+
+        const { id } = req.params;
+
+        try {
+            const members = await ProjectService.getProjectMembers(id);
+            return ResponseUtil.success(res, members);
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            logger.error('Failed to get project members', {
+                error: errorMessage,
+                clerkUserId: req.clerkUserId,
+                projectId: id,
+            });
+            return ResponseUtil.error(
+                res,
+                `Failed to get project members: ${errorMessage}`,
+                500,
+                'INTERNAL_SERVER_ERROR',
+            );
+        }
+    }
+
+    /**
+     * Update a member's role in a project
+     * PATCH /api/v1/projects/:id/members/:userId/role
+     */
+    static async updateMemberRole(req: ServiceAuthRequest, res: Response) {
+        if (!req.clerkUserId) {
+            return ResponseUtil.error(
+                res,
+                'User not authenticated',
+                401,
+                'UNAUTHORIZED',
+            );
+        }
+
+        const { id, userId } = req.params;
+        const { role } = req.body;
+
+        if (!role || !['OWNER', 'MEMBER', 'GUEST'].includes(role)) {
+            return ResponseUtil.error(
+                res,
+                'Valid role is required (OWNER, MEMBER, or GUEST)',
+                400,
+                'VALIDATION_ERROR',
+            );
+        }
+
+        try {
+            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            if (!user) {
+                return ResponseUtil.error(
+                    res,
+                    'User not found',
+                    404,
+                    'NOT_FOUND',
+                );
+            }
+
+            const project = await ProjectService.updateMemberRole(
+                id,
+                userId,
+                role,
+                {
+                    userId: user.id,
+                    organizationId: user.organizationId,
+                },
+            );
+
+            return ResponseUtil.success(res, project);
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            logger.error('Failed to update project member role', {
+                error: errorMessage,
+                clerkUserId: req.clerkUserId,
+                projectId: id,
+                userId,
+                role,
+            });
+
+            if (errorMessage.includes('not found')) {
+                return ResponseUtil.error(res, errorMessage, 404, 'NOT_FOUND');
+            }
+
+            if (errorMessage.includes('at least one owner')) {
+                return ResponseUtil.error(
+                    res,
+                    errorMessage,
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
+
+            return ResponseUtil.error(
+                res,
+                `Failed to update member role: ${errorMessage}`,
+                500,
+                'INTERNAL_SERVER_ERROR',
+            );
+        }
+    }
+
+    /**
      * Reorder project
      * PATCH /api/v1/projects/:id/reorder
      */
