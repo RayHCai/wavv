@@ -938,10 +938,16 @@ def _validate_metadata_against_text(
             )
             metadata.tax_year = 0
 
-    # Validate doc_type: form number should appear in the text
-    if metadata.doc_type:
+    # Validate doc_type via two distinct paths:
+    # Path 1 — formal form/schedule name (e.g. "Form 1120-S", "Schedule K-1"):
+    #   the form code should appear verbatim in the text; clear it if not found.
+    # Path 2 — descriptive category (e.g. "State Compliance Workpaper", "Tax Return"):
+    #   no text-presence check is possible or needed; accept as-is.
+    if metadata.doc_type and re.match(
+        r'^(?:Form|Schedule)\s+', metadata.doc_type, re.IGNORECASE
+    ):
         form_number = re.sub(
-            r'^Form\s+', '', metadata.doc_type, flags=re.IGNORECASE
+            r'^(?:Form|Schedule)\s+', '', metadata.doc_type, flags=re.IGNORECASE
         ).strip()
         if form_number and form_number.lower() not in text_sample.lower():
             logger.warning(
@@ -949,6 +955,7 @@ def _validate_metadata_against_text(
                 doc_type=metadata.doc_type,
             )
             metadata.doc_type = ''
+    # else: descriptive category — accept as-is, nothing to validate against text
 
     # Validate jurisdiction: should be detectable in the text
     if metadata.jurisdiction and metadata.jurisdiction.lower() not in (

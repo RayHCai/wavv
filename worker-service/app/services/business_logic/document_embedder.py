@@ -1279,6 +1279,10 @@ def _propagate_metadata(
         chunk.binder_code = getattr(metadata, 'binder_code', '')
         chunk.document_number = getattr(metadata, 'document_number', '')
         chunk.retrieval_description = getattr(metadata, 'retrieval_description', '')
+        # Propagate document_category as fallback — segment metadata may have already
+        # set a segment-specific value; only fill in if the chunk has none.
+        if not chunk.document_category:
+            chunk.document_category = getattr(metadata, 'document_category', '')
         chunk.chunk_description = _build_chunk_description(
             metadata,
             chunk.section_header,
@@ -1407,6 +1411,13 @@ def _populate_jurisdictions(chunks: list[DocumentChunk]) -> None:
         or doc_jurisdiction.lower() == 'various'
     )
 
+    logger.info(
+        'populating_jurisdictions',
+        total_chunks=len(chunks),
+        is_multi_state=is_multi_state,
+        doc_jurisdiction=doc_jurisdiction,
+    )
+
     if is_multi_state:
         # Scan all Level 2 chunks for state mentions
         per_chunk_states: dict[str, set[str]] = {}
@@ -1416,6 +1427,7 @@ def _populate_jurisdictions(chunks: list[DocumentChunk]) -> None:
                 detected = detect_states_in_text(chunk.content)
                 per_chunk_states[chunk.chunk_id] = detected
 
+        chunks_with_states = 0
         for chunk in chunks:
             if (
                 chunk.jurisdiction
@@ -1424,9 +1436,16 @@ def _populate_jurisdictions(chunks: list[DocumentChunk]) -> None:
             ):
                 # Entity-specific chunk already has specific jurisdiction
                 chunk.jurisdictions = [chunk.jurisdiction]
+                chunks_with_states += 1
             elif per_chunk_states.get(chunk.chunk_id):
                 chunk.jurisdictions = sorted(per_chunk_states[chunk.chunk_id])
+                chunks_with_states += 1
             # else: leave jurisdictions = [] — no state content detected
+        logger.info(
+            'jurisdictions_populated',
+            chunks_with_states=chunks_with_states,
+            total_chunks=len(chunks),
+        )
     else:
         for chunk in chunks:
             if chunk.jurisdiction:

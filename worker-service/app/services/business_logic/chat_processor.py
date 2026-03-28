@@ -353,6 +353,7 @@ class ChunkCandidate:
     filer_code: str = ''
     binder_code: str = ''
     document_number: str = ''
+    document_category: str = ''
 
 
 @dataclass
@@ -1447,6 +1448,7 @@ def _convert_to_chunk_candidate(obj) -> ChunkCandidate:
         filer_code=obj.properties.get('filer_code', ''),
         binder_code=obj.properties.get('binder_code', ''),
         document_number=obj.properties.get('document_number', ''),
+        document_category=obj.properties.get('document_category', ''),
     )
 
 
@@ -1614,6 +1616,33 @@ def _classify_result_type(doc_type: str) -> str:
     return 'workpaper'
 
 
+# Keyword → canonical document_category mapping for broadening filter inference.
+# Used when type_mismatch broadening needs to filter by category instead of
+# the raw (possibly empty) doc_type string.
+_DOC_TYPE_TO_CATEGORY: dict[str, str] = {
+    'workpaper': 'tax_workpaper',
+    'tax_workpaper': 'tax_workpaper',
+    'return': 'tax_return',
+    'tax_return': 'tax_return',
+    'correspondence': 'correspondence',
+    'letter': 'correspondence',
+    'memo': 'correspondence',
+}
+
+
+def _infer_document_category(target_doc_type: str) -> str:
+    """Map a free-text doc type string to a canonical document_category value.
+
+    Returns empty string when no mapping is found (caller falls back to
+    filtering on doc_type directly).
+    """
+    target_lower = target_doc_type.lower()
+    for keyword, category in _DOC_TYPE_TO_CATEGORY.items():
+        if keyword in target_lower:
+            return category
+    return ''
+
+
 def _results_need_broadening(
     candidates: list[ChunkCandidate],
     target_doc_type: str | None = None,
@@ -1631,10 +1660,15 @@ def _results_need_broadening(
 
     # Type mismatch: query asks for a specific doc_type but none of the
     # results match it — this is a retrieval failure, not a diversity issue.
+    # Check both doc_type (raw LLM string) and document_category (canonical value)
+    # so that a workpaper query doesn't false-positive when doc_type is empty but
+    # document_category='tax_workpaper' correctly identifies the document type.
     if target_doc_type:
         target_lower = target_doc_type.lower()
         has_target_type = any(
-            target_lower in (c.doc_type or '').lower() for c in candidates
+            target_lower in (c.doc_type or '').lower()
+            or target_lower in (c.document_category or '').lower()
+            for c in candidates
         )
         if not has_target_type:
             return True, 'type_mismatch'
@@ -1676,16 +1710,28 @@ async def _broaden_search(
     """Execute a broadened second-pass search excluding already-found documents.
 
     Strategy depends on broadening_reason:
-    - 'type_mismatch': Keep target doc_type filter, relax entity constraints.
+    - 'type_mismatch': Filter on document_category (canonical) or doc_type, relax entity constraints.
     - 'document_concentration': Keep all filters, exclude the concentrated document.
     - 'diversity_gap': Remove doc_type filter, keep entity filters.
     """
     if broadening_reason == 'type_mismatch' and target_doc_type:
-        # Keep target doc_type + required filters, drop entity fields unconditionally
-        broadened_filters: dict[str, Any] = {'doc_type': target_doc_type}
+        # Keep target type + required filters, drop entity fields unconditionally.
+        # Prefer document_category (canonical, always populated) over doc_type
+        # (raw LLM string, may be empty after validation).
+        doc_category = _infer_document_category(target_doc_type)
+        if doc_category:
+            broadened_filters: dict[str, Any] = {'document_category': doc_category}
+        else:
+            broadened_filters = {'doc_type': target_doc_type}
         confidence = search_params.filter_confidence or {}
         for key, val in search_params.filters.items():
-            if key in ('entity_id', 'entity_name', 'filer_code', 'doc_type'):
+            if key in (
+                'entity_id',
+                'entity_name',
+                'filer_code',
+                'doc_type',
+                'document_category',
+            ):
                 continue
             if confidence.get(key) == 'required':
                 broadened_filters[key] = val
