@@ -912,7 +912,11 @@ def _adjust_token_budget(
         diversity_factor += 0.15
 
     adjusted = int(base_budget * diversity_factor)
-    result = min(adjusted, settings.MAX_CONTEXT_TOKENS)
+    # Cap at the larger of the base budget and MAX_CONTEXT_TOKENS so that
+    # query-type budgets (e.g. document_discovery=16k) are never shrunk
+    # below their intended floor by the diversity cap.
+    cap = max(base_budget, settings.MAX_CONTEXT_TOKENS)
+    result = min(adjusted, cap)
 
     if diversity_factor > 1.0:
         logger.debug(
