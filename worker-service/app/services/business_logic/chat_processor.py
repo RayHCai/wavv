@@ -1833,6 +1833,13 @@ async def _broaden_search(
         broadened_filters = {
             k: v for k, v in search_params.filters.items() if k not in _drop_keys
         }
+        # Re-admit umbrella (multi-state/various) docs when jurisdiction is
+        # in the filter set. With concentration broadening, the original
+        # jurisdiction filter excludes multi-state table chunks whose
+        # jurisdictions array is empty. Including umbrella docs lets the
+        # reranker surface relevant chunks from multi-state workpapers.
+        if 'jurisdiction' in broadened_filters:
+            broadened_filters['_include_umbrella_jurisdiction'] = True
         broadened_params = SearchParameters(
             alpha=search_params.alpha,
             filters=broadened_filters,
@@ -1845,6 +1852,7 @@ async def _broaden_search(
             original_filters=list(search_params.filters.keys()),
             broadened_filters=list(broadened_filters.keys()),
             entity_resolved=search_params.entity_resolved,
+            include_umbrella_jurisdiction='jurisdiction' in broadened_filters,
         )
     else:
         # Diversity gap: drop doc_type, keep scope filters.
@@ -2227,29 +2235,68 @@ async def _assemble_context_window(
         total_tokens += tokens
         return True
 
+    def _truncate_to_tokens(text: str, target_tokens: int) -> str:
+        """Truncate text to fit within a token budget."""
+        encoding = tiktoken.get_encoding('cl100k_base')
+        token_ids = encoding.encode(text)
+        if len(token_ids) <= target_tokens:
+            return text
+        truncated = encoding.decode(token_ids[:target_tokens])
+        return truncated + '\n[... truncated]'
+
+    # Reserve a fraction of the budget for child chunks so that a large
+    # parent section doesn't consume the entire context window.
+    parent_budget_fraction = 0.5
+
     for parent_context in sorted_contexts:
         if budget_exceeded:
             break
 
         # Prepend parent (Level 1) content as section context.
-        # If the parent text alone exceeds the budget, skip it rather
-        # than breaking — the child chunks (actual reranked hits) are
-        # more important than the section summary.
+        # If the parent text exceeds the remaining budget, truncate it
+        # to fit rather than skipping entirely — for large multi-state
+        # workpapers the parent section contains critical table data.
         if parent_context.parent_content:
             section_label = _build_section_label(parent_context)
             parent_text = f'{section_label}\n{parent_context.parent_content}\n'
             if not _try_add_text(parent_text):
-                # Parent section text exceeds budget on its own — skip it
-                # but keep going so child chunks (the actual hits) are
-                # still included.
+                # Parent section text exceeds budget — truncate to fit
+                # within a fraction of the remaining budget so child
+                # chunks (actual reranked hits) still have room.
                 budget_exceeded = False
-                logger.warning(
-                    'parent_content_skipped_exceeds_budget',
-                    parent_id=parent_context.parent_id,
-                    parent_tokens=_count_tokens(parent_text),
-                    max_tokens=max_tokens,
-                    current_tokens=total_tokens,
-                )
+                remaining_tokens = max_tokens - total_tokens
+                parent_budget = int(remaining_tokens * parent_budget_fraction)
+                if parent_budget > 500:
+                    label_tokens = _count_tokens(section_label + '\n')
+                    content_budget = parent_budget - label_tokens
+                    if content_budget > 200:
+                        truncated_content = _truncate_to_tokens(
+                            parent_context.parent_content, content_budget
+                        )
+                        truncated_text = f'{section_label}\n{truncated_content}\n'
+                        context_parts.append(truncated_text)
+                        total_tokens += _count_tokens(truncated_text)
+                        logger.info(
+                            'parent_content_truncated_to_fit',
+                            parent_id=parent_context.parent_id,
+                            original_tokens=_count_tokens(parent_text),
+                            truncated_tokens=_count_tokens(truncated_text),
+                            max_tokens=max_tokens,
+                        )
+                    else:
+                        logger.warning(
+                            'parent_content_skipped_budget_too_small',
+                            parent_id=parent_context.parent_id,
+                            parent_tokens=_count_tokens(parent_text),
+                            remaining_tokens=remaining_tokens,
+                        )
+                else:
+                    logger.warning(
+                        'parent_content_skipped_budget_too_small',
+                        parent_id=parent_context.parent_id,
+                        parent_tokens=_count_tokens(parent_text),
+                        remaining_tokens=remaining_tokens,
+                    )
 
         hits, adjacent = _classify_chunks(
             parent_context.child_chunks,

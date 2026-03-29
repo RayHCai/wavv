@@ -1511,7 +1511,27 @@ def _populate_jurisdictions(chunks: list[DocumentChunk]) -> None:
                 detected = detect_states_in_text(chunk.content)
                 per_chunk_states[chunk.chunk_id] = detected
 
+        # Collect all states detected across the entire document.
+        # Table chunks in multi-state workpapers often contain columns for
+        # many states but detect_states_in_text may miss them (e.g. when
+        # state abbreviations appear only in column headers that were split
+        # into a different chunk). For these table chunks, inherit the union
+        # of all states found across sibling chunks so they are discoverable
+        # when any individual state is queried.
+        all_doc_states: set[str] = set()
+        for states in per_chunk_states.values():
+            all_doc_states |= states
+        # Also include entity-specific jurisdictions
+        for chunk in chunks:
+            if chunk.jurisdiction and chunk.jurisdiction.lower() not in (
+                'multi-state',
+                'various',
+                '',
+            ):
+                all_doc_states.add(chunk.jurisdiction)
+
         chunks_with_states = 0
+        table_chunks_inherited = 0
         for chunk in chunks:
             if (
                 chunk.jurisdiction
@@ -1524,10 +1544,19 @@ def _populate_jurisdictions(chunks: list[DocumentChunk]) -> None:
             elif per_chunk_states.get(chunk.chunk_id):
                 chunk.jurisdictions = sorted(per_chunk_states[chunk.chunk_id])
                 chunks_with_states += 1
+            elif chunk.is_table and all_doc_states:
+                # Table chunk with no per-chunk state detection: inherit all
+                # states found in the document so the table is discoverable
+                # for any individual state query.
+                chunk.jurisdictions = sorted(all_doc_states)
+                chunks_with_states += 1
+                table_chunks_inherited += 1
             # else: leave jurisdictions = [] — no state content detected
         logger.info(
             'jurisdictions_populated',
             chunks_with_states=chunks_with_states,
+            table_chunks_inherited=table_chunks_inherited,
+            all_doc_states=len(all_doc_states),
             total_chunks=len(chunks),
         )
     else:
