@@ -229,6 +229,11 @@ class Settings(BaseSettings):
     ENABLE_JURISDICTION_INHERITANCE: bool = True
     JURISDICTION_INHERITANCE_MAX_STATES: int = 3
 
+    # Hybrid Search Backfill (Phase 9)
+    # When hybrid search returns fewer results than the filter actually
+    # matches, backfill missing chunks scored by vector similarity only.
+    ENABLE_HYBRID_BACKFILL: bool = True
+
     model_config = SettingsConfigDict(
         env_file='.env', env_file_encoding='utf-8', case_sensitive=True, extra='ignore'
     )
