@@ -2227,12 +2227,25 @@ async def _assemble_context_window(
         if budget_exceeded:
             break
 
-        # Prepend parent (Level 1) content as section context
+        # Prepend parent (Level 1) content as section context.
+        # If the parent text alone exceeds the budget, skip it rather
+        # than breaking — the child chunks (actual reranked hits) are
+        # more important than the section summary.
         if parent_context.parent_content:
             section_label = _build_section_label(parent_context)
             parent_text = f'{section_label}\n{parent_context.parent_content}\n'
             if not _try_add_text(parent_text):
-                break
+                # Parent section text exceeds budget on its own — skip it
+                # but keep going so child chunks (the actual hits) are
+                # still included.
+                budget_exceeded = False
+                logger.warning(
+                    'parent_content_skipped_exceeds_budget',
+                    parent_id=parent_context.parent_id,
+                    parent_tokens=_count_tokens(parent_text),
+                    max_tokens=max_tokens,
+                    current_tokens=total_tokens,
+                )
 
         hits, adjacent = _classify_chunks(
             parent_context.child_chunks,
