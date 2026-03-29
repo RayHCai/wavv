@@ -234,13 +234,13 @@ def setup_weaviate_collection() -> bool:
             properties=properties,
             # Enable multi-tenancy
             multi_tenancy_config=Configure.multi_tenancy(enabled=True),
-            # Configure vectorizer (using Voyage AI for embeddings)
-            vectorizer_config=Configure.Vectorizer.none(),
-            # Configure vector index for similarity search
-            vector_index_config=Configure.VectorIndex.hnsw(
-                distance_metric=VectorDistances.COSINE,
-                ef_construction=128,
-                max_connections=64,
+            # Configure vector: bring-your-own vectors (VoyageAI embeddings)
+            vector_config=Configure.Vectors.self_provided(
+                vector_index_config=Configure.VectorIndex.hnsw(
+                    distance_metric=VectorDistances.COSINE,
+                    ef_construction=128,
+                    max_connections=64,
+                ),
             ),
             # Enable inverted index for hybrid search (BM25)
             inverted_index_config=Configure.inverted_index(

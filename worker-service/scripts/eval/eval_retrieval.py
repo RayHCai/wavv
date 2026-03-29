@@ -123,35 +123,32 @@ def _compute_metrics(
 async def _run_query(query: str, top_k: int) -> list[dict]:
     """Run a single hybrid search query against Weaviate."""
     try:
-        import weaviate
-
         from app.core.config import settings
+        from app.services.weaviate_client import create_weaviate_client
 
-        client = weaviate.Client(
-            url=settings.WEAVIATE_URL,
-            auth_client_secret=(
-                weaviate.AuthApiKey(api_key=settings.WEAVIATE_API_KEY)
-                if settings.WEAVIATE_API_KEY
-                else None
-            ),
-        )
+        client = create_weaviate_client()
 
-        collection = settings.WEAVIATE_COLLECTION_NAME
-        result = (
-            client.query
-            .get(collection, [
-                'doc_type', 'entity_name', 'filer_code',
-                'jurisdiction', 'tax_year', 'content',
-                'chunk_level', 'content_type', 'ocr_quality_score',
-            ])
-            .with_hybrid(query=query, alpha=0.7)
-            .with_limit(top_k)
-            .with_additional(['score'])
-            .do()
-        )
+        try:
+            collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
 
-        data = result.get('data', {}).get('Get', {}).get(collection, [])
-        return data
+            # Search across all tenants
+            tenants = collection.tenants.get()
+            all_results: list[dict] = []
+
+            for tenant_name in tenants:
+                tc = collection.with_tenant(tenant_name)
+                response = tc.query.hybrid(
+                    query=query,
+                    alpha=0.7,
+                    limit=top_k,
+                )
+                for obj in response.objects:
+                    all_results.append(obj.properties)
+
+            return all_results[:top_k]
+
+        finally:
+            client.close()
 
     except Exception as e:
         logger.error('eval_query_failed', query=query, error=str(e))

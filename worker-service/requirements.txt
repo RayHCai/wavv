@@ -35,4 +35,4 @@ anthropic==0.42.0
 openpyxl
 
 # Vector Database
-weaviate-client==4.9.3
+weaviate-client==4.20.4
