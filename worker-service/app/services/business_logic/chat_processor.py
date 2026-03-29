@@ -1944,27 +1944,41 @@ async def _broaden_search(
 
 def _group_candidates_by_parent(
     candidates: list[ChunkCandidate],
-) -> dict[str, list[ChunkCandidate]]:
+) -> tuple[dict[str, list[ChunkCandidate]], list[ChunkCandidate]]:
     """
     Group candidates by their parent_id.
+
+    Candidates without a parent_id are collected as orphans so they can
+    be used as fallback context instead of being silently dropped.
 
     Args:
         candidates: List of candidate chunks
 
     Returns:
-        Dictionary mapping parent_id to list of child candidates
+        Tuple of (candidate_map, orphan_candidates) where candidate_map
+        maps parent_id to list of child candidates, and orphan_candidates
+        contains chunks without a parent_id.
     """
     candidate_map: dict[str, list[ChunkCandidate]] = {}
+    orphans: list[ChunkCandidate] = []
 
     for candidate in candidates:
         if not candidate.parent_id:
+            orphans.append(candidate)
             continue
 
         if candidate.parent_id not in candidate_map:
             candidate_map[candidate.parent_id] = []
         candidate_map[candidate.parent_id].append(candidate)
 
-    return candidate_map
+    if orphans:
+        logger.info(
+            'orphan_candidates_detected',
+            num_orphans=len(orphans),
+            chunk_ids=[c.chunk_id for c in orphans],
+        )
+
+    return candidate_map, orphans
 
 
 def _fetch_sibling_chunks(tenant_collection, parent_id: str) -> list[ChunkCandidate]:
@@ -2051,8 +2065,12 @@ async def _expand_to_parent_context(
     try:
         collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
 
-        # Group candidates by parent_id
-        candidate_map = _group_candidates_by_parent(candidates)
+        # Group candidates by parent_id (orphans collected separately)
+        candidate_map, orphan_candidates = _group_candidates_by_parent(candidates)
+
+        # Ensure tenant is active before querying (Weaviate Cloud Flex
+        # auto-offloads idle tenants; each fresh client needs activation).
+        ensure_tenant_active(collection, organization_id)
 
         # Fetch parent and sibling chunks for the organization tenant
         tenant_collection = collection.with_tenant(organization_id)
@@ -2067,6 +2085,14 @@ async def _expand_to_parent_context(
                 parent_result = _fetch_parent_chunk(tenant_collection, parent_id)
 
                 if not parent_result:
+                    # Parent not found — treat children as orphans so they
+                    # still contribute context instead of being silently dropped.
+                    logger.warning(
+                        'parent_chunk_not_found',
+                        parent_id=parent_id,
+                        num_children=len(child_candidates),
+                    )
+                    orphan_candidates.extend(child_candidates)
                     continue
 
                 parent_content, section_header = parent_result
@@ -2109,7 +2135,28 @@ async def _expand_to_parent_context(
                     parent_id=parent_id,
                     error=str(e),
                 )
+                orphan_candidates.extend(child_candidates)
                 continue
+
+        # Fallback: create synthetic parent contexts for orphan chunks
+        # (no parent_id, or parent not found in Weaviate).
+        for orphan in orphan_candidates:
+            synthetic_id = f'orphan_{orphan.chunk_id}'
+            if synthetic_id in parent_contexts:
+                continue
+            parent_contexts[synthetic_id] = ParentContext(
+                parent_id=synthetic_id,
+                parent_content='',
+                section_header=orphan.section_header,
+                child_chunks=[orphan],
+                doc_type=orphan.doc_type,
+                tax_year=orphan.tax_year,
+                entity_name=orphan.entity_name,
+                original_filename=orphan.original_filename,
+                filer_code=orphan.filer_code,
+                binder_code=orphan.binder_code,
+                max_score=orphan.score,
+            )
 
     finally:
         client.close()
@@ -2117,6 +2164,7 @@ async def _expand_to_parent_context(
     logger.info(
         'parent_context_expansion_complete',
         num_parent_contexts=len(parent_contexts),
+        num_orphans=len(orphan_candidates),
     )
 
     return list(parent_contexts.values())
