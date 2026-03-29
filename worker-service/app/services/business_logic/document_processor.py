@@ -828,6 +828,26 @@ def convert_xls_to_xlsx(xls_path: str) -> str:
     return xlsx_path
 
 
+def _fix_mojibake(text: str) -> str:
+    """Repair common UTF-8 double-encoding (mojibake) in text.
+
+    When UTF-8 text is misread as Latin-1/Windows-1252 and then re-encoded
+    as UTF-8, characters like § (U+00A7) appear as "Â§" (0xC3 0x82 0xC2 0xA7).
+    This function detects and reverses that transformation.
+
+    Returns the repaired text, or the original if no mojibake is detected.
+    """
+    # Fast path: skip if no high-byte Latin-1 artifact characters present
+    if 'Â' not in text and 'Ã' not in text:
+        return text
+    try:
+        # Encode as Latin-1 (reverses the wrong decode), then decode as UTF-8
+        return text.encode('latin-1').decode('utf-8')
+    except (UnicodeDecodeError, UnicodeEncodeError):
+        # Not a simple mojibake case — return unchanged
+        return text
+
+
 def _excel_row_to_strings(
     row: tuple,
     col_count: int,
@@ -847,6 +867,7 @@ def _excel_row_to_strings(
             values.append('')
         else:
             val = str(cell.value).replace('|', '\\|').replace('\n', ' ')
+            val = _fix_mojibake(val)
             values.append(val.strip())
 
     # Pad if row is shorter than header

@@ -93,14 +93,30 @@ def extract_page_number(prov_list: list[dict[str, Any]]) -> int | None:
     return prov.get('page') or prov.get('page_no')
 
 
+def _fix_mojibake(text: str) -> str:
+    """Repair common UTF-8 double-encoding (mojibake) in text.
+
+    When UTF-8 text is misread as Latin-1/Windows-1252 and then re-encoded
+    as UTF-8, characters like § (U+00A7) appear as "Â§".  This function
+    detects and reverses that transformation.
+    """
+    if 'Â' not in text and 'Ã' not in text:
+        return text
+    try:
+        return text.encode('latin-1').decode('utf-8')
+    except (UnicodeDecodeError, UnicodeEncodeError):
+        return text
+
+
 def strip_boilerplate(text: str) -> str:
     """Remove barcode strings, portal URLs, revision codes, and page footers.
 
     Uses regex patterns first, then optionally applies statistical line-level
     classification (Phase 3.2) when ENABLE_STATISTICAL_BOILERPLATE is on.
     Collapses resulting multi-space and empty lines.
+    Also repairs UTF-8 mojibake (e.g. "Â§" → "§").
     """
-    result = text
+    result = _fix_mojibake(text)
     for pattern in BOILERPLATE_PATTERNS:
         result = pattern.sub('', result)
     # Collapse resulting multi-space / empty lines

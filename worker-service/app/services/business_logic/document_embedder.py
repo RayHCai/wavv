@@ -682,11 +682,25 @@ def _create_level_2_chunks(
             # Flush any pending text before handling the table
             _flush_text()
 
-            # Strip boilerplate and skip tables with empty content
+            # Strip boilerplate and skip tables with empty/header-only content
             table_content = strip_boilerplate(item['content'] or '')
             if not table_content or not table_content.strip():
                 logger.debug(
                     'skipping_empty_table_chunk',
+                    section_header=current_section_header,
+                    page_number=item.get('page_number'),
+                )
+                continue
+
+            # Skip header-only Markdown tables (header + separator, no data rows).
+            # These carry no retrievable information.
+            table_lines = [ln for ln in table_content.split('\n') if ln.strip()]
+            non_header_lines = [
+                ln for ln in table_lines if not re.match(r'^[\s|:-]+$', ln)
+            ]
+            if len(non_header_lines) <= 1:
+                logger.debug(
+                    'skipping_header_only_table_chunk',
                     section_header=current_section_header,
                     page_number=item.get('page_number'),
                 )
@@ -1409,14 +1423,27 @@ def _enrich_entity_jurisdiction(chunks: list[DocumentChunk]) -> None:
     For chunks whose content starts with 'Entity: StateName — ...', extracts
     the state name and sets it as the chunk's jurisdiction instead of the
     document-level value (typically 'multi-state').
+
+    Only overrides when the extracted name is a recognized US state or
+    territory.  Non-state entity labels (binder codes like 'C00021L1',
+    aggregate labels like 'Combined Filers') are left with the document-
+    level jurisdiction to avoid polluting the jurisdiction field.
     """
+    from app.services.business_logic.jurisdiction_utils import US_STATES
+
+    # Build a case-insensitive set of valid jurisdiction names (title-case
+    # full names, e.g. "New York", "Rhode Island").
+    _valid_jurisdictions: set[str] = {name.title() for name in US_STATES}
+
     for chunk in chunks:
         if chunk.chunk_level != CHUNK_LEVEL_TEXT or chunk.is_table:
             continue
         first_line = chunk.content.split('\n', 1)[0]
         m = _ENTITY_LINE_PATTERN.match(first_line)
         if m:
-            chunk.jurisdiction = m.group(1).strip()
+            candidate = m.group(1).strip()
+            if candidate in _valid_jurisdictions:
+                chunk.jurisdiction = candidate
 
 
 def _enrich_excel_entity_chunks(
@@ -1447,6 +1474,7 @@ def _enrich_excel_entity_chunks(
         m = _ENTITY_LINE_PATTERN.match(first_line)
         if m:
             entity_full = m.group(1).strip()
+            matched = False
             for state_name, ident in state_lookup.items():
                 if state_name in entity_full:
                     chunk.jurisdiction = state_name
@@ -1460,7 +1488,13 @@ def _enrich_excel_entity_chunks(
                         metadata=metadata,
                         filename=doc_filename,
                     )
+                    matched = True
                     break
+            if not matched:
+                # Entity label is not a state name (e.g. binder code
+                # "C00021L1" or aggregate "Combined Filers").  Revert
+                # to the document-level jurisdiction.
+                chunk.jurisdiction = metadata.jurisdiction or 'multi-state'
             continue
 
         # Horizontal table chunks: set jurisdiction when column group covers
@@ -1617,10 +1651,16 @@ async def chunk_docling_document(
     from app.services.business_logic.form_splitter import (
         split_document_by_forms,
         split_document_by_forms_enhanced,
+        split_excel_by_sheets,
     )
 
     texts = docling_json.get('texts', [])
     tables = docling_json.get('tables', [])
+
+    # Excel documents with sheet metadata should use sheet-based splitting
+    # regardless of doc_category, since PDF-oriented form detection yields
+    # a single "Introduction" segment for spreadsheet content.
+    _has_sheet_names = bool(docling_json.get('metadata', {}).get('sheet_names'))
 
     # Correspondence: use dedicated chunker, skip form splitting entirely
     if doc_category == 'correspondence' and settings.ENABLE_CORRESPONDENCE_CHUNKER:
@@ -1657,6 +1697,10 @@ async def chunk_docling_document(
             doc_category=doc_category,
             document_id=document_id,
         )
+    elif _has_sheet_names:
+        # Excel workbooks: split by sheet so each sheet becomes its own
+        # section with form_name="Sheet: <name>" instead of "Introduction".
+        segments = split_excel_by_sheets(docling_json)
     elif doc_category == 'workpaper':
         # Workpapers: regex-only form splitting (no Haiku cost),
         # relaxed expectations (many workpapers lack form boundaries)
@@ -1750,6 +1794,24 @@ async def chunk_docling_document(
 
     # Merge undersized Level 2 text chunks with adjacent content
     chunks = _merge_undersized_chunks(chunks)
+
+    # Deduplicate chunks with identical chunk_ids (can happen when
+    # identical content appears in multiple places, e.g. repeated table
+    # headers in spreadsheets).  Keep the first occurrence only.
+    seen_ids: set[str] = set()
+    deduped: list[DocumentChunk] = []
+    for chunk in chunks:
+        if chunk.chunk_id not in seen_ids:
+            seen_ids.add(chunk.chunk_id)
+            deduped.append(chunk)
+    if len(deduped) < len(chunks):
+        logger.info(
+            'chunks_deduplicated',
+            document_id=document_id,
+            before=len(chunks),
+            after=len(deduped),
+        )
+    chunks = deduped
 
     # OCR quality gate (Phase 3.1): score each Level 2 chunk
     if settings.ENABLE_OCR_QUALITY_GATE:
