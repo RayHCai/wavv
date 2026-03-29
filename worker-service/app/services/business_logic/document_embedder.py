@@ -1568,6 +1568,7 @@ def _populate_jurisdictions(chunks: list[DocumentChunk]) -> None:
 
         chunks_with_states = 0
         table_chunks_inherited = 0
+        non_table_chunks_inherited = 0
         for chunk in chunks:
             if (
                 chunk.jurisdiction
@@ -1587,13 +1588,26 @@ def _populate_jurisdictions(chunks: list[DocumentChunk]) -> None:
                 chunk.jurisdictions = sorted(all_doc_states)
                 chunks_with_states += 1
                 table_chunks_inherited += 1
+            elif (
+                settings.ENABLE_JURISDICTION_INHERITANCE
+                and all_doc_states
+                and len(all_doc_states) <= settings.JURISDICTION_INHERITANCE_MAX_STATES
+            ):
+                # Non-table chunk with no detected state content in a
+                # document with a small number of detected states: inherit
+                # all document-level states so the chunk is discoverable.
+                chunk.jurisdictions = sorted(all_doc_states)
+                chunks_with_states += 1
+                non_table_chunks_inherited += 1
             # else: leave jurisdictions = [] — no state content detected
         logger.info(
             'jurisdictions_populated',
             chunks_with_states=chunks_with_states,
             table_chunks_inherited=table_chunks_inherited,
+            non_table_chunks_inherited=non_table_chunks_inherited,
             all_doc_states=len(all_doc_states),
             total_chunks=len(chunks),
+            inheritance_enabled=settings.ENABLE_JURISDICTION_INHERITANCE,
         )
     else:
         for chunk in chunks:

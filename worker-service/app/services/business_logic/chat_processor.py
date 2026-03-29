@@ -565,6 +565,13 @@ def _analyze_query_regex(query: str) -> SearchParameters:
     # Filter confidence (regex fallback) — all required (conservative)
     filter_confidence = dict.fromkeys(filters, 'required')
 
+    # Inject document_category filter (regex fallback)
+    if settings.ENABLE_DOC_TYPE_CATEGORY_FILTER and doc_type_category:
+        canonical = _infer_document_category(doc_type_category)
+        if canonical:
+            filters['document_category'] = canonical
+            filter_confidence['document_category'] = 'required'
+
     logger.info(
         'query_analyzed',
         alpha=alpha,
@@ -671,6 +678,20 @@ async def _analyze_query_llm(query: str) -> SearchParameters:
             if isinstance(v, str) and v in ('required', 'optional'):
                 filter_confidence[k] = v
 
+    # Inject document_category into filters when the LLM is confident about
+    # the target document type. This prevents unrelated document categories
+    # (e.g. tax returns) from flooding results when the user explicitly asks
+    # for a specific type (e.g. workpapers).
+    if (
+        settings.ENABLE_DOC_TYPE_CATEGORY_FILTER
+        and doc_type_category
+        and filter_confidence.get('doc_type_category') == 'required'
+    ):
+        canonical = _infer_document_category(doc_type_category)
+        if canonical:
+            filters['document_category'] = canonical
+            filter_confidence['document_category'] = 'required'
+
     # Set alpha based on query type
     if query_type == 'exact_lookup':
         alpha = settings.EXACT_MATCH_ALPHA  # 0.3 keyword-heavy
@@ -695,6 +716,7 @@ async def _analyze_query_llm(query: str) -> SearchParameters:
         broaden_search=broaden_search,
         kv_reference=kv_reference,
         doc_type_category=doc_type_category,
+        document_category_filter=filters.get('document_category'),
         filter_confidence=filter_confidence,
     )
 
@@ -1256,6 +1278,7 @@ def _build_search_filters(
         _ws.PROP_ORIGINAL_FILENAME: 'like',
         _ws.PROP_TAX_YEAR: 'equal',
         _ws.PROP_DOCUMENT_ID: 'equal',
+        _ws.PROP_DOCUMENT_CATEGORY: 'equal',
     }
     for key, match_type in _simple_filters.items():
         if key in search_params.filters:
@@ -1710,11 +1733,22 @@ def _classify_result_type(doc_type: str) -> str:
 _DOC_TYPE_TO_CATEGORY: dict[str, str] = {
     'workpaper': 'tax_workpaper',
     'tax_workpaper': 'tax_workpaper',
+    'schedule': 'tax_workpaper',
+    'depreciation': 'tax_workpaper',
+    'apportionment': 'tax_workpaper',
+    'spreadsheet': 'tax_workpaper',
+    'trial balance': 'tax_workpaper',
+    'reconciliation': 'tax_workpaper',
+    'computation': 'tax_workpaper',
     'return': 'tax_return',
     'tax_return': 'tax_return',
+    'tax return': 'tax_return',
+    'filing': 'tax_return',
     'correspondence': 'correspondence',
     'letter': 'correspondence',
     'memo': 'correspondence',
+    'notice': 'correspondence',
+    'email': 'correspondence',
 }
 
 

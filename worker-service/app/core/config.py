@@ -222,6 +222,13 @@ class Settings(BaseSettings):
     # Embedding Benchmarking (Phase 4.1)
     VOYAGE_EMBEDDING_INPUT_TYPE: str = 'document'
 
+    # Document-Category Filter at L0 (Phase 8)
+    ENABLE_DOC_TYPE_CATEGORY_FILTER: bool = True
+
+    # Jurisdiction Inheritance for non-table chunks in multi-state docs (Phase 8)
+    ENABLE_JURISDICTION_INHERITANCE: bool = True
+    JURISDICTION_INHERITANCE_MAX_STATES: int = 3
+
     model_config = SettingsConfigDict(
         env_file='.env', env_file_encoding='utf-8', case_sensitive=True, extra='ignore'
     )
