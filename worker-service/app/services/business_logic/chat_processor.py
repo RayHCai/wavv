@@ -286,6 +286,15 @@ _GENERAL_DOC_CATEGORIES: set[str] = {
     'internal communication',
 }
 
+# LLM doc_type_category → canonical Weaviate document_category for L0 filtering.
+# The LLM already normalises to these simple terms; we just need the vocabulary
+# translation to the enum stored in Weaviate.
+_CATEGORY_FILTER_MAP: dict[str, str] = {
+    'workpaper': 'tax_workpaper',
+    'return': 'tax_return',
+    'correspondence': 'correspondence',
+}
+
 
 @dataclass
 class SearchParameters:
@@ -565,9 +574,9 @@ def _analyze_query_regex(query: str) -> SearchParameters:
     # Filter confidence (regex fallback) — all required (conservative)
     filter_confidence = dict.fromkeys(filters, 'required')
 
-    # Inject document_category filter (regex fallback)
+    # Translate doc_type_category to canonical document_category filter (regex path)
     if settings.ENABLE_DOC_TYPE_CATEGORY_FILTER and doc_type_category:
-        canonical = _infer_document_category(doc_type_category)
+        canonical = _CATEGORY_FILTER_MAP.get(doc_type_category.lower())
         if canonical:
             filters['document_category'] = canonical
             filter_confidence['document_category'] = 'required'
@@ -678,16 +687,11 @@ async def _analyze_query_llm(query: str) -> SearchParameters:
             if isinstance(v, str) and v in ('required', 'optional'):
                 filter_confidence[k] = v
 
-    # Inject document_category into filters when the LLM is confident about
-    # the target document type. This prevents unrelated document categories
-    # (e.g. tax returns) from flooding results when the user explicitly asks
-    # for a specific type (e.g. workpapers).
-    if (
-        settings.ENABLE_DOC_TYPE_CATEGORY_FILTER
-        and doc_type_category
-        and filter_confidence.get('doc_type_category') == 'required'
-    ):
-        canonical = _infer_document_category(doc_type_category)
+    # Translate LLM free-text doc_type_category to canonical Weaviate
+    # document_category filter. The LLM already normalises to simple terms
+    # like "workpaper" / "return" — we just need the vocabulary mapping.
+    if settings.ENABLE_DOC_TYPE_CATEGORY_FILTER and doc_type_category:
+        canonical = _CATEGORY_FILTER_MAP.get(doc_type_category.lower())
         if canonical:
             filters['document_category'] = canonical
             filter_confidence['document_category'] = 'required'
@@ -1733,22 +1737,11 @@ def _classify_result_type(doc_type: str) -> str:
 _DOC_TYPE_TO_CATEGORY: dict[str, str] = {
     'workpaper': 'tax_workpaper',
     'tax_workpaper': 'tax_workpaper',
-    'schedule': 'tax_workpaper',
-    'depreciation': 'tax_workpaper',
-    'apportionment': 'tax_workpaper',
-    'spreadsheet': 'tax_workpaper',
-    'trial balance': 'tax_workpaper',
-    'reconciliation': 'tax_workpaper',
-    'computation': 'tax_workpaper',
     'return': 'tax_return',
     'tax_return': 'tax_return',
-    'tax return': 'tax_return',
-    'filing': 'tax_return',
     'correspondence': 'correspondence',
     'letter': 'correspondence',
     'memo': 'correspondence',
-    'notice': 'correspondence',
-    'email': 'correspondence',
 }
 
 
