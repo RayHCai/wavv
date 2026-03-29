@@ -2561,9 +2561,10 @@ async def insert_chunks_to_vector_db(
         # Use batch insert for efficiency
         # ConsistencyLevel.ONE: only 1/3 replicas must ACK — avoids
         # "cannot reach enough replicas" on Weaviate Cloud Shared/Flex.
-        with tenant_collection.batch.dynamic(
-            consistency_level=ConsistencyLevel.ONE
-        ) as batch:
+        tenant_collection = tenant_collection.with_consistency_level(
+            ConsistencyLevel.ONE
+        )
+        with tenant_collection.batch.dynamic() as batch:
             for chunk in chunks:
                 # Prepare properties
                 searchable_content = _build_searchable_content(
