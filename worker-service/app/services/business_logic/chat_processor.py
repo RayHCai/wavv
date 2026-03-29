@@ -1782,14 +1782,16 @@ def _results_need_broadening(
 
     # Type mismatch: query asks for a specific doc_type but none of the
     # results match it — this is a retrieval failure, not a diversity issue.
-    # Check both doc_type (raw LLM string) and document_category (canonical value)
-    # so that a workpaper query doesn't false-positive when doc_type is empty but
-    # document_category='tax_workpaper' correctly identifies the document type.
+    # Check both doc_type (raw LLM string) and document_category (canonical value).
+    # Also canonicalize the target via _infer_document_category so that free-text
+    # values like "schedule" correctly match canonical "tax_workpaper".
     if target_doc_type:
         target_lower = target_doc_type.lower()
+        target_canonical = _infer_document_category(target_doc_type)
         has_target_type = any(
             target_lower in (c.doc_type or '').lower()
             or target_lower in (c.document_category or '').lower()
+            or (target_canonical and target_canonical == (c.document_category or ''))
             for c in candidates
         )
         if not has_target_type:
