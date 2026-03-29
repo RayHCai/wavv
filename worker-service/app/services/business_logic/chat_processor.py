@@ -2055,6 +2055,17 @@ async def _expand_to_parent_context(
                 # Fetch all sibling chunks (same parent_id)
                 sibling_candidates = _fetch_sibling_chunks(tenant_collection, parent_id)
 
+                # Merge original reranked candidates into sibling list.
+                # Weaviate cloud eventual consistency can cause the sibling
+                # fetch to miss recently-embedded chunks, which makes
+                # _classify_chunks drop everything (no chunk_id matches →
+                # no hits → no adjacent → 0 context).
+                sibling_ids = {c.chunk_id for c in sibling_candidates}
+                for candidate in child_candidates:
+                    if candidate.chunk_id and candidate.chunk_id not in sibling_ids:
+                        sibling_candidates.append(candidate)
+                        sibling_ids.add(candidate.chunk_id)
+
                 # Create parent context
                 if child_candidates:
                     first = child_candidates[0]
@@ -2125,6 +2136,17 @@ def _classify_chunks(
         for chunk in others
         if any(abs((chunk.page_number or 0) - hp) <= 1 for hp in hit_pages)
     ]
+
+    # Safety net: if no chunk_id matched (e.g. eventual consistency caused
+    # sibling IDs to diverge), fall back to including all chunks by page
+    # order rather than silently dropping the entire context.
+    if not hits and all_chunks:
+        logger.warning(
+            'classify_chunks_no_hits_fallback',
+            num_chunks=len(all_chunks),
+            num_reranked_ids=len(reranked_chunk_ids),
+        )
+        adjacent = list(all_chunks)
 
     hits.sort(key=lambda c: c.score, reverse=True)
     adjacent.sort(key=lambda c: c.page_number if c.page_number else 0)
