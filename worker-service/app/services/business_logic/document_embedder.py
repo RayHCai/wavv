@@ -2456,6 +2456,12 @@ async def delete_document_from_weaviate(
         ensure_tenant_active(collection, organization_id)
         tenant_collection = collection.with_tenant(organization_id)
 
+        # ConsistencyLevel.ONE: only 1/3 replicas must ACK — avoids
+        # "cannot reach enough replicas" on Weaviate Cloud Shared/Flex.
+        tenant_collection = tenant_collection.with_consistency_level(
+            ConsistencyLevel.ONE
+        )
+
         # Delete all chunks with this document_id
         result = tenant_collection.data.delete_many(
             where=weaviate.classes.query.Filter.by_property('document_id').equal(
