@@ -2,7 +2,7 @@ import hashlib
 import json
 import re
 from dataclasses import asdict, dataclass, field
-from typing import Any
+from typing import Any, Never
 
 import structlog
 import tiktoken
@@ -2486,6 +2486,18 @@ async def delete_document_from_weaviate(
         client.close()
 
 
+def _raise_batch_insert_error(
+    failed_count: int,
+    inserted_count: int,
+    error_messages: set[str],
+) -> Never:
+    msg = (
+        f'Weaviate batch insert failed for {failed_count}/{inserted_count} objects: '
+        f'{next(iter(error_messages), "unknown error")}'
+    )
+    raise RuntimeError(msg)
+
+
 async def insert_chunks_to_vector_db(
     chunks: list[DocumentChunk],
     organization_id: str,
@@ -2575,6 +2587,26 @@ async def insert_chunks_to_vector_db(
                         chunk_level=chunk.chunk_level,
                     )
                 inserted_count += 1
+
+        # Weaviate batch context manager does NOT raise on insert failures —
+        # it silently stores them in failed_objects. Check explicitly.
+        failed_objects = tenant_collection.batch.failed_objects
+        failed_count = len(failed_objects) if failed_objects else 0
+
+        if failed_count > 0:
+            actual_inserted = inserted_count - failed_count
+            error_messages = (
+                {obj.message for obj in failed_objects[:5]} if failed_objects else set()
+            )
+            logger.error(
+                'weaviate_batch_partial_failure',
+                failed_count=failed_count,
+                actual_inserted=actual_inserted,
+                total_attempted=inserted_count,
+                error_samples=list(error_messages),
+                organization_id=organization_id,
+            )
+            _raise_batch_insert_error(failed_count, inserted_count, error_messages)
 
         logger.info(
             'chunks_inserted_successfully',
