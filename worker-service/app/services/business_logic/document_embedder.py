@@ -15,6 +15,7 @@ from tenacity import (
     stop_after_delay,
     wait_exponential,
 )
+from weaviate.exceptions import UnexpectedStatusCodeError
 
 from app.core.config import settings
 from app.services.business_logic import weaviate_schema as _ws
@@ -2521,17 +2522,15 @@ async def insert_chunks_to_vector_db(
         # Get the collection
         collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
 
-        # Create tenant if it doesn't exist
-        existing_tenants = collection.tenants.get()
-        # existing_tenants is a list of tenant names (strings)
-        tenant_names = list(existing_tenants) if existing_tenants else []
-
-        if organization_id not in tenant_names:
-            logger.info('creating_tenant', tenant_id=organization_id)
+        # Create tenant if it doesn't exist (idempotent — handles concurrent creation)
+        try:
             collection.tenants.create(tenants=[organization_id])
             logger.info('tenant_created', tenant_id=organization_id)
-        else:
-            logger.info('tenant_already_exists', tenant_id=organization_id)
+        except UnexpectedStatusCodeError as e:
+            if e.status_code == 422 and 'already' in str(e).lower():
+                logger.info('tenant_already_exists', tenant_id=organization_id)
+            else:
+                raise
 
         # Get tenant-specific collection
         tenant_collection = collection.with_tenant(organization_id)
