@@ -1552,7 +1552,11 @@ async def _hybrid_search(
             'return_metadata': weaviate.classes.query.MetadataQuery(score=True),
         }
         if settings.ENABLE_SEPARATE_BM25_FIELD:
-            hybrid_kwargs['query_properties'] = ['content_searchable']
+            # Route BM25 to both content and content_searchable.
+            # content_searchable has enriched text (descriptions + content) but
+            # its BM25 inverted index is unreliable on some Weaviate Cloud
+            # versions (1.36.x); including content ensures BM25 always works.
+            hybrid_kwargs['query_properties'] = ['content', 'content_searchable']
 
         response = tenant_collection.query.hybrid(**hybrid_kwargs)
 

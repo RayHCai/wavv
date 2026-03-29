@@ -2587,7 +2587,6 @@ async def insert_chunks_to_vector_db(
                     chunk, stored_content, searchable_content
                 )
 
-                # Add object to batch with embedding vector (if available)
                 if chunk.embedding is not None:
                     batch.add_object(
                         properties=properties,

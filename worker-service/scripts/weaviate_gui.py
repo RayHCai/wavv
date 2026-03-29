@@ -952,7 +952,10 @@ Average Chunk Size: {total_content_length // len(chunks) if chunks else 0} chara
                 'doc_type': props.get('doc_type', ''),
                 'tax_year': props.get('tax_year', None),
                 'entity_name': props.get('entity_name', ''),
+                'resolved_entity_id': props.get('resolved_entity_id', ''),
                 'jurisdiction': props.get('jurisdiction', ''),
+                'jurisdictions': props.get('jurisdictions', []),
+                'document_category': props.get('document_category', ''),
                 'content': props.get('content', ''),
             }
 
