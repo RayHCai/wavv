@@ -1971,6 +1971,66 @@ async def _broaden_search(
     return new_candidates[:top_k]
 
 
+async def _expand_concentrated_document(
+    query_embedding: list[float],
+    query_text: str,
+    document_id: str,
+    existing_chunk_ids: set[str],
+    organization_id: str,
+    alpha: float,
+    top_k: int | None = None,
+) -> list[ChunkCandidate]:
+    """Fetch additional chunks from a concentrated document with relaxed filters.
+
+    When document_concentration broadening fires, the initial search found only
+    a handful of chunks from one document due to restrictive jurisdiction or
+    category filters.  This helper re-queries that same document with only a
+    ``document_id`` filter so the hybrid scorer can surface all relevant chunks.
+    Already-retrieved chunks are excluded so callers can simply append the
+    result to the existing candidate list.
+
+    Args:
+        query_embedding: Pre-computed query embedding vector.
+        query_text: Original user query (for BM25 scoring).
+        document_id: The dominant document to expand within.
+        existing_chunk_ids: Chunk IDs already in the candidate set (excluded).
+        organization_id: Weaviate tenant / org scope.
+        alpha: Hybrid search alpha to preserve the original weighting.
+        top_k: Max candidates to retrieve (defaults to config setting).
+
+    Returns:
+        New ``ChunkCandidate`` objects not already in *existing_chunk_ids*.
+    """
+    if top_k is None:
+        top_k = settings.SAME_DOC_EXPANSION_TOP_K
+
+    relaxed_params = SearchParameters(
+        alpha=alpha,
+        filters={'document_id': document_id},
+        has_specific_identifiers=True,
+    )
+
+    candidates = await _hybrid_search(
+        query_embedding=query_embedding,
+        search_params=relaxed_params,
+        organization_id=organization_id,
+        query_text=query_text,
+        top_k=top_k,
+    )
+
+    new_candidates = [c for c in candidates if c.chunk_id not in existing_chunk_ids]
+
+    logger.info(
+        'same_doc_expansion_search',
+        document_id=document_id,
+        raw_candidates=len(candidates),
+        after_dedup=len(new_candidates),
+        existing_excluded=len(candidates) - len(new_candidates),
+    )
+
+    return new_candidates
+
+
 def _group_candidates_by_parent(
     candidates: list[ChunkCandidate],
 ) -> tuple[dict[str, list[ChunkCandidate]], list[ChunkCandidate]]:
@@ -3187,6 +3247,53 @@ async def process_chat(
                     broadened_count=len(broadened_reranked),
                 )
 
+        # Step 5c: Same-document expansion
+        # When document_concentration broadening fired, the dominant document
+        # likely has many more relevant chunks that were excluded by
+        # jurisdiction / category filters.  Backfill from that document so
+        # the context window has more material to work with.
+        same_doc_expanded = False
+        if (
+            settings.ENABLE_SAME_DOC_EXPANSION
+            and should_execute_broadening
+            and broadening_reason == 'document_concentration'
+        ):
+            expansion_doc_counts: dict[str, int] = {}
+            for c in reranked_candidates:
+                expansion_doc_counts[c.document_id] = (
+                    expansion_doc_counts.get(c.document_id, 0) + 1
+                )
+            dominant_doc_id = max(
+                expansion_doc_counts,
+                key=lambda d: expansion_doc_counts[d],
+            )
+
+            existing_chunk_ids = {c.chunk_id for c in reranked_candidates}
+            expansion_candidates = await _expand_concentrated_document(
+                query_embedding=query_embedding,
+                query_text=message,
+                document_id=dominant_doc_id,
+                existing_chunk_ids=existing_chunk_ids,
+                organization_id=organization_id,
+                alpha=search_params.alpha,
+            )
+
+            if expansion_candidates:
+                expansion_reranked = await _rerank_candidates(
+                    query=message,
+                    candidates=expansion_candidates,
+                    top_k=15,
+                )
+                reranked_candidates = reranked_candidates + expansion_reranked
+                same_doc_expanded = True
+                logger.info(
+                    'same_document_expansion',
+                    message_id=message_id,
+                    document_id=dominant_doc_id,
+                    expansion_candidates=len(expansion_candidates),
+                    after_rerank=len(expansion_reranked),
+                )
+
         # Detect potential retrieval miss for document_discovery queries.
         # When a discovery query returns results from very few unique documents
         # (≤2), it likely indicates the requested documents weren't retrieved —
@@ -3311,6 +3418,7 @@ async def process_chat(
             'entity_resolved': entity_was_resolved,
             'unique_source_count': unique_source_count,
             'low_source_diversity': low_source_diversity,
+            'same_doc_expanded': same_doc_expanded,
         }
 
         logger.info(

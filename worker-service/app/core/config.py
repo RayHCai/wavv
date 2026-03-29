@@ -229,6 +229,12 @@ class Settings(BaseSettings):
     ENABLE_JURISDICTION_INHERITANCE: bool = True
     JURISDICTION_INHERITANCE_MAX_STATES: int = 3
 
+    # Same-Document Expansion (Phase 9)
+    # When document_concentration broadening fires, backfill more chunks from
+    # the dominant document with relaxed filters so the context window is filled.
+    ENABLE_SAME_DOC_EXPANSION: bool = True
+    SAME_DOC_EXPANSION_TOP_K: int = 20
+
     model_config = SettingsConfigDict(
         env_file='.env', env_file_encoding='utf-8', case_sensitive=True, extra='ignore'
     )
