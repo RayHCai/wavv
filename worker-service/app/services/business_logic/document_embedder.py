@@ -15,6 +15,7 @@ from tenacity import (
     stop_after_delay,
     wait_exponential,
 )
+from weaviate.classes.config import ConsistencyLevel
 from weaviate.exceptions import UnexpectedStatusCodeError
 
 from app.core.config import settings
@@ -2558,7 +2559,11 @@ async def insert_chunks_to_vector_db(
         skipped_count = 0
 
         # Use batch insert for efficiency
-        with tenant_collection.batch.dynamic() as batch:
+        # ConsistencyLevel.ONE: only 1/3 replicas must ACK — avoids
+        # "cannot reach enough replicas" on Weaviate Cloud Shared/Flex.
+        with tenant_collection.batch.dynamic(
+            consistency_level=ConsistencyLevel.ONE
+        ) as batch:
             for chunk in chunks:
                 # Prepare properties
                 searchable_content = _build_searchable_content(
