@@ -1546,6 +1546,7 @@ async def _hybrid_search(
         hybrid_kwargs: dict[str, Any] = {
             'query': query_text,
             'vector': query_embedding,
+            'target_vector': 'default',
             'alpha': search_params.alpha,
             'limit': top_k,
             'filters': combined_filter,

@@ -2590,7 +2590,7 @@ async def insert_chunks_to_vector_db(
                 if chunk.embedding is not None:
                     batch.add_object(
                         properties=properties,
-                        vector=chunk.embedding,
+                        vector={'default': chunk.embedding},
                     )
                 else:
                     # Insert without embedding vector for level 0 and level 1 chunks
