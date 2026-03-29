@@ -1,8 +1,12 @@
 """Shared Weaviate client factory."""
 
+import structlog
 import weaviate
+from weaviate.classes.tenants import Tenant, TenantActivityStatus
 
 from app.core.config import settings
+
+logger = structlog.get_logger()
 
 
 def create_weaviate_client() -> weaviate.WeaviateClient:
@@ -59,3 +63,19 @@ def create_weaviate_client() -> weaviate.WeaviateClient:
             grpc_port=grpc_port,
             skip_init_checks=True,
         )
+
+
+def ensure_tenant_active(
+    collection: weaviate.collections.Collection,
+    tenant_id: str,
+) -> None:
+    """Ensure a tenant is in ACTIVE state (Weaviate Cloud Flex auto-offloads idle tenants)."""
+    try:
+        collection.tenants.update(
+            tenants=[
+                Tenant(name=tenant_id, activity_status=TenantActivityStatus.ACTIVE)
+            ]
+        )
+    except Exception as e:
+        # Best-effort — may already be active, or may not exist yet
+        logger.debug('tenant_activation_skipped', tenant_id=tenant_id, reason=str(e))

@@ -234,6 +234,8 @@ def setup_weaviate_collection() -> bool:
             properties=properties,
             # Enable multi-tenancy
             multi_tenancy_config=Configure.multi_tenancy(enabled=True),
+            # RF=3 required by Weaviate Cloud (minimum for managed clusters)
+            replication_config=Configure.replication(factor=3),
             # Configure vector: bring-your-own vectors (VoyageAI embeddings)
             vector_config=Configure.Vectors.self_provided(
                 vector_index_config=Configure.VectorIndex.hnsw(

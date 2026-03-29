@@ -27,6 +27,7 @@ import structlog  # noqa: E402
 import weaviate  # noqa: E402
 
 from app.core.config import settings  # noqa: E402
+from weaviate.classes.tenants import Tenant, TenantActivityStatus  # noqa: E402
 
 logger = structlog.get_logger()
 
@@ -474,6 +475,13 @@ class WeaviateGUI:
 
         try:
             collection = self.client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
+            # Activate tenant (Weaviate Cloud Flex auto-offloads idle tenants)
+            try:
+                collection.tenants.update(tenants=[
+                    Tenant(name=self.current_tenant, activity_status=TenantActivityStatus.ACTIVE)
+                ])
+            except Exception:
+                pass
             tenant_collection = collection.with_tenant(self.current_tenant)
 
             # Fetch all chunks (limit to 1000 for performance)

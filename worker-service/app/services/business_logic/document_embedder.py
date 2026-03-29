@@ -29,7 +29,7 @@ from app.services.business_logic.patterns import (
     extract_page_number,
     strip_boilerplate,
 )
-from app.services.weaviate_client import create_weaviate_client
+from app.services.weaviate_client import create_weaviate_client, ensure_tenant_active
 
 logger = structlog.get_logger()
 
@@ -2300,6 +2300,7 @@ async def _cross_reference_form_lines(
         existing_tenants = collection.tenants.get()
         if organization_id not in list(existing_tenants or []):
             return
+        ensure_tenant_active(collection, organization_id)
         tenant_collection = collection.with_tenant(organization_id)
 
         if is_return:
@@ -2360,6 +2361,7 @@ async def get_existing_chunk_ids_from_weaviate(
             )
             return set()
 
+        ensure_tenant_active(collection, organization_id)
         tenant_collection = collection.with_tenant(organization_id)
 
         chunk_ids: set[str] = set()
@@ -2450,6 +2452,7 @@ async def delete_document_from_weaviate(
             }
 
         # Get tenant-specific collection
+        ensure_tenant_active(collection, organization_id)
         tenant_collection = collection.with_tenant(organization_id)
 
         # Delete all chunks with this document_id
@@ -2543,6 +2546,9 @@ async def insert_chunks_to_vector_db(
                 logger.info('tenant_already_exists', tenant_id=organization_id)
             else:
                 raise
+
+        # Ensure tenant is ACTIVE (Weaviate Cloud Flex auto-offloads idle tenants)
+        ensure_tenant_active(collection, organization_id)
 
         # Get tenant-specific collection
         tenant_collection = collection.with_tenant(organization_id)

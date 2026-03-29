@@ -23,7 +23,7 @@ from app.services.business_logic.jurisdiction_utils import (
 )
 from app.services.business_logic.patterns import CHUNK_LEVEL_TEXT
 from app.services.core_api_client import CoreAPIClient
-from app.services.weaviate_client import create_weaviate_client
+from app.services.weaviate_client import create_weaviate_client, ensure_tenant_active
 
 logger = structlog.get_logger()
 
@@ -1399,6 +1399,7 @@ async def _search_structured_data(
     client = create_weaviate_client()
     try:
         collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
+        ensure_tenant_active(collection, organization_id)
         tenant_collection = collection.with_tenant(organization_id)
 
         # Build filters: chunk_level=2 + any metadata filters
@@ -1536,6 +1537,7 @@ async def _hybrid_search(
 
         # Search the organization tenant
         logger.info('searching_tenant', tenant_id=organization_id)
+        ensure_tenant_active(collection, organization_id)
 
         tenant_collection = collection.with_tenant(organization_id)
 
@@ -2679,6 +2681,7 @@ async def get_chunks_by_ids(
         collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
 
         # Get the organization tenant collection
+        ensure_tenant_active(collection, organization_id)
         tenant_collection = collection.with_tenant(organization_id)
 
         # Search for each chunk
