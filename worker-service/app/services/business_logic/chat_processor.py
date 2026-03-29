@@ -1209,6 +1209,18 @@ async def _resolve_query_entity(
     return resolved_id
 
 
+def _dump_weaviate_filter(f) -> dict | str | None:
+    """Recursively serialize a Weaviate filter tree for logging."""
+    if f is None:
+        return None
+    name = type(f).__name__
+    if name == '_FilterValue':
+        return {'prop': f.target, 'op': f.operator.value, 'val': f.value}
+    if name in ('_FilterAnd', '_FilterOr'):
+        return {name: [_dump_weaviate_filter(sf) for sf in f.filters]}
+    return repr(f)
+
+
 def _build_search_filters(
     search_params: SearchParameters, *, entity_resolved: bool = False
 ):
@@ -1315,9 +1327,17 @@ def _build_search_filters(
         combined_filter = filters_list[0]
         for f in filters_list[1:]:
             combined_filter = combined_filter & f
-        return combined_filter
+    else:
+        combined_filter = filters_list[0] if filters_list else None
 
-    return filters_list[0] if filters_list else None
+    logger.info(
+        'weaviate_filter_constructed',
+        input_filters=search_params.filters,
+        entity_resolved=entity_resolved,
+        filter_tree=_dump_weaviate_filter(combined_filter),
+    )
+
+    return combined_filter
 
 
 def _extract_matching_items(objects, kv_reference: dict[str, str] | None) -> list[str]:
@@ -1550,9 +1570,29 @@ async def _hybrid_search(
     # Take top_k from all candidates
     final_candidates = all_candidates[:top_k]
 
+    doc_id_counts: dict[str, int] = {}
+    category_counts: dict[str, int] = {}
+    candidate_details: list[dict[str, Any]] = []
+    for c in final_candidates:
+        doc_id_counts[c.document_id] = doc_id_counts.get(c.document_id, 0) + 1
+        cat = c.document_category or c.doc_type or 'unknown'
+        category_counts[cat] = category_counts.get(cat, 0) + 1
+        candidate_details.append(
+            {
+                'doc_id': c.document_id,
+                'category': c.document_category,
+                'doc_type': c.doc_type,
+                'score': round(c.score, 4),
+            }
+        )
+
     logger.info(
         'hybrid_search_complete',
         total_candidates=len(final_candidates),
+        unique_documents=len(doc_id_counts),
+        document_ids=doc_id_counts,
+        category_breakdown=category_counts,
+        candidates=candidate_details,
     )
 
     return final_candidates
@@ -1607,9 +1647,32 @@ async def _rerank_candidates(
         original_candidate.score = result.relevance_score
         reranked_candidates.append(original_candidate)
 
+    rerank_details: list[dict[str, Any]] = []
+    rerank_category_counts: dict[str, int] = {}
+    for c in reranked_candidates:
+        cat = c.document_category or c.doc_type or 'unknown'
+        rerank_category_counts[cat] = rerank_category_counts.get(cat, 0) + 1
+        rerank_details.append(
+            {
+                'doc_id': c.document_id,
+                'category': c.document_category,
+                'doc_type': c.doc_type,
+                'score': round(c.score, 4),
+            }
+        )
+
+    # Which doc_ids were in the input but dropped by the reranker?
+    input_doc_ids = {c.document_id for c in candidates}
+    surviving_doc_ids = {c.document_id for c in reranked_candidates}
+    dropped_doc_ids = input_doc_ids - surviving_doc_ids
+
     logger.info(
         'reranking_complete',
+        num_input=len(candidates),
         num_reranked=len(reranked_candidates),
+        category_breakdown=rerank_category_counts,
+        dropped_document_ids=list(dropped_doc_ids),
+        candidates=rerank_details,
     )
 
     return reranked_candidates
@@ -1821,6 +1884,7 @@ async def _broaden_search(
 
     # Exclude already-found documents
     new_candidates = [c for c in candidates if c.document_id not in existing_doc_ids]
+    excluded_candidates = [c for c in candidates if c.document_id in existing_doc_ids]
 
     # Prefer workpapers in broadened results
     new_candidates.sort(
@@ -1828,6 +1892,32 @@ async def _broaden_search(
             0 if _classify_result_type(c.doc_type) == 'workpaper' else 1,
             -c.score,
         )
+    )
+
+    broadened_details: list[dict[str, Any]] = []
+    broadened_category_counts: dict[str, int] = {}
+    for c in new_candidates[:top_k]:
+        cat = c.document_category or c.doc_type or 'unknown'
+        broadened_category_counts[cat] = broadened_category_counts.get(cat, 0) + 1
+        broadened_details.append(
+            {
+                'doc_id': c.document_id,
+                'category': c.document_category,
+                'doc_type': c.doc_type,
+                'score': round(c.score, 4),
+            }
+        )
+
+    logger.info(
+        'broadened_search_results',
+        broadening_reason=broadening_reason,
+        target_doc_type=target_doc_type,
+        raw_candidates=len(candidates),
+        excluded_by_dedup=len(excluded_candidates),
+        new_candidates=len(new_candidates[:top_k]),
+        existing_doc_ids=list(existing_doc_ids),
+        category_breakdown=broadened_category_counts,
+        candidates=broadened_details,
     )
 
     return new_candidates[:top_k]

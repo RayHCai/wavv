@@ -623,21 +623,76 @@ Average Chunk Size: {total_content_length // len(chunks) if chunks else 0} chara
         # Display chunk details
         self.details_text.delete(1.0, tk.END)
 
-        details = f"""UUID: {chunk.uuid}
-Chunk ID: {props.get('chunk_id', 'N/A')}
-Document ID: {props.get('document_id', 'N/A')}
-Parent ID: {props.get('parent_id', 'N/A')}
-Chunk Level: {props.get('chunk_level', 'N/A')}
-Section Header: {props.get('section_header', 'N/A')}
-Page Number: {props.get('page_number', 'N/A')}
-Is Table: {props.get('is_table', False)}
-Doc Type: {props.get('doc_type', 'N/A')}
-Tax Year: {props.get('tax_year', 'N/A')}
+        # Build details dynamically from all properties
+        lines = [f'UUID: {chunk.uuid}']
 
-Content:
-{'-' * 40}
-{props.get('content', 'No content')}
-"""
+        # Ordered display groups — content and searchable fields shown at the end
+        _top_fields = [
+            'chunk_id', 'document_id', 'parent_id', 'chunk_level',
+            'section_header', 'page_number', 'is_table', 'content_type',
+            'ocr_quality_score',
+        ]
+        _meta_fields = [
+            'doc_type', 'tax_year', 'document_category', 'is_amended',
+            'filing_period_start', 'filing_period_end',
+            'original_filename', 'document_number',
+        ]
+        _entity_fields = [
+            'entity_name', 'entity_id', 'resolved_entity_id',
+            'filer_code', 'binder_code',
+        ]
+        _jurisdiction_fields = [
+            'jurisdiction', 'jurisdictions',
+        ]
+        _description_fields = [
+            'doc_description', 'retrieval_description', 'chunk_description',
+        ]
+        _correspondence_fields = [
+            'correspondence_sender', 'correspondence_recipient',
+            'correspondence_date', 'correspondence_subject', 'notice_type',
+        ]
+        _kv_fields = [
+            'structured_data', 'supports_form_line',
+        ]
+        _content_fields = [
+            'content', 'content_searchable',
+        ]
+
+        _ordered = (
+            _top_fields + _meta_fields + _entity_fields
+            + _jurisdiction_fields + _description_fields
+            + _correspondence_fields + _kv_fields
+        )
+        _shown = set(_ordered) | set(_content_fields)
+
+        def _fmt(key: str, val: object) -> str:
+            label = key.replace('_', ' ').title()
+            if isinstance(val, list):
+                return f'{label}: {", ".join(str(v) for v in val) if val else "(empty)"}'
+            if val is None or val == '':
+                return f'{label}: '
+            return f'{label}: {val}'
+
+        for key in _ordered:
+            if key in props:
+                lines.append(_fmt(key, props[key]))
+
+        # Any properties not in the ordered list (future-proofing)
+        for key in sorted(props.keys()):
+            if key not in _shown:
+                lines.append(_fmt(key, props[key]))
+
+        # Content fields last, separated
+        lines.append('')
+        lines.append(f'Content:\n{"-" * 40}')
+        lines.append(props.get('content', 'No content'))
+
+        searchable = props.get('content_searchable', '')
+        if searchable and searchable != props.get('content', ''):
+            lines.append(f'\nContent Searchable:\n{"-" * 40}')
+            lines.append(searchable)
+
+        details = '\n'.join(lines) + '\n'
 
         self.details_text.insert(tk.END, details)
 
