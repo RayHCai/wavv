@@ -1,7 +1,6 @@
 import asyncio
 import hashlib
 import json
-import math
 import re
 from dataclasses import dataclass, field
 from functools import reduce
@@ -1519,80 +1518,6 @@ def _convert_to_chunk_candidate(obj) -> ChunkCandidate:
     )
 
 
-def _cosine_similarity(a: list[float], b: list[float]) -> float:
-    """Compute cosine similarity between two vectors using pure Python."""
-    dot = sum(x * y for x, y in zip(a, b, strict=False))
-    norm_a = math.sqrt(sum(x * x for x in a))
-    norm_b = math.sqrt(sum(x * x for x in b))
-    if norm_a == 0.0 or norm_b == 0.0:
-        return 0.0
-    return dot / (norm_a * norm_b)
-
-
-def _backfill_from_filter_matches(
-    tenant_collection,
-    combined_filter,
-    query_embedding: list[float],
-    top_k: int,
-    existing_chunk_ids: set[str],
-) -> list[ChunkCandidate]:
-    """Backfill hybrid search gaps with filter-matched chunks scored by vector similarity.
-
-    When hybrid search returns fewer results than expected (Weaviate prunes
-    candidates whose BM25+vector fusion score rounds to 0.0), this function
-    fetches all filter-matching chunks via fetch_objects and scores the missing
-    ones by cosine similarity with the query embedding.
-
-    Args:
-        tenant_collection: Weaviate tenant-scoped collection
-        combined_filter: The same filter used in hybrid search
-        query_embedding: Query embedding vector for scoring
-        top_k: Maximum number of backfill candidates to return
-        existing_chunk_ids: Chunk IDs already returned by hybrid search
-
-    Returns:
-        List of backfilled ChunkCandidate objects scored by vector similarity
-    """
-    response = tenant_collection.query.fetch_objects(
-        filters=combined_filter,
-        limit=top_k,
-        include_vector=True,
-    )
-
-    backfilled: list[ChunkCandidate] = []
-    for obj in response.objects:
-        chunk_id = obj.properties.get('chunk_id', '')
-        if chunk_id in existing_chunk_ids:
-            continue
-
-        # Score by vector similarity only
-        obj_vector = obj.vector.get('default') if obj.vector else None
-        score = _cosine_similarity(query_embedding, obj_vector) if obj_vector else 0.0
-
-        candidate = ChunkCandidate(
-            chunk_id=chunk_id,
-            document_id=obj.properties.get('document_id', ''),
-            content=obj.properties.get('content', ''),
-            parent_id=obj.properties.get('parent_id') or None,
-            section_header=obj.properties.get('section_header') or None,
-            page_number=obj.properties.get('page_number') or None,
-            doc_type=obj.properties.get('doc_type', ''),
-            tax_year=obj.properties.get('tax_year', 0),
-            score=score,
-            entity_name=obj.properties.get('entity_name', ''),
-            jurisdiction=obj.properties.get('jurisdiction', ''),
-            original_filename=obj.properties.get('original_filename', ''),
-            is_table=obj.properties.get('is_table', False),
-            filer_code=obj.properties.get('filer_code', ''),
-            binder_code=obj.properties.get('binder_code', ''),
-            document_number=obj.properties.get('document_number', ''),
-            document_category=obj.properties.get('document_category', ''),
-        )
-        backfilled.append(candidate)
-
-    return backfilled
-
-
 async def _hybrid_search(
     query_embedding: list[float],
     search_params: SearchParameters,
@@ -1673,45 +1598,6 @@ async def _hybrid_search(
             tenant_id=organization_id,
             num_results=len(response.objects),
         )
-
-        # Phase 9: Backfill when hybrid search returns genuinely fewer
-        # results than the filter matches.  First do a cheap count-only
-        # fetch to see if the filter actually has more hits than hybrid
-        # returned; only then pay for the full include_vector fetch.
-        backfill_count = 0
-        hybrid_count = len(all_candidates)
-        if (
-            settings.ENABLE_HYBRID_BACKFILL
-            and search_params.filters  # non-trivial filters beyond chunk_level
-            and combined_filter is not None
-            and hybrid_count < top_k
-        ):
-            # Cheap probe: fetch one more than hybrid returned to detect a gap
-            probe = tenant_collection.query.fetch_objects(
-                filters=combined_filter,
-                limit=hybrid_count + 1,
-                include_vector=False,
-            )
-            filter_match_count = len(probe.objects)
-            if filter_match_count > hybrid_count:
-                existing_ids = {c.chunk_id for c in all_candidates}
-                backfilled = _backfill_from_filter_matches(
-                    tenant_collection,
-                    combined_filter,
-                    query_embedding,
-                    top_k,
-                    existing_ids,
-                )
-                if backfilled:
-                    backfill_count = len(backfilled)
-                    all_candidates.extend(backfilled)
-                    logger.info(
-                        'hybrid_backfill_applied',
-                        hybrid_count=hybrid_count,
-                        filter_match_count=filter_match_count,
-                        backfill_count=backfill_count,
-                        total_count=len(all_candidates),
-                    )
 
     finally:
         client.close()
