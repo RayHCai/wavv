@@ -235,6 +235,12 @@ class Settings(BaseSettings):
     ENABLE_SAME_DOC_EXPANSION: bool = True
     SAME_DOC_EXPANSION_TOP_K: int = 20
 
+    # Intent-Aware Doc Type Filter (Phase 9.1)
+    # When document_category and doc_type conflict (e.g. user wants workpapers
+    # but doc_type is a form number), drop the doc_type metadata filter so the
+    # form number is matched by BM25 via content_searchable instead.
+    ENABLE_INTENT_AWARE_DOC_TYPE_FILTER: bool = True
+
     model_config = SettingsConfigDict(
         env_file='.env', env_file_encoding='utf-8', case_sensitive=True, extra='ignore'
     )

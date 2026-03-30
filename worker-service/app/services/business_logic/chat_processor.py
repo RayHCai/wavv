@@ -256,7 +256,8 @@ QUERY_ANALYSIS_SYSTEM_PROMPT = """Extract search filters from a user query about
 - "broaden_search": true if the user wants supporting documents, workpapers, backup detail, breakdowns, or asks how something was calculated or where a figure comes from. false otherwise.
 - "kv_reference": If the user asks about a specific form line, part, or field, extract the reference as an object with any of these keys: "form", "part", "line". Only include keys that are mentioned. null if no specific line/field reference is present.
 - "doc_type_category": What type of document the user is looking for, described naturally (e.g. "workpaper", "depreciation schedule", "compliance filing", "tax return", "apportionment spreadsheet", "trial balance"). null if the query doesn't target a specific document type. This is free-text, not a fixed list.
-- "filter_confidence": For each non-null filter you extracted above, indicate whether it is "required" (the user explicitly and unambiguously stated this constraint — ignoring it would change the meaning of the query) or "optional" (inferred, uncertain, or the query's core intent would survive without it). Return as an object mapping filter field names to "required" or "optional". Example: {"jurisdiction": "required", "tax_year": "required", "entity_name": "optional"}. Only include filters that have non-null values above.
+- "document_category": The canonical category of document the user is looking for. One of "tax_return" (filed tax forms, schedules, extensions), "tax_workpaper" (supporting schedules, depreciation, trial balances, computations, apportionment), "correspondence" (emails, memos, letters, notices), "general" (contracts, invoices, reports, other). null if the query doesn't target a specific category. IMPORTANT: this is the CATEGORY of document the user wants to find, which may differ from a specific form they mention. For example, "workpapers for Form 1120" → document_category is "tax_workpaper" (the user wants workpapers), even though Form 1120 is a tax return.
+- "filter_confidence": For each non-null filter you extracted above (including document_category if non-null), indicate whether it is "required" (the user explicitly and unambiguously stated this constraint — ignoring it would change the meaning of the query) or "optional" (inferred, uncertain, or the query's core intent would survive without it). Return as an object mapping filter field names to "required" or "optional". Example: {"jurisdiction": "required", "tax_year": "required", "entity_name": "optional"}. Only include filters that have non-null values above.
 
 IMPORTANT: If the query is about general documents (emails, memos, correspondence, engagement letters, invoices, receipts, internal communications) that do not have tax-specific attributes, leave jurisdiction, tax_year, and form_type as null. Only extract these fields when clearly present in the query. For doc_type_category, use descriptive terms like "general correspondence", "engagement letter", "memo", or "invoice" — do not force tax-related categories.
 
@@ -310,13 +311,22 @@ _GENERAL_DOC_CATEGORIES: set[str] = {
     'internal communication',
 }
 
-# LLM doc_type_category → canonical Weaviate document_category for L0 filtering.
-# The LLM already normalises to these simple terms; we just need the vocabulary
-# translation to the enum stored in Weaviate.
-_CATEGORY_FILTER_MAP: dict[str, str] = {
+# Regex-fallback doc_type_category → canonical Weaviate document_category.
+# The LLM path now extracts document_category directly; this map is only used
+# by the _analyze_query_regex fallback path.
+_REGEX_CATEGORY_FALLBACK_MAP: dict[str, str] = {
     'workpaper': 'tax_workpaper',
     'return': 'tax_return',
     'correspondence': 'correspondence',
+}
+
+# Valid canonical document_category values stored in Weaviate.
+# Used to validate LLM output before applying as a filter.
+_VALID_DOCUMENT_CATEGORIES: set[str] = {
+    'tax_return',
+    'tax_workpaper',
+    'correspondence',
+    'general',
 }
 
 
@@ -600,10 +610,22 @@ def _analyze_query_regex(query: str) -> SearchParameters:
 
     # Translate doc_type_category to canonical document_category filter (regex path)
     if settings.ENABLE_DOC_TYPE_CATEGORY_FILTER and doc_type_category:
-        canonical = _CATEGORY_FILTER_MAP.get(doc_type_category.lower())
+        canonical = _REGEX_CATEGORY_FALLBACK_MAP.get(doc_type_category.lower())
         if canonical:
             filters['document_category'] = canonical
             filter_confidence['document_category'] = 'required'
+
+    # Intent-aware doc_type dropping (same logic as LLM path)
+    if _should_drop_doc_type_filter(filters):
+        dropped_doc_type = filters.pop('doc_type')
+        filter_confidence.pop('doc_type', None)
+        logger.info(
+            'intent_aware_doc_type_dropped',
+            dropped_doc_type=dropped_doc_type,
+            document_category=filters.get('document_category'),
+            doc_type_category=doc_type_category,
+            path='regex_fallback',
+        )
 
     logger.info(
         'query_analyzed',
@@ -711,14 +733,28 @@ async def _analyze_query_llm(query: str) -> SearchParameters:
             if isinstance(v, str) and v in ('required', 'optional'):
                 filter_confidence[k] = v
 
-    # Translate LLM free-text doc_type_category to canonical Weaviate
-    # document_category filter. The LLM already normalises to simple terms
-    # like "workpaper" / "return" — we just need the vocabulary mapping.
-    if settings.ENABLE_DOC_TYPE_CATEGORY_FILTER and doc_type_category:
-        canonical = _CATEGORY_FILTER_MAP.get(doc_type_category.lower())
-        if canonical:
-            filters['document_category'] = canonical
-            filter_confidence['document_category'] = 'required'
+    # LLM-extracted canonical document_category — the prompt now asks for
+    # the enum value directly, replacing the old _CATEGORY_FILTER_MAP lookup.
+    if settings.ENABLE_DOC_TYPE_CATEGORY_FILTER:
+        raw_doc_cat = parsed.get('document_category')
+        if isinstance(raw_doc_cat, str) and raw_doc_cat in _VALID_DOCUMENT_CATEGORIES:
+            filters['document_category'] = raw_doc_cat
+            filter_confidence['document_category'] = filter_confidence.get(
+                'document_category', 'required'
+            )
+
+    # Intent-aware doc_type dropping: when document_category and doc_type
+    # conflict (e.g. user wants workpapers but doc_type is a form number),
+    # drop doc_type — the form number will be matched by BM25 via content.
+    if _should_drop_doc_type_filter(filters):
+        dropped_doc_type = filters.pop('doc_type')
+        filter_confidence.pop('doc_type', None)
+        logger.info(
+            'intent_aware_doc_type_dropped',
+            dropped_doc_type=dropped_doc_type,
+            document_category=filters.get('document_category'),
+            doc_type_category=doc_type_category,
+        )
 
     # Set alpha based on query type
     if query_type == 'exact_lookup':
@@ -1766,6 +1802,36 @@ def _classify_result_type(doc_type: str) -> str:
     return 'workpaper'
 
 
+# Canonical document_category → _classify_result_type output.
+# Used by _should_drop_doc_type_filter to detect mismatches between the
+# user-intended document category and the inferred type of the doc_type value.
+_CATEGORY_TO_RESULT_TYPE: dict[str, str] = {
+    'tax_return': 'return',
+    'tax_workpaper': 'workpaper',
+    'correspondence': 'correspondence',
+    'general': 'general',
+}
+
+
+def _should_drop_doc_type_filter(filters: dict[str, Any]) -> bool:
+    """Check whether the doc_type filter conflicts with the user's intended category.
+
+    When document_category and doc_type are both present but disagree (e.g. user
+    wants workpapers but doc_type is a form number like "1120"), the doc_type
+    filter would incorrectly exclude supporting documents.  The form number is
+    still in the query text and will be matched by BM25 via content_searchable.
+    """
+    if not settings.ENABLE_INTENT_AWARE_DOC_TYPE_FILTER:
+        return False
+    doc_type = filters.get('doc_type')
+    document_category = filters.get('document_category')
+    if not doc_type or not document_category:
+        return False
+    inferred = _classify_result_type(doc_type)
+    expected = _CATEGORY_TO_RESULT_TYPE.get(document_category)
+    return expected is not None and inferred != expected
+
+
 # Keyword → canonical document_category mapping for broadening filter inference.
 # Used when type_mismatch broadening needs to filter by category instead of
 # the raw (possibly empty) doc_type string.
@@ -2149,17 +2215,37 @@ def _fetch_parent_chunk(
         parent_id
     )
 
+    logger.info(
+        'fetching_parent_chunk',
+        parent_id=parent_id,
+        filter_property=_ws.PROP_CHUNK_ID,
+    )
+
     parent_response = tenant_collection.query.fetch_objects(
         filters=parent_filter,
         limit=1,
     )
 
     if not parent_response.objects:
+        logger.warning(
+            'parent_chunk_lookup_miss',
+            parent_id=parent_id,
+            filter_property=_ws.PROP_CHUNK_ID,
+        )
         return None
 
     parent_obj = parent_response.objects[0]
     parent_content = parent_obj.properties.get('content', '')
     section_header = parent_obj.properties.get('section_header')
+
+    logger.info(
+        'parent_chunk_fetched',
+        parent_id=parent_id,
+        returned_chunk_id=parent_obj.properties.get('chunk_id', ''),
+        chunk_level=parent_obj.properties.get('chunk_level'),
+        doc_type=parent_obj.properties.get('doc_type', ''),
+        content_length=len(parent_content),
+    )
 
     return parent_content, section_header
 
