@@ -199,12 +199,13 @@ def _migrate_schema(client: weaviate.WeaviateClient, desired: list[Property]) ->
         collection.config.update(
             properties=[
                 Reconfigure.Property(name='jurisdictions', index_searchable=True),
+                Reconfigure.Property(name='document_category', index_searchable=True),
             ],
         )
-        logger.info('schema_index_updated', property='jurisdictions', index_searchable=True)
-        print('  Updated jurisdictions index_searchable=True')  # noqa: T201
+        logger.info('schema_index_updated', properties=['jurisdictions', 'document_category'], index_searchable=True)
+        print('  Updated jurisdictions, document_category index_searchable=True')  # noqa: T201
     except Exception as exc:
-        logger.warning('schema_index_update_failed', property='jurisdictions', error=str(exc))
+        logger.warning('schema_index_update_failed', error=str(exc))
 
     logger.info(
         'schema_migration_complete',
