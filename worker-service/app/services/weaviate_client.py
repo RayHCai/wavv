@@ -79,3 +79,24 @@ def ensure_tenant_active(
     except Exception as e:
         # Best-effort — may already be active, or may not exist yet
         logger.debug('tenant_activation_skipped', tenant_id=tenant_id, reason=str(e))
+
+
+def ensure_tenant_exists(
+    collection: weaviate.collections.Collection,
+    tenant_id: str,
+) -> None:
+    """Ensure a tenant exists and is ACTIVE, creating it if necessary.
+
+    Safe to call concurrently — checks existence before creating, and
+    activates the tenant regardless of whether it was just created or
+    already existed.
+    """
+    existing = collection.tenants.get_by_names([tenant_id])
+    if tenant_id not in existing:
+        try:
+            collection.tenants.create(tenants=[tenant_id])
+            logger.info('tenant_created', tenant_id=tenant_id)
+        except Exception:
+            # Another worker may have created it between our check and create
+            logger.debug('tenant_create_race_ok', tenant_id=tenant_id)
+    ensure_tenant_active(collection, tenant_id)

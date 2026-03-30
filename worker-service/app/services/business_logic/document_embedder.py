@@ -1,4 +1,3 @@
-import contextlib
 import hashlib
 import json
 import random
@@ -8,7 +7,6 @@ import uuid as _uuid
 from dataclasses import asdict, dataclass, field
 from typing import Any, Never
 
-import redis
 import structlog
 import tiktoken
 import voyageai
@@ -21,7 +19,6 @@ from tenacity import (
     wait_exponential,
 )
 from weaviate.classes.config import ConsistencyLevel
-from weaviate.exceptions import UnexpectedStatusCodeError
 
 from app.core.config import settings
 from app.services.business_logic import weaviate_schema as _ws
@@ -2526,99 +2523,6 @@ def _chunk_id_to_weaviate_uuid(chunk_id: str) -> str:
     return str(_uuid.uuid5(_WEAVIATE_UUID_NAMESPACE, chunk_id))
 
 
-def _warmup_shard(
-    tenant_collection: Any,
-    organization_id: str,
-    max_attempts: int = 5,
-) -> bool:
-    """Force shard initialization with a lightweight read before batch inserts.
-
-    After tenant creation / activation, the underlying shard may not be fully
-    initialized.  A write hitting an un-initialized shard triggers the
-    "bucket already registered" race.  Issuing a cheap read first forces the
-    shard to come online synchronously, avoiding the race for the batch that
-    follows.
-
-    Returns True if the shard is ready, False if warmup exhausted all attempts.
-    """
-    for attempt in range(max_attempts):
-        try:
-            tenant_collection.query.fetch_objects(limit=1)
-        except Exception as e:
-            if attempt < max_attempts - 1:
-                delay = min(2.0 * 2**attempt, 15.0)
-                logger.warning(
-                    'shard_warmup_retrying',
-                    organization_id=organization_id,
-                    attempt=attempt + 1,
-                    delay=delay,
-                    error=str(e),
-                )
-                time.sleep(delay)
-            else:
-                logger.warning(
-                    'shard_warmup_exhausted',
-                    organization_id=organization_id,
-                    attempts=max_attempts,
-                    error=str(e),
-                )
-                return False
-        else:
-            if attempt > 0:
-                logger.info(
-                    'shard_warmup_success',
-                    organization_id=organization_id,
-                    attempt=attempt + 1,
-                )
-            return True
-    return False
-
-
-def _acquire_shard_init_lock(
-    organization_id: str,
-) -> tuple[Any, Any]:
-    """Acquire a short-lived Redis lock to serialize Weaviate shard initialization.
-
-    Prevents the "bucket already registered" race when multiple workers insert
-    chunks for the same tenant concurrently before the shard is initialized.
-
-    Returns (lock, redis_client) on success, (None, None) on failure.
-    Non-fatal: if Redis is unreachable, we fall back to the retry loop.
-    """
-    try:
-        r = redis.from_url(settings.CELERY_BROKER_URL)
-        lock = r.lock(
-            f'weaviate_shard_init:{organization_id}',
-            timeout=60,  # Auto-expire after 60s as safety net
-        )
-        acquired = lock.acquire(blocking=True, blocking_timeout=30)
-        if not acquired:
-            logger.warning(
-                'shard_init_lock_timeout',
-                organization_id=organization_id,
-            )
-            r.close()
-            return None, None
-    except Exception:
-        logger.debug(
-            'shard_init_lock_skipped',
-            organization_id=organization_id,
-        )
-        return None, None
-    else:
-        return lock, r
-
-
-def _release_shard_init_lock(lock: Any, r: Any) -> None:
-    """Release shard init lock and close Redis connection."""
-    if lock:
-        with contextlib.suppress(Exception):
-            lock.release()
-    if r:
-        with contextlib.suppress(Exception):
-            r.close()
-
-
 def _raise_batch_insert_error(
     failed_count: int,
     inserted_count: int,
@@ -2631,29 +2535,83 @@ def _raise_batch_insert_error(
     raise RuntimeError(msg)
 
 
+def _batch_insert_chunks(
+    tenant_collection: Any,
+    chunks: list[DocumentChunk],
+    organization_id: str,
+    max_retries: int = 3,
+) -> None:
+    """Batch-insert chunks into a tenant collection with retries.
+
+    Deterministic UUIDs (UUID5 from chunk_id) make retries idempotent.
+    """
+    for attempt in range(max_retries):
+        with tenant_collection.batch.dynamic() as batch:
+            for chunk in chunks:
+                searchable_content = _build_searchable_content(
+                    chunk.content, chunk.chunk_description or ''
+                )
+                if settings.ENABLE_SEPARATE_BM25_FIELD:
+                    stored_content = chunk.content
+                else:
+                    stored_content = searchable_content
+                properties = chunk_to_properties(
+                    chunk, stored_content, searchable_content
+                )
+                weaviate_uuid = _chunk_id_to_weaviate_uuid(chunk.chunk_id)
+
+                if chunk.embedding is not None:
+                    obj_uuid = batch.add_object(
+                        properties=properties,
+                        vector={'default': chunk.embedding},
+                        uuid=weaviate_uuid,
+                    )
+                else:
+                    obj_uuid = batch.add_object(
+                        properties=properties,
+                        uuid=weaviate_uuid,
+                    )
+
+                if obj_uuid is None:
+                    msg = f'batch.add_object returned None for chunk {chunk.chunk_id}'
+                    raise RuntimeError(msg)
+
+        failed_objects = tenant_collection.batch.failed_objects
+        failed_count = len(failed_objects) if failed_objects else 0
+
+        if failed_count == 0:
+            return
+
+        error_messages = (
+            {obj.message for obj in failed_objects[:5]} if failed_objects else set()
+        )
+
+        if attempt < max_retries - 1:
+            delay = min(2.0 * 2**attempt, 15.0) + random.uniform(0, 1.0)
+            logger.warning(
+                'weaviate_batch_insert_retrying',
+                attempt=attempt + 1,
+                max_retries=max_retries,
+                failed_count=failed_count,
+                total_chunks=len(chunks),
+                delay=delay,
+                organization_id=organization_id,
+                error_samples=list(error_messages),
+            )
+            time.sleep(delay)
+            continue
+
+        _raise_batch_insert_error(failed_count, len(chunks), error_messages)
+
+
 async def insert_chunks_to_vector_db(
     chunks: list[DocumentChunk],
     organization_id: str,
 ) -> dict[str, Any]:
     """Insert document chunks into Weaviate vector database.
 
-    All chunks are inserted regardless of whether they have embeddings.
-    Chunks with embeddings will have their vector stored, while chunks
-    without embeddings (level 0 and level 1) are stored for metadata/context.
-
-    Args:
-        chunks: List of DocumentChunk objects (with or without embeddings)
-        organization_id: Organization ID (used as tenant)
-
-    Returns:
-        Dictionary with insertion results including:
-        - inserted_count: Total number of chunks inserted
-        - chunks_without_embedding: Number of chunks inserted without embeddings
-        - total_chunks: Total number of chunks processed
-
-    Raises:
-        ValueError: If Weaviate URL is not configured
-        Exception: If Weaviate operations fail
+    Tenant must already exist — created by the orchestrator via
+    ensure_tenant_exists() before dispatching chord tasks.
     """
     logger.info(
         'inserting_chunks_to_vector_db',
@@ -2664,180 +2622,15 @@ async def insert_chunks_to_vector_db(
     client = create_weaviate_client()
 
     try:
-        # Get the collection
         collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
+        ensure_tenant_active(collection, organization_id)
 
-        # Layer 1: Serialize tenant creation AND shard initialization per
-        # tenant via short-lived Redis lock.  Tenant creation triggers shard
-        # init on the Weaviate side — if two workers call tenants.create()
-        # concurrently, the second hits "bucket already registered" from the
-        # first's half-initialized shard.
-        shard_lock, shard_redis = _acquire_shard_init_lock(organization_id)
+        tenant_collection = collection.with_tenant(organization_id)
+        tenant_collection = tenant_collection.with_consistency_level(
+            ConsistencyLevel.ONE
+        )
 
-        try:
-            # Create tenant if it doesn't exist (inside lock to prevent
-            # concurrent shard initialization race)
-            tenant_is_new = False
-            try:
-                collection.tenants.create(tenants=[organization_id])
-                tenant_is_new = True
-                logger.info('tenant_created', tenant_id=organization_id)
-            except UnexpectedStatusCodeError as e:
-                if e.status_code == 422 and 'already exists' in str(e).lower():
-                    logger.info('tenant_already_exists', tenant_id=organization_id)
-                else:
-                    raise
-
-            # Ensure tenant is ACTIVE (Weaviate Cloud Flex auto-offloads idle tenants)
-            ensure_tenant_active(collection, organization_id)
-
-            # Get tenant-specific collection
-            tenant_collection = collection.with_tenant(organization_id)
-
-            # ConsistencyLevel.ONE: only 1/3 replicas must ACK — avoids
-            # "cannot reach enough replicas" on Weaviate Cloud Shared/Flex.
-            tenant_collection = tenant_collection.with_consistency_level(
-                ConsistencyLevel.ONE
-            )
-
-            # Layer 1.5: Force shard initialization with a lightweight read
-            # before any batch writes.
-            shard_ready = _warmup_shard(tenant_collection, organization_id)
-
-            if not shard_ready:
-                # Shard is stuck in a corrupt "bucket already registered"
-                # state (common after external tenant deletion leaves stale
-                # LSM buckets).  Delete and recreate the tenant to force
-                # Weaviate to rebuild the shard from scratch.  After 5
-                # warmup attempts (~30s), any existing data is already
-                # inaccessible — recovery is the only option.
-                logger.warning(
-                    'shard_stuck_recreating_tenant',
-                    organization_id=organization_id,
-                    tenant_was_new=tenant_is_new,
-                )
-                try:
-                    collection.tenants.remove(tenants=[organization_id])
-                    time.sleep(5)  # Pause for LSM bucket cleanup
-                    collection.tenants.create(tenants=[organization_id])
-                    ensure_tenant_active(collection, organization_id)
-                    tenant_collection = collection.with_tenant(organization_id)
-                    tenant_collection = tenant_collection.with_consistency_level(
-                        ConsistencyLevel.ONE
-                    )
-                    # Try warmup again after recreation
-                    if not _warmup_shard(tenant_collection, organization_id):
-                        logger.error(
-                            'shard_stuck_after_recreate',
-                            organization_id=organization_id,
-                        )
-                    else:
-                        logger.info(
-                            'shard_recreate_success',
-                            organization_id=organization_id,
-                        )
-                except Exception:
-                    logger.exception(
-                        'shard_recreate_failed',
-                        organization_id=organization_id,
-                    )
-
-            # Layer 2: Retry loop for transient shard init failures.
-            # Deterministic UUIDs (UUID5 from chunk_id) make inserts
-            # idempotent, so on shard-race we safely retry ALL chunks.
-            max_retries = 5
-
-            for attempt in range(max_retries):
-                with tenant_collection.batch.dynamic() as batch:
-                    for chunk in chunks:
-                        searchable_content = _build_searchable_content(
-                            chunk.content, chunk.chunk_description or ''
-                        )
-                        # Phase 5: Separate BM25 vs embedding content fields.
-                        # content = raw text (matches what the embedding vector
-                        # represents)
-                        # content_searchable = enriched text (for BM25 keyword
-                        # matching)
-                        if settings.ENABLE_SEPARATE_BM25_FIELD:
-                            stored_content = chunk.content
-                        else:
-                            stored_content = searchable_content
-                        properties = chunk_to_properties(
-                            chunk, stored_content, searchable_content
-                        )
-
-                        # Deterministic UUID from chunk_id — makes retries
-                        # idempotent (same chunk always gets the same UUID).
-                        weaviate_uuid = _chunk_id_to_weaviate_uuid(chunk.chunk_id)
-
-                        if chunk.embedding is not None:
-                            obj_uuid = batch.add_object(
-                                properties=properties,
-                                vector={'default': chunk.embedding},
-                                uuid=weaviate_uuid,
-                            )
-                        else:
-                            obj_uuid = batch.add_object(
-                                properties=properties,
-                                uuid=weaviate_uuid,
-                            )
-
-                        if obj_uuid is None:
-                            # add_object() should always return a UUID.
-                            # If it doesn't, the chunk wasn't queued —
-                            # fail loudly rather than silently losing data.
-                            msg = f'batch.add_object returned None for chunk {chunk.chunk_id}'
-                            raise RuntimeError(msg)
-
-                # Weaviate batch context manager does NOT raise on insert
-                # failures — it silently stores them in failed_objects.
-                failed_objects = tenant_collection.batch.failed_objects
-                failed_count = len(failed_objects) if failed_objects else 0
-
-                if failed_count == 0:
-                    break
-
-                # Check if failures are from transient shard init race
-                error_messages = (
-                    {obj.message for obj in failed_objects[:5]}
-                    if failed_objects
-                    else set()
-                )
-                is_shard_race = any(
-                    'bucket already registered' in (msg or '') for msg in error_messages
-                )
-
-                if is_shard_race and attempt < max_retries - 1:
-                    # Deterministic UUIDs make inserts idempotent — safe
-                    # to retry ALL chunks.  During a shard-race, objects
-                    # reported as "successful" may not have been persisted,
-                    # so we must re-send everything.
-                    delay = min(2.0 * 2**attempt, 15.0) + random.uniform(0, 1.0)
-                    logger.warning(
-                        'weaviate_shard_init_race_retrying',
-                        attempt=attempt + 1,
-                        max_retries=max_retries,
-                        failed_count=failed_count,
-                        total_chunks=len(chunks),
-                        delay=delay,
-                        organization_id=organization_id,
-                    )
-                    time.sleep(delay)
-                    continue
-
-                # Non-transient failure or last attempt — raise
-                logger.error(
-                    'weaviate_batch_partial_failure',
-                    failed_count=failed_count,
-                    actual_inserted=len(chunks) - failed_count,
-                    total_attempted=len(chunks),
-                    error_samples=list(error_messages),
-                    is_shard_race=is_shard_race,
-                    organization_id=organization_id,
-                )
-                _raise_batch_insert_error(failed_count, len(chunks), error_messages)
-        finally:
-            _release_shard_init_lock(shard_lock, shard_redis)
+        _batch_insert_chunks(tenant_collection, chunks, organization_id)
 
         inserted_count = len(chunks)
         skipped_count = sum(1 for c in chunks if c.embedding is None)

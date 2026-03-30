@@ -1937,6 +1937,10 @@ def embed_document_task(
         insert_chunks_to_vector_db,
         serialize_chunk,
     )
+    from app.services.weaviate_client import (
+        create_weaviate_client,
+        ensure_tenant_exists,
+    )
 
     embedding_options = embedding_options or {}
 
@@ -1990,6 +1994,18 @@ def embed_document_task(
                 original_filename=original_filename,
                 organization_id=organization_id,
             )
+
+            # Step 6.5: Ensure Weaviate tenant exists before any inserts
+            # Done once here so chord tasks don't race on tenant creation.
+            wv_client = create_weaviate_client()
+            try:
+                _collection = wv_client.collections.get(
+                    settings.WEAVIATE_COLLECTION_NAME
+                )
+                ensure_tenant_exists(_collection, organization_id)
+            finally:
+                wv_client.close()
+            _heartbeat_job(child_job_id)
 
             # Step 7: Insert non-embeddable chunks directly into Weaviate
             # Non-fatal: L0/L1 are context-only; failure must not abort L2 dispatch.
