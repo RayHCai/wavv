@@ -137,3 +137,22 @@ def wait_for_shard_ready(
             return True
     logger.warning('shard_warmup_exhausted', tenant_id=tenant_id)
     return False
+
+
+def ensure_tenant_ready(
+    collection: weaviate.collections.Collection,
+    tenant_id: str,
+    max_warmup_attempts: int = 10,
+) -> None:
+    """Activate a tenant and block until its shard is queryable.
+
+    Combines ``ensure_tenant_active`` (which returns immediately) with
+    ``wait_for_shard_ready`` (which probes until the LSM shard is loaded).
+    Raises ``RuntimeError`` if the shard never becomes ready.
+    """
+    ensure_tenant_active(collection, tenant_id)
+    if not wait_for_shard_ready(
+        collection, tenant_id, max_attempts=max_warmup_attempts
+    ):
+        msg = f'Weaviate shard for tenant {tenant_id} not ready after {max_warmup_attempts} warmup attempts'
+        raise RuntimeError(msg)

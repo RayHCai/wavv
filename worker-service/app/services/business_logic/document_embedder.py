@@ -34,8 +34,7 @@ from app.services.business_logic.patterns import (
 )
 from app.services.weaviate_client import (
     create_weaviate_client,
-    ensure_tenant_active,
-    wait_for_shard_ready,
+    ensure_tenant_ready,
 )
 
 logger = structlog.get_logger()
@@ -2343,7 +2342,7 @@ async def _cross_reference_form_lines(
         existing_tenants = collection.tenants.get()
         if organization_id not in list(existing_tenants or []):
             return
-        ensure_tenant_active(collection, organization_id)
+        ensure_tenant_ready(collection, organization_id)
         tenant_collection = collection.with_tenant(organization_id)
 
         if is_return:
@@ -2404,7 +2403,7 @@ async def get_existing_chunk_ids_from_weaviate(
             )
             return set()
 
-        ensure_tenant_active(collection, organization_id)
+        ensure_tenant_ready(collection, organization_id)
         tenant_collection = collection.with_tenant(organization_id)
 
         chunk_ids: set[str] = set()
@@ -2495,7 +2494,7 @@ async def delete_document_from_weaviate(
             }
 
         # Get tenant-specific collection
-        ensure_tenant_active(collection, organization_id)
+        ensure_tenant_ready(collection, organization_id)
         tenant_collection = collection.with_tenant(organization_id)
 
         # ConsistencyLevel.ONE: only 1/3 replicas must ACK — avoids
@@ -2503,9 +2502,6 @@ async def delete_document_from_weaviate(
         tenant_collection = tenant_collection.with_consistency_level(
             ConsistencyLevel.ONE
         )
-
-        # Wait for the shard to be fully initialised before deleting.
-        wait_for_shard_ready(collection, organization_id)
 
         # Delete all chunks with this document_id
         result = tenant_collection.data.delete_many(

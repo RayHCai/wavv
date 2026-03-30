@@ -7,7 +7,7 @@ import weaviate
 from fastapi import APIRouter, HTTPException, status
 
 from app.core.config import settings
-from app.services.weaviate_client import create_weaviate_client, ensure_tenant_active
+from app.services.weaviate_client import create_weaviate_client, ensure_tenant_ready
 
 logger = structlog.get_logger()
 
@@ -83,7 +83,7 @@ def _process_all_tenants(collection, document_id: str) -> int:
     # Search across all tenants for chunks with this document_id
     for tenant in tenant_list:
         try:
-            ensure_tenant_active(collection, tenant)
+            ensure_tenant_ready(collection, tenant, max_warmup_attempts=3)
             tenant_collection = collection.with_tenant(tenant)
             deleted = _delete_chunks_from_tenant(tenant_collection, tenant, document_id)
             total_deleted += deleted

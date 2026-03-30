@@ -23,7 +23,7 @@ from app.services.business_logic.jurisdiction_utils import (
 )
 from app.services.business_logic.patterns import CHUNK_LEVEL_TEXT
 from app.services.core_api_client import CoreAPIClient
-from app.services.weaviate_client import create_weaviate_client, ensure_tenant_active
+from app.services.weaviate_client import create_weaviate_client, ensure_tenant_ready
 
 logger = structlog.get_logger()
 
@@ -1433,6 +1433,7 @@ async def _search_structured_data(
     search_params: SearchParameters,
     organization_id: str,
     kv_reference: dict[str, str] | None = None,
+    tenant_collection: Any | None = None,
 ) -> str:
     """Search for structured KV data matching the kv_reference.
 
@@ -1443,15 +1444,20 @@ async def _search_structured_data(
         search_params: Search parameters with metadata filters
         organization_id: Tenant ID
         kv_reference: LLM-extracted form/part/line reference
+        tenant_collection: Pre-connected tenant collection from caller.
+            When provided, skips client creation (caller manages lifecycle).
 
     Returns:
         Formatted structured data context string, or empty string.
     """
-    client = create_weaviate_client()
+    owns_client = tenant_collection is None
+    client = None
     try:
-        collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
-        ensure_tenant_active(collection, organization_id)
-        tenant_collection = collection.with_tenant(organization_id)
+        if owns_client:
+            client = create_weaviate_client()
+            collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
+            ensure_tenant_ready(collection, organization_id)
+            tenant_collection = collection.with_tenant(organization_id)
 
         # Build filters: chunk_level=2 + any metadata filters
         filters_list = [
@@ -1504,7 +1510,8 @@ async def _search_structured_data(
     else:
         return ''
     finally:
-        client.close()
+        if owns_client and client is not None:
+            client.close()
 
 
 def _convert_to_chunk_candidate(obj) -> ChunkCandidate:
@@ -1548,6 +1555,7 @@ async def _hybrid_search(
     organization_id: str,
     query_text: str,
     top_k: int = 30,
+    tenant_collection: Any | None = None,
 ) -> list[ChunkCandidate]:
     """
     Step 4: Execute hybrid search on Weaviate.
@@ -1561,6 +1569,8 @@ async def _hybrid_search(
         organization_id: Organization ID (used as tenant)
         query_text: Original query text for BM25
         top_k: Number of candidates to retrieve (default: 50)
+        tenant_collection: Pre-connected tenant collection from caller.
+            When provided, skips client creation (caller manages lifecycle).
 
     Returns:
         List of ChunkCandidate objects sorted by relevance
@@ -1576,21 +1586,23 @@ async def _hybrid_search(
         organization_id=organization_id,
     )
 
-    # Connect to Weaviate
-    client = create_weaviate_client()
+    owns_client = tenant_collection is None
+    client = None
     all_candidates: list[ChunkCandidate] = []
 
     try:
-        collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
+        if owns_client:
+            client = create_weaviate_client()
+            collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
+            ensure_tenant_ready(collection, organization_id)
+            tenant_collection = collection.with_tenant(organization_id)
+
         combined_filter = _build_search_filters(
             search_params, entity_resolved=search_params.entity_resolved
         )
 
         # Search the organization tenant
         logger.info('searching_tenant', tenant_id=organization_id)
-        ensure_tenant_active(collection, organization_id)
-
-        tenant_collection = collection.with_tenant(organization_id)
 
         # Execute hybrid search
         # Phase 5: Route BM25 to content_searchable when separate fields are enabled
@@ -1622,7 +1634,8 @@ async def _hybrid_search(
         )
 
     finally:
-        client.close()
+        if owns_client and client is not None:
+            client.close()
 
     # Sort all candidates by score (descending)
     all_candidates.sort(key=lambda c: c.score, reverse=True)
@@ -1845,6 +1858,7 @@ async def _broaden_search(
     top_k: int = 15,
     broadening_reason: str = 'diversity_gap',
     target_doc_type: str | None = None,
+    tenant_collection: Any | None = None,
 ) -> list[ChunkCandidate]:
     """Execute a broadened second-pass search excluding already-found documents.
 
@@ -1950,6 +1964,7 @@ async def _broaden_search(
         organization_id=organization_id,
         query_text=query_text,
         top_k=top_k,
+        tenant_collection=tenant_collection,
     )
 
     # Exclude already-found documents
@@ -2001,6 +2016,7 @@ async def _expand_concentrated_document(
     organization_id: str,
     alpha: float,
     top_k: int | None = None,
+    tenant_collection: Any | None = None,
 ) -> list[ChunkCandidate]:
     """Fetch additional chunks from a concentrated document with relaxed filters.
 
@@ -2038,6 +2054,7 @@ async def _expand_concentrated_document(
         organization_id=organization_id,
         query_text=query_text,
         top_k=top_k,
+        tenant_collection=tenant_collection,
     )
 
     new_candidates = [c for c in candidates if c.chunk_id not in existing_chunk_ids]
@@ -2150,6 +2167,7 @@ def _fetch_parent_chunk(
 async def _expand_to_parent_context(
     candidates: list[ChunkCandidate],
     organization_id: str,
+    tenant_collection: Any | None = None,
 ) -> list[ParentContext]:
     """
     Step 6: Expand to parent context (small-to-big retrieval).
@@ -2160,6 +2178,8 @@ async def _expand_to_parent_context(
     Args:
         candidates: List of re-ranked candidate chunks
         organization_id: Organization ID (used as tenant)
+        tenant_collection: Pre-connected tenant collection from caller.
+            When provided, skips client creation (caller manages lifecycle).
 
     Returns:
         List of ParentContext objects with expanded context
@@ -2169,22 +2189,19 @@ async def _expand_to_parent_context(
     """
     logger.info('expanding_to_parent_context', num_candidates=len(candidates))
 
-    # Connect to Weaviate
-    client = create_weaviate_client()
+    owns_client = tenant_collection is None
+    client = None
     parent_contexts: dict[str, ParentContext] = {}
 
     try:
-        collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
+        if owns_client:
+            client = create_weaviate_client()
+            collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
+            ensure_tenant_ready(collection, organization_id)
+            tenant_collection = collection.with_tenant(organization_id)
 
         # Group candidates by parent_id (orphans collected separately)
         candidate_map, orphan_candidates = _group_candidates_by_parent(candidates)
-
-        # Ensure tenant is active before querying (Weaviate Cloud Flex
-        # auto-offloads idle tenants; each fresh client needs activation).
-        ensure_tenant_active(collection, organization_id)
-
-        # Fetch parent and sibling chunks for the organization tenant
-        tenant_collection = collection.with_tenant(organization_id)
 
         for parent_id, child_candidates in candidate_map.items():
             if parent_id in parent_contexts:
@@ -2270,7 +2287,8 @@ async def _expand_to_parent_context(
             )
 
     finally:
-        client.close()
+        if owns_client and client is not None:
+            client.close()
 
     logger.info(
         'parent_context_expansion_complete',
@@ -2845,7 +2863,7 @@ async def get_chunks_by_ids(
         collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
 
         # Get the organization tenant collection
-        ensure_tenant_active(collection, organization_id)
+        ensure_tenant_ready(collection, organization_id)
         tenant_collection = collection.with_tenant(organization_id)
 
         # Search for each chunk
@@ -3159,237 +3177,254 @@ async def process_chat(
         search_params = intent.to_search_params()
         search_params.entity_resolved = entity_was_resolved
 
-        # Step 4: Execute hybrid search on Weaviate
-        candidates = await _hybrid_search(
-            query_embedding=query_embedding,
-            search_params=search_params,
-            organization_id=organization_id,
-            query_text=message,
-            top_k=intent.suggested_top_k,
-        )
+        # Single Weaviate client for all retrieval steps (4-7).
+        # Eliminates cold-shard gaps between hybrid search, parent expansion,
+        # and structured data lookup on Cloud Flex.
+        wv_client = create_weaviate_client()
+        try:
+            wv_collection = wv_client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
+            ensure_tenant_ready(wv_collection, organization_id)
+            tenant_collection = wv_collection.with_tenant(organization_id)
 
-        # Progressive filter + alpha relaxation (unified cascade)
-        relaxation_level_used = 0  # 0 = original filters worked
-        if not candidates and search_params.filters:
-            relaxation_levels = _build_filter_relaxation_levels(
-                search_params.filters,
-                filter_confidence=search_params.filter_confidence,
-                original_alpha=search_params.alpha,
-                entity_resolved=entity_was_resolved,
+            # Step 4: Execute hybrid search on Weaviate
+            candidates = await _hybrid_search(
+                query_embedding=query_embedding,
+                search_params=search_params,
+                organization_id=organization_id,
+                query_text=message,
+                top_k=intent.suggested_top_k,
+                tenant_collection=tenant_collection,
             )
-            for relax_idx, (relaxed_filters, relaxed_alpha) in enumerate(
-                relaxation_levels[1:], start=1
-            ):
-                logger.info(
-                    'retrying_search_with_relaxed_filters',
+
+            # Progressive filter + alpha relaxation (unified cascade)
+            relaxation_level_used = 0  # 0 = original filters worked
+            if not candidates and search_params.filters:
+                relaxation_levels = _build_filter_relaxation_levels(
+                    search_params.filters,
+                    filter_confidence=search_params.filter_confidence,
+                    original_alpha=search_params.alpha,
+                    entity_resolved=entity_was_resolved,
+                )
+                for relax_idx, (relaxed_filters, relaxed_alpha) in enumerate(
+                    relaxation_levels[1:], start=1
+                ):
+                    logger.info(
+                        'retrying_search_with_relaxed_filters',
+                        message_id=message_id,
+                        original_filters=search_params.filters,
+                        relaxed_filters=relaxed_filters,
+                        alpha=relaxed_alpha,
+                        level=relax_idx,
+                    )
+                    relaxed_params = SearchParameters(
+                        alpha=relaxed_alpha,
+                        filters=relaxed_filters,
+                        has_specific_identifiers=bool(relaxed_filters),
+                        entity_resolved=entity_was_resolved
+                        and 'entity_id' in relaxed_filters,
+                    )
+                    candidates = await _hybrid_search(
+                        query_embedding=query_embedding,
+                        search_params=relaxed_params,
+                        organization_id=organization_id,
+                        query_text=message,
+                        top_k=settings.HYBRID_SEARCH_TOP_K,
+                        tenant_collection=tenant_collection,
+                    )
+                    if candidates:
+                        relaxation_level_used = relax_idx
+                        break
+
+            # Check if we found any candidates
+            if not candidates:
+                logger.warning('no_candidates_found', message_id=message_id)
+                return await _create_early_return_response(
                     message_id=message_id,
-                    original_filters=search_params.filters,
-                    relaxed_filters=relaxed_filters,
-                    alpha=relaxed_alpha,
-                    level=relax_idx,
+                    user_id=user_id,
+                    answer="I couldn't find any relevant information in your documents to answer this question.",
+                    metadata={
+                        'num_candidates': 0,
+                        'num_reranked': 0,
+                        'num_sources': 0,
+                    },
+                    agent_task_id=agent_task_id,
                 )
-                relaxed_params = SearchParameters(
-                    alpha=relaxed_alpha,
-                    filters=relaxed_filters,
-                    has_specific_identifiers=bool(relaxed_filters),
-                    entity_resolved=entity_was_resolved
-                    and 'entity_id' in relaxed_filters,
-                )
-                candidates = await _hybrid_search(
+
+            # Step 5: Re-rank candidates with cross-encoder
+            reranked_candidates = await _rerank_candidates(
+                query=message,
+                candidates=candidates,
+                top_k=20,  # Select top 20 after re-ranking
+            )
+
+            # Step 5b: Automatic query broadening
+            # Type mismatch and document concentration trigger unconditionally.
+            # Diversity gap requires intent.broaden_search (LLM-determined).
+            target_doc_type = intent.filters.get('doc_type') or intent.doc_type_category
+            _, broadening_reason = _results_need_broadening(
+                reranked_candidates, target_doc_type=target_doc_type
+            )
+            should_execute_broadening = broadening_reason in (
+                'type_mismatch',
+                'document_concentration',
+            ) or (intent.broaden_search and broadening_reason == 'diversity_gap')
+
+            if should_execute_broadening:
+                existing_doc_ids = {c.document_id for c in reranked_candidates}
+                broadened_candidates = await _broaden_search(
                     query_embedding=query_embedding,
-                    search_params=relaxed_params,
+                    search_params=search_params,
                     organization_id=organization_id,
                     query_text=message,
-                    top_k=settings.HYBRID_SEARCH_TOP_K,
-                )
-                if candidates:
-                    relaxation_level_used = relax_idx
-                    break
-
-        # Check if we found any candidates
-        if not candidates:
-            logger.warning('no_candidates_found', message_id=message_id)
-            return await _create_early_return_response(
-                message_id=message_id,
-                user_id=user_id,
-                answer="I couldn't find any relevant information in your documents to answer this question.",
-                metadata={
-                    'num_candidates': 0,
-                    'num_reranked': 0,
-                    'num_sources': 0,
-                },
-                agent_task_id=agent_task_id,
-            )
-
-        # Step 5: Re-rank candidates with cross-encoder
-        reranked_candidates = await _rerank_candidates(
-            query=message,
-            candidates=candidates,
-            top_k=20,  # Select top 20 after re-ranking
-        )
-
-        # Step 5b: Automatic query broadening
-        # Type mismatch and document concentration trigger unconditionally.
-        # Diversity gap requires intent.broaden_search (LLM-determined).
-        target_doc_type = intent.filters.get('doc_type') or intent.doc_type_category
-        _, broadening_reason = _results_need_broadening(
-            reranked_candidates, target_doc_type=target_doc_type
-        )
-        should_execute_broadening = broadening_reason in (
-            'type_mismatch',
-            'document_concentration',
-        ) or (intent.broaden_search and broadening_reason == 'diversity_gap')
-
-        if should_execute_broadening:
-            existing_doc_ids = {c.document_id for c in reranked_candidates}
-            broadened_candidates = await _broaden_search(
-                query_embedding=query_embedding,
-                search_params=search_params,
-                organization_id=organization_id,
-                query_text=message,
-                existing_doc_ids=existing_doc_ids,
-                broadening_reason=broadening_reason,
-                target_doc_type=target_doc_type,
-            )
-
-            if broadened_candidates:
-                broadened_reranked = await _rerank_candidates(
-                    query=message,
-                    candidates=broadened_candidates,
-                    top_k=10,
-                )
-
-                reranked_candidates = reranked_candidates + broadened_reranked
-
-                logger.info(
-                    'query_broadened',
-                    message_id=message_id,
+                    existing_doc_ids=existing_doc_ids,
                     broadening_reason=broadening_reason,
-                    original_count=len(existing_doc_ids),
-                    broadened_count=len(broadened_reranked),
+                    target_doc_type=target_doc_type,
+                    tenant_collection=tenant_collection,
                 )
 
-        # Step 5c: Same-document expansion
-        # When document_concentration broadening fired, the dominant document
-        # likely has many more relevant chunks that were excluded by
-        # jurisdiction / category filters.  Backfill from that document so
-        # the context window has more material to work with.
-        same_doc_expanded = False
-        if (
-            settings.ENABLE_SAME_DOC_EXPANSION
-            and should_execute_broadening
-            and broadening_reason == 'document_concentration'
-        ):
-            expansion_doc_counts: dict[str, int] = {}
-            for c in reranked_candidates:
-                expansion_doc_counts[c.document_id] = (
-                    expansion_doc_counts.get(c.document_id, 0) + 1
-                )
-            dominant_doc_id = max(
-                expansion_doc_counts,
-                key=lambda d: expansion_doc_counts[d],
-            )
+                if broadened_candidates:
+                    broadened_reranked = await _rerank_candidates(
+                        query=message,
+                        candidates=broadened_candidates,
+                        top_k=10,
+                    )
 
-            existing_chunk_ids = {c.chunk_id for c in reranked_candidates}
-            expansion_candidates = await _expand_concentrated_document(
-                query_embedding=query_embedding,
-                query_text=message,
-                document_id=dominant_doc_id,
-                existing_chunk_ids=existing_chunk_ids,
-                organization_id=organization_id,
-                alpha=search_params.alpha,
-            )
+                    reranked_candidates = reranked_candidates + broadened_reranked
 
-            if expansion_candidates:
-                expansion_reranked = await _rerank_candidates(
-                    query=message,
-                    candidates=expansion_candidates,
-                    top_k=15,
+                    logger.info(
+                        'query_broadened',
+                        message_id=message_id,
+                        broadening_reason=broadening_reason,
+                        original_count=len(existing_doc_ids),
+                        broadened_count=len(broadened_reranked),
+                    )
+
+            # Step 5c: Same-document expansion
+            # When document_concentration broadening fired, the dominant document
+            # likely has many more relevant chunks that were excluded by
+            # jurisdiction / category filters.  Backfill from that document so
+            # the context window has more material to work with.
+            same_doc_expanded = False
+            if (
+                settings.ENABLE_SAME_DOC_EXPANSION
+                and should_execute_broadening
+                and broadening_reason == 'document_concentration'
+            ):
+                expansion_doc_counts: dict[str, int] = {}
+                for c in reranked_candidates:
+                    expansion_doc_counts[c.document_id] = (
+                        expansion_doc_counts.get(c.document_id, 0) + 1
+                    )
+                dominant_doc_id = max(
+                    expansion_doc_counts,
+                    key=lambda d: expansion_doc_counts[d],
                 )
-                reranked_candidates = reranked_candidates + expansion_reranked
-                same_doc_expanded = True
-                logger.info(
-                    'same_document_expansion',
-                    message_id=message_id,
+
+                existing_chunk_ids = {c.chunk_id for c in reranked_candidates}
+                expansion_candidates = await _expand_concentrated_document(
+                    query_embedding=query_embedding,
+                    query_text=message,
                     document_id=dominant_doc_id,
-                    expansion_candidates=len(expansion_candidates),
-                    after_rerank=len(expansion_reranked),
+                    existing_chunk_ids=existing_chunk_ids,
+                    organization_id=organization_id,
+                    alpha=search_params.alpha,
+                    tenant_collection=tenant_collection,
                 )
 
-        # Detect potential retrieval miss for document_discovery queries.
-        # When a discovery query returns results from very few unique documents
-        # (≤2), it likely indicates the requested documents weren't retrieved —
-        # the model should surface this gap rather than answer confidently.
-        unique_source_count = len({c.document_id for c in reranked_candidates})
-        low_source_diversity = (
-            intent.query_type == 'document_discovery'
-            and bool(reranked_candidates)
-            and unique_source_count <= 2
-        )
+                if expansion_candidates:
+                    expansion_reranked = await _rerank_candidates(
+                        query=message,
+                        candidates=expansion_candidates,
+                        top_k=15,
+                    )
+                    reranked_candidates = reranked_candidates + expansion_reranked
+                    same_doc_expanded = True
+                    logger.info(
+                        'same_document_expansion',
+                        message_id=message_id,
+                        document_id=dominant_doc_id,
+                        expansion_candidates=len(expansion_candidates),
+                        after_rerank=len(expansion_reranked),
+                    )
 
-        # Step 6: Expand to parent context (small-to-big retrieval)
-        parent_contexts = await _expand_to_parent_context(
-            candidates=reranked_candidates,
-            organization_id=organization_id,
-        )
-
-        # Check if we have any parent contexts
-        if not parent_contexts:
-            logger.warning('no_parent_contexts_found', message_id=message_id)
-            return await _create_early_return_response(
-                message_id=message_id,
-                user_id=user_id,
-                answer="I found some relevant chunks but couldn't retrieve their full context. Please try rephrasing your question.",
-                metadata={
-                    'num_candidates': len(candidates),
-                    'num_reranked': len(reranked_candidates),
-                    'num_sources': 0,
-                },
-                agent_task_id=agent_task_id,
+            # Detect potential retrieval miss for document_discovery queries.
+            # When a discovery query returns results from very few unique documents
+            # (≤2), it likely indicates the requested documents weren't retrieved —
+            # the model should surface this gap rather than answer confidently.
+            unique_source_count = len({c.document_id for c in reranked_candidates})
+            low_source_diversity = (
+                intent.query_type == 'document_discovery'
+                and bool(reranked_candidates)
+                and unique_source_count <= 2
             )
 
-        # Step 7: Assemble context window with token budget from query type
-        # Phase 7: Scale budget by result set diversity
-        effective_budget = intent.token_budget
-        if settings.ENABLE_DYNAMIC_TOKEN_BUDGET and reranked_candidates:
-            effective_budget = _adjust_token_budget(
-                intent.token_budget, reranked_candidates
-            )
-
-        reranked_chunk_ids = {c.chunk_id for c in reranked_candidates}
-        context = await _assemble_context_window(
-            parent_contexts=parent_contexts,
-            reranked_chunk_ids=reranked_chunk_ids,
-            max_tokens=effective_budget,
-        )
-
-        # When a document-discovery query returns very few unique sources, prepend
-        # a retrieval note so the model flags the potential gap to the user
-        # rather than answering confidently from incomplete evidence.
-        if low_source_diversity:
-            logger.warning(
-                'document_discovery_low_source_diversity',
-                message_id=message_id,
-                unique_source_count=unique_source_count,
-                query_type=intent.query_type,
-            )
-            context = (
-                f'[RETRIEVAL NOTE: This document discovery query returned results '
-                f'from only {unique_source_count} unique source(s). '
-                f'Additional relevant documents may not have been retrieved. '
-                f'Flag any potential gaps in your response rather than answering '
-                f'confidently from partial evidence.]\n\n'
-            ) + context
-
-        # P5: Append structured data lookup results if applicable
-        if intent.should_search_structured:
-            structured_context = await _search_structured_data(
-                search_params=search_params,
+            # Step 6: Expand to parent context (small-to-big retrieval)
+            parent_contexts = await _expand_to_parent_context(
+                candidates=reranked_candidates,
                 organization_id=organization_id,
-                kv_reference=intent.kv_reference,
+                tenant_collection=tenant_collection,
             )
-            if structured_context:
-                context = context + '\n' + structured_context
+
+            # Check if we have any parent contexts
+            if not parent_contexts:
+                logger.warning('no_parent_contexts_found', message_id=message_id)
+                return await _create_early_return_response(
+                    message_id=message_id,
+                    user_id=user_id,
+                    answer="I found some relevant chunks but couldn't retrieve their full context. Please try rephrasing your question.",
+                    metadata={
+                        'num_candidates': len(candidates),
+                        'num_reranked': len(reranked_candidates),
+                        'num_sources': 0,
+                    },
+                    agent_task_id=agent_task_id,
+                )
+
+            # Step 7: Assemble context window with token budget from query type
+            # Phase 7: Scale budget by result set diversity
+            effective_budget = intent.token_budget
+            if settings.ENABLE_DYNAMIC_TOKEN_BUDGET and reranked_candidates:
+                effective_budget = _adjust_token_budget(
+                    intent.token_budget, reranked_candidates
+                )
+
+            reranked_chunk_ids = {c.chunk_id for c in reranked_candidates}
+            context = await _assemble_context_window(
+                parent_contexts=parent_contexts,
+                reranked_chunk_ids=reranked_chunk_ids,
+                max_tokens=effective_budget,
+            )
+
+            # When a document-discovery query returns very few unique sources, prepend
+            # a retrieval note so the model flags the potential gap to the user
+            # rather than answering confidently from incomplete evidence.
+            if low_source_diversity:
+                logger.warning(
+                    'document_discovery_low_source_diversity',
+                    message_id=message_id,
+                    unique_source_count=unique_source_count,
+                    query_type=intent.query_type,
+                )
+                context = (
+                    f'[RETRIEVAL NOTE: This document discovery query returned results '
+                    f'from only {unique_source_count} unique source(s). '
+                    f'Additional relevant documents may not have been retrieved. '
+                    f'Flag any potential gaps in your response rather than answering '
+                    f'confidently from partial evidence.]\n\n'
+                ) + context
+
+            # P5: Append structured data lookup results if applicable
+            if intent.should_search_structured:
+                structured_context = await _search_structured_data(
+                    search_params=search_params,
+                    organization_id=organization_id,
+                    kv_reference=intent.kv_reference,
+                    tenant_collection=tenant_collection,
+                )
+                if structured_context:
+                    context = context + '\n' + structured_context
+        finally:
+            wv_client.close()
 
         # Steps 8-9: Generate LLM response (multi-turn)
         llm_response = await _generate_llm_response(
