@@ -24,6 +24,7 @@ from weaviate.classes.config import (  # noqa: E402
     Configure,
     DataType,
     Property,
+    Reconfigure,
     VectorDistances,
 )
 from weaviate.exceptions import UnexpectedStatusCodeError  # noqa: E402
@@ -113,7 +114,7 @@ def _desired_properties() -> list[Property]:
         Property(name='binder_code', data_type=DataType.TEXT),
         Property(name='document_number', data_type=DataType.TEXT),
         # Multi-jurisdiction tagging
-        Property(name='jurisdictions', data_type=DataType.TEXT_ARRAY, index_searchable=False),
+        Property(name='jurisdictions', data_type=DataType.TEXT_ARRAY),
         # Form-line cross-referencing
         Property(name='supports_form_line', data_type=DataType.TEXT),
         # Phase 4: Document-type classification
@@ -190,6 +191,20 @@ def _migrate_schema(client: weaviate.WeaviateClient, desired: list[Property]) ->
             print(f'    - {s}')  # noqa: T201
     if not added and not migrated and not skipped:
         print('  Schema is up to date — no changes needed.')  # noqa: T201
+
+    # Ensure TEXT_ARRAY properties have index_searchable=True so that
+    # Weaviate's BM25 WAND pre-filter doesn't crash on their roaringset index
+    # during hybrid search.  This is a no-op if the index is already enabled.
+    try:
+        collection.config.update(
+            properties=[
+                Reconfigure.Property(name='jurisdictions', index_searchable=True),
+            ],
+        )
+        logger.info('schema_index_updated', property='jurisdictions', index_searchable=True)
+        print('  Updated jurisdictions index_searchable=True')  # noqa: T201
+    except Exception as exc:
+        logger.warning('schema_index_update_failed', property='jurisdictions', error=str(exc))
 
     logger.info(
         'schema_migration_complete',
