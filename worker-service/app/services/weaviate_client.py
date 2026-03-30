@@ -98,9 +98,9 @@ def ensure_tenant_exists(
         try:
             collection.tenants.create(tenants=[tenant_id])
             logger.info('tenant_created', tenant_id=tenant_id)
-        except Exception:
+        except Exception as exc:
             # Another worker may have created it between our check and create
-            logger.debug('tenant_create_race_ok', tenant_id=tenant_id)
+            logger.debug('tenant_create_race_ok', tenant_id=tenant_id, error=str(exc))
     ensure_tenant_active(collection, tenant_id)
 
 
