@@ -35,7 +35,6 @@ from app.services.business_logic.patterns import (
 from app.services.weaviate_client import (
     create_weaviate_client,
     ensure_tenant_active,
-    ensure_tenant_exists,
     wait_for_shard_ready,
 )
 
@@ -1576,6 +1575,8 @@ def _populate_jurisdictions(chunks: list[DocumentChunk]) -> None:
         chunks_with_states = 0
         table_chunks_inherited = 0
         non_table_chunks_inherited = 0
+        summary_chunks_inherited = 0
+        sorted_all_doc_states = sorted(all_doc_states) if all_doc_states else []
         for chunk in chunks:
             if (
                 chunk.jurisdiction
@@ -1585,6 +1586,15 @@ def _populate_jurisdictions(chunks: list[DocumentChunk]) -> None:
                 # Entity-specific chunk already has specific jurisdiction
                 chunk.jurisdictions = [chunk.jurisdiction]
                 chunks_with_states += 1
+            elif (
+                chunk.chunk_level in (CHUNK_LEVEL_DOCUMENT, CHUNK_LEVEL_SECTION)
+                and all_doc_states
+            ):
+                # L0/L1 summary chunks should be discoverable for any
+                # state in the document — inherit all detected states.
+                chunk.jurisdictions = sorted_all_doc_states
+                chunks_with_states += 1
+                summary_chunks_inherited += 1
             elif per_chunk_states.get(chunk.chunk_id):
                 chunk.jurisdictions = sorted(per_chunk_states[chunk.chunk_id])
                 chunks_with_states += 1
@@ -1592,7 +1602,7 @@ def _populate_jurisdictions(chunks: list[DocumentChunk]) -> None:
                 # Table chunk with no per-chunk state detection: inherit all
                 # states found in the document so the table is discoverable
                 # for any individual state query.
-                chunk.jurisdictions = sorted(all_doc_states)
+                chunk.jurisdictions = sorted_all_doc_states
                 chunks_with_states += 1
                 table_chunks_inherited += 1
             elif (
@@ -1603,7 +1613,7 @@ def _populate_jurisdictions(chunks: list[DocumentChunk]) -> None:
                 # Non-table chunk with no detected state content in a
                 # document with a small number of detected states: inherit
                 # all document-level states so the chunk is discoverable.
-                chunk.jurisdictions = sorted(all_doc_states)
+                chunk.jurisdictions = sorted_all_doc_states
                 chunks_with_states += 1
                 non_table_chunks_inherited += 1
             # else: leave jurisdictions = [] — no state content detected
@@ -1612,6 +1622,7 @@ def _populate_jurisdictions(chunks: list[DocumentChunk]) -> None:
             chunks_with_states=chunks_with_states,
             table_chunks_inherited=table_chunks_inherited,
             non_table_chunks_inherited=non_table_chunks_inherited,
+            summary_chunks_inherited=summary_chunks_inherited,
             all_doc_states=len(all_doc_states),
             total_chunks=len(chunks),
             inheritance_enabled=settings.ENABLE_JURISDICTION_INHERITANCE,
@@ -2655,7 +2666,12 @@ async def insert_chunks_to_vector_db(
         client = create_weaviate_client()
         try:
             collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
-            ensure_tenant_exists(collection, organization_id)
+            # NOTE: tenant creation + shard warmup is handled by the
+            # orchestrator (embed_document_task Step 6.5) *before* any chord
+            # tasks or non-embeddable inserts are dispatched.  Calling
+            # ensure_tenant_exists here would trigger concurrent
+            # ensure_tenant_active → tenants.update(ACTIVE) from every chord
+            # worker, re-racing the shard-init on Cloud Flex free-tier.
 
             tenant_collection = collection.with_tenant(organization_id)
             tenant_collection = tenant_collection.with_consistency_level(

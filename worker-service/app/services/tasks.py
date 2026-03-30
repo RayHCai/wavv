@@ -1996,8 +1996,10 @@ def embed_document_task(
                 organization_id=organization_id,
             )
 
-            # Step 6.5: Ensure Weaviate tenant exists before any inserts
-            # Done once here so chord tasks don't race on tenant creation.
+            # Step 6.5: Ensure Weaviate tenant exists and shard is warm
+            # before ANY inserts (non-embeddable) or chord dispatch.
+            # This is the sole serialized gate — chord workers and the
+            # non-embeddable insert path skip tenant creation entirely.
             wv_client = create_weaviate_client()
             try:
                 _collection = wv_client.collections.get(
@@ -2005,8 +2007,11 @@ def embed_document_task(
                 )
                 ensure_tenant_exists(_collection, organization_id)
 
-                # Warm up the shard before chord workers hit it concurrently.
-                wait_for_shard_ready(_collection, organization_id)
+                # Block until shard is queryable; if it never warms up,
+                # retrying the whole task is the only sane option.
+                if not wait_for_shard_ready(_collection, organization_id):
+                    msg = f'Weaviate shard for tenant {organization_id} never became ready after warmup retries'
+                    raise RuntimeError(msg)
             finally:
                 wv_client.close()
             _heartbeat_job(child_job_id)
