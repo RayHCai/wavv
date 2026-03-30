@@ -15,6 +15,7 @@ identifies missing capabilities that may have caused the issue.
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 import anthropic
@@ -36,7 +37,48 @@ logger = logging.getLogger(__name__)
 _client = anthropic.Anthropic()
 
 _STEP_DETAIL_TRUNCATE_LEN = 500
-_PASSING_SCORE = 7
+
+# Placeholder detection for deterministic quality check.
+#
+# Two-pattern approach:
+#   1. Keyword allowlist (case-insensitive) — original set plus common
+#      abbreviations (TBD, TBC, TODO, PENDING, UNKNOWN, OMITTED) that the
+#      old pattern missed.
+#   2. All-caps catch-all — matches bracket content that is entirely
+#      uppercase letters/spaces (e.g. [SEE ATTACHED], [CLIENT TO CONFIRM],
+#      [TO BE DETERMINED]).  Does NOT use IGNORECASE so lowercase prose
+#      like [see the attached schedule] is not a false positive.
+_PLACEHOLDER_PATTERN = re.compile(
+    r'\[(?:INSERT|PLACEHOLDER|YOUR|FIRM|DATE|AMOUNT|NAME|ENTITY|ADDRESS'
+    r'|EIN|SSN|TIN|NUMBER|TBD|TBC|TODO|PENDING|UNKNOWN|OMITTED)'
+    r'[^\]]*\]',
+    re.IGNORECASE,
+)
+_ALLCAPS_PLACEHOLDER_PATTERN = re.compile(r'\[[A-Z][A-Z\s]{1,}\]')
+
+
+def _scan_for_placeholders(obj: Any, path: str = '') -> list[tuple[str, str]]:
+    """Recursively scan output for bracket-enclosed placeholder strings.
+
+    Returns a list of ``(field_path, placeholder_text)`` tuples.
+    """
+    found: list[tuple[str, str]] = []
+    if isinstance(obj, str):
+        for match in _PLACEHOLDER_PATTERN.finditer(obj):
+            found.append((path, match.group()))
+        for match in _ALLCAPS_PLACEHOLDER_PATTERN.finditer(obj):
+            # Deduplicate — keyword pattern may have already caught this
+            hit = (path, match.group())
+            if hit not in found:
+                found.append(hit)
+    elif isinstance(obj, dict):
+        for k, v in obj.items():
+            found.extend(_scan_for_placeholders(v, f'{path}.{k}' if path else k))
+    elif isinstance(obj, list):
+        for i, item in enumerate(obj):
+            found.extend(_scan_for_placeholders(item, f'{path}[{i}]'))
+    return found
+
 
 # Structured tool schema for metrics-based evaluation
 
@@ -265,6 +307,28 @@ def _ledger_coverage_check(
                 f'but output does not acknowledge missing information or flag for review'
             )
 
+    # Placeholder detection: flag placeholders that the ledger could fill
+    placeholders = _scan_for_placeholders(output)
+    if placeholders and evidence_ledger.entries:
+        gap_fields = evidence_ledger.gap_fields()
+        for ph_path, ph_text in placeholders:
+            # Skip placeholders for fields that are genuinely missing (recorded gaps)
+            ph_prefix = ph_path.split('.')[0] if '.' in ph_path else ph_path
+            if any(ph_prefix in gf for gf in gap_fields):
+                continue
+            # Check if any ledger entry is related to this placeholder's location
+            related = [
+                e
+                for e in evidence_ledger.entries
+                if e.field_path.startswith(ph_prefix) or ph_prefix in e.field_path
+            ]
+            if related:
+                issues.append(
+                    f'Output contains placeholder {ph_text!r} at {ph_path!r} '
+                    f'but evidence ledger has {len(related)} entries for related '
+                    f'fields (e.g., {related[0].field_path}={related[0].value!r})'
+                )
+
     return issues
 
 
@@ -339,7 +403,33 @@ def evaluate(  # noqa: PLR0915
         The pre-computed rubric from ``metrics_generator.generate_metrics()``.
         If None, falls back to a generic evaluation prompt.
     """
-    effective_passing_score = passing_score or _PASSING_SCORE
+    effective_passing_score = passing_score
+
+    # Hard fail on empty/None output — infrastructure problem, not content.
+    if output is None or output in ('', {}, []):
+        logger.warning(
+            'Task %s | evaluator received empty output — hard fail',
+            task.task_id,
+        )
+        return SelfEvaluation(
+            passed=False,
+            score=0,
+            feedback=(
+                'OUTPUT_CAPTURE_FAILURE: No output was produced by the executor. '
+                'The agent either failed to generate output, or all output capture '
+                'mechanisms (direct JSON, submit tool args, scratch pad, workspace '
+                'file, evidence synthesis) failed. This is an infrastructure or '
+                'agent-behavior problem, not a content quality issue. Re-planning '
+                'with the same approach is unlikely to help.'
+            ),
+            issues=[
+                'OUTPUT_CAPTURE_FAILURE: No output was captured from the execution. '
+                'Check: (1) Was the submit tool available and functional? '
+                '(2) Did the agent attempt to produce structured output? '
+                '(3) Were there circuit breaker or budget issues?'
+            ],
+            reason_code='no_output_captured',
+        )
 
     # 7a. Structural validation first
     structural_issues = structural_evaluation(output, skill)
@@ -449,7 +539,9 @@ def evaluate(  # noqa: PLR0915
     response = _client.messages.create(
         model=model,
         max_tokens=4096,
-        system=system,
+        system=[
+            {'type': 'text', 'text': system, 'cache_control': {'type': 'ephemeral'}}
+        ],
         tools=[_EVALUATE_TOOL],
         tool_choice={'type': 'any'},
         messages=messages,
@@ -464,6 +556,7 @@ def evaluate(  # noqa: PLR0915
         response=[b.model_dump() for b in response.content],
         name='metrics-evaluation',
         parent=parent_span,
+        usage=response.usage,
     )
 
     # Parse the structured evaluation

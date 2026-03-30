@@ -16,8 +16,8 @@
 | Pattern | Use When | Example |
 |---------|----------|---------|
 | `=SUM(B2:B50)` | Simple column total | Total income |
-| `=SUMIF(A2:A50,"CT",B2:B50)` | Single-criteria sum | Sum amounts for Connecticut |
-| `=SUMIFS(C2:C50,A2:A50,"CT",B2:B50,">0")` | Multi-criteria sum | Sum positive CT amounts |
+| `=SUMIF(A2:A50,"<criteria>",B2:B50)` | Single-criteria sum | Sum amounts matching a category |
+| `=SUMIFS(C2:C50,A2:A50,"<criteria>",B2:B50,">0")` | Multi-criteria sum | Sum positive amounts matching criteria |
 | `=SUBTOTAL(109,B2:B50)` | Sum ignoring hidden rows | Filtered workpaper total |
 
 Always verify criteria range and sum range have the same number of rows.

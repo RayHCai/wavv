@@ -18,10 +18,6 @@ from shared.types import (
 
 _client = anthropic.Anthropic()
 
-_DEFAULT_PLAN_MAX_TOKENS = 1024
-_DEFAULT_REPLAN_MAX_TOKENS = 2048
-_DEFAULT_MAX_PRIOR_OUTPUT_LEN = 4000
-
 # Tool schema — free-form plan
 
 _PLAN_TOOL: dict = {
@@ -91,11 +87,9 @@ def plan(  # noqa: PLR0915
     model = skill.resolve_model(phase)
 
     fm = skill.frontmatter
-    plan_max_tokens = fm.planner.plan_max_tokens or _DEFAULT_PLAN_MAX_TOKENS
-    replan_max_tokens = fm.planner.replan_max_tokens or _DEFAULT_REPLAN_MAX_TOKENS
-    max_prior_output_len = (
-        fm.planner.prior_output_truncation or _DEFAULT_MAX_PRIOR_OUTPUT_LEN
-    )
+    plan_max_tokens = fm.planner.plan_max_tokens
+    replan_max_tokens = fm.planner.replan_max_tokens
+    max_prior_output_len = fm.planner.prior_output_truncation
 
     system = (
         f'{skill.instructions}\n\n'
@@ -143,15 +137,6 @@ def plan(  # noqa: PLR0915
         f'Input context: {task.input_context}',
     ]
 
-    # Surface the agent_task_id so the plan includes submission awareness
-    if task.agent_task_id:
-        parts.append(
-            f'## Submission Target\n\n'
-            f'agent_task_id: `{task.agent_task_id}`\n\n'
-            f'The final step of execution must submit results via '
-            f'`mcp_submit_agent_task_response` using this exact ID.'
-        )
-
     # Inject resource IDs so the planner knows what context is available
     resource_id_text = _format_resource_ids(task.input_context)
     if resource_id_text:
@@ -167,6 +152,22 @@ def plan(  # noqa: PLR0915
             f'Issues to address:\n'
             + '\n'.join(f'  - {issue}' for issue in prior_evaluation.issues)
         )
+
+        # Include per-rule results so the planner knows exactly which rules
+        # failed and why — enables targeted revision instead of blind retry.
+        if prior_evaluation.rule_results:
+            failed_rules = [
+                rr
+                for rr in prior_evaluation.rule_results
+                if not rr.passed and not rr.agent_bypass_accepted
+            ]
+            if failed_rules:
+                parts.append(
+                    '\n## Failed evaluation rules (address these specifically)\n'
+                    + '\n'.join(
+                        f'  - [{rr.rule_id}] {rr.reasoning}' for rr in failed_rules
+                    )
+                )
 
         if prior_evaluation.step_feedback:
             parts.append(
@@ -203,11 +204,16 @@ def plan(  # noqa: PLR0915
             evidence_ledger.entries or evidence_ledger.gaps
         ):
             parts.append(
-                '\n## Evidence already collected (CARRY FORWARD)\n\n'
-                'The following findings and gaps were recorded across previous '
-                'attempts. Do NOT re-extract values that are already recorded. '
-                'Focus the revised strategy on filling the gaps.\n\n'
-                + evidence_ledger.to_compact_summary()
+                '\n## Evidence already collected — AUTHORITATIVE RECORD\n\n'
+                'These findings and gaps were recorded by the agent across all '
+                'previous attempts and represent the ground truth of what was '
+                'found. Do NOT re-extract values that are already recorded with '
+                'high confidence. Focus the revised strategy on filling the gaps '
+                'and addressing the failed evaluation rules.\n\n'
+                'NOTE: The "Previous output" section below is a truncated '
+                'snapshot and may be incomplete. This evidence ledger is the '
+                'authoritative record — prefer it over the prior output when '
+                'they conflict.\n\n' + evidence_ledger.to_compact_summary()
             )
 
         if scratch_pad is not None and scratch_pad.content:
@@ -219,8 +225,13 @@ def plan(  # noqa: PLR0915
         if prior_output is not None:
             output_str = str(prior_output)
             if len(output_str) > max_prior_output_len:
-                output_str = output_str[:max_prior_output_len] + '\n... [truncated]'
-            parts.append(f'\nPrevious output (for reference):\n{output_str}')
+                output_str = (
+                    output_str[:max_prior_output_len]
+                    + '\n... [truncated — see evidence ledger above for complete findings]'
+                )
+            parts.append(
+                f'\nPrevious output (informational — may be truncated):\n{output_str}'
+            )
         parts.append(
             '\nCreate a revised strategy that addresses the issues above. '
             'You may reuse successful parts of the previous approach.'
@@ -232,7 +243,9 @@ def plan(  # noqa: PLR0915
     response = _client.messages.create(
         model=model,
         max_tokens=replan_max_tokens if is_replan else plan_max_tokens,
-        system=system,
+        system=[
+            {'type': 'text', 'text': system, 'cache_control': {'type': 'ephemeral'}}
+        ],
         tools=[_PLAN_TOOL],
         tool_choice={'type': 'any'},
         messages=messages,
@@ -248,6 +261,7 @@ def plan(  # noqa: PLR0915
         response=[b.model_dump() for b in response.content],
         name='planning-llm' if not is_replan else 're-planning-llm',
         parent=parent_span,
+        usage=response.usage,
     )
 
     plan_text = ''

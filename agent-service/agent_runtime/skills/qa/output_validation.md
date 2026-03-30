@@ -7,7 +7,7 @@
 - Just before producing the final output JSON
 - When assembling the response from accumulated evidence
 - When the plan includes an explicit validation or QA phase
-- Before calling `mcp_submit_agent_task_response`
+- Before producing the final output
 
 ## Approach
 
@@ -37,7 +37,7 @@ Every IRC section, Treasury Regulation, or statute cited in the output must have
    - IRC/Code: `IRC §`, `Section`, `Code §`, `I.R.C. §`
    - Regulations: `Treas. Reg.`, `Reg. §`, `Treasury Regulation`
    - Revenue procedures: `Rev. Proc.`, `Revenue Procedure`
-   - State statutes: state-specific patterns (e.g., `CGS §`, `Tax Law §`)
+   - State statutes: state-specific citation patterns
 2. For each citation, verify it appears in an evidence ledger entry whose source indicates an MCP research tool (e.g., `external_search:IRC_199A`, `mcp_chat:...`)
 3. **If a citation was NOT retrieved by a tool this session**:
    - Remove the citation from the output text

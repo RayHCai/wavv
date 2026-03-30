@@ -16,6 +16,27 @@ logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
+# Anthropic → Langfuse usage conversion
+# ---------------------------------------------------------------------------
+
+
+def _to_langfuse_usage(usage: Any) -> dict[str, Any] | None:
+    """Convert an Anthropic ``Usage`` object to a Langfuse-compatible dict."""
+    if usage is None:
+        return None
+    result: dict[str, Any] = {
+        'input': getattr(usage, 'input_tokens', 0),
+        'output': getattr(usage, 'output_tokens', 0),
+        'unit': 'TOKENS',
+    }
+    for attr in ('cache_creation_input_tokens', 'cache_read_input_tokens'):
+        val = getattr(usage, attr, None)
+        if val:
+            result[attr] = val
+    return result
+
+
+# ---------------------------------------------------------------------------
 # Credential sanitization (powered by detect-secrets)
 # ---------------------------------------------------------------------------
 
@@ -112,11 +133,15 @@ class AgentTracer:
         name: str = 'llm-call',
         metadata: dict | None = None,
         parent: Any | None = None,
+        usage: Any | None = None,
     ) -> None:
         """Record an LLM call as a Generation span.
 
         Pass *parent* (a span returned by the ``span()`` context manager) to
         nest the generation inside that span rather than at the trace level.
+
+        *usage* should be the raw ``response.usage`` object from an Anthropic
+        ``Message`` — it is converted to Langfuse format automatically.
         """
         if self._trace is None:
             return
@@ -128,6 +153,7 @@ class AgentTracer:
                 input=_sanitize_value(prompt),
                 output=_sanitize_value(response),
                 metadata=_sanitize_value(metadata) if metadata else {},
+                usage=_to_langfuse_usage(usage),
             )
         except Exception as exc:
             logger.debug('Langfuse llm_call error: %s', exc)

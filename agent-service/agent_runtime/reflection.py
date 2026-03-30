@@ -12,6 +12,7 @@ import logging
 import os
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 import anthropic
 
@@ -108,6 +109,8 @@ class ReflectionNote:
         evaluation_passed: bool,
         skill_gaps: list[dict],
         timestamp: str | None = None,
+        task_category: str | None = None,
+        **_extra: Any,  # tolerate unknown fields from old JSONL entries
     ) -> None:
         self.task_id = task_id
         self.agent_task_id = agent_task_id
@@ -118,6 +121,7 @@ class ReflectionNote:
         self.evaluation_passed = evaluation_passed
         self.skill_gaps = skill_gaps
         self.timestamp = timestamp or datetime.now(timezone.utc).isoformat()
+        self.task_category = task_category
 
     def to_dict(self) -> dict:
         return {
@@ -130,6 +134,7 @@ class ReflectionNote:
             'evaluation_passed': self.evaluation_passed,
             'skill_gaps': self.skill_gaps,
             'timestamp': self.timestamp,
+            'task_category': self.task_category,
         }
 
     def to_prompt_block(self) -> str:
@@ -155,8 +160,16 @@ def _notes_path() -> Path:
     return base / _NOTES_FILENAME
 
 
-def load_recent_notes(limit: int = _MAX_NOTES_TO_LOAD) -> list[ReflectionNote]:
-    """Load the most recent reflection notes from the JSONL file."""
+def load_recent_notes(
+    limit: int = _MAX_NOTES_TO_LOAD,
+    category: str | None = None,
+) -> list[ReflectionNote]:
+    """Load the most recent reflection notes from the JSONL file.
+
+    When *category* is provided, only notes with a matching
+    ``task_category`` are returned.  Notes without a ``task_category``
+    (from older runs) are skipped when filtering.
+    """
     path = _notes_path()
     if not path.exists():
         return []
@@ -170,7 +183,10 @@ def load_recent_notes(limit: int = _MAX_NOTES_TO_LOAD) -> list[ReflectionNote]:
                     continue
                 try:
                     data = json.loads(line)
-                    notes.append(ReflectionNote(**data))
+                    note = ReflectionNote(**data)
+                    if category is not None and note.task_category != category:
+                        continue
+                    notes.append(note)
                 except (json.JSONDecodeError, TypeError):
                     continue
     except OSError:
@@ -208,6 +224,7 @@ def reflect(
     tracer: AgentTracer,
     call_budget: CallBudget | None = None,
     model: str | None = None,
+    task_category: str | None = None,
 ) -> ReflectionNote | None:
     """Run post-task reflection and persist the notes.
 
@@ -253,10 +270,17 @@ def reflect(
             'Produce 1-5 actionable lessons from this run.'
         )
 
+        _reflect_system = load_prompt('reflection')
         response = _client.messages.create(
             model=_reflection_model,
             max_tokens=512,
-            system=load_prompt('reflection'),
+            system=[
+                {
+                    'type': 'text',
+                    'text': _reflect_system,
+                    'cache_control': {'type': 'ephemeral'},
+                }
+            ],
             tools=[_REFLECT_TOOL],
             tool_choice={'type': 'any'},
             messages=[{'role': 'user', 'content': user_content}],
@@ -270,6 +294,7 @@ def reflect(
             prompt=[{'role': 'user', 'content': user_content}],
             response=[b.model_dump() for b in response.content],
             name='post-run-reflection',
+            usage=response.usage,
         )
 
         for block in response.content:
@@ -284,6 +309,7 @@ def reflect(
                     evaluation_score=evaluation.score,
                     evaluation_passed=evaluation.passed,
                     skill_gaps=evaluation.skill_gaps,
+                    task_category=task_category,
                 )
 
                 # Persist to JSONL

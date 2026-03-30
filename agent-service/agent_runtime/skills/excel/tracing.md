@@ -27,8 +27,8 @@ Use `fuzzy_match_header()` to find the column for the jurisdiction in question. 
 
 ```python
 from excel_toolkit import fuzzy_match_header
-matches = fuzzy_match_header(path, sheet, "Connecticut", threshold=0.5)
-# Returns: [{"column_letter": "D", "header_text": "CT", "similarity": 0.85, "header_row": 1}]
+matches = fuzzy_match_header(path, sheet, "<target_jurisdiction>", threshold=0.5)
+# Returns: [{"column_letter": "D", "header_text": "<match>", "similarity": 0.85, "header_row": 1}]
 ```
 
 Record the column letter and sheet name for subsequent steps.

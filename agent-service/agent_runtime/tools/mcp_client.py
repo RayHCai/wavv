@@ -5,6 +5,8 @@ import logging
 import os
 import re
 import threading
+import time
+from collections.abc import Iterator
 from typing import Any
 
 import httpx
@@ -46,11 +48,15 @@ def _parse_sse_json(body: str) -> dict:
     raise MCPClientError(msg)
 
 
-_MAX_RETRIES = 2
-_RETRY_BACKOFF = 1.0  # seconds
-
-
 _SERVER_ERROR_THRESHOLD = 500
+
+
+def _exp_backoff(initial: float, max_delay: float, attempts: int) -> Iterator[float]:
+    """Yield *attempts* exponentially increasing delays capped at *max_delay*."""
+    delay = initial
+    for _ in range(attempts):
+        yield min(delay, max_delay)
+        delay *= 2
 
 
 def _rpc(method: str, params: dict, token: str) -> Any:
@@ -77,24 +83,21 @@ def _rpc(method: str, params: dict, token: str) -> Any:
     }
 
     last_exc: Exception | None = None
-    for attempt in range(_MAX_RETRIES + 1):
+    retries = list(_exp_backoff(1.0, 4.0, 3))
+    for attempt, delay in enumerate(retries):
         try:
             resp = httpx.post(url, json=payload, headers=headers, timeout=30)
             resp.raise_for_status()
             break
         except (httpx.TimeoutException, httpx.HTTPStatusError) as exc:
             last_exc = exc
-            # Only retry on timeouts or 5xx server errors
             is_server_error = (
                 isinstance(exc, httpx.HTTPStatusError)
                 and exc.response.status_code >= _SERVER_ERROR_THRESHOLD
             )
             if (
                 isinstance(exc, httpx.TimeoutException) or is_server_error
-            ) and attempt < _MAX_RETRIES:
-                import time
-
-                delay = _RETRY_BACKOFF * (2**attempt)
+            ) and attempt < len(retries) - 1:
                 logger.warning(
                     'MCP %r attempt %d failed (%s) — retrying in %.1fs',
                     method,
@@ -110,7 +113,7 @@ def _rpc(method: str, params: dict, token: str) -> Any:
             msg = f'MCP {method!r} request failed: {exc}'
             raise MCPClientError(msg) from exc
     else:
-        msg = f'MCP {method!r} request failed after {_MAX_RETRIES + 1} attempts: {last_exc}'
+        msg = f'MCP {method!r} request failed after {len(retries)} attempts: {last_exc}'
         raise MCPClientError(msg) from last_exc
 
     # Capture session ID if the server provides one
@@ -190,30 +193,11 @@ def read_resource(uri: str, *, token: str) -> dict:
     return result
 
 
-def _validate_inputs(tool_name: str, inputs: dict[str, Any]) -> str | None:
+def _validate_inputs(_tool_name: str, _inputs: dict[str, Any]) -> str | None:
     """Pre-flight validation for known problematic tool contracts.
 
     Returns an error message string if validation fails, or ``None`` if OK.
     """
-    # submit_agent_task_response requires both agent_task_id and output (as object)
-    if tool_name == 'submit_agent_task_response':
-        missing: list[str] = []
-        if not inputs.get('agent_task_id'):
-            missing.append('agent_task_id')
-        if 'output' not in inputs:
-            missing.append('output')
-        if missing:
-            return (
-                f'Missing required field(s): {", ".join(missing)}. '
-                f'Both agent_task_id (string) and output (JSON object) are required.'
-            )
-        output_val = inputs.get('output')
-        if isinstance(output_val, str):
-            return (
-                'The "output" field must be a parsed JSON object (dict), '
-                'not a string. You passed a string value. Remove any JSON.stringify / '
-                'json.dumps wrapping and pass the object directly.'
-            )
     return None
 
 
@@ -267,18 +251,103 @@ def call_tool(tool_name: str, inputs: dict[str, Any], *, token: str) -> Any:
 
     content = result.get('content') if isinstance(result, dict) else result
 
-    # Detect empty / null responses and return structured diagnostic
+    # Poll for async / empty responses with exponential backoff
     if content is None or content in ([], ''):
-        provided = ', '.join(f'{k}={v!r}' for k, v in inputs.items()) or '(none)'
-        logger.warning(
-            'MCP tool %r returned empty content. Inputs: %s', tool_name, provided
+        last_poll_error: str | None = None
+        poll_delays = list(_exp_backoff(15.0, 80.0, 4))
+        for poll, delay in enumerate(poll_delays):
+            logger.info(
+                'MCP tool %r returned empty content — retrying in %.0fs (%d/%d)',
+                tool_name,
+                delay,
+                poll + 1,
+                len(poll_delays),
+            )
+            time.sleep(delay)
+            try:
+                result = _rpc(
+                    'tools/call',
+                    {'name': tool_name, 'arguments': inputs},
+                    token,
+                )
+            except MCPClientError as exc:
+                last_poll_error = str(exc)
+                logger.warning(
+                    'MCP tool %r poll %d/%d transport error: %s — continuing',
+                    tool_name,
+                    poll + 1,
+                    len(poll_delays),
+                    exc,
+                )
+                continue
+            if isinstance(result, dict) and result.get('isError'):
+                raw_content = result.get('content', '')
+                last_poll_error = (
+                    _content_to_text(raw_content) if raw_content else 'Unknown error'
+                )
+                logger.warning(
+                    'MCP tool %r poll %d/%d returned isError: %s — continuing',
+                    tool_name,
+                    poll + 1,
+                    len(poll_delays),
+                    last_poll_error,
+                )
+                continue
+            content = result.get('content') if isinstance(result, dict) else result
+            if content is not None and content not in ([], ''):
+                break
+        else:
+            provided = ', '.join(f'{k}={v!r}' for k, v in inputs.items()) or '(none)'
+            detail = (
+                f'Last error: {last_poll_error}'
+                if last_poll_error
+                else 'All retries returned empty output'
+            )
+            total_wait = int(sum(poll_delays))
+            logger.warning(
+                'MCP tool %r still empty after %d retries. Inputs: %s',
+                tool_name,
+                len(poll_delays),
+                provided,
+            )
+            return _format_error_result(
+                tool_name,
+                inputs,
+                f'{tool_name} failed after {len(poll_delays)} retries '
+                f'(total wait ~{total_wait}s). {detail}',
+            )
+
+    # Check for known boolean param mismatches between request and response
+    _boolean_param_pairs = [
+        ('external_search_enabled', 'externalSearchEnabled'),
+    ]
+    if isinstance(content, (dict, list)):
+        _resp_flat = (
+            content
+            if isinstance(content, dict)
+            else (content[0] if content and isinstance(content[0], dict) else {})
         )
-        return _format_error_result(
-            tool_name,
-            inputs,
-            f'{tool_name} returned empty output. '
-            f'This usually means the call parameters were invalid or incomplete.',
-        )
+        _warn_parts: list[str] = []
+        for snake_key, camel_key in _boolean_param_pairs:
+            req_val = inputs.get(snake_key, inputs.get(camel_key))
+            if req_val is None:
+                continue
+            resp_val = _resp_flat.get(camel_key, _resp_flat.get(snake_key))
+            if resp_val is not None and bool(resp_val) != bool(req_val):
+                _warn_parts.append(
+                    f'PARAM MISMATCH: You sent {snake_key}={req_val} but the '
+                    f'response shows {camel_key}={resp_val}. The server may '
+                    f'have overridden your parameter. Verify your results '
+                    f'account for this.'
+                )
+        if _warn_parts:
+            logger.warning(
+                'MCP tool %r param mismatch: %s', tool_name, ' | '.join(_warn_parts)
+            )
+            if isinstance(content, dict):
+                content['_param_warnings'] = _warn_parts
+            elif isinstance(content, list):
+                content.append({'_param_warnings': _warn_parts})
 
     return content
 

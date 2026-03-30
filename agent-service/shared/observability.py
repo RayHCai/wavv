@@ -69,12 +69,16 @@ def record_llm_generation(
     input: Any,
     output: Any,
     metadata: dict | None = None,
+    usage: dict | None = None,
 ) -> None:
     """Record a standalone LLM generation on its own Langfuse trace.
 
     Designed for long-running processes (e.g. the FastAPI orchestrator) where
     each LLM call should be individually traced.  Uses ``flush()`` instead of
     ``shutdown()`` so the shared client stays alive.
+
+    *usage* should be a Langfuse-compatible dict (e.g.
+    ``{"input": N, "output": N, "unit": "TOKENS"}``).
     """
     client = get_langfuse_client()
     if client is None:
@@ -87,6 +91,7 @@ def record_llm_generation(
             input=input,
             output=output,
             metadata=metadata or {},
+            usage=usage,
         )
         client.flush()
     except Exception as exc:

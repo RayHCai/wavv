@@ -15,7 +15,7 @@
 
 Before writing any cells, plan the full layout:
 
-1. List the sheets needed and their purpose (e.g., Summary, CT Detail, NY Detail)
+1. List the sheets needed and their purpose (e.g., Summary, per-jurisdiction detail sheets)
 2. Choose an orientation per sheet:
    - **Column-per-state**: States as column headers, line items as rows (best for multi-jurisdiction comparison)
    - **Row-per-state**: States as rows, data fields as columns (best for single-metric comparison)
@@ -62,9 +62,9 @@ All derived values MUST be Excel formulas, not hard-coded numbers:
 For workbooks with detail and summary sheets:
 
 1. Build detail sheets first (they are the data source)
-2. Summary sheet cells reference detail sheets: `=CT_Detail!B10`, `=NY_Detail!B10`
+2. Summary sheet cells reference detail sheets: `='[State1] Detail'!B10`, `='[State2] Detail'!B10`
 3. Use consistent cell positioning across detail sheets so summary formulas are uniform
-4. Cross-sheet `SUM` for aggregation: `=SUM(CT_Detail!B10, NY_Detail!B10, ...)`
+4. Cross-sheet `SUM` for aggregation: `=SUM('[State1] Detail'!B10, '[State2] Detail'!B10, ...)`
 
 ### Step 6 — Apply Formatting
 

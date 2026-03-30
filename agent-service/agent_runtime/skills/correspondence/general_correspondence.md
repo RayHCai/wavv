@@ -32,7 +32,7 @@ Accompanies Form 2848 (federal) or state POA form submission.
 [Authority Address]
 
 Re: Power of Attorney — [Taxpayer Name], EIN [XX-XXXXXXX]
-    Tax Form(s): [Form 1120 / CT-1120 / etc.]
+    Tax Form(s): [applicable form(s)]
     Tax Period(s): [Year(s)]
 
 Dear Sir or Madam:
@@ -64,7 +64,7 @@ Cover letter for automatic extension filings (Form 7004 federal, state equivalen
 
 **Required elements:**
 1. **Entity identification**: Name, EIN, fiscal year end
-2. **Tax form**: The return being extended (Form 1120, 1065, etc.)
+2. **Tax form**: The return being extended (the applicable federal or state form)
 3. **Tax year/period**: The specific period
 4. **Estimated tax liability**: Best estimate of total tax
 5. **Amount paid**: Payments already made (estimated, withholding)
@@ -72,9 +72,9 @@ Cover letter for automatic extension filings (Form 7004 federal, state equivalen
 7. **Extension type**: Automatic (Form 7004) vs discretionary
 
 **State-specific notes:**
-- Some states auto-extend with the federal extension (e.g., CT, NY) — no separate filing needed
-- Other states require a separate extension form (e.g., CA Form 7004-A equivalent)
-- Always verify via MCP research or `jurisdiction/state_reference` whether a separate state extension is required
+- Some states auto-extend with the federal extension — no separate filing needed
+- Other states require a separate extension form
+- Always verify via MCP research whether a separate state extension is required
 
 ### Estimated Payment Voucher Memo
 
@@ -190,7 +190,7 @@ Assemble the final output JSON:
 ## Writing Style
 
 - **Tone**: Formal, professional, concise — no colloquialisms or contractions
-- **Addressee**: Use the correct official name (e.g., "Internal Revenue Service Center" not "IRS"; "Department of Revenue Services" not "CT DRS")
+- **Addressee**: Use the correct official name (e.g., the full department name, not informal abbreviations)
 - **References**: Include all reference numbers (notice number, EIN, tax year, form number) in the Re: line
 - **Dates**: Always specific, formatted as "Month DD, YYYY"
 - **Amounts**: Dollar sign, commas, two decimal places ($1,234,567.89)

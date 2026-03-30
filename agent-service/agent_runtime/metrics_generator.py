@@ -19,6 +19,7 @@ from shared.types import (
     CallBudget,
     EvaluationMetrics,
     EvaluationRule,
+    EvidenceLedger,
     SkillConfig,
     SkillFrontmatter,
     TaskRequest,
@@ -59,6 +60,52 @@ _GENERAL_RULES: list[EvaluationRule] = [
         check_instruction=(
             'Check that all output fields are logically consistent with each other. '
             'Flag any contradictions between values, flags, or narrative sections.'
+        ),
+        severity='required',
+    ),
+    EvaluationRule(
+        rule_id='G4',
+        category='general',
+        description=(
+            'Output must not contain unresolved placeholders when the evidence '
+            'ledger contains data that could fill those fields. Placeholders like '
+            '[INSERT], [placeholder], [PLACEHOLDER], [Firm Name], [YOUR NAME], '
+            '[DATE], [AMOUNT], or similar bracket-enclosed tokens indicate the '
+            'agent failed to incorporate its own research findings.'
+        ),
+        check_instruction=(
+            'Scan the output for bracket-enclosed placeholder patterns '
+            '(e.g., [INSERT...], [placeholder], [Firm Name], [YOUR...], '
+            '[AMOUNT], [DATE]). For each placeholder found, check the evidence '
+            'ledger summary to determine if data exists that could fill that '
+            'placeholder. If the ledger has relevant data that the output '
+            'ignores, this rule FAILS. Placeholders that correspond to '
+            'genuinely missing data (recorded as gaps in the ledger) are '
+            'acceptable and should NOT cause failure — only placeholders for '
+            'data that IS available but was not incorporated.'
+        ),
+        severity='required',
+    ),
+    EvaluationRule(
+        rule_id='G5',
+        category='general',
+        description=(
+            "Output must incorporate substantive findings from the agent's own "
+            'research. If the evidence ledger contains specific dollar amounts, '
+            'entity names, statutory citations, or calculation components that '
+            'are relevant to the task, the final output must use them. An output '
+            'that ignores its own research findings is lower quality.'
+        ),
+        check_instruction=(
+            'Compare the evidence ledger entries against the final output. '
+            'If the ledger contains high-confidence entries with dollar amounts, '
+            'entity names, or statutory citations that are directly relevant to '
+            'the task, verify they appear in the appropriate output fields. '
+            'An output that contains generic or placeholder text for fields '
+            'where the ledger has specific values should FAIL this rule. '
+            'Exception: if the output explicitly acknowledges the data but '
+            'chooses not to use it (with reasoning in rule_bypass_reasoning), '
+            'evaluate the bypass reasoning on its merits.'
         ),
         severity='required',
     ),
@@ -141,10 +188,16 @@ def generate_metrics(
     parent_span: Any = None,
     call_budget: CallBudget | None = None,
     skill_frontmatter: SkillFrontmatter | None = None,
+    evidence_ledger: EvidenceLedger | None = None,
+    agent_output: Any = None,
 ) -> EvaluationMetrics:
-    """Generate evaluation metrics and expected output schema from the task prompt.
+    """Generate evaluation metrics and expected output schema.
 
-    Makes a single LLM call to analyse the task and produce:
+    When *evidence_ledger* and *agent_output* are provided (post-execution
+    call), the LLM receives richer context that accounts for what the agent
+    actually found in the documents, producing more grounded evaluation rules.
+
+    Makes a single LLM call to produce:
     1. Task-specific evaluation rules
     2. An expected output JSON Schema tailored to this task type
 
@@ -157,10 +210,24 @@ def generate_metrics(
     system = load_prompt('metrics_generator')
 
     task_description = task.input_context.get('task_description', '')
+    context_parts = [
+        f'Task description: {task_description}',
+        f'Input context keys: {list(task.input_context.keys())}',
+    ]
+
+    if evidence_ledger is not None and evidence_ledger.entries:
+        context_parts.append(
+            '\n## Evidence collected during execution\n'
+            + evidence_ledger.to_compact_summary()
+        )
+
+    if agent_output is not None:
+        output_str = str(agent_output)[:4000]
+        context_parts.append(f'\n## Agent output (for schema inference)\n{output_str}')
+
     user_content = (
-        f'Task description: {task_description}\n\n'
-        f'Input context keys: {list(task.input_context.keys())}\n\n'
-        'Analyse this task. Define the expected output JSON schema AND '
+        '\n\n'.join(context_parts)
+        + '\n\nAnalyse this task. Define the expected output JSON schema AND '
         'the task-specific evaluation rules.'
     )
 
@@ -169,7 +236,9 @@ def generate_metrics(
     response = _client.messages.create(
         model=model,
         max_tokens=2048,
-        system=system,
+        system=[
+            {'type': 'text', 'text': system, 'cache_control': {'type': 'ephemeral'}}
+        ],
         tools=[_GENERATE_METRICS_TOOL],
         tool_choice={'type': 'any'},
         messages=messages,
@@ -184,6 +253,7 @@ def generate_metrics(
         response=[b.model_dump() for b in response.content],
         name='generate-evaluation-metrics',
         parent=parent_span,
+        usage=response.usage,
     )
 
     # Parse the structured response
@@ -370,8 +440,10 @@ def augment_metrics(
     try:
         response = _client.messages.create(
             model=_augment_model,
-            max_tokens=512,
-            system=system,
+            max_tokens=1024,
+            system=[
+                {'type': 'text', 'text': system, 'cache_control': {'type': 'ephemeral'}}
+            ],
             tools=[_AUGMENT_METRICS_TOOL],
             tool_choice={'type': 'any'},
             messages=[{'role': 'user', 'content': user_content}],
@@ -386,6 +458,7 @@ def augment_metrics(
             response=[b.model_dump() for b in response.content],
             name='augment-evaluation-metrics',
             parent=parent_span,
+            usage=response.usage,
         )
 
         new_rules: list[EvaluationRule] = []

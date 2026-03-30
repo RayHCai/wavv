@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+import re as _re
 import threading
 import uuid
 from datetime import datetime
@@ -131,12 +133,13 @@ class ExecutionLimits(BaseModel):
     max_tool_rounds: int | None = None
     timeout_seconds: int | None = None
     max_mcp_calls: int | None = None
-    max_query_tool_calls: int | None = None
     context_budget_chars: int | None = None
     checkpoint_interval: int | None = None
     tool_result_limit: int | None = None
     reasoning_summary_limit: int | None = None
     max_tokens: int | None = None
+    error_circuit_breaker_threshold: int | None = None
+    max_unproductive_rounds: int | None = None
 
 
 class EvaluationConfig(BaseModel):
@@ -160,22 +163,18 @@ class PlannerConfig(BaseModel):
     plan_max_tokens: int | None = None
     replan_max_tokens: int | None = None
     prior_output_truncation: int | None = None
-    plan_min_length: int | None = None
-    plan_min_words: int | None = None
 
 
 class NudgeConfig(BaseModel):
-    """Per-skill nudge and retry heuristics."""
+    """Per-skill nudge heuristics.
 
-    output_threshold: int | None = None
-    repetition_window: int | None = None
-    repetition_count: int | None = None
+    idle_rounds: fire a nudge when the agent goes N rounds without
+    adding evidence or producing output.
+    cooldown: minimum rounds between nudge injections.
+    """
+
+    idle_rounds: int | None = None
     cooldown: int | None = None
-    expected_repetitive_tools: list[str] = Field(default_factory=list)
-    dedup_mode: str | None = Field(
-        default=None,
-        description="'aggressive' | 'moderate' | 'off'",
-    )
 
 
 class OutputSchemaConfig(BaseModel):
@@ -411,6 +410,36 @@ class LedgerConflict(BaseModel):
 
 _CONFIDENCE_RANK: dict[str, int] = {'high': 3, 'medium': 2, 'low': 1}
 
+_EIN_PATTERN = _re.compile(r'^\d{2}-?\d{7}$')
+_MAX_DOLLAR_AMOUNT = 1_000_000_000_000  # $1 trillion sanity cap
+_DOLLAR_KEYWORDS = frozenset(
+    ('amount', 'total', 'tax', 'penalty', 'liability', 'payment', 'balance')
+)
+_ledger_logger = logging.getLogger(__name__ + '.ledger')
+
+
+def _validate_entry(entry: EvidenceEntry) -> list[str]:
+    """Lightweight sanity checks on ledger entries. Returns warnings (not errors)."""
+    warnings: list[str] = []
+    fp = entry.field_path.lower()
+    val = entry.value
+
+    # EIN format check
+    if 'ein' in fp and isinstance(val, str):
+        cleaned = val.replace('-', '').replace(' ', '')
+        if cleaned.isdigit() and not _EIN_PATTERN.match(val.replace(' ', '')):
+            warnings.append(f'EIN format suspect: {val!r} (expected XX-XXXXXXX)')
+
+    # Dollar amount sanity
+    if (
+        any(kw in fp for kw in _DOLLAR_KEYWORDS)
+        and isinstance(val, (int, float))
+        and abs(val) > _MAX_DOLLAR_AMOUNT
+    ):
+        warnings.append(f'Dollar amount out of range: {val} for {entry.field_path}')
+
+    return warnings
+
 
 class EvidenceLedger(BaseModel):
     """Structured evidence accumulator carried across steps and attempts."""
@@ -423,6 +452,9 @@ class EvidenceLedger(BaseModel):
     )
 
     def add_entry(self, entry: EvidenceEntry) -> None:
+        warnings = _validate_entry(entry)
+        for w in warnings:
+            _ledger_logger.warning('Ledger entry validation: %s', w)
         self.entries.append(entry)
 
     def add_gap(self, gap: UnresolvedGap) -> None:
@@ -809,6 +841,13 @@ class SelfEvaluation(BaseModel):
             'Missing capabilities or tools that limited output quality. '
             'Each entry has: gap_description, impact (high/medium/low), '
             'affected_rules (list of rule IDs), suggested_capability.'
+        ),
+    )
+    reason_code: str | None = Field(
+        default=None,
+        description=(
+            'Machine-readable reason code for infrastructure failures '
+            '(e.g. no_output_captured). When set, re-planning is unlikely to help.'
         ),
     )
 

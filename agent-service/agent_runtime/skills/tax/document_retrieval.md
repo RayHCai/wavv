@@ -25,9 +25,9 @@ Workpapers are typically numbered by category:
 ### Entity Abbreviation Patterns
 
 Entities appear in documents using multiple name forms:
-- **Full legal name**: "Acme Holdings Corporation"
-- **Common abbreviation**: "Acme Holdings", "Acme Corp"
-- **Filing abbreviation**: "AHC", "ACME"
+- **Full legal name**: The complete registered name
+- **Common abbreviation**: Shortened name or "Corp"/"Inc" suffix
+- **Filing abbreviation**: Internal acronym or ticker-style short code
 - **DBA or trade name**: May differ from legal entity name
 
 Always try at least TWO name forms when searching for entity-specific documents.
@@ -35,18 +35,18 @@ Always try at least TWO name forms when searching for entity-specific documents.
 ### Jurisdiction Naming
 
 Jurisdictions appear as:
-- **Full name**: "Connecticut", "New York", "California"
-- **Abbreviation**: "CT", "NY", "CA"
-- **Form-specific**: "CT-1120", "NY-CT-3", "CA Form 100"
+- **Full name**: The full state name
+- **Abbreviation**: Two-letter postal code
+- **Form-specific**: State-prefixed form numbers (e.g., state abbreviation + form number)
 
 ### Common Document Types
 
 | Document Type | Common Names in Store |
 |--------------|----------------------|
-| Filed return | "Form 1120", "CT-1120", "state return", "federal return" |
+| Filed return | Federal or state form number, "state return", "federal return" |
 | Workpaper | "workpaper", "WP", "compliance workpaper", "tax workpaper" |
-| Schedule | "Schedule M-1", "Sch. A", "apportionment schedule" |
-| Supporting doc | "K-1", "1099", "W-2", "supporting schedule" |
+| Schedule | Schedule name/number, abbreviated schedule reference, "apportionment schedule" |
+| Supporting doc | Informational returns, "supporting schedule" |
 
 ## Search Decomposition Strategy
 
@@ -54,27 +54,27 @@ Never rely on a single query. Decompose every document search into multiple targ
 
 ### Variation 1 — Entity + Document Type
 ```
-"Acme Corp" workpaper 2022
+"[Entity Name]" workpaper [year]
 ```
 
 ### Variation 2 — Form Number + Jurisdiction
 ```
-CT-1120 2022 "Acme"
+[state form number] [year] "[Entity]"
 ```
 
 ### Variation 3 — Jurisdiction + Year + Entity Abbreviation
 ```
-"Connecticut" "2022" "AHC" return
+"[State]" "[year]" "[Entity Abbreviation]" return
 ```
 
 ### Variation 4 — Dollar Amount (when tracing a specific figure)
 ```
-"45,678" OR "45678" "Acme" 2022
+"[amount]" OR "[amount without commas]" "[Entity]" [year]
 ```
 
 ### Variation 5 — Schedule or Line Reference
 ```
-"Schedule M-1" "Acme" "2022" OR "modifications" "Acme" "CT"
+"[Schedule Name]" "[Entity]" "[year]" OR "[topic keyword]" "[Entity]" "[State]"
 ```
 
 Each query targets a different access dimension. If one dimension fails, another may succeed because the document was filed or indexed under a different naming convention.
@@ -85,9 +85,9 @@ When the specific document cannot be found, follow this graduated fallback:
 
 | Priority | Target | Rationale |
 |----------|--------|-----------|
-| 1st | Specific schedule or workpaper (e.g. "Schedule M-1 workpaper") | Most granular — exact data needed |
-| 2nd | Filed state return (e.g. "CT-1120 filed return") | Contains the reported figures that match the notice |
-| 3rd | Federal return (e.g. "Form 1120 federal return") | State returns often reference or conform to federal schedules |
+| 1st | Specific schedule or workpaper (e.g. "[schedule name] workpaper") | Most granular — exact data needed |
+| 2nd | Filed state return (e.g. "[state form] filed return") | Contains the reported figures that match the notice |
+| 3rd | Federal return (e.g. "federal return") | State returns often reference or conform to federal schedules |
 | 4th | Any document referencing the disputed amount | Cast a wide net using the dollar amount itself |
 | 5th | Entity-level document listing | Discover what documents exist for this entity at all |
 

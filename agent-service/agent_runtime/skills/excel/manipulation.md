@@ -21,7 +21,7 @@ from excel_toolkit import extract_excel_data
 result = extract_excel_data(
     path="/tmp/workpaper.xlsx",
     target_sheet="State Detail",         # or None for all sheets
-    target_identifier="Connecticut",      # fuzzy-matches column headers
+    target_identifier="<target_jurisdiction>",  # fuzzy-matches column headers
     header_threshold=0.5,
     label_column="A",
     start_row=2,
@@ -32,7 +32,7 @@ result = extract_excel_data(
 #   "extractions": [{
 #     "sheet": "State Detail",
 #     "column_letter": "D",
-#     "header_text": "CT",
+#     "header_text": "<matched_header>",
 #     "similarity": 0.85,
 #     "data": [{"row": 5, "label": "Additions", "value": 12345, "cell_ref": "D5"}, ...],
 #     "numeric_count": 15

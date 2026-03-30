@@ -35,8 +35,8 @@ Look for these common patterns:
 
 | Pattern | Signal | Example |
 |---------|--------|---------|
-| Column-per-state | State abbreviations in header row | `A1="Line Item", B1="NY", C1="CT", D1="CA"` |
-| Row-per-state | State names in column A, metrics in header | `A2="New York", B1="Gross Income", C1="Deductions"` |
+| Column-per-state | State abbreviations in header row | `A1="Line Item", B1="[ST1]", C1="[ST2]", D1="[ST3]"` |
+| Row-per-state | State names in column A, metrics in header | `A2="[State]", B1="Gross Income", C1="Deductions"` |
 | Nested headers | Multi-row headers with merged cells | `A1="Income", A2="Federal", B2="State"` |
 | Summary + detail | One summary sheet referencing detail sheets | `=Detail!D15` formulas in summary cells |
 
@@ -46,14 +46,14 @@ When headers aren't in row 1, use `fuzzy_match_header` without specifying `heade
 
 ```python
 from excel_toolkit import fuzzy_match_header
-matches = fuzzy_match_header(path, sheet, "Connecticut")
+matches = fuzzy_match_header(path, sheet, "<target_jurisdiction>")
 # The 'header_row' field in results tells you which row was used
 ```
 
 If auto-scan fails, examine the preview from Step 2 to visually identify the header row, then pass it explicitly:
 
 ```python
-matches = fuzzy_match_header(path, sheet, "Connecticut", header_row=8)
+matches = fuzzy_match_header(path, sheet, "<target_jurisdiction>", header_row=8)
 ```
 
 ### Step 4 — Handle Non-Standard Layouts
@@ -64,7 +64,7 @@ matches = fuzzy_match_header(path, sheet, "Connecticut", header_row=8)
 # Find the state row
 from excel_toolkit import cell_range
 data = cell_range(path, sheet, "A1:A100")
-state_row = next(i+1 for i, row in enumerate(data) if row[0] and "Connecticut" in str(row[0]))
+state_row = next(i+1 for i, row in enumerate(data) if row[0] and target_state in str(row[0]))
 
 # Read that row's values
 row_data = cell_range(path, sheet, f"A{state_row}:Z{state_row}")

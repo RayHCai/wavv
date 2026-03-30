@@ -6,7 +6,6 @@ import json as _json_mod
 import logging
 import re
 import time
-from collections import Counter as _Counter
 from pathlib import Path as _Path
 from typing import Any
 
@@ -14,7 +13,6 @@ import anthropic
 
 from agent_runtime.observability import AgentTracer
 from agent_runtime.tools import bash, download, file_tools, mcp_client, python_tool
-from agent_runtime.tools.dedup import find_similar as _find_similar_dedup
 from agent_runtime.tools.docling_utils import extract_docling_text, is_docling_json
 from shared.constants import ToolName
 from shared.types import (
@@ -35,17 +33,8 @@ logger = logging.getLogger(__name__)
 _client = anthropic.Anthropic()
 
 # ---------------------------------------------------------------------------
-# Execution constants
+# Structural constants (one-off, not duplicated in GLOBAL_DEFAULTS)
 # ---------------------------------------------------------------------------
-
-_MAX_TOOL_ROUNDS = 35
-_CHECKPOINT_INTERVAL = 5  # save conversation every N rounds
-_CONTEXT_WINDOW_CHAR_BUDGET = 150_000  # truncate when messages exceed this
-_EXECUTION_TIMEOUT_SECONDS = 600  # 10-minute wall-clock timeout
-
-_MAX_MCP_CALLS = 30  # total MCP calls per execution
-_MAX_QUERY_TOOL_CALLS = 10  # max MCP calls with a text query field per execution
-_EXECUTE_MAX_TOKENS = 16_384  # output tokens per LLM call in executor
 
 # Conversation history persistence
 _CONVERSATION_HISTORY_SUBDIR = 'conversations'
@@ -53,60 +42,79 @@ _CONVERSATION_CHAR_BUDGET = 50_000
 _SEARCH_MAX_RESULTS = 20
 _SEARCH_CONTEXT_CHARS = 500
 
-# Tool result size limits
-_TOOL_RESULT_LIMIT = 100_000
-_REASONING_SUMMARY_LIMIT = 8_000
-_PRIOR_ATTEMPT_TRUNCATE_LEN = 6_000
-_SYNTHESIS_CONTENT_TRUNCATE = (
-    1_000  # max chars per message content in synthesis snippets
+_COMPRESS_THRESHOLD = 3000  # tool_result content above this is compressed in old rounds
+
+# Nudge heuristics (hardcoded — not per-skill configurable)
+_NUDGE_IDLE_ROUNDS = 5
+_NUDGE_COOLDOWN = 3
+
+# ---------------------------------------------------------------------------
+# Error classification for circuit breaker
+# ---------------------------------------------------------------------------
+
+_TRANSIENT_ERROR_PATTERNS = (
+    'timeout',
+    'timed out',
+    'rate limit',
+    'rate_limit',
+    '429',
+    '503',
+    '502',
+    '504',
+    'connection',
+    'connect',
+    'temporarily unavailable',
+    'service unavailable',
+    'retry',
+    'overloaded',
+    'too many requests',
+)
+
+_PERSISTENT_ERROR_PATTERNS = (
+    '401',
+    '403',
+    '404',
+    'unauthorized',
+    'forbidden',
+    'not found',
+    'invalid',
+    'permission denied',
+    'authentication',
+    'does not exist',
 )
 
 
-# ---------------------------------------------------------------------------
-# Near-duplicate query detection helpers
-# ---------------------------------------------------------------------------
+def _classify_error(error_msg: str) -> str:
+    """Classify an error as transient, persistent, or unknown.
 
-_BASE_QUERY_FIELD_NAMES = {
-    'message',
-    'query',
-    'prompt',
-    'question',
-    'text',
-    'search_query',
-}
-
-
-def _get_query_fields(
-    skill: SkillConfig,
-    mcp_tools: list[dict] | None = None,
-) -> set[str]:
-    """Build the dynamic set of query field names.
-
-    Sources:
-    1. Base set (static)
-    2. ``primary_input`` from skill config tool declarations
-    3. MCP schema introspection (string params with query/search/message in name)
+    Transient errors (timeouts, rate limits) do NOT count toward the
+    circuit breaker.  Persistent errors (auth, not found) do.
+    Unknown errors are treated conservatively (counted).
     """
-    fields = set(_BASE_QUERY_FIELD_NAMES)
+    lower = error_msg.lower()
+    for pattern in _TRANSIENT_ERROR_PATTERNS:
+        if pattern in lower:
+            return 'transient'
+    for pattern in _PERSISTENT_ERROR_PATTERNS:
+        if pattern in lower:
+            return 'persistent'
+    return 'unknown'
 
-    # Skill config tool declarations
-    for tool_decl in skill.frontmatter.tools:
-        if tool_decl.primary_input:
-            fields.add(tool_decl.primary_input)
 
-    # MCP schema introspection
-    if mcp_tools:
-        _query_hints = ('query', 'search', 'message', 'prompt', 'question')
-        for tool in mcp_tools:
-            schema = tool.get('input_schema') or tool.get('inputSchema') or {}
-            props = schema.get('properties', {})
-            for param_name, param_def in props.items():
-                if param_def.get('type') == 'string' and any(
-                    h in param_name.lower() for h in _query_hints
-                ):
-                    fields.add(param_name)
+# ---------------------------------------------------------------------------
+# Prompt caching helper
+# ---------------------------------------------------------------------------
 
-    return fields
+
+def _system_with_cache(text: str) -> list[dict[str, Any]]:
+    """Wrap a system prompt string in a content block list with cache_control.
+
+    Anthropic prompt caching caches the prefix of the request (system blocks,
+    tools, then messages in order).  Marking the system block as ``ephemeral``
+    means the system prompt + tool schemas are cached across repeated calls
+    with the same prefix — giving a 90% read discount on input tokens.
+    """
+    return [{'type': 'text', 'text': text, 'cache_control': {'type': 'ephemeral'}}]
 
 
 # Inner MCP tool name substrings that indicate a "fetch download URL" call.
@@ -115,159 +123,133 @@ def _get_query_fields(
 # is returned so the LLM never issues a redundant download_file call.
 _DOWNLOAD_URL_TOOL_PATTERNS = ('download_url',)
 
-_JACCARD_THRESHOLD = 0.7
-
-
-def _tokenize_query(
-    inputs: dict,
-    query_fields: set[str] | None = None,
-) -> set[str] | None:
-    """Extract and tokenize the query string from conversation/search tool inputs.
-
-    Returns a set of lowercase tokens, or None if no query field found.
-    """
-    fields = query_fields or _BASE_QUERY_FIELD_NAMES
-    for field in fields:
-        val = inputs.get(field)
-        if val and isinstance(val, str):
-            return set(val.lower().split())
-    return None
-
-
-def _find_similar_query(
-    token_set: set[str],
-    seen: dict[frozenset[str], Any],
-    *,
-    mode: str = 'moderate',
-) -> Any | None:
-    """Find a previously-seen query with similarity above threshold.
-
-    Delegates to the dedup module which supports configurable modes.
-    Returns the cached result if a similar query exists, otherwise None.
-    """
-    return _find_similar_dedup(token_set, seen, mode=mode)
-
 
 # ---------------------------------------------------------------------------
 # Mid-execution nudge detection
 # ---------------------------------------------------------------------------
 
-_NUDGE_OUTPUT_THRESHOLD = 15  # rounds without structured output → nudge
-_NUDGE_REPETITION_WINDOW = 4  # look-back window for repetition detection
-_NUDGE_REPETITION_COUNT = 3  # N identical tool names in window → nudge
-_NUDGE_COOLDOWN = 3  # minimum rounds between same nudge type
-_MIN_EVIDENCE_FOR_PLAN_NUDGE = 3  # populated fields needed to suppress plan reminder
-_PLAN_NUDGE_TRUNCATE_LEN = 500  # max chars of plan text in nudge message
+# Async poll limiter
+_ASYNC_MAX_POLLS = 2
 
 
-def _detect_output_nudge(
+def _build_async_pairs(
+    mcp_tools: list[dict] | None,
+) -> tuple[dict[str, str], set[str]]:
+    """Discover async create/get tool pairs from MCP schemas by naming convention.
+
+    Returns ``(get_to_create, create_names)`` where *get_to_create* maps each
+    ``get_<X>`` tool name to its ``create_<X>`` counterpart and *create_names*
+    is the set of create tool names (for tracking creation IDs).
+    """
+    if not mcp_tools:
+        return {}, set()
+    names = {t.get('name', '') for t in mcp_tools}
+    get_to_create: dict[str, str] = {}
+    for name in names:
+        if name.startswith('create_'):
+            get_name = 'get_' + name[len('create_') :]
+            if get_name in names:
+                get_to_create[get_name] = name
+    return get_to_create, set(get_to_create.values())
+
+
+def _detect_progress_nudge(
     round_num: int,
-    final_output: Any,
-    skill_has_schema: bool,
-    evidence_ledger: EvidenceLedger | None = None,
-    *,
-    max_rounds: int = _MAX_TOOL_ROUNDS,
-    threshold: int = _NUDGE_OUTPUT_THRESHOLD,
-) -> str | None:
-    """Nudge when the agent should produce output."""
-    if not skill_has_schema:
-        return None
-    if round_num >= threshold and final_output is None:
-        remaining = max_rounds - round_num - 1
-        entry_count = len(evidence_ledger.entries) if evidence_ledger else 0
-        populated = len(evidence_ledger.populated_fields()) if evidence_ledger else 0
-        gap_count = len(evidence_ledger.gaps) if evidence_ledger else 0
-        return (
-            f'NUDGE: You have completed {round_num + 1} of {max_rounds} tool '
-            f'rounds without producing the required JSON output. You have '
-            f'{remaining} round(s) left.\n\n'
-            f'Evidence state: {entry_count} entries across {populated} fields, '
-            f'{gap_count} unresolved gaps.\n\n'
-            'ACTION REQUIRED:\n'
-            '1. If you have findings from previous tool calls that are NOT yet '
-            'in the evidence ledger, call `update_evidence` for each one NOW.\n'
-            '2. Produce your final JSON output immediately using recorded evidence.\n'
-            '3. For any data you could not find, set `requires_human_review: true` '
-            'and list the gaps in `missing_documents`.'
-        )
-    return None
-
-
-def _detect_repetition_nudge(
-    tool_calls_history: list[list[str]],
-    *,
-    window: int = _NUDGE_REPETITION_WINDOW,
-    count: int = _NUDGE_REPETITION_COUNT,
-    expected_repetitive_tools: list[str] | None = None,
-) -> str | None:
-    """Nudge when the agent is repeating similar tool patterns."""
-    if len(tool_calls_history) < window:
-        return None
-    recent = tool_calls_history[-window:]
-    flat = [name for round_tools in recent for name in round_tools]
-    if not flat:
-        return None
-    counts = _Counter(flat)
-    most_common_name, most_common_count = counts.most_common(1)[0]
-    # Skip nudge for tools declared as expected-repetitive by the skill
-    if expected_repetitive_tools and most_common_name in expected_repetitive_tools:
-        return None
-    if most_common_count >= count:
-        return (
-            f'NUDGE: You have called `{most_common_name}` {most_common_count} times '
-            f'in the last {window} rounds with diminishing returns.\n\n'
-            'STOP repeating this tool. Take ONE of these actions instead:\n'
-            f'- If previous `{most_common_name}` calls returned useful data you '
-            'have not recorded, call `update_evidence` to capture those findings now.\n'
-            '- If you are stuck, call `search_conversation_history` to review '
-            'what you have already tried and find a different angle.\n'
-            '- If you need a different methodology, call `lookup_skill` to discover '
-            'relevant guidance.\n'
-            '- If you have enough information, produce your final JSON output now '
-            'and set `requires_human_review: true` for remaining gaps.'
-        )
-    return None
-
-
-def _detect_plan_reminder_nudge(
-    round_num: int,
-    plan_text: str,
+    max_rounds: int,
     evidence_ledger: EvidenceLedger | None,
+    final_output: Any,
+    idle_count: int,
+    idle_threshold: int,
+    plan_text: str,  # noqa: ARG001
     *,
-    max_rounds: int = _MAX_TOOL_ROUNDS,
+    time_remaining: float | None = None,
+    output_schema: dict | None = None,
 ) -> str | None:
-    """Nudge with a plan reminder at the midpoint if progress is sparse."""
-    midpoint = max_rounds // 2
-    if round_num != midpoint:
+    """Consolidated nudge: fires on idle stagnation OR sparse midpoint.
+
+    Enhanced to include specific missing fields and concrete next-action
+    guidance based on the agent's current evidence state.
+    """
+    if final_output is not None:
         return None
-    populated = 0
-    entry_count = 0
-    gap_count = 0
-    if evidence_ledger:
-        populated = len(evidence_ledger.populated_fields())
-        entry_count = len(evidence_ledger.entries)
-        gap_count = len(evidence_ledger.gaps)
-    if populated < _MIN_EVIDENCE_FOR_PLAN_NUDGE:
-        remaining = max_rounds - round_num - 1
-        return (
-            f'NUDGE: You are at round {round_num + 1}/{max_rounds} (halfway) '
-            f'with only {entry_count} evidence entries across {populated} fields '
-            f'and {gap_count} gaps recorded. You have {remaining} rounds left.\n\n'
-            'ACTION REQUIRED:\n'
-            '1. Call `update_evidence` NOW to record any findings from previous '
-            'tool calls that you have not yet logged — the evidence ledger is your '
-            'primary data source for output synthesis.\n'
-            '2. Review your plan and prioritize the highest-value remaining steps:\n\n'
-            + plan_text[:_PLAN_NUDGE_TRUNCATE_LEN]
-            + (
-                '\n... [plan truncated]'
-                if len(plan_text) > _PLAN_NUDGE_TRUNCATE_LEN
-                else ''
+
+    entry_count = len(evidence_ledger.entries) if evidence_ledger else 0
+    populated = len(evidence_ledger.populated_fields()) if evidence_ledger else 0
+    gap_count = len(evidence_ledger.gaps) if evidence_ledger else 0
+    remaining = max_rounds - round_num - 1
+
+    is_idle = idle_count >= idle_threshold
+    midpoint = max_rounds // 2
+    is_sparse_midpoint = round_num == midpoint and populated < 3  # noqa: PLR2004
+
+    if not is_idle and not is_sparse_midpoint:
+        return None
+
+    time_part = (
+        f' ({int(time_remaining)}s remaining)' if time_remaining is not None else ''
+    )
+    reason = 'STAGNATION' if is_idle else 'MIDPOINT CHECK'
+
+    # Build specific missing-fields section from output schema
+    missing_fields_section = ''
+    if output_schema and evidence_ledger:
+        _meta_fields = {
+            'confidence_score',
+            'requires_human_review',
+            'rule_bypass_reasoning',
+        }
+        required_fields = set(output_schema.get('required', []))
+        populated_fields = evidence_ledger.populated_fields()
+        missing = required_fields - populated_fields - _meta_fields
+        if missing:
+            missing_fields_section = (
+                f'\n\nMISSING OUTPUT FIELDS ({len(missing)}):\n'
+                + '\n'.join(f'  - {f}' for f in sorted(missing))
+                + '\nThese required fields have no evidence yet. '
+                'Either gather data for them or record gaps.'
             )
-            + '\n\n3. If key data sources are unavailable, call `update_evidence` '
-            'with action `add_gap` to record what is missing and why, rather than '
-            'retrying indefinitely.'
+
+    # Build recent evidence summary
+    ledger_detail = ''
+    if evidence_ledger and evidence_ledger.entries:
+        recent_entries = evidence_ledger.entries[-3:]
+        ledger_detail = '\n\nRECENT EVIDENCE:\n' + '\n'.join(
+            f'  - {e.field_path}: {str(e.value)[:80]}' for e in recent_entries
         )
+
+    # Concrete next-action suggestion
+    if is_idle and populated == 0:
+        next_action = (
+            'Start by calling MCP tools to retrieve document content, '
+            'then record findings via update_evidence.'
+        )
+    elif missing_fields_section:
+        next_action = (
+            'Focus on the missing fields listed above. If research is '
+            'exhausted, produce your final JSON output now.'
+        )
+    else:
+        next_action = (
+            'If all research is complete, produce your final JSON output NOW. '
+            'Set requires_human_review: true for any remaining gaps.'
+        )
+
+    return (
+        f'PROGRESS CHECK ({reason}): {remaining} rounds left{time_part}. '
+        f'Evidence: {entry_count} entries across {populated} fields, '
+        f'{gap_count} gaps.'
+        f'{missing_fields_section}'
+        f'{ledger_detail}\n\n'
+        f'NEXT ACTION: {next_action}'
+    )
+
+
+def _extract_async_id(inputs: dict) -> str | None:
+    """Extract the async resource ID from a get/poll tool call's inputs."""
+    for key in ('conversation_id', 'conversationId', 'task_id', 'taskId', 'id'):
+        val = inputs.get(key)
+        if val:
+            return str(val)
     return None
 
 
@@ -319,7 +301,25 @@ def _serialize_messages(messages: list[dict]) -> list[dict]:
                 elif isinstance(item, dict):
                     items.append(item)
                 else:
-                    items.append(str(item))
+                    # Attempt structured extraction before falling back to str()
+                    extracted = {}
+                    for attr in ('id', 'type', 'name', 'input', 'text'):
+                        val = getattr(item, attr, None)
+                        if val is not None:
+                            extracted[attr] = val
+                    if extracted and 'type' in extracted:
+                        items.append(extracted)
+                        logger.warning(
+                            'Serialized non-standard content block via attribute extraction: type=%s',
+                            extracted.get('type'),
+                        )
+                    else:
+                        items.append(str(item))
+                        logger.warning(
+                            'Content block serialized via str() fallback (type=%s): %s',
+                            type(item).__name__,
+                            str(item)[:200],
+                        )
             out['content'] = items
         else:
             out['content'] = str(content) if content is not None else ''
@@ -369,51 +369,17 @@ def _save_step_conversation(
     return len(messages)
 
 
-def _load_step_conversation(workspace_dir: str, step_number: int) -> dict | None:
-    """Load a step's saved conversation.
-
-    Checks for JSONL first (new format), falls back to legacy JSON.
-    Returns a dict with ``step_number`` and ``messages`` keys.
-    """
-    # Try JSONL first
-    jsonl_path = _Path(_conversation_file_path(workspace_dir, step_number, fmt='jsonl'))
-    if jsonl_path.exists():
-        try:
-            messages: list[dict] = []
-            with jsonl_path.open(encoding='utf-8') as f:
-                for raw_line in f:
-                    line = raw_line.strip()
-                    if line:
-                        entry = _json_mod.loads(line)
-                        messages.append(
-                            {
-                                'role': entry.get('role', ''),
-                                'content': entry.get('content', ''),
-                            }
-                        )
-        except (OSError, _json_mod.JSONDecodeError):
-            pass
-        else:
-            return {'step_number': step_number, 'messages': messages}
-
-    # Fallback to legacy JSON
-    json_path = _Path(_conversation_file_path(workspace_dir, step_number, fmt='json'))
-    try:
-        with json_path.open(encoding='utf-8') as f:
-            return _json_mod.load(f)
-    except (FileNotFoundError, _json_mod.JSONDecodeError):
-        return None
-
-
 def _truncate_conversation_messages(
     messages: list[dict],
     budget: int,
 ) -> tuple[list[dict], int]:
-    """Truncate a step's messages to fit within a character budget.
+    """Truncate messages to fit within a character budget.
 
     Strategy:
     - ALWAYS keep the first user message (the step instruction).
-    - Remove oldest tool rounds first; keep most-recent messages up to budget.
+    - Group remaining messages into rounds (assistant + following user).
+    - Keep most-recent complete rounds that fit.
+    - Cutting at round boundaries avoids orphaned tool_use/tool_result pairs.
 
     Returns ``(truncated_messages, chars_used)``.
     """
@@ -432,59 +398,95 @@ def _truncate_conversation_messages(
 
     remaining_budget = budget - first_len
 
-    # Process remaining messages from NEWEST to OLDEST
-    kept_from_end: list[dict] = []
-    for msg in reversed(messages[1:]):
-        msg_len = len(_json_mod.dumps(msg, default=str))
-        if msg_len <= remaining_budget:
-            kept_from_end.append(msg)
-            remaining_budget -= msg_len
+    # Group remaining messages into rounds (assistant + following user = atomic unit).
+    # This ensures tool_use blocks always stay paired with their tool_result responses.
+    rounds: list[list[dict]] = []
+    current_round: list[dict] = []
+    for msg in messages[1:]:
+        current_round.append(msg)
+        if msg.get('role') == 'user':
+            rounds.append(current_round)
+            current_round = []
+    if current_round:
+        rounds.append(current_round)
+
+    # Keep most-recent complete rounds that fit
+    kept_rounds: list[list[dict]] = []
+    for rnd in reversed(rounds):
+        rnd_len = sum(len(_json_mod.dumps(m, default=str)) for m in rnd)
+        if rnd_len <= remaining_budget:
+            kept_rounds.append(rnd)
+            remaining_budget -= rnd_len
         else:
             break
 
-    kept_from_end.reverse()
-    result = [first_msg, *kept_from_end]
+    kept_rounds.reverse()
+    result = [first_msg]
+    for rnd in kept_rounds:
+        result.extend(rnd)
 
-    # ---- Repair tool_use / tool_result pairing after truncation ----
-    # The Anthropic API requires every tool_result to reference a tool_use
-    # in the *immediately preceding* assistant message.  Truncation may drop
-    # an assistant message while keeping the subsequent user message that
-    # contains its tool_result blocks, causing a 400 error.  Fix: collect
-    # tool_use IDs from each assistant message and strip any orphaned
-    # tool_result blocks from the following user message.
-    i = 0
-    while i < len(result):
-        msg = result[i]
-        if msg.get('role') == 'user' and isinstance(msg.get('content'), list):
-            # Gather tool_use IDs from the preceding assistant message
-            valid_ids: set[str] = set()
-            if i > 0 and result[i - 1].get('role') == 'assistant':
-                prev_content = result[i - 1].get('content', [])
-                if isinstance(prev_content, list):
-                    for blk in prev_content:
-                        if isinstance(blk, dict) and blk.get('type') == 'tool_use':
-                            valid_ids.add(blk.get('id', ''))
-
-            # Strip tool_result blocks whose tool_use_id is missing
-            cleaned = [
-                blk
-                for blk in msg['content']
-                if not (
-                    isinstance(blk, dict)
-                    and blk.get('type') == 'tool_result'
-                    and blk.get('tool_use_id', '') not in valid_ids
-                )
-            ]
-            if not cleaned:
-                # Entire message was orphaned tool_results — remove it
-                result.pop(i)
-                continue
-            if len(cleaned) != len(msg['content']):
-                result[i] = {**msg, 'content': cleaned}
-        i += 1
-
-    chars_used = budget - remaining_budget + first_len
+    chars_used = budget - remaining_budget
     return result, chars_used
+
+
+def _compress_old_tool_results(
+    messages: list[dict],
+    round_num: int,
+    keep_recent: int = 5,
+) -> None:
+    """In-place compression of tool results from rounds older than *keep_recent*.
+
+    Large ``tool_result`` content blocks (>3000 chars) from old rounds are
+    replaced with a prefix and a pointer to
+    ``search_conversation_history``.  Compression is progressive: oldest
+    messages get a shorter prefix (200 chars) while newer-but-old messages
+    keep more detail (up to 400 chars).
+    """
+    if round_num < keep_recent:
+        return
+
+    # Count assistant messages to find the cutoff index — everything
+    # before the (round_num - keep_recent)-th assistant message is old.
+    assistant_count = 0
+    cutoff_idx = len(messages)
+    for i, msg in enumerate(messages):
+        if msg.get('role') == 'assistant':
+            assistant_count += 1
+            if assistant_count > round_num - keep_recent:
+                cutoff_idx = i
+                break
+
+    for i in range(cutoff_idx):
+        msg = messages[i]
+        if msg.get('role') != 'user' or not isinstance(msg.get('content'), list):
+            continue
+        # Progressive prefix: oldest messages get more aggressive truncation
+        age_factor = i / max(cutoff_idx, 1)  # 0.0 = oldest, ~1.0 = newest
+        prefix_len = max(200, int(400 * age_factor))
+        new_content: list[Any] = []
+        changed = False
+        for blk in msg['content']:
+            if (
+                isinstance(blk, dict)
+                and blk.get('type') == 'tool_result'
+                and isinstance(blk.get('content'), str)
+                and len(blk['content']) > _COMPRESS_THRESHOLD
+            ):
+                new_content.append(
+                    {
+                        **blk,
+                        'content': (
+                            blk['content'][:prefix_len]
+                            + '\n... [compressed — use search_conversation_history'
+                            ' to retrieve full content]'
+                        ),
+                    }
+                )
+                changed = True
+            else:
+                new_content.append(blk)
+        if changed:
+            messages[i] = {**msg, 'content': new_content}
 
 
 def _extract_block_text(blk: dict) -> str:
@@ -653,7 +655,7 @@ def _search_conversation_history(
     tool_name: str | None = None,
     summarize: bool = False,
     call_budget: CallBudget | None = None,
-    tracer: AgentTracer | None = None,  # noqa: ARG001
+    tracer: AgentTracer | None = None,
 ) -> str:
     """Search across stored conversation files using keyword matching.
 
@@ -714,23 +716,35 @@ def _search_conversation_history(
             if call_budget is not None:
                 call_budget.consume()
 
-            summary_response = _client.messages.create(
-                model='claude-haiku-4-5-20251001',
-                max_tokens=512,
-                system=(
-                    'Summarize the search results concisely. '
-                    'Focus on key findings and values.'
-                ),
-                messages=[
-                    {
-                        'role': 'user',
-                        'content': (
-                            'Summarize these conversation history search '
-                            'results:\n\n' + raw_result
-                        ),
-                    }
-                ],
+            _summary_system = (
+                'Summarize the search results concisely. '
+                'Focus on key findings and values.'
             )
+            _summary_model = 'claude-haiku-4-5-20251001'
+            _summary_messages = [
+                {
+                    'role': 'user',
+                    'content': (
+                        'Summarize these conversation history search '
+                        'results:\n\n' + raw_result
+                    ),
+                }
+            ]
+            summary_response = _client.messages.create(
+                model=_summary_model,
+                max_tokens=512,
+                system=_system_with_cache(_summary_system),
+                messages=_summary_messages,
+            )
+
+            if tracer is not None:
+                tracer.llm_call(
+                    model=_summary_model,
+                    prompt=_summary_messages,
+                    response=[b.model_dump() for b in summary_response.content],
+                    name='conversation-history-summarization',
+                    usage=summary_response.usage,
+                )
 
             summary_text = ''
             for resp_blk in summary_response.content:
@@ -894,6 +908,16 @@ def _dispatch_mcp_batch_sync(
 # ---------------------------------------------------------------------------
 
 
+def _is_empty_tool_output(output: Any) -> bool:
+    """Return True if *output* is empty/null — should not be cached."""
+    if output is None:
+        return True
+    if output in ([], '', {}):
+        return True
+    # Structured error dicts from mcp_client (contain 'error' key)
+    return isinstance(output, dict) and 'error' in output and 'hint' in output
+
+
 def _summarize_large_output(output_str: str, limit: int) -> str:
     """
     Intelligently truncate a large tool output string.
@@ -1037,9 +1061,9 @@ _EVIDENCE_TOOL_NAME = 'update_evidence'
 _EVIDENCE_TOOL_SCHEMA: dict = {
     'name': _EVIDENCE_TOOL_NAME,
     'description': (
-        'Record a finding or gap in the evidence ledger. Call this AFTER each '
-        'successful tool call to record what was extracted. Also call it to '
-        'record gaps when information could not be found.'
+        'Record findings or gaps in the evidence ledger. Prefer action="batch" '
+        'to record multiple findings in a single call. Also supports single '
+        'actions: add_entry, add_gap, add_document_ref.'
     ),
     'input_schema': {
         'type': 'object',
@@ -1047,7 +1071,7 @@ _EVIDENCE_TOOL_SCHEMA: dict = {
         'properties': {
             'action': {
                 'type': 'string',
-                'enum': ['add_entry', 'add_gap', 'add_document_ref'],
+                'enum': ['add_entry', 'add_gap', 'add_document_ref', 'batch'],
                 'description': (
                     'add_entry: record an extracted value; '
                     'add_gap: record a missing value; '
@@ -1090,6 +1114,37 @@ _EVIDENCE_TOOL_SCHEMA: dict = {
             'document_ref': {
                 'type': 'string',
                 'description': 'Document ID or file path (for add_document_ref)',
+            },
+            'entries': {
+                'type': 'array',
+                'description': (
+                    'For action="batch" only. Array of evidence operations to '
+                    'record in a single call. Each item needs its own "action" '
+                    '(add_entry/add_gap/add_document_ref) and relevant fields.'
+                ),
+                'items': {
+                    'type': 'object',
+                    'required': ['action'],
+                    'properties': {
+                        'action': {
+                            'type': 'string',
+                            'enum': ['add_entry', 'add_gap', 'add_document_ref'],
+                        },
+                        'field_path': {'type': 'string'},
+                        'value': {},
+                        'source': {'type': 'string'},
+                        'confidence': {
+                            'type': 'string',
+                            'enum': ['high', 'medium', 'low'],
+                        },
+                        'description': {'type': 'string'},
+                        'queries_tried': {
+                            'type': 'array',
+                            'items': {'type': 'string'},
+                        },
+                        'document_ref': {'type': 'string'},
+                    },
+                },
             },
         },
     },
@@ -1274,100 +1329,54 @@ def _coerce_to_schema_type(value: Any, schema_type: str | None) -> Any:
     return value
 
 
-def _extract_evidence_from_exec(
-    raw_result: Any, step_number: int, source: str
-) -> list[EvidenceEntry]:
-    """Extract evidence from a python3/bash tool result."""
-    entries: list[EvidenceEntry] = []
-    if isinstance(raw_result, dict) and raw_result.get('exit_code', 1) != 0:
-        return entries
-    stdout = ''
-    if isinstance(raw_result, dict):
-        stdout = raw_result.get('stdout', '')
-    elif isinstance(raw_result, str):
-        stdout = raw_result
-    try:
-        parsed = _json_mod.loads(stdout.strip())
-    except (ValueError, TypeError):
-        parsed = None
-    if isinstance(parsed, dict):
-        for k, v in parsed.items():
-            if v is None:
-                continue
-            # Accept explicit dot-path keys (e.g. "analysis.key_finding")
-            # and top-level keys as-is (they become top-level output fields)
-            fp = k if ('.' in k or not k.startswith('_')) else None
-            if fp:
-                entries.append(
-                    EvidenceEntry(
-                        field_path=fp,
-                        value=v,
-                        source=source,
-                        step_number=step_number,
-                        confidence='medium',
-                    )
-                )
-    return entries
-
-
-def _extract_evidence_from_mcp(
-    raw_result: Any, step_number: int, source: str
-) -> list[EvidenceEntry]:
-    """Extract evidence from an MCP tool result."""
-    entries: list[EvidenceEntry] = []
-    text = ''
-    if isinstance(raw_result, dict):
-        text = (
-            raw_result.get('response', '')
-            or (raw_result.get('data') or {}).get('message', {}).get('response', '')
-            or _json_mod.dumps(raw_result)
-        )
-    elif isinstance(raw_result, str):
-        text = raw_result
-    try:
-        inner = _json_mod.loads(text)
-    except (ValueError, TypeError):
-        inner = None
-    if isinstance(inner, dict):
-        for k, v in inner.items():
-            if v is None:
-                continue
-            fp = k if ('.' in k or not k.startswith('_')) else None
-            if fp:
-                entries.append(
-                    EvidenceEntry(
-                        field_path=fp,
-                        value=v,
-                        source=source,
-                        step_number=step_number,
-                        confidence='medium',
-                    )
-                )
-    return entries
-
-
-def _auto_extract_evidence(
-    tool_name: str,
-    _inputs: dict,
-    raw_result: Any,
+def _process_evidence_action(
+    action_input: dict,
     step_number: int,
-    source: str = 'auto',
-) -> list[EvidenceEntry]:
-    """Deterministically extract EvidenceEntry objects from a raw tool result.
+    skill: SkillConfig,
+    step_ledger_entries: list[EvidenceEntry],
+    step_ledger_gaps: list[UnresolvedGap],
+) -> tuple[str, bool]:
+    """Process a single evidence action dict and mutate the ledger lists.
 
-    Called after every tool dispatch.  Writes entries with confidence='medium'
-    so LLM-confirmed 'high'-confidence entries always win in merge/best_value.
-
-    Handles three cases:
-    - python3 / bash: parse stdout as JSON; map top-level keys to field_paths.
-    - MCP tools: try JSON parse of the response body for known field keys.
-    - All others: returns empty list (no structured extraction possible).
+    Returns ``(result_text, is_error)``.
     """
-    if tool_name in (ToolName.PYTHON, ToolName.BASH):
-        return _extract_evidence_from_exec(raw_result, step_number, source)
-    if mcp_client.is_mcp_tool(tool_name):
-        return _extract_evidence_from_mcp(raw_result, step_number, source)
-    return []
+    action = action_input.get('action', '')
+    if action == 'add_entry':
+        raw_value = action_input.get('value')
+        field_path = action_input.get('field_path', '')
+        if skill.output_schema:
+            expected_type = _resolve_schema_type(field_path, skill.output_schema)
+            raw_value = _coerce_to_schema_type(raw_value, expected_type)
+        entry = EvidenceEntry(
+            field_path=field_path,
+            value=raw_value,
+            source=action_input.get('source', 'unknown'),
+            step_number=step_number,
+            confidence=action_input.get('confidence', 'high'),
+        )
+        step_ledger_entries.append(entry)
+        return f'Evidence recorded: {entry.field_path} = {entry.value!r}', False
+    if action == 'add_gap':
+        gap = UnresolvedGap(
+            field_path=action_input.get('field_path', ''),
+            description=action_input.get('description', ''),
+            queries_tried=action_input.get('queries_tried', []),
+            step_number=step_number,
+        )
+        step_ledger_gaps.append(gap)
+        return f'Gap recorded: {gap.field_path} — {gap.description}', False
+    if action == 'add_document_ref':
+        ref = action_input.get('document_ref', '')
+        step_ledger_entries.append(
+            EvidenceEntry(
+                field_path='_document_refs',
+                value=ref,
+                source='agent',
+                step_number=step_number,
+            )
+        )
+        return f'Document reference recorded: {ref}', False
+    return f'Unknown evidence action: {action}', True
 
 
 # ---------------------------------------------------------------------------
@@ -1396,14 +1405,21 @@ def _strip_json_fences(text: str) -> str:
     if fence_match:
         return fence_match.group(1).strip()
 
-    # Case 3: bare JSON object somewhere in the text (last { ... } block)
-    # Find the last top-level JSON object by scanning for balanced braces
-    last_brace = cleaned.rfind('{')
-    if last_brace >= 0:
+    # Case 3: bare JSON object somewhere in the text (prose + JSON)
+    # Scan left-to-right so we find the OUTERMOST object first, not a nested
+    # inner brace.  rfind('{') was the old approach and it would match e.g.
+    # {"G4": "..."} inside a larger {"response_letter": ..., "rule_bypass_reasoning": {"G4": "..."}}.
+    search_start = 0
+    best: str | None = None
+    while search_start < len(cleaned):
+        brace_pos = cleaned.find('{', search_start)
+        if brace_pos < 0:
+            break
         depth = 0
         in_string = False
         escape_next = False
-        for i in range(last_brace, len(cleaned)):
+        end_pos = -1
+        for i in range(brace_pos, len(cleaned)):
             ch = cleaned[i]
             if escape_next:
                 escape_next = False
@@ -1421,14 +1437,25 @@ def _strip_json_fences(text: str) -> str:
             elif ch == '}':
                 depth -= 1
                 if depth == 0:
-                    candidate = cleaned[last_brace : i + 1]
-                    try:
-                        _json_mod.loads(candidate)
-                    except (ValueError, TypeError):
-                        pass
-                    else:
-                        return candidate
+                    end_pos = i
                     break
+        if end_pos > 0:
+            candidate = cleaned[brace_pos : end_pos + 1]
+            try:
+                _json_mod.loads(candidate)
+            except (ValueError, TypeError):
+                pass
+            else:
+                # Return the largest valid JSON object found (first outermost
+                # wins; if it doesn't parse, keep scanning for the next '{')
+                if best is None or len(candidate) > len(best):
+                    # The first valid parse from left is almost always the
+                    # outermost object — return immediately.
+                    return candidate
+        search_start = brace_pos + 1
+
+    if best is not None:
+        return best
 
     return cleaned
 
@@ -1449,233 +1476,6 @@ def _is_valid_json(text: str) -> bool:
 # ---------------------------------------------------------------------------
 # Output synthesis guard
 # ---------------------------------------------------------------------------
-
-
-def _ensure_json_output(  # noqa: PLR0915
-    output: Any,
-    skill: SkillConfig,
-    results: list[StepResult],
-    step_summaries: list[str],
-    tracer: AgentTracer,
-    _task: TaskRequest | None = None,
-    call_budget: CallBudget | None = None,
-    full_step_outputs: list[str] | None = None,
-    parent_span: Any | None = None,
-    prior_attempt_output: Any | None = None,
-    evidence_ledger: EvidenceLedger | None = None,
-    workspace_dir: str | None = None,
-) -> tuple[Any, bool]:
-    """If *output* is not valid JSON but the skill requires it, attempt synthesis.
-
-    Makes one final LLM call asking the model to produce the required JSON
-    from the accumulated step results.  Uses full (non-truncated) step outputs
-    when available for better synthesis quality.
-
-    When *evidence_ledger* is provided, it is injected as the PRIMARY source
-    of truth — every ledger value must appear in the output.  Step summaries
-    become a secondary source for filling gaps.
-
-    When *prior_attempt_output* is provided (from a preceding lifecycle
-    attempt), its non-default fields are injected as **established facts**
-    so the synthesis doesn't regress values that were already extracted.
-
-    Returns (output, synthesis_failed).  When synthesis_failed is True, the
-    caller may choose to trigger a re-plan instead of returning a bad result.
-    """
-    # If output is already a dict, it's valid structured data — no synthesis needed
-    if isinstance(output, dict):
-        return output, False
-
-    output_str = str(output)
-    if _is_valid_json(output_str):
-        # Parse and return the extracted JSON so downstream gets a dict
-        try:
-            return _json_mod.loads(_strip_json_fences(output_str)), False
-        except (ValueError, TypeError):
-            pass  # fall through to synthesis
-
-    import json as _json
-
-    logger.warning(
-        'Execution output is not valid JSON — attempting synthesis from %d step results',
-        len(results),
-    )
-
-    # Use full step outputs if available (item 12a), fall back to summaries
-    if full_step_outputs:
-        summaries_text = '\n\n'.join(full_step_outputs)
-    else:
-        summaries_text = (
-            '\n\n'.join(step_summaries) if step_summaries else '(no step summaries)'
-        )
-
-    # Enrich with actual conversation excerpts from stored history
-    if workspace_dir and results:
-        conv_snippets: list[str] = []
-        for sr in results:
-            conv = _load_step_conversation(workspace_dir, sr.step_number)
-            if conv and conv.get('messages'):
-                last_msgs = conv['messages'][-4:]  # last 2 tool rounds
-                snippet = f'Step {sr.step_number} conversation tail:\n'
-                for cmsg in last_msgs:
-                    crole = cmsg.get('role', '?')
-                    ccontent = cmsg.get('content', '')
-                    if isinstance(ccontent, list):
-                        ccontent = ' '.join(
-                            item.get('text', str(item))
-                            if isinstance(item, dict)
-                            else str(item)
-                            for item in ccontent
-                        )[:_SYNTHESIS_CONTENT_TRUNCATE]
-                    elif (
-                        isinstance(ccontent, str)
-                        and len(ccontent) > _SYNTHESIS_CONTENT_TRUNCATE
-                    ):
-                        ccontent = ccontent[:_SYNTHESIS_CONTENT_TRUNCATE] + '...'
-                    snippet += f'  {crole}: {ccontent}\n'
-                conv_snippets.append(snippet)
-        if conv_snippets:
-            summaries_text += '\n\n## Detailed conversation excerpts\n\n' + '\n\n'.join(
-                conv_snippets
-            )
-
-    # Build CRITICAL RESULTS block from high-confidence calculation_trail ledger entries.
-    critical_results_block = ''
-    if evidence_ledger is not None and evidence_ledger.entries:
-        calc_entries = [
-            e
-            for e in evidence_ledger.entries
-            if e.field_path.startswith('calculation_trail.') and e.confidence == 'high'
-        ]
-        if calc_entries:
-            calc_lines = [
-                f'  {e.field_path}: {e.value!r}  (source: {e.source}, step {e.step_number})'
-                for e in calc_entries
-            ]
-            critical_results_block = (
-                '## CRITICAL RESULTS — calculation_trail ledger entries\n\n'
-                'The following calculation_trail values were recorded with '
-                'high confidence during execution. Use ONLY these values for '
-                'calculation_trail fields in the output — do NOT infer, '
-                'round, or fabricate values from step text.\n\n'
-                + '\n'.join(calc_lines)
-                + '\n\n'
-            )
-
-    # Build evidence ledger section (PRIMARY source for grounded synthesis)
-    ledger_section = ''
-    if evidence_ledger is not None and (
-        evidence_ledger.entries or evidence_ledger.gaps
-    ):
-        ledger_section = (
-            '## Evidence Ledger (PRIMARY SOURCE — use these values)\n\n'
-            'The following values were extracted during execution with source '
-            'attribution. These are GROUND TRUTH — every value below MUST appear '
-            'in the corresponding output field. Do NOT substitute, round, or omit '
-            'any ledger value.\n\n'
-            + evidence_ledger.to_summary()
-            + '\n\nIMPORTANT RULES:\n'
-            '1. If a field has a ledger entry, use that EXACT value.\n'
-            '2. If a field has no ledger entry but HAS a gap entry, set the field '
-            'to a sensible default and add the gap description to missing_documents.\n'
-            '3. If a field has neither entry nor gap, state "NOT_EXTRACTED" and '
-            'set requires_human_review to true.\n'
-            '4. `calculation_trail.component_values` MUST be sourced from the '
-            'CRITICAL RESULTS block above. If there are no ledger entries for '
-            '`calculation_trail.component_values`, output `[]`. Do NOT fabricate '
-            'or infer component values from step summaries or stdout text.\n\n'
-        )
-
-    # Build established-facts section from prior attempt output so the
-    # synthesis doesn't regress already-extracted values (Bug 2).
-    established_facts_section = ''
-    if prior_attempt_output is not None:
-        prior_json_str = None
-        if isinstance(prior_attempt_output, dict):
-            prior_json_str = _json.dumps(prior_attempt_output, indent=2, default=str)
-        elif isinstance(prior_attempt_output, str) and _is_valid_json(
-            prior_attempt_output
-        ):
-            prior_json_str = _strip_json_fences(prior_attempt_output)
-        if prior_json_str:
-            # Truncate to avoid blowing up context
-            if len(prior_json_str) > _PRIOR_ATTEMPT_TRUNCATE_LEN:
-                prior_json_str = (
-                    prior_json_str[:_PRIOR_ATTEMPT_TRUNCATE_LEN] + '\n... [truncated]'
-                )
-            established_facts_section = (
-                '\n\n## Established facts from prior attempt\n\n'
-                'A previous execution attempt already extracted the following '
-                'values. These are ESTABLISHED FACTS — preserve every non-zero, '
-                'non-empty value below unless the current step results provide '
-                'a clearly corrected replacement. Do NOT regress numeric fields '
-                'to 0 or empty strings when the prior attempt had a substantive '
-                'value.\n\n'
-                f'```json\n{prior_json_str}\n```'
-            )
-
-    messages: list[dict[str, Any]] = [
-        {
-            'role': 'user',
-            'content': (
-                'The agent execution has completed but the output is not in the '
-                'required JSON format.\n\n'
-                + (critical_results_block if critical_results_block else '')
-                + (f'{ledger_section}\n\n' if ledger_section else '')
-                + 'Step execution details '
-                + (
-                    '(use ONLY to fill gaps not covered by the evidence ledger '
-                    'above):\n'
-                    if ledger_section
-                    else '(accumulated step results):\n'
-                )
-                + f'{summaries_text}\n\n'
-                f'{established_facts_section}\n\n'
-                'Using the information above, produce a valid JSON object '
-                'matching the required output schema. If information is missing, '
-                'set requires_human_review to true and list missing items in '
-                'missing_documents. Return raw JSON only. Do not wrap in markdown '
-                'code fences, backticks, or any other formatting.\n\n'
-                f'Required schema:\n```json\n{_json.dumps(skill.output_schema, indent=2)}\n```'
-            ),
-        }
-    ]
-
-    model = skill.resolve_model('execute')
-
-    try:
-        response = _client.messages.create(
-            model=model,
-            max_tokens=4096,
-            system=skill.instructions,
-            messages=messages,
-        )
-
-        if call_budget is not None:
-            call_budget.consume()
-
-        tracer.llm_call(
-            model=model,
-            prompt=messages,
-            response=[b.model_dump() for b in response.content],
-            name='output-synthesis',
-            parent=parent_span,
-        )
-
-        for block in response.content:
-            if block.type == 'text' and _is_valid_json(block.text):
-                logger.info('Output synthesis produced valid JSON')
-                return _json.loads(_strip_json_fences(block.text)), False
-    except BudgetExhaustedError:
-        raise
-    except Exception as exc:
-        logger.warning('Output synthesis LLM call failed: %s', exc)
-        return output, True
-    else:
-        logger.warning(
-            'Output synthesis did not produce valid JSON — flagging for re-plan'
-        )
-        return output, True
 
 
 # ---------------------------------------------------------------------------
@@ -1790,6 +1590,110 @@ def _format_resolved_context(
 
 
 # ---------------------------------------------------------------------------
+# Output capture fallback chain
+# ---------------------------------------------------------------------------
+
+
+def _capture_output_fallback(final_output: Any) -> Any:
+    """Return *final_output* if it is a non-empty dict, else ``None``."""
+    if isinstance(final_output, dict) and final_output:
+        return final_output
+    return None
+
+
+def _recover_json_output(
+    raw_text: Any,
+    *,
+    output_schema: dict | None = None,
+    call_budget: CallBudget | None = None,
+    tracer: AgentTracer | None = None,
+) -> dict | None:
+    """Multi-stage JSON output recovery pipeline.
+
+    Stages:
+    1. Already a dict — return directly
+    2. Parse as raw JSON string
+    3. Strip fenced code blocks and parse
+    4. One Haiku LLM call to reformat (last resort)
+
+    Returns a non-empty dict or ``None``.
+    """
+    if isinstance(raw_text, dict) and raw_text:
+        return raw_text
+
+    if not isinstance(raw_text, str) or not raw_text.strip():
+        return None
+
+    text = raw_text.strip()
+
+    # Stage 2: direct JSON parse
+    try:
+        parsed = _json_mod.loads(text)
+        if isinstance(parsed, dict) and parsed:
+            return parsed
+    except (ValueError, TypeError):
+        pass
+
+    # Stage 3: strip fences and parse
+    cleaned = _strip_json_fences(text)
+    try:
+        parsed = _json_mod.loads(cleaned)
+        if isinstance(parsed, dict) and parsed:
+            return parsed
+    except (ValueError, TypeError):
+        pass
+
+    # Stage 4: LLM reformat (one cheap Haiku call)
+    if call_budget is not None and call_budget.remaining > 0:
+        try:
+            schema_hint = ''
+            if output_schema:
+                required = output_schema.get('required', [])
+                schema_hint = f'\n\nRequired fields: {required}'
+
+            reformat_response = _client.messages.create(
+                model='claude-haiku-4-5-20251001',
+                max_tokens=4096,
+                system=[
+                    {
+                        'type': 'text',
+                        'text': (
+                            'Extract the structured data from the following agent '
+                            'output and return it as a valid JSON object. Return '
+                            'ONLY the JSON object, no commentary.' + schema_hint
+                        ),
+                    }
+                ],
+                messages=[{'role': 'user', 'content': text[:8000]}],
+            )
+            call_budget.consume()
+
+            if tracer is not None:
+                tracer.llm_call(
+                    model='claude-haiku-4-5-20251001',
+                    prompt=[{'role': 'user', 'content': text[:200] + '...'}],
+                    response=[b.model_dump() for b in reformat_response.content],
+                    name='output-recovery-reformat',
+                    usage=reformat_response.usage,
+                )
+
+            for blk in reformat_response.content:
+                if blk.type == 'text':
+                    reformatted = _strip_json_fences(blk.text)
+                    try:
+                        parsed = _json_mod.loads(reformatted)
+                        if isinstance(parsed, dict) and parsed:
+                            logger.info('Output recovered via LLM reformat')
+                            return parsed
+                    except (ValueError, TypeError):
+                        pass
+        except Exception:
+            logger.warning('LLM output recovery failed', exc_info=True)
+
+    return None
+
+
+# ---------------------------------------------------------------------------
 # Public API — Autonomous single-loop execution
 # ---------------------------------------------------------------------------
 
@@ -1823,34 +1727,30 @@ def execute(  # noqa: PLR0915
     step_number = 1  # single execution — always step 1
 
     # ---- Resolve execution limits from skill config -------------------------
+    # All fields are guaranteed non-None after merge_frontmatter() in lifecycle.
     fm = skill.frontmatter
-    max_tool_rounds = fm.execution.max_tool_rounds or _MAX_TOOL_ROUNDS
-    execution_timeout = fm.execution.timeout_seconds or _EXECUTION_TIMEOUT_SECONDS
-    max_mcp_calls = fm.execution.max_mcp_calls or _MAX_MCP_CALLS
-    max_query_tool_calls = fm.execution.max_query_tool_calls or _MAX_QUERY_TOOL_CALLS
-    context_budget = fm.execution.context_budget_chars or _CONTEXT_WINDOW_CHAR_BUDGET
-    checkpoint_interval = fm.execution.checkpoint_interval or _CHECKPOINT_INTERVAL
-    tool_result_limit = fm.execution.tool_result_limit or _TOOL_RESULT_LIMIT
-    reasoning_summary_limit = (
-        fm.execution.reasoning_summary_limit or _REASONING_SUMMARY_LIMIT
-    )
-    execute_max_tokens = fm.execution.max_tokens or _EXECUTE_MAX_TOKENS
+    max_tool_rounds = fm.execution.max_tool_rounds
+    execution_timeout = fm.execution.timeout_seconds
+    max_mcp_calls = fm.execution.max_mcp_calls
+    context_budget = fm.execution.context_budget_chars
+    checkpoint_interval = fm.execution.checkpoint_interval
+    tool_result_limit = fm.execution.tool_result_limit
+    reasoning_summary_limit = fm.execution.reasoning_summary_limit
+    execute_max_tokens = fm.execution.max_tokens
+    error_cb_threshold = fm.execution.error_circuit_breaker_threshold
+    max_unproductive = fm.execution.max_unproductive_rounds
 
-    # Nudge config
-    nudge_output_threshold = fm.nudge.output_threshold or _NUDGE_OUTPUT_THRESHOLD
-    nudge_rep_window = fm.nudge.repetition_window or _NUDGE_REPETITION_WINDOW
-    nudge_rep_count = fm.nudge.repetition_count or _NUDGE_REPETITION_COUNT
-    nudge_cooldown = fm.nudge.cooldown or _NUDGE_COOLDOWN
-    nudge_expected_rep_tools = fm.nudge.expected_repetitive_tools or []
-    dedup_mode = fm.nudge.dedup_mode or 'moderate'
-
-    # Dynamic query fields for near-duplicate detection
-    query_fields = _get_query_fields(skill, mcp_tools)
+    # Nudge config: hardcoded, not per-skill configurable
 
     tool_schemas = _build_tool_schemas(skill.allowed_tools, mcp_tools)
+    _async_get_tools, _async_create_tools = _build_async_pairs(mcp_tools)
 
     # ---- Build system prompt ------------------------------------------------
     system = skill.instructions
+    # Pre-compute cached system blocks — the static portion is identical
+    # across all loop iterations so we cache it once and append dynamic
+    # suffixes (pinned skills, budget warning) as separate uncached blocks.
+    _static_system_blocks = _system_with_cache(system)
 
     # ---- Build initial user message -----------------------------------------
     user_parts: list[str] = []
@@ -1863,30 +1763,31 @@ def execute(  # noqa: PLR0915
     if resolved_ctx:
         user_parts.append(resolved_ctx)
 
-    # Plan text
-    user_parts.append(
-        '## Execution Plan\n\n'
-        'Follow this strategy to complete the task. Use your judgment on '
-        'what tools to call and when. When you have gathered all needed '
-        'information, produce the final output as a JSON object.\n\n' + plan.plan_text
-    )
+    # Plan text (or plan-as-you-go instruction)
+    if plan.plan_text:
+        user_parts.append(
+            '## Execution Plan\n\n'
+            'Follow this strategy to complete the task. Use your judgment on '
+            'what tools to call and when. When you have gathered all needed '
+            'information, produce the final output as a JSON object.\n\n'
+            + plan.plan_text
+        )
+    else:
+        user_parts.append(
+            '## Task Execution\n\n'
+            'Analyze the task below and plan your approach. As your FIRST '
+            'action, briefly outline your strategy (what tools to use, what '
+            'information to gather, and how to produce the final output). '
+            'Then execute that strategy.\n\n'
+            'When you have gathered all needed information, produce the '
+            'final output as a JSON object.'
+        )
 
     # Task description and context
     user_parts.append(
         f'Task description: {task.input_context.get("task_description", "")}\n'
         f'Input context: {task.input_context}'
     )
-
-    # Submission target — surface agent_task_id so the agent doesn't have
-    # to fish it out of prior tool results
-    if task.agent_task_id:
-        user_parts.append(
-            '## Submission Target\n\n'
-            'When you are ready to submit your final output, use '
-            '`mcp_submit_agent_task_response` with this ID:\n\n'
-            f'**agent_task_id:** `{task.agent_task_id}`\n\n'
-            'Copy this value exactly — do not modify or guess.'
-        )
 
     # Context resource IDs for the agent to resolve via MCP tools
     resource_id_text = _format_resource_ids(task.input_context)
@@ -1912,6 +1813,27 @@ def execute(  # noqa: PLR0915
             'Your working notes from prior attempts:\n\n' + scratch_pad.content
         )
 
+    # Retry directive: when this is attempt 2+, the agent already has evidence —
+    # skip research and go straight to output assembly.
+    if prior_attempt_output is not None:
+        entry_count = len(evidence_ledger.entries) if evidence_ledger else 0
+        gap_count = len(evidence_ledger.gaps) if evidence_ledger else 0
+        user_parts.append(
+            '## RETRY ATTEMPT — SKIP RESEARCH\n\n'
+            '**This is a retry attempt.** You already have substantial evidence '
+            f'from the prior attempt ({entry_count} evidence entries, '
+            f'{gap_count} gaps recorded). Do NOT repeat research.\n\n'
+            'MANDATORY PROTOCOL FOR RETRY ATTEMPTS:\n'
+            '1. Do NOT call any search, conversation, or document retrieval MCP '
+            'tools. Your evidence ledger already contains the research findings.\n'
+            '2. If any specific gaps remain, you may make at most 2 targeted MCP '
+            'calls to fill them — no exploratory searching.\n'
+            '3. Proceed DIRECTLY to assembling and emitting your final JSON output '
+            'using the evidence ledger and scratch pad as your data sources.\n'
+            '4. Write the JSON directly as your message text — do NOT use python3 '
+            'or bash to construct it.'
+        )
+
     # Output schema requirement
     if skill.output_schema:
         import json
@@ -1921,20 +1843,30 @@ def execute(  # noqa: PLR0915
             'When you have gathered all needed information, your FINAL text '
             'response MUST be a valid JSON object matching the required output '
             'schema. Do NOT output prose, commentary, or partial results — '
-            'output ONLY the JSON object.\n\n'
+            'output ONLY the JSON object. Write it directly as your message '
+            'text — do NOT use python3 or bash to construct it.\n\n'
             f'Required schema:\n```json\n{json.dumps(skill.output_schema, indent=2)}\n```'
         )
 
+    # First user message uses block format with cache_control so the
+    # system prompt + tools + initial context form a stable cached prefix.
     messages: list[dict[str, Any]] = [
-        {'role': 'user', 'content': '\n\n'.join(user_parts)}
+        {
+            'role': 'user',
+            'content': [
+                {
+                    'type': 'text',
+                    'text': '\n\n'.join(user_parts),
+                    'cache_control': {'type': 'ephemeral'},
+                }
+            ],
+        }
     ]
 
     # ---- Execution state ----------------------------------------------------
     final_output: Any = None
     last_tool_output: Any = None
     _seen_tool_calls: dict[str, Any] = {}
-    _seen_queries: dict[frozenset[str], Any] = {}
-    _query_tool_calls = 0
     _mcp_calls = 0
     _mcp_skipped = False
     step_ledger_entries: list[EvidenceEntry] = []
@@ -1943,11 +1875,20 @@ def execute(  # noqa: PLR0915
     python_call_cache: dict[str, Any] = {}
     download_call_cache: dict[str, Any] = {}
     _last_checkpointed_count = 0  # tracks JSONL incremental append progress
-    _tool_calls_history: list[
-        list[str]
-    ] = []  # tool names per round (for nudge detection)
     _last_nudge_rounds: dict[str, int] = {}  # nudge_type → last round fired
     _pinned_skills: list[str] = []  # skills discovered mid-run via lookup_skill
+    _async_poll_counts: dict[str, int] = {}  # "get_tool:id" → poll count
+    _async_create_rounds: dict[str, int] = {}  # async resource "id" → round created
+
+    # Circuit breaker state (Feature 1)
+    _tool_error_streak: dict[str, list[str]] = {}  # tool → consecutive identical errors
+    _disabled_tools: set[str] = set()
+    _disabled_this_round: set[str] = set()  # tools disabled during current round
+
+    # Stagnation detector state
+    _consecutive_unproductive = 0
+    _prev_evidence_count = len(evidence_ledger.entries) if evidence_ledger else 0
+    _prev_gap_count = len(evidence_ledger.gaps) if evidence_ledger else 0
 
     exec_model = skill.resolve_model('execute')
     deadline = time.monotonic() + execution_timeout
@@ -1961,8 +1902,17 @@ def execute(  # noqa: PLR0915
                 )
                 break
 
+            # Reset per-round state
+            _disabled_this_round.clear()
+
+            # ---- Progressive tool result compression -------------------------
+            # Compress large tool results from old rounds BEFORE measuring
+            # context size.  Full content remains in JSONL checkpoints and
+            # is recoverable via search_conversation_history.
+            _compress_old_tool_results(messages, round_num, keep_recent=5)
+
             # ---- Context window management ----------------------------------
-            # Proactive truncation: trim at 60% of budget to avoid sending
+            # Proactive truncation: trim at 40% of budget to avoid sending
             # ever-growing message histories on every API call.  The hard
             # limit at 100% is a safety net.
             msg_size = sum(len(_json_mod.dumps(m, default=str)) for m in messages)
@@ -2006,28 +1956,29 @@ def execute(  # noqa: PLR0915
                         },
                     )
 
-            # ---- Inject pinned skills into system prompt ----------------------
-            active_system = system
+            # ---- Build system blocks (cached static + optional dynamic) ----
+            system_blocks: list[dict[str, Any]] = list(_static_system_blocks)
+            dynamic_parts: list[str] = []
             if _pinned_skills:
-                active_system += (
+                dynamic_parts.append(
                     '\n\n# Discovered Skills (pinned mid-execution)\n\n'
                     + '\n\n---\n\n'.join(_pinned_skills)
                 )
-
-            # ---- Budget warning injection -----------------------------------
             if call_budget is not None and call_budget.at_warning_threshold:
-                active_system += (
+                dynamic_parts.append(
                     f'\n\nBUDGET WARNING: You have {call_budget.remaining} LLM calls '
                     'remaining. Produce output with available information rather than '
                     'performing additional searches. Set requires_human_review: true '
                     'for any gaps.'
                 )
+            if dynamic_parts:
+                system_blocks.append({'type': 'text', 'text': ''.join(dynamic_parts)})
 
             # ---- LLM call ---------------------------------------------------
             response = _client.messages.create(
                 model=exec_model,
                 max_tokens=execute_max_tokens,
-                system=active_system,
+                system=system_blocks,
                 tools=tool_schemas,
                 messages=messages,
             )
@@ -2041,6 +1992,7 @@ def execute(  # noqa: PLR0915
                 response=[b.model_dump() for b in response.content],
                 name='execute',
                 parent=parent_span,
+                usage=response.usage,
             )
 
             # ---- Truncation guard -------------------------------------------
@@ -2062,7 +2014,12 @@ def execute(  # noqa: PLR0915
                     # Append the (truncated) assistant response so the
                     # conversation stays valid, then inject a user-side
                     # error message and let the agent retry.
-                    messages.append({'role': 'assistant', 'content': response.content})
+                    messages.append(
+                        {
+                            'role': 'assistant',
+                            'content': [b.model_dump() for b in response.content],
+                        }
+                    )
                     # Build tool_result stubs for every tool_use block so the
                     # API contract is satisfied (each tool_use needs a result).
                     _trunc_results: list[dict] = [
@@ -2095,76 +2052,71 @@ def execute(  # noqa: PLR0915
                 if block.type == 'tool_use':
                     has_tool_use = True
 
+                    # --- Circuit breaker: skip disabled tools ---
+                    if block.name in _disabled_tools:
+                        tool_results.append(
+                            {
+                                'type': 'tool_result',
+                                'tool_use_id': block.id,
+                                'content': (
+                                    f'TOOL_DISABLED: `{block.name}` has been disabled '
+                                    f'after {error_cb_threshold} consecutive identical '
+                                    'errors. This tool will not be called again in '
+                                    'this execution. Use alternative tools or produce '
+                                    'output with available data.'
+                                ),
+                                'is_error': True,
+                            }
+                        )
+                        tool_calls_summary.append(
+                            {
+                                'tool': block.name,
+                                'result': 'BLOCKED: circuit breaker',
+                            }
+                        )
+                        continue
+
                     # --- Evidence recording tool (handled locally) ---
                     if block.name == _EVIDENCE_TOOL_NAME:
                         action = block.input.get('action')
-                        if action == 'add_entry':
-                            raw_value = block.input.get('value')
-                            field_path = block.input.get('field_path', '')
-                            # Coerce value to match the output schema type
-                            if skill.output_schema:
-                                expected_type = _resolve_schema_type(
-                                    field_path, skill.output_schema
+                        if action == 'batch':
+                            batch_items = block.input.get('entries', [])
+                            results: list[str] = []
+                            for item_input in batch_items:
+                                result_text, _ = _process_evidence_action(
+                                    item_input,
+                                    step_number,
+                                    skill,
+                                    step_ledger_entries,
+                                    step_ledger_gaps,
                                 )
-                                raw_value = _coerce_to_schema_type(
-                                    raw_value, expected_type
-                                )
-                            entry = EvidenceEntry(
-                                field_path=field_path,
-                                value=raw_value,
-                                source=block.input.get('source', 'unknown'),
-                                step_number=step_number,
-                                confidence=block.input.get('confidence', 'high'),
-                            )
-                            step_ledger_entries.append(entry)
+                                results.append(result_text)
                             tool_results.append(
                                 {
                                     'type': 'tool_result',
                                     'tool_use_id': block.id,
-                                    'content': f'Evidence recorded: {entry.field_path} = {entry.value!r}',
+                                    'content': (
+                                        f'Batch: {len(batch_items)} operations recorded.\n'
+                                        + '\n'.join(results)
+                                    ),
                                 }
-                            )
-                        elif action == 'add_gap':
-                            gap = UnresolvedGap(
-                                field_path=block.input.get('field_path', ''),
-                                description=block.input.get('description', ''),
-                                queries_tried=block.input.get('queries_tried', []),
-                                step_number=step_number,
-                            )
-                            step_ledger_gaps.append(gap)
-                            tool_results.append(
-                                {
-                                    'type': 'tool_result',
-                                    'tool_use_id': block.id,
-                                    'content': f'Gap recorded: {gap.field_path} — {gap.description}',
-                                }
-                            )
-                        elif action == 'add_document_ref':
-                            ref = block.input.get('document_ref', '')
-                            tool_results.append(
-                                {
-                                    'type': 'tool_result',
-                                    'tool_use_id': block.id,
-                                    'content': f'Document reference recorded: {ref}',
-                                }
-                            )
-                            step_ledger_entries.append(
-                                EvidenceEntry(
-                                    field_path='_document_refs',
-                                    value=ref,
-                                    source='agent',
-                                    step_number=step_number,
-                                )
                             )
                         else:
-                            tool_results.append(
-                                {
-                                    'type': 'tool_result',
-                                    'tool_use_id': block.id,
-                                    'content': f'Unknown evidence action: {action}',
-                                    'is_error': True,
-                                }
+                            result_text, is_err = _process_evidence_action(
+                                block.input,
+                                step_number,
+                                skill,
+                                step_ledger_entries,
+                                step_ledger_gaps,
                             )
+                            result_dict: dict[str, Any] = {
+                                'type': 'tool_result',
+                                'tool_use_id': block.id,
+                                'content': result_text,
+                            }
+                            if is_err:
+                                result_dict['is_error'] = True
+                            tool_results.append(result_dict)
                         tool_calls_summary.append(
                             {
                                 'tool': block.name,
@@ -2412,71 +2364,6 @@ def execute(  # noqa: PLR0915
                         )
                         continue
 
-                    # --- Near-duplicate query detection for MCP tools ---
-                    # Applies to any MCP tool whose input has a text query field.
-                    if mcp_client.is_mcp_tool(block.name):
-                        _query_tokens = _tokenize_query(block.input, query_fields)
-                        if _query_tokens is not None:
-                            # Per-execution query tool budget
-                            _query_tool_calls += 1
-                            if _query_tool_calls > max_query_tool_calls:
-                                tool_results.append(
-                                    {
-                                        'type': 'tool_result',
-                                        'tool_use_id': block.id,
-                                        'content': (
-                                            f'QUERY LIMIT: You have made '
-                                            f'{max_query_tool_calls} query-based '
-                                            'MCP calls. Proceed with available data '
-                                            '— set requires_human_review: true and '
-                                            'list missing items in missing_documents.'
-                                        ),
-                                        'is_error': True,
-                                    }
-                                )
-                                tool_calls_summary.append(
-                                    {
-                                        'tool': block.name,
-                                        'result': 'BLOCKED: query tool limit exceeded',
-                                    }
-                                )
-                                continue
-
-                            # Near-duplicate query check (Jaccard similarity)
-                            _cached_q = _find_similar_query(
-                                _query_tokens, _seen_queries, mode=dedup_mode
-                            )
-                            if _cached_q is not None:
-                                logger.info(
-                                    'Similar query detected (Jaccard >= %.1f) '
-                                    'for %s — returning cached result',
-                                    _JACCARD_THRESHOLD,
-                                    block.name,
-                                )
-                                output_str = str(_cached_q)
-                                tool_results.append(
-                                    {
-                                        'type': 'tool_result',
-                                        'tool_use_id': block.id,
-                                        'content': (
-                                            '[Near-duplicate query — returning cached '
-                                            'result from a previous call with '
-                                            'equivalent search terms. Do NOT retry with '
-                                            'rephrased queries.]\n\n'
-                                            + _summarize_large_output(
-                                                output_str, tool_result_limit
-                                            )
-                                        ),
-                                    }
-                                )
-                                tool_calls_summary.append(
-                                    {
-                                        'tool': block.name,
-                                        'result': f'[near-dup cached] {_summarize_large_output(output_str, reasoning_summary_limit)}',
-                                    }
-                                )
-                                continue
-
                     # --- Dispatch: defer MCP tools for parallel batching ---
                     if mcp_client.is_mcp_tool(block.name):
                         # Manifest intercept: skip download-URL fetch for cached docs
@@ -2538,6 +2425,68 @@ def execute(  # noqa: PLR0915
                                             1  # intercept; call never happened
                                         )
                                         continue
+                        # --- Async poll limiter ---
+                        _mcp_inner_name = mcp_client.strip_mcp_prefix(block.name)
+                        if _mcp_inner_name in _async_get_tools:
+                            _poll_id = _extract_async_id(block.input)
+                            if _poll_id:
+                                _poll_key = f'{_mcp_inner_name}:{_poll_id}'
+                                _poll_count = _async_poll_counts.get(_poll_key, 0)
+                                _create_round = _async_create_rounds.get(_poll_id)
+
+                                # Block if polling in the same round as creation
+                                if (
+                                    _create_round is not None
+                                    and _create_round == round_num
+                                ):
+                                    tool_results.append(
+                                        {
+                                            'type': 'tool_result',
+                                            'tool_use_id': block.id,
+                                            'content': (
+                                                'TOO EARLY: The async operation was just created this '
+                                                'round. Do at least one other useful tool call before '
+                                                'polling. The operation needs time to complete.'
+                                            ),
+                                            'is_error': True,
+                                        }
+                                    )
+                                    tool_calls_summary.append(
+                                        {
+                                            'tool': block.name,
+                                            'result': 'BLOCKED: poll too early (same round as create)',
+                                        }
+                                    )
+                                    _mcp_calls -= 1
+                                    continue
+
+                                # Block after max polls
+                                if _poll_count >= _ASYNC_MAX_POLLS:
+                                    tool_results.append(
+                                        {
+                                            'type': 'tool_result',
+                                            'tool_use_id': block.id,
+                                            'content': (
+                                                f'STOP POLLING: You have already polled '
+                                                f'{_mcp_inner_name} for ID {_poll_id} '
+                                                f'{_poll_count} times. The result is not '
+                                                f'available. Record a gap via update_evidence '
+                                                f'and move on to the next phase of your plan.'
+                                            ),
+                                            'is_error': True,
+                                        }
+                                    )
+                                    tool_calls_summary.append(
+                                        {
+                                            'tool': block.name,
+                                            'result': f'BLOCKED: max polls ({_poll_count}) for {_poll_id}',
+                                        }
+                                    )
+                                    _mcp_calls -= 1
+                                    continue
+
+                                _async_poll_counts[_poll_key] = _poll_count + 1
+
                         _pending_mcp.append((block, _call_key))
                         continue
 
@@ -2571,15 +2520,6 @@ def execute(  # noqa: PLR0915
                                     output_str, reasoning_summary_limit
                                 ),
                             }
-                        )
-                        step_ledger_entries.extend(
-                            _auto_extract_evidence(
-                                block.name,
-                                block.input,
-                                output,
-                                step_number,
-                                f'{block.name}:cached',
-                            )
                         )
                         continue
 
@@ -2615,15 +2555,6 @@ def execute(  # noqa: PLR0915
                                     ),
                                 }
                             )
-                            step_ledger_entries.extend(
-                                _auto_extract_evidence(
-                                    block.name,
-                                    block.input,
-                                    output,
-                                    step_number,
-                                    f'{block.name}:cached',
-                                )
-                            )
                             continue
 
                     # --- Dispatch non-MCP tools immediately (sequential) ---
@@ -2640,7 +2571,10 @@ def execute(  # noqa: PLR0915
                             )
                             _ts.set_output(output)
 
-                        _seen_tool_calls[_call_key] = output
+                        # Don't cache empty results — allows retry/polling
+                        if not _is_empty_tool_output(output):
+                            _seen_tool_calls[_call_key] = output
+                        _tool_error_streak.pop(block.name, None)
 
                         # Store result in download cache
                         if block.name == ToolName.DOWNLOAD:
@@ -2697,16 +2631,6 @@ def execute(  # noqa: PLR0915
                                 ),
                             }
                         )
-                        # Auto-extract evidence from tool result
-                        step_ledger_entries.extend(
-                            _auto_extract_evidence(
-                                block.name,
-                                block.input,
-                                output,
-                                step_number,
-                                f'{block.name}:execute',
-                            )
-                        )
                     except Exception as exc:
                         tracer.tool_call(
                             tool=block.name,
@@ -2729,6 +2653,32 @@ def execute(  # noqa: PLR0915
                                 'result': f'ERROR: {exc}',
                             }
                         )
+                        # Circuit breaker: track consecutive identical errors
+                        _err_msg = str(exc)
+                        _err_class = _classify_error(_err_msg)
+                        if _err_class == 'transient':
+                            logger.info(
+                                'Transient error for %s — not counting toward '
+                                'circuit breaker: %s',
+                                block.name,
+                                _err_msg[:200],
+                            )
+                        else:
+                            _streak = _tool_error_streak.get(block.name, [])
+                            if _streak and _streak[-1] == _err_msg:
+                                _streak.append(_err_msg)
+                            else:
+                                _streak = [_err_msg]
+                            _tool_error_streak[block.name] = _streak
+                            if len(_streak) >= error_cb_threshold:
+                                _disabled_tools.add(block.name)
+                                logger.warning(
+                                    'Circuit breaker tripped for %s after %d '
+                                    'identical persistent errors: %s',
+                                    block.name,
+                                    len(_streak),
+                                    _err_msg[:200],
+                                )
 
                 elif block.type == 'text':
                     final_output = block.text
@@ -2777,6 +2727,32 @@ def execute(  # noqa: PLR0915
                                 'result': f'SKIPPED_MCP: {err}',
                             }
                         )
+                        # Circuit breaker: track consecutive identical MCP errors
+                        _err_msg_mcp = str(err)
+                        _err_class_mcp = _classify_error(_err_msg_mcp)
+                        if _err_class_mcp == 'transient':
+                            logger.info(
+                                'Transient MCP error for %s — not counting '
+                                'toward circuit breaker: %s',
+                                blk.name,
+                                _err_msg_mcp[:200],
+                            )
+                        else:
+                            _streak_mcp = _tool_error_streak.get(blk.name, [])
+                            if _streak_mcp and _streak_mcp[-1] == _err_msg_mcp:
+                                _streak_mcp.append(_err_msg_mcp)
+                            else:
+                                _streak_mcp = [_err_msg_mcp]
+                            _tool_error_streak[blk.name] = _streak_mcp
+                            if len(_streak_mcp) >= error_cb_threshold:
+                                _disabled_tools.add(blk.name)
+                                logger.warning(
+                                    'Circuit breaker tripped for MCP tool %s after '
+                                    '%d identical persistent errors: %s',
+                                    blk.name,
+                                    len(_streak_mcp),
+                                    _err_msg_mcp[:200],
+                                )
                         continue
 
                     # Post-dispatch processing: caching
@@ -2788,11 +2764,30 @@ def execute(  # noqa: PLR0915
                         parent=parent_span,
                     )
 
-                    _seen_tool_calls[ck] = output
-                    # Cache query tokens for dedup (any MCP tool with a query field)
-                    tset = _tokenize_query(blk.input, query_fields)
-                    if tset:
-                        _seen_queries[frozenset(tset)] = output
+                    # Don't cache empty MCP results — allows retry/polling
+                    if not _is_empty_tool_output(output):
+                        _seen_tool_calls[ck] = output
+                    _tool_error_streak.pop(blk.name, None)
+                    # Track async creation IDs for poll limiting
+                    _batch_inner = mcp_client.strip_mcp_prefix(blk.name)
+                    if _batch_inner in _async_create_tools and isinstance(
+                        output, (dict, str)
+                    ):
+                        _created_id = None
+                        if isinstance(output, dict):
+                            _created_id = _extract_async_id(output) or output.get('id')
+                        elif isinstance(output, str):
+                            # Try to extract ID from string response
+                            import re as _re_async
+
+                            _id_match = _re_async.search(
+                                r'["\']?(?:id|conversationId)["\']?\s*[:=]\s*["\']?([a-zA-Z0-9_-]+)',
+                                output,
+                            )
+                            if _id_match:
+                                _created_id = _id_match.group(1)
+                        if _created_id:
+                            _async_create_rounds[str(_created_id)] = round_num
                     last_tool_output = output
                     output_str = str(output)
 
@@ -2819,16 +2814,6 @@ def execute(  # noqa: PLR0915
                             ),
                         }
                     )
-                    # Auto-extract evidence from MCP result
-                    step_ledger_entries.extend(
-                        _auto_extract_evidence(
-                            blk.name,
-                            blk.input,
-                            output,
-                            step_number,
-                            f'{blk.name}:execute',
-                        )
-                    )
 
                 _pending_mcp.clear()
 
@@ -2836,57 +2821,45 @@ def execute(  # noqa: PLR0915
                 break
 
             # Feed tool results back into conversation
-            messages.append({'role': 'assistant', 'content': response.content})
+            messages.append(
+                {
+                    'role': 'assistant',
+                    'content': [b.model_dump() for b in response.content],
+                }
+            )
             messages.append({'role': 'user', 'content': tool_results})
 
             # ---- Mid-execution nudge detection ------------------------------
-            round_tool_names = [tc['tool'] for tc in tool_calls_summary]
-            _tool_calls_history.append(round_tool_names)
-
             nudge_msg = None
-            # Priority 1: Output nudge
-            if (
-                _last_nudge_rounds.get('output', -nudge_cooldown) + nudge_cooldown
-                <= round_num
-            ):
-                nudge_msg = _detect_output_nudge(
-                    round_num,
-                    final_output,
-                    bool(skill.output_schema),
-                    evidence_ledger=evidence_ledger,
-                    max_rounds=max_tool_rounds,
-                    threshold=nudge_output_threshold,
-                )
-                if nudge_msg:
-                    _last_nudge_rounds['output'] = round_num
 
-            # Priority 2: Repetition nudge
-            if nudge_msg is None and (
-                _last_nudge_rounds.get('repetition', -nudge_cooldown) + nudge_cooldown
-                <= round_num
-            ):
-                nudge_msg = _detect_repetition_nudge(
-                    _tool_calls_history,
-                    window=nudge_rep_window,
-                    count=nudge_rep_count,
-                    expected_repetitive_tools=nudge_expected_rep_tools,
+            # Priority 0: Disabled-tool notification (one-time, no cooldown)
+            if _disabled_this_round:
+                _unknown_tools_str = ', '.join(sorted(_disabled_this_round))
+                nudge_msg = (
+                    f'TOOL ERROR: The following tools have been permanently '
+                    f'disabled due to repeated errors: {_unknown_tools_str}. '
+                    f'Do NOT retry these tools. Continue your task using '
+                    f'available tools or record the gap and move on.'
                 )
-                if nudge_msg:
-                    _last_nudge_rounds['repetition'] = round_num
 
-            # Priority 3: Plan reminder
+            # Consolidated progress nudge (idle stagnation OR sparse midpoint)
             if nudge_msg is None and (
-                _last_nudge_rounds.get('plan', -nudge_cooldown) + nudge_cooldown
+                _last_nudge_rounds.get('progress', -_NUDGE_COOLDOWN) + _NUDGE_COOLDOWN
                 <= round_num
             ):
-                nudge_msg = _detect_plan_reminder_nudge(
+                nudge_msg = _detect_progress_nudge(
                     round_num,
-                    plan.plan_text,
+                    max_tool_rounds,
                     evidence_ledger,
-                    max_rounds=max_tool_rounds,
+                    final_output,
+                    _consecutive_unproductive,
+                    _NUDGE_IDLE_ROUNDS,
+                    plan.plan_text,
+                    time_remaining=deadline - time.monotonic(),
+                    output_schema=skill.output_schema,
                 )
                 if nudge_msg:
-                    _last_nudge_rounds['plan'] = round_num
+                    _last_nudge_rounds['progress'] = round_num
 
             if nudge_msg:
                 logger.info(
@@ -2895,6 +2868,31 @@ def execute(  # noqa: PLR0915
                     nudge_msg[:100],
                 )
                 messages.append({'role': 'user', 'content': nudge_msg})
+
+            # ---- Stagnation detection ----------------------------------------
+            _cur_ev_count = len(evidence_ledger.entries) if evidence_ledger else 0
+            _cur_gap_count = len(evidence_ledger.gaps) if evidence_ledger else 0
+            _made_progress = (
+                _cur_ev_count > _prev_evidence_count
+                or _cur_gap_count > _prev_gap_count
+                or final_output is not None
+            )
+            if _made_progress:
+                _consecutive_unproductive = 0
+                _prev_evidence_count = _cur_ev_count
+                _prev_gap_count = _cur_gap_count
+            else:
+                _consecutive_unproductive += 1
+
+            if _consecutive_unproductive >= max_unproductive:
+                logger.warning(
+                    'Stagnation detected: %d consecutive unproductive rounds '
+                    '— terminating execution early at round %d/%d',
+                    _consecutive_unproductive,
+                    round_num + 1,
+                    max_tool_rounds,
+                )
+                break
 
             # Periodic checkpoint
             if (round_num + 1) % checkpoint_interval == 0 and workspace_dir:
@@ -2933,6 +2931,27 @@ def execute(  # noqa: PLR0915
             for gap in step_ledger_gaps:
                 evidence_ledger.add_gap(gap)
 
+        # ---- Capture self-generated plan for auditability -------------------
+        # When no pre-plan was provided, extract the agent's strategy from
+        # its first text response so TaskResult.plan is populated.
+        if not plan.plan_text and messages:
+            for _plan_msg in messages:
+                if _plan_msg.get('role') != 'assistant':
+                    continue
+                _plan_content = _plan_msg.get('content', [])
+                if isinstance(_plan_content, list):
+                    for _plan_blk in _plan_content:
+                        if (
+                            isinstance(_plan_blk, dict)
+                            and _plan_blk.get('type') == 'text'
+                        ):
+                            plan.plan_text = _plan_blk.get('text', '')[:2000]
+                            break
+                elif isinstance(_plan_content, str):
+                    plan.plan_text = _plan_content[:2000]
+                if plan.plan_text:
+                    break
+
         # ---- Result extraction: prefer tool output over LLM narrative -------
         if final_output is None and last_tool_output is not None:
             final_output = str(last_tool_output)
@@ -2950,31 +2969,73 @@ def execute(  # noqa: PLR0915
             with contextlib.suppress(ValueError, TypeError):
                 final_output = _json_mod.loads(_strip_json_fences(final_output))
 
-        # ---- Output synthesis guard -----------------------------------------
-        synthesis_failed = False
-        if skill.output_schema and (final_output is not None or step_ledger_entries):
-            step_result = StepResult(
-                step_number=step_number,
-                success=True,
-                output=final_output,
-                skipped_mcp=_mcp_skipped,
-                ledger_entries=step_ledger_entries,
-                ledger_gaps=step_ledger_gaps,
-            )
-            final_output, synthesis_failed = _ensure_json_output(
+        # ---- Disabled-submission-tool fallback --------------------------------
+        # If a tool with "submit" in its name was disabled (e.g. circuit-broken
+        # or non-existent), the agent's intended output is in the tool_use input
+        # args.  Capture it before the generic fallback.
+        if not isinstance(final_output, dict) and _disabled_tools:
+            for _msg in reversed(messages):
+                if _msg.get('role') != 'assistant':
+                    continue
+                _content = _msg.get('content', [])
+                if not isinstance(_content, list):
+                    continue
+                for _blk in reversed(_content):
+                    _blk_dict = (
+                        _blk
+                        if isinstance(_blk, dict)
+                        else (_blk.model_dump() if hasattr(_blk, 'model_dump') else {})
+                    )
+                    if _blk_dict.get('type') != 'tool_use':
+                        continue
+                    _blk_name = _blk_dict.get('name', '')
+                    if _blk_name not in _disabled_tools:
+                        continue
+                    if 'submit' not in _blk_name.lower():
+                        continue
+                    _inp = _blk_dict.get('input', {})
+                    if isinstance(_inp, dict) and _inp:
+                        for _key in ('response', 'output', 'result', 'data'):
+                            _candidate = _inp.get(_key)
+                            if isinstance(_candidate, dict) and _candidate:
+                                logger.info(
+                                    'Output captured from disabled submission tool %s arg (%s)',
+                                    _blk_name,
+                                    _key,
+                                )
+                                final_output = _candidate
+                                break
+                        if isinstance(final_output, dict):
+                            break
+                        # Fall back: treat full input as output if it has substance
+                        _min_submit_fields = 2
+                        if len(_inp) > _min_submit_fields:
+                            logger.info(
+                                'Output captured from disabled submission tool %s full input',
+                                _blk_name,
+                            )
+                            final_output = _inp
+                            break
+                if isinstance(final_output, dict):
+                    break
+
+        # ---- Output capture (multi-stage recovery) ---------------------------
+        if not isinstance(final_output, dict):
+            recovered = _recover_json_output(
                 final_output,
-                skill,
-                [step_result],
-                [],  # no step summaries in single-loop model
-                tracer,
-                _task=task,
+                output_schema=skill.output_schema,
                 call_budget=call_budget,
-                parent_span=parent_span,
-                prior_attempt_output=prior_attempt_output,
-                evidence_ledger=evidence_ledger,
-                workspace_dir=workspace_dir,
+                tracer=tracer,
             )
-            budget_exceeded = budget_exceeded or synthesis_failed
+            if recovered is not None:
+                logger.info('Output recovered from non-dict final output')
+                final_output = recovered
+            else:
+                logger.warning(
+                    'Output contract violated: agent did not produce a valid '
+                    'JSON dict and all recovery attempts failed'
+                )
+                budget_exceeded = True
 
     except BudgetExhaustedError:
         logger.warning('LLM call budget exhausted during execution')

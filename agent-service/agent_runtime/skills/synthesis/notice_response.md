@@ -20,9 +20,83 @@ Before drafting, review the full evidence ledger:
 - **Document references**: All source documents that support the response
 - **Calculation trail**: The component breakdown proving the challenged amount
 
+### Step 1.5 — Classify Response Type
+
+Before drafting, determine what kind of response this evidence supports:
+
+**Substantive response** — Use when:
+- The evidence ledger contains specific dollar amounts relevant to the challenged items
+- Downloaded workpapers or returns provide calculation trails
+- RAG responses returned entity-specific financial data (even partial)
+- You can trace at least one challenged amount to a source document
+
+A substantive response includes actual numbers, calculation breakdowns, and direct rebuttals with evidence citations. This is ALWAYS preferred when data is available.
+
+**Procedural response** — Use ONLY when:
+- No financial data for the challenged items was found after exhaustive search (3+ query variations per item)
+- All chunk ID resolution attempts failed to produce parseable documents
+- The evidence ledger has no dollar-amount entries relevant to the challenged items
+
+A procedural response uses "we will provide" language and requests additional time to gather documentation.
+
+**Decision rule**: If the evidence ledger contains ANY dollar amounts or calculation components relevant to the challenged items — even partial data — draft a SUBSTANTIVE response. Fill gaps with `[DRAFT — REQUIRES REVIEW]` markers rather than defaulting to procedural. A response that says "the return shows $X on Line Y" with some gaps marked for review is far more valuable than one that says "we will provide this information at a later date."
+
+#### Substantive Response Sub-Classification
+
+After classifying as SUBSTANTIVE, determine the **response complexity**:
+
+**Simple explanation** — Use when ALL of these are true:
+- The authority is asking what a number is or how it was derived (e.g., "explain the $X deduction on Line Y")
+- The answer is a straightforward component breakdown (A + B = C) or a reference to existing schedules/workpapers
+- The taxpayer's position is not being contested — the authority just needs documentation or clarification
+- No penalties are at issue
+
+A simple explanation response is **one page or less**. It identifies the components, cites the supporting schedule already on file, and closes. No Statement of Facts, no Legal Basis, no entity background narrative. Think: "The $290M consists of Section 78 Gross-up ($56M) + Section 250 Deduction ($234M). See the Federal Schedule C you already have on file."
+
+**Contested position** — Use when ANY of these are true:
+- The authority proposes an adjustment the taxpayer disagrees with
+- A legal interpretation or statutory argument is needed
+- Penalties are being assessed and must be contested
+- The taxpayer's reporting position needs affirmative defense
+
+A contested position response uses the full letter structure from Step 2 below.
+
+Record your classification decision in the scratch pad: `"Response type: SUBSTANTIVE/SIMPLE — authority requesting breakdown of [item], answer is component decomposition"` or `"Response type: SUBSTANTIVE/CONTESTED — authority proposing adjustment to [item], legal argument required"` or `"Response type: PROCEDURAL — no financial data found after [N] search attempts"`.
+
+**Proportionality principle**: Match the length and complexity of the response to the complexity of the issue. A question that can be answered in three sentences should be answered in three sentences with a citation, not wrapped in five pages of legal framing. Over-documentation of simple items wastes reviewer time and obscures the answer.
+
 ### Step 2 — Structure the Response Letter
 
-A tax notice response follows this standard structure:
+Choose the structure that matches your Step 1.5 sub-classification.
+
+#### Structure A — Simple Explanation (for SUBSTANTIVE/SIMPLE)
+
+```
+1. Header
+   - Date
+   - Authority name and address
+   - Re: Notice number, tax year, entity name, EIN/SSN
+
+2. Brief Opening (1–2 sentences)
+   - Acknowledge receipt, identify the item in question
+
+3. Component Breakdown (the core of the response)
+   - State the total amount
+   - List each component with its dollar amount and IRC section (if applicable)
+   - Cite the specific schedule, form, or workpaper where each component appears
+   - Example: "The $290,929,708 reported on Line X consists of:
+     (a) Section 78 Gross-up: $56,467,018
+     (b) Section 250 Deduction: $234,462,690
+     These amounts are reflected on the Federal Schedule C filed with the return."
+
+4. Closing (1–2 sentences)
+   - Offer to provide additional documentation if needed
+   - Contact information
+```
+
+Target length: **under 2,000 characters** (~half a page). Do NOT add Statement of Facts, Legal Basis, entity background, or Combined Group explanations. The authority asked a question — answer it directly.
+
+#### Structure B — Contested Position (for SUBSTANTIVE/CONTESTED)
 
 ```
 1. Header
@@ -94,6 +168,7 @@ Assemble the complete JSON output with all required fields:
 - **Citations**: Only include statutory references returned by research tools
 - **Numbers**: Always include exact dollar amounts with two decimal places
 - **Dates**: Always use specific dates, never "recently" or "currently"
+- **Brevity**: For simple explanations, every sentence must earn its place. If a sentence doesn't add information the authority needs to resolve the inquiry, cut it. Do not pad with background the authority already knows (they sent the notice — they know what it says)
 
 ## Tools Required
 
