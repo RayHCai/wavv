@@ -2667,41 +2667,41 @@ async def insert_chunks_to_vector_db(
         # Get the collection
         collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
 
-        # Create tenant if it doesn't exist (idempotent — handles concurrent creation)
-        tenant_is_new = False
-        try:
-            collection.tenants.create(tenants=[organization_id])
-            tenant_is_new = True
-            logger.info('tenant_created', tenant_id=organization_id)
-        except UnexpectedStatusCodeError as e:
-            if e.status_code == 422 and 'already' in str(e).lower():
-                logger.info('tenant_already_exists', tenant_id=organization_id)
-            else:
-                raise
-
-        # Ensure tenant is ACTIVE (Weaviate Cloud Flex auto-offloads idle tenants)
-        ensure_tenant_active(collection, organization_id)
-
-        # Get tenant-specific collection
-        tenant_collection = collection.with_tenant(organization_id)
-
-        # ConsistencyLevel.ONE: only 1/3 replicas must ACK — avoids
-        # "cannot reach enough replicas" on Weaviate Cloud Shared/Flex.
-        tenant_collection = tenant_collection.with_consistency_level(
-            ConsistencyLevel.ONE
-        )
-
-        # Layer 1: Serialize shard initialization per tenant via short-lived
-        # Redis lock.  Prevents the "bucket already registered" race when
-        # multiple workers insert to the same tenant concurrently for the
-        # first time.  Non-fatal: falls back to retry loop if Redis is down.
+        # Layer 1: Serialize tenant creation AND shard initialization per
+        # tenant via short-lived Redis lock.  Tenant creation triggers shard
+        # init on the Weaviate side — if two workers call tenants.create()
+        # concurrently, the second hits "bucket already registered" from the
+        # first's half-initialized shard.
         shard_lock, shard_redis = _acquire_shard_init_lock(organization_id)
 
         try:
+            # Create tenant if it doesn't exist (inside lock to prevent
+            # concurrent shard initialization race)
+            tenant_is_new = False
+            try:
+                collection.tenants.create(tenants=[organization_id])
+                tenant_is_new = True
+                logger.info('tenant_created', tenant_id=organization_id)
+            except UnexpectedStatusCodeError as e:
+                if e.status_code == 422 and 'already exists' in str(e).lower():
+                    logger.info('tenant_already_exists', tenant_id=organization_id)
+                else:
+                    raise
+
+            # Ensure tenant is ACTIVE (Weaviate Cloud Flex auto-offloads idle tenants)
+            ensure_tenant_active(collection, organization_id)
+
+            # Get tenant-specific collection
+            tenant_collection = collection.with_tenant(organization_id)
+
+            # ConsistencyLevel.ONE: only 1/3 replicas must ACK — avoids
+            # "cannot reach enough replicas" on Weaviate Cloud Shared/Flex.
+            tenant_collection = tenant_collection.with_consistency_level(
+                ConsistencyLevel.ONE
+            )
+
             # Layer 1.5: Force shard initialization with a lightweight read
-            # before any batch writes.  This avoids the "bucket already
-            # registered" race that occurs when a write triggers lazy shard
-            # init concurrently with the batch context.
+            # before any batch writes.
             shard_ready = _warmup_shard(tenant_collection, organization_id)
 
             if not shard_ready:
