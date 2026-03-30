@@ -525,6 +525,57 @@ export function requireProjectNotLocked(projectIdParam: string = 'projectId') {
 }
 
 /**
+ * Middleware: require the project to not be archived.
+ * Blocks all write operations on archived projects.
+ */
+export function requireProjectNotArchived(
+    projectIdParam: string = 'projectId',
+) {
+    return async (
+        req: ServiceAuthRequest,
+        _res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            if (req.isServiceAuth) {
+                next();
+                return;
+            }
+
+            const projectId = req.params[projectIdParam];
+            if (!projectId) {
+                next();
+                return;
+            }
+
+            const project = await prisma.project.findUnique({
+                where: { id: projectId },
+                select: { isArchived: true },
+            });
+
+            if (project?.isArchived) {
+                throw new ForbiddenError(
+                    'This project is archived and cannot be modified.',
+                );
+            }
+
+            next();
+        }
+        catch (error) {
+            if (error instanceof ForbiddenError) {
+                next(error);
+            }
+            else {
+                logger.error('Error checking project archive status', {
+                    error: error instanceof Error ? error.message : error,
+                });
+                next(new ForbiddenError('Permission check failed'));
+            }
+        }
+    };
+}
+
+/**
  * Middleware: require the user to be an organization admin.
  */
 export function requireOrgAdmin() {

@@ -9,6 +9,8 @@ import {
     requireAuth,
     loadAuthContext,
     requireProjectAccess,
+    requireProjectNotLocked,
+    requireProjectNotArchived,
     requireWorkspaceAccess,
     requireOrgMember,
     resolveWorkspaceParam,
@@ -62,6 +64,8 @@ router.patch(
     loadAuthContext,
     resolveProjectParam('id'),
     requireProjectAccess('member', 'id'),
+    requireProjectNotArchived('id'),
+    requireProjectNotLocked('id'),
     asyncHandler(ProjectController.updateProject),
 );
 router.delete(
@@ -152,6 +156,8 @@ router.post(
     loadAuthContext,
     resolveProjectParam('projectId'),
     requireProjectAccess('full', 'projectId'),
+    requireProjectNotArchived('projectId'),
+    requireProjectNotLocked('projectId'),
     asyncHandler(CustomFieldController.createCustomField),
 );
 
@@ -172,6 +178,8 @@ router.patch(
     loadAuthContext,
     resolveProjectParam('projectId'),
     requireProjectAccess('full', 'projectId'),
+    requireProjectNotArchived('projectId'),
+    requireProjectNotLocked('projectId'),
     asyncHandler(CustomFieldController.updateCustomField),
 );
 
@@ -182,6 +190,8 @@ router.delete(
     loadAuthContext,
     resolveProjectParam('projectId'),
     requireProjectAccess('full', 'projectId'),
+    requireProjectNotArchived('projectId'),
+    requireProjectNotLocked('projectId'),
     asyncHandler(CustomFieldController.deleteCustomField),
 );
 
@@ -235,6 +245,8 @@ router.put(
     loadAuthContext,
     resolveProjectParam('projectId'),
     requireProjectAccess('full', 'projectId'),
+    requireProjectNotArchived('projectId'),
+    requireProjectNotLocked('projectId'),
     asyncHandler(ApprovalController.setWorkflow),
 );
 

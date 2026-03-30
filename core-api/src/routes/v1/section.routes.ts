@@ -5,6 +5,8 @@ import {
     requireAuth,
     loadAuthContext,
     requireProjectAccess,
+    requireProjectNotLocked,
+    requireProjectNotArchived,
 } from '@/middleware';
 import { asyncHandler } from '@/utils/asyncHandler';
 
@@ -25,6 +27,8 @@ router.post(
     requireAuth('user'),
     loadAuthContext,
     requireProjectAccess('member', 'projectId'),
+    requireProjectNotArchived('projectId'),
+    requireProjectNotLocked('projectId'),
     asyncHandler(SectionController.createSection),
 );
 
@@ -34,6 +38,8 @@ router.patch(
     requireAuth('user'),
     loadAuthContext,
     requireProjectAccess('member', 'projectId'),
+    requireProjectNotArchived('projectId'),
+    requireProjectNotLocked('projectId'),
     asyncHandler(SectionController.updateSection),
 );
 
@@ -43,6 +49,8 @@ router.delete(
     requireAuth('user'),
     loadAuthContext,
     requireProjectAccess('member', 'projectId'),
+    requireProjectNotArchived('projectId'),
+    requireProjectNotLocked('projectId'),
     asyncHandler(SectionController.deleteSection),
 );
 

@@ -251,6 +251,7 @@ export class TaskService {
                             description: true,
                             dueAt: true,
                             projectId: true,
+                            approvalStatus: true,
                             customFieldValues: {
                                 include: {
                                     customField: {
@@ -263,6 +264,16 @@ export class TaskService {
 
                     if (!previousTask) {
                         throw new Error('Task not found');
+                    }
+
+                    // Block edits to tasks that are in review or completed
+                    if (
+                        previousTask.approvalStatus === 'IN_REVIEW' ||
+                        previousTask.approvalStatus === 'COMPLETED'
+                    ) {
+                        throw new Error(
+                            'Cannot edit a task that is in review or has been approved',
+                        );
                     }
 
                     const data: any = {
@@ -452,6 +463,19 @@ export class TaskService {
         try {
             const task = await prisma.$transaction(
                 async (tx: Prisma.TransactionClient) => {
+                    const existing = await tx.task.findUnique({
+                        where: { id: taskId },
+                        select: { approvalStatus: true },
+                    });
+                    if (
+                        existing?.approvalStatus === 'IN_REVIEW' ||
+                        existing?.approvalStatus === 'COMPLETED'
+                    ) {
+                        throw new Error(
+                            'Cannot edit a task that is in review or has been approved',
+                        );
+                    }
+
                     const updated = await tx.task.update({
                         where: { id: taskId },
                         data: {
@@ -507,6 +531,19 @@ export class TaskService {
         try {
             const task = await prisma.$transaction(
                 async (tx: Prisma.TransactionClient) => {
+                    const existing = await tx.task.findUnique({
+                        where: { id: taskId },
+                        select: { approvalStatus: true },
+                    });
+                    if (
+                        existing?.approvalStatus === 'IN_REVIEW' ||
+                        existing?.approvalStatus === 'COMPLETED'
+                    ) {
+                        throw new Error(
+                            'Cannot edit a task that is in review or has been approved',
+                        );
+                    }
+
                     const updated = await tx.task.update({
                         where: { id: taskId },
                         data: {
@@ -564,8 +601,17 @@ export class TaskService {
                 async (tx: Prisma.TransactionClient) => {
                     const previousTask = await tx.task.findUnique({
                         where: { id: taskId },
-                        select: { dueAt: true },
+                        select: { dueAt: true, approvalStatus: true },
                     });
+
+                    if (
+                        previousTask?.approvalStatus === 'IN_REVIEW' ||
+                        previousTask?.approvalStatus === 'COMPLETED'
+                    ) {
+                        throw new Error(
+                            'Cannot edit a task that is in review or has been approved',
+                        );
+                    }
 
                     const updated = await tx.task.update({
                         where: { id: taskId },
