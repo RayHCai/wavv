@@ -1,6 +1,7 @@
 import hashlib
 import json
 import re
+import time
 from dataclasses import asdict, dataclass, field
 from typing import Any, Never
 
@@ -2584,51 +2585,81 @@ async def insert_chunks_to_vector_db(
         tenant_collection = tenant_collection.with_consistency_level(
             ConsistencyLevel.ONE
         )
-        with tenant_collection.batch.dynamic() as batch:
-            for chunk in chunks:
-                # Prepare properties
-                searchable_content = _build_searchable_content(
-                    chunk.content, chunk.chunk_description or ''
-                )
-                # Phase 5: Separate BM25 vs embedding content fields.
-                # content = raw text (matches what the embedding vector represents)
-                # content_searchable = enriched text (for BM25 keyword matching)
-                if settings.ENABLE_SEPARATE_BM25_FIELD:
-                    stored_content = chunk.content
-                else:
-                    stored_content = searchable_content
-                properties = chunk_to_properties(
-                    chunk, stored_content, searchable_content
-                )
 
-                if chunk.embedding is not None:
-                    batch.add_object(
-                        properties=properties,
-                        vector={'default': chunk.embedding},
+        # Retry loop: Weaviate has a race condition where concurrent batch
+        # inserts to the same tenant can fail with "bucket already registered"
+        # during lazy shard initialization.  A short retry resolves this.
+        max_retries = 3
+        for attempt in range(max_retries):
+            with tenant_collection.batch.dynamic() as batch:
+                for chunk in chunks:
+                    # Prepare properties
+                    searchable_content = _build_searchable_content(
+                        chunk.content, chunk.chunk_description or ''
                     )
-                else:
-                    # Insert without embedding vector for level 0 and level 1 chunks
-                    batch.add_object(
-                        properties=properties,
+                    # Phase 5: Separate BM25 vs embedding content fields.
+                    # content = raw text (matches what the embedding vector represents)
+                    # content_searchable = enriched text (for BM25 keyword matching)
+                    if settings.ENABLE_SEPARATE_BM25_FIELD:
+                        stored_content = chunk.content
+                    else:
+                        stored_content = searchable_content
+                    properties = chunk_to_properties(
+                        chunk, stored_content, searchable_content
                     )
-                    skipped_count += 1
-                    logger.debug(
-                        'inserting_chunk_without_embedding',
-                        chunk_id=chunk.chunk_id,
-                        chunk_level=chunk.chunk_level,
-                    )
-                inserted_count += 1
 
-        # Weaviate batch context manager does NOT raise on insert failures —
-        # it silently stores them in failed_objects. Check explicitly.
-        failed_objects = tenant_collection.batch.failed_objects
-        failed_count = len(failed_objects) if failed_objects else 0
+                    if chunk.embedding is not None:
+                        batch.add_object(
+                            properties=properties,
+                            vector={'default': chunk.embedding},
+                        )
+                    else:
+                        # Insert without embedding vector for level 0 and level 1 chunks
+                        batch.add_object(
+                            properties=properties,
+                        )
+                        skipped_count += 1
+                        logger.debug(
+                            'inserting_chunk_without_embedding',
+                            chunk_id=chunk.chunk_id,
+                            chunk_level=chunk.chunk_level,
+                        )
+                    inserted_count += 1
 
-        if failed_count > 0:
-            actual_inserted = inserted_count - failed_count
+            # Weaviate batch context manager does NOT raise on insert failures —
+            # it silently stores them in failed_objects. Check explicitly.
+            failed_objects = tenant_collection.batch.failed_objects
+            failed_count = len(failed_objects) if failed_objects else 0
+
+            if failed_count == 0:
+                break
+
+            # Check if failures are from transient shard init race condition
             error_messages = (
                 {obj.message for obj in failed_objects[:5]} if failed_objects else set()
             )
+            is_shard_race = any(
+                'bucket already registered' in (msg or '') for msg in error_messages
+            )
+
+            if is_shard_race and attempt < max_retries - 1:
+                delay = 1.0 * (attempt + 1)
+                logger.warning(
+                    'weaviate_shard_init_race_retrying',
+                    attempt=attempt + 1,
+                    max_retries=max_retries,
+                    failed_count=failed_count,
+                    delay=delay,
+                    organization_id=organization_id,
+                )
+                time.sleep(delay)
+                # Reset counters for retry
+                inserted_count = 0
+                skipped_count = 0
+                continue
+
+            # Non-transient failure or last attempt — raise
+            actual_inserted = inserted_count - failed_count
             logger.error(
                 'weaviate_batch_partial_failure',
                 failed_count=failed_count,
