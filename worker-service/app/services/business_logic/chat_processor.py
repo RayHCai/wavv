@@ -40,6 +40,30 @@ _ENTITY_FILTER_KEYS = frozenset(
     {_ws.PROP_ENTITY_ID, _ws.PROP_ENTITY_NAME, _ws.PROP_FILER_CODE}
 )
 _ENTITY_TEXT_FILTER_KEYS = frozenset({_ws.PROP_ENTITY_NAME, _ws.PROP_FILER_CODE})
+
+# Non-TEXT properties excluded from BM25 search.  TEXT_ARRAY uses roaringset
+# index (crashes BM25 WAND), INT/BOOL/NUMBER have no text index.
+_NON_TEXT_PROPERTIES = frozenset(
+    {
+        _ws.PROP_JURISDICTIONS,  # TEXT_ARRAY
+        _ws.PROP_CHUNK_LEVEL,  # INT
+        _ws.PROP_PAGE_NUMBER,  # INT
+        _ws.PROP_TAX_YEAR,  # INT
+        _ws.PROP_IS_TABLE,  # BOOL
+        _ws.PROP_IS_AMENDED,  # BOOL
+        _ws.PROP_OCR_QUALITY_SCORE,  # NUMBER
+    }
+)
+
+# Auto-derive BM25-searchable properties: all PROP_* TEXT constants from
+# weaviate_schema, excluding non-TEXT types above.  New TEXT properties are
+# picked up automatically.
+_BM25_QUERY_PROPERTIES: list[str] = sorted(
+    v
+    for k, v in vars(_ws).items()
+    if k.startswith('PROP_') and v not in _NON_TEXT_PROPERTIES
+)
+
 _AMBIGUOUS_MIN_ALPHA = 0.6
 
 # Token budget per query type (passed to context window assembly)
@@ -1578,13 +1602,11 @@ async def _hybrid_search(
             'limit': top_k,
             'filters': combined_filter,
             'return_metadata': weaviate.classes.query.MetadataQuery(score=True),
+            # Explicit query_properties to exclude TEXT_ARRAY properties
+            # (jurisdictions) whose roaringset index is incompatible with
+            # BM25's WAND algorithm.
+            'query_properties': _BM25_QUERY_PROPERTIES,
         }
-        # NOTE: Do NOT pass query_properties here.  On Weaviate Cloud
-        # (tested on 1.36.x), specifying query_properties in a hybrid call
-        # silently kills the BM25 component and returns 0 results — even
-        # though the same properties work in standalone fetch_objects calls.
-        # Omitting query_properties lets Weaviate BM25 across all text
-        # properties, which returns correct results.
 
         response = tenant_collection.query.hybrid(**hybrid_kwargs)
 

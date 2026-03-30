@@ -113,7 +113,7 @@ def _desired_properties() -> list[Property]:
         Property(name='binder_code', data_type=DataType.TEXT),
         Property(name='document_number', data_type=DataType.TEXT),
         # Multi-jurisdiction tagging
-        Property(name='jurisdictions', data_type=DataType.TEXT_ARRAY),
+        Property(name='jurisdictions', data_type=DataType.TEXT_ARRAY, index_searchable=False),
         # Form-line cross-referencing
         Property(name='supports_form_line', data_type=DataType.TEXT),
         # Phase 4: Document-type classification
