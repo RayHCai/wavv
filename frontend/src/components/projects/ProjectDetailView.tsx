@@ -1014,7 +1014,7 @@ export function ProjectDetailView({
                         textStyle="text-[14px] font-semibold text-[#1a1a2e]"
                         inputClassName="text-[14px] font-semibold h-auto py-0.5 px-1"
                         placeholder="Project Name"
-                        readOnly={isArchived}
+                        readOnly={isArchived || isLocked}
                     />
                 </div>
                 <div className="flex items-center gap-1.5">
@@ -1164,7 +1164,7 @@ export function ProjectDetailView({
             {/* Content Controls — Linear-style toolbar */}
             {view === 'list' && (
                 <div className="flex items-center gap-1.5 px-5 py-1.5 border-b border-[#e4e4e7] bg-white">
-                    {!isArchived && (
+                    {!isArchived && !isLocked && (
                         <Button
                             variant="ghost"
                             size="sm"
@@ -1577,11 +1577,17 @@ export function ProjectDetailView({
                         onTaskCreated={onRefresh}
                         onTaskAdded={onTaskAdded}
                         onAddSection={
-                            !isArchived ? handleAddSection : undefined
+                            !isArchived && !isLocked
+                                ? handleAddSection
+                                : undefined
                         }
-                        onRenameSection={handleRenameSection}
-                        onDeleteSection={handleDeleteSection}
-                        readOnly={isArchived}
+                        onRenameSection={
+                            !isLocked ? handleRenameSection : undefined
+                        }
+                        onDeleteSection={
+                            !isLocked ? handleDeleteSection : undefined
+                        }
+                        readOnly={isArchived || isLocked}
                     />
                 ) : (
                     <div className="flex flex-col h-full w-full max-w-full">
@@ -1619,11 +1625,21 @@ export function ProjectDetailView({
                                         handleColumnFilterChange
                                     }
                                     sections={sections}
-                                    onAddSection={handleAddSection}
-                                    onRenameSection={handleRenameSection}
-                                    onDeleteSection={handleDeleteSection}
+                                    onAddSection={
+                                        !isLocked ? handleAddSection : undefined
+                                    }
+                                    onRenameSection={
+                                        !isLocked
+                                            ? handleRenameSection
+                                            : undefined
+                                    }
+                                    onDeleteSection={
+                                        !isLocked
+                                            ? handleDeleteSection
+                                            : undefined
+                                    }
                                     onTasksRemoved={onTasksRemoved}
-                                    readOnly={isArchived}
+                                    readOnly={isArchived || isLocked}
                                     isProjectOwner={isProjectManager}
                                 />
                             </div>

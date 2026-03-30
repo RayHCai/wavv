@@ -197,6 +197,7 @@ interface EditableContentProps {
     inputClassName?: string;
     textStyle?: string;
     autoFocus?: boolean;
+    readOnly?: boolean;
 }
 
 /** Notion-style inline editable: single contentEditable div, no visible box. */
@@ -208,6 +209,7 @@ const EditableContent = ({
     inputClassName = '',
     textStyle = '',
     autoFocus = false,
+    readOnly: contentReadOnly = false,
 }: EditableContentProps) => {
     const [isEditing, setIsEditing] = useState(autoFocus);
     const [displayValue, setDisplayValue] = useState(value);
@@ -277,6 +279,7 @@ const EditableContent = ({
     const handleClick = (e: React.MouseEvent | React.KeyboardEvent) => {
         // Prevent row selection or opening side panel
         e.stopPropagation();
+        if (contentReadOnly) return;
         if (!isEditing) {
             setIsEditing(true);
             setEditEmpty(!displayValue.trim());
@@ -323,8 +326,8 @@ const EditableContent = ({
 
     return (
         <div
-            role="button"
-            tabIndex={0}
+            role={contentReadOnly ? undefined : 'button'}
+            tabIndex={contentReadOnly ? undefined : 0}
             onClick={handleClick}
             onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
@@ -333,21 +336,25 @@ const EditableContent = ({
                 }
             }}
             className={cn(
-                'group cursor-pointer rounded -ml-1 pl-1 pr-1 border border-transparent',
-                'hover:bg-muted/30 active:bg-muted/40 transition-colors duration-150',
+                'group rounded -ml-1 pl-1 pr-1 border border-transparent',
+                !contentReadOnly &&
+                    'cursor-pointer hover:bg-muted/30 active:bg-muted/40',
+                'transition-colors duration-150',
                 'flex items-center gap-2',
                 className,
             )}
-            title="Click to edit"
+            title={contentReadOnly ? undefined : 'Click to edit'}
         >
             <div className={cn('flex-1 min-h-[1.5em]', textStyle)}>
                 {displayValue || (
                     <span className="text-muted-foreground/50 italic">
-                        {placeholder}
+                        {contentReadOnly ? '—' : placeholder}
                     </span>
                 )}
             </div>
-            <Pencil className="h-3.5 w-3.5 text-muted-foreground/40 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+            {!contentReadOnly && (
+                <Pencil className="h-3.5 w-3.5 text-muted-foreground/40 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+            )}
         </div>
     );
 };
@@ -368,6 +375,7 @@ interface EditableHeaderProps {
     className?: string;
     onSave: (value: string) => void;
     placeholder?: string;
+    readOnly?: boolean;
 }
 
 /** Notion-style inline editable header using contentEditable for seamless editing */
@@ -376,6 +384,7 @@ const EditableHeader = ({
     icon: Icon,
     onSave,
     placeholder = 'Field name...',
+    readOnly: editableReadOnly = false,
 }: EditableHeaderProps) => {
     const [isEditing, setIsEditing] = useState(false);
     const [displayValue, setDisplayValue] = useState(initialValue);
@@ -442,6 +451,7 @@ const EditableHeader = ({
 
     const handleClick = (e: React.MouseEvent | React.KeyboardEvent) => {
         e.stopPropagation();
+        if (editableReadOnly) return;
         if (!isEditing) {
             setIsEditing(true);
             setEditEmpty(!displayValue.trim());
@@ -1917,6 +1927,12 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
 
         const renderCustomFieldCell = (task: Task, field: CustomField) => {
             const value = getCustomFieldValue(task, field);
+            const effectiveStatus =
+                optimisticApprovalStatus[task.id] ?? task.approvalStatus;
+            const taskIsLocked =
+                readOnly ||
+                effectiveStatus === 'IN_REVIEW' ||
+                effectiveStatus === 'COMPLETED';
 
             if (field.dataType === 'CUSTOM') {
                 if (field.multiple) {
@@ -1937,6 +1953,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                             }
                             placeholder="-"
                             className="h-7 border-none shadow-none bg-transparent hover:bg-muted/50 text-xs"
+                            disabled={taskIsLocked}
                         />
                     );
                 }
@@ -1948,6 +1965,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                         onChange={(val) =>
                             handleUpdateCustomField(task, field.id, val)
                         }
+                        readOnly={taskIsLocked}
                     />
                 );
             }
@@ -1973,6 +1991,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                             }
                             placeholder="-"
                             className="h-7 border-none shadow-none bg-transparent hover:bg-muted/50 text-xs"
+                            disabled={taskIsLocked}
                         />
                     );
                 }
@@ -1987,6 +2006,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                         onValueChange={(val) =>
                             handleUpdateCustomField(task, field.id, val)
                         }
+                        disabled={taskIsLocked}
                     >
                         <SelectTrigger className="h-7 w-full border-none shadow-none bg-transparent hover:bg-muted/50 p-0 px-2 focus:ring-0 cursor-pointer">
                             <SelectValue placeholder="-">
@@ -2070,6 +2090,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                             }
                             placeholder="-"
                             className="h-7 border-none shadow-none bg-transparent hover:bg-muted/50 text-xs"
+                            disabled={taskIsLocked}
                         />
                     );
                 }
@@ -2082,6 +2103,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                         onValueChange={(val) =>
                             handleUpdateCustomField(task, field.id, val)
                         }
+                        disabled={taskIsLocked}
                     >
                         <SelectTrigger className="h-7 w-full border-none shadow-none bg-transparent hover:bg-muted/50 p-0 px-2 focus:ring-0 cursor-pointer">
                             <SelectValue placeholder="-">
@@ -2144,6 +2166,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                             }
                             placeholder="-"
                             className="h-7 border-none shadow-none bg-transparent hover:bg-muted/50 text-xs"
+                            disabled={taskIsLocked}
                         />
                     );
                 }
@@ -2156,6 +2179,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                         onValueChange={(val) =>
                             handleUpdateCustomField(task, field.id, val)
                         }
+                        disabled={taskIsLocked}
                     >
                         <SelectTrigger className="h-7 w-full border-none shadow-none bg-transparent hover:bg-muted/50 p-0 px-2 focus:ring-0 cursor-pointer">
                             <SelectValue placeholder="-">
@@ -2210,6 +2234,24 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                           year: 'numeric',
                       })
                     : null;
+                if (taskIsLocked) {
+                    return (
+                        <div className="h-7 w-full px-2 text-left text-sm text-muted-foreground flex items-center gap-1.5">
+                            {formatted ? (
+                                <>
+                                    <Calendar className="h-3 w-3 shrink-0" />
+                                    <span className="truncate">
+                                        {formatted}
+                                    </span>
+                                </>
+                            ) : (
+                                <span className="text-muted-foreground/40">
+                                    —
+                                </span>
+                            )}
+                        </div>
+                    );
+                }
                 return (
                     <Popover>
                         <PopoverTrigger asChild>
@@ -2260,6 +2302,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                     }
                     placeholder="-"
                     textStyle="text-sm text-muted-foreground truncate"
+                    readOnly={taskIsLocked}
                 />
             );
         };
@@ -2856,6 +2899,9 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                         field.name
                                                                     }
                                                                     icon={getFieldIcon()}
+                                                                    readOnly={
+                                                                        readOnly
+                                                                    }
                                                                     onSave={(
                                                                         newName,
                                                                     ) =>
@@ -2881,40 +2927,43 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                         </div>
 
                                                         {/* Column actions dropdown */}
-                                                        <DropdownMenu>
-                                                            <DropdownMenuTrigger
-                                                                asChild
-                                                            >
-                                                                <Button
-                                                                    variant="ghost"
-                                                                    size="icon"
-                                                                    className="h-5 w-5 shrink-0 opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 transition-opacity hover:bg-[#f5f5f3] rounded"
-                                                                    onClick={(
-                                                                        e,
-                                                                    ) =>
-                                                                        e.stopPropagation()
-                                                                    }
+                                                        {!readOnly && (
+                                                            <DropdownMenu>
+                                                                <DropdownMenuTrigger
+                                                                    asChild
                                                                 >
-                                                                    <MoreVertical className="h-3 w-3" />
-                                                                </Button>
-                                                            </DropdownMenuTrigger>
-                                                            <DropdownMenuContent
-                                                                align="end"
-                                                                className="w-40"
-                                                            >
-                                                                <DropdownMenuItem
-                                                                    className="text-destructive focus:text-destructive focus:bg-destructive/10"
-                                                                    onSelect={() =>
-                                                                        setFieldToDelete(
-                                                                            field,
-                                                                        )
-                                                                    }
+                                                                    <Button
+                                                                        variant="ghost"
+                                                                        size="icon"
+                                                                        className="h-5 w-5 shrink-0 opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 transition-opacity hover:bg-[#f5f5f3] rounded"
+                                                                        onClick={(
+                                                                            e,
+                                                                        ) =>
+                                                                            e.stopPropagation()
+                                                                        }
+                                                                    >
+                                                                        <MoreVertical className="h-3 w-3" />
+                                                                    </Button>
+                                                                </DropdownMenuTrigger>
+                                                                <DropdownMenuContent
+                                                                    align="end"
+                                                                    className="w-40"
                                                                 >
-                                                                    <Trash2 className="h-3.5 w-3.5 mr-2" />
-                                                                    Delete field
-                                                                </DropdownMenuItem>
-                                                            </DropdownMenuContent>
-                                                        </DropdownMenu>
+                                                                    <DropdownMenuItem
+                                                                        className="text-destructive focus:text-destructive focus:bg-destructive/10"
+                                                                        onSelect={() =>
+                                                                            setFieldToDelete(
+                                                                                field,
+                                                                            )
+                                                                        }
+                                                                    >
+                                                                        <Trash2 className="h-3.5 w-3.5 mr-2" />
+                                                                        Delete
+                                                                        field
+                                                                    </DropdownMenuItem>
+                                                                </DropdownMenuContent>
+                                                            </DropdownMenu>
+                                                        )}
                                                         <ColumnResizeHandle
                                                             fieldId={field.id}
                                                             currentWidth={
@@ -2938,119 +2987,52 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                             </DndContext>
 
                             {/* Add Column Button */}
-                            <div className="w-[150px] shrink-0 px-2 py-1.5 bg-white border-r border-[#e4e4e7]">
-                                <Popover
-                                    open={isCreatingField}
-                                    onOpenChange={setIsCreatingField}
-                                >
-                                    <PopoverTrigger asChild>
-                                        <Button
-                                            variant="ghost"
-                                            size="sm"
-                                            className="w-full justify-start text-[#a1a1aa] hover:text-[#1a1a2e]"
-                                        >
-                                            <Plus className="h-4 w-4 mr-2" />
-                                            New field
-                                        </Button>
-                                    </PopoverTrigger>
-                                    <PopoverContent
-                                        className="w-auto p-3"
-                                        align="start"
-                                        sideOffset={5}
-                                        collisionPadding={20}
-                                        onOpenAutoFocus={(e) =>
-                                            e.preventDefault()
-                                        }
+                            {!readOnly && (
+                                <div className="w-[150px] shrink-0 px-2 py-1.5 bg-white border-r border-[#e4e4e7]">
+                                    <Popover
+                                        open={isCreatingField}
+                                        onOpenChange={setIsCreatingField}
                                     >
-                                        {!showRoleSelection ? (
-                                            <div className="space-y-2">
-                                                <input
-                                                    type="text"
-                                                    value={fieldName}
-                                                    onChange={(e) =>
-                                                        setFieldName(
-                                                            e.target.value,
-                                                        )
-                                                    }
-                                                    placeholder="Type property name..."
-                                                    className="w-full px-2 py-1.5 text-sm border border-border rounded-md bg-background outline-none focus:outline-none focus-visible:outline-none focus:ring-0 focus:border-ring"
-                                                    autoFocus
-                                                    onKeyDown={(e) => {
-                                                        if (
-                                                            e.key === 'Enter' &&
-                                                            fieldName.trim()
-                                                        ) {
-                                                            handleCreateFieldWithType(
-                                                                fieldType,
-                                                            );
-                                                        }
-                                                        if (
-                                                            e.key === 'Escape'
-                                                        ) {
-                                                            handleCancelFieldCreation();
-                                                        }
-                                                    }}
-                                                />
-                                                <div className="flex gap-1">
-                                                    {FIELD_TYPES.map((type) => {
-                                                        const Icon = type.icon;
-                                                        return (
-                                                            <button
-                                                                key={type.value}
-                                                                onClick={() =>
-                                                                    handleFieldTypeSelect(
-                                                                        type.value,
-                                                                    )
-                                                                }
-                                                                className={cn(
-                                                                    'flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-sm hover:bg-muted transition-colors cursor-pointer whitespace-nowrap',
-                                                                    fieldType ===
-                                                                        type.value &&
-                                                                        'bg-muted',
-                                                                )}
-                                                            >
-                                                                <Icon className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                                                                {type.label}
-                                                            </button>
-                                                        );
-                                                    })}
-                                                </div>
-                                            </div>
-                                        ) : (
-                                            <div className="space-y-3 w-56">
-                                                <div>
-                                                    <Label
-                                                        htmlFor="role-name"
-                                                        className="text-xs"
-                                                    >
-                                                        Display label
-                                                    </Label>
-                                                    <p className="text-xs text-muted-foreground mt-0.5 mb-1.5">
-                                                        e.g.
-                                                        &quot;Preparer&quot;,
-                                                        &quot;Reviewer&quot;,
-                                                        &quot;Manager&quot;
-                                                    </p>
+                                        <PopoverTrigger asChild>
+                                            <Button
+                                                variant="ghost"
+                                                size="sm"
+                                                className="w-full justify-start text-[#a1a1aa] hover:text-[#1a1a2e]"
+                                            >
+                                                <Plus className="h-4 w-4 mr-2" />
+                                                New field
+                                            </Button>
+                                        </PopoverTrigger>
+                                        <PopoverContent
+                                            className="w-auto p-3"
+                                            align="start"
+                                            sideOffset={5}
+                                            collisionPadding={20}
+                                            onOpenAutoFocus={(e) =>
+                                                e.preventDefault()
+                                            }
+                                        >
+                                            {!showRoleSelection ? (
+                                                <div className="space-y-2">
                                                     <input
-                                                        id="role-name"
                                                         type="text"
-                                                        value={roleName}
+                                                        value={fieldName}
                                                         onChange={(e) =>
-                                                            setRoleName(
+                                                            setFieldName(
                                                                 e.target.value,
                                                             )
                                                         }
-                                                        placeholder="Label..."
-                                                        className="w-full px-2 py-1.5 text-sm border border-border rounded-md bg-background outline-none focus:ring-0 focus:border-ring"
+                                                        placeholder="Type property name..."
+                                                        className="w-full px-2 py-1.5 text-sm border border-border rounded-md bg-background outline-none focus:outline-none focus-visible:outline-none focus:ring-0 focus:border-ring"
                                                         autoFocus
                                                         onKeyDown={(e) => {
                                                             if (
                                                                 e.key ===
                                                                     'Enter' &&
-                                                                roleName.trim()
+                                                                fieldName.trim()
                                                             ) {
                                                                 handleCreateFieldWithType(
-                                                                    'USER',
+                                                                    fieldType,
                                                                 );
                                                             }
                                                             if (
@@ -3061,82 +3043,165 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                             }
                                                         }}
                                                     />
-                                                </div>
-                                                <div>
-                                                    <Label className="text-xs">
-                                                        Select role
-                                                    </Label>
-                                                    <div className="flex flex-col gap-1.5 mt-1.5">
-                                                        {(
-                                                            [
-                                                                {
-                                                                    value: 'PREPARER',
-                                                                    label: 'Preparer',
-                                                                },
-                                                                {
-                                                                    value: 'REVIEWER_1',
-                                                                    label: '1st-level Reviewer',
-                                                                },
-                                                                {
-                                                                    value: 'REVIEWER_2',
-                                                                    label: '2nd-level Reviewer',
-                                                                },
-                                                            ] as const
-                                                        ).map((opt) => (
-                                                            <button
-                                                                key={opt.value}
-                                                                type="button"
-                                                                onClick={() =>
-                                                                    setSelectedApprovalRole(
-                                                                        opt.value,
-                                                                    )
-                                                                }
-                                                                className={`px-2.5 py-1.5 text-xs text-left rounded-md border transition-colors cursor-pointer ${
-                                                                    selectedApprovalRole ===
-                                                                    opt.value
-                                                                        ? 'bg-primary text-primary-foreground border-primary'
-                                                                        : 'bg-background text-muted-foreground border-border hover:border-ring'
-                                                                }`}
-                                                            >
-                                                                {opt.label}
-                                                            </button>
-                                                        ))}
+                                                    <div className="flex gap-1">
+                                                        {FIELD_TYPES.map(
+                                                            (type) => {
+                                                                const Icon =
+                                                                    type.icon;
+                                                                return (
+                                                                    <button
+                                                                        key={
+                                                                            type.value
+                                                                        }
+                                                                        onClick={() =>
+                                                                            handleFieldTypeSelect(
+                                                                                type.value,
+                                                                            )
+                                                                        }
+                                                                        className={cn(
+                                                                            'flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-sm hover:bg-muted transition-colors cursor-pointer whitespace-nowrap',
+                                                                            fieldType ===
+                                                                                type.value &&
+                                                                                'bg-muted',
+                                                                        )}
+                                                                    >
+                                                                        <Icon className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                                                                        {
+                                                                            type.label
+                                                                        }
+                                                                    </button>
+                                                                );
+                                                            },
+                                                        )}
                                                     </div>
                                                 </div>
-                                                <div className="flex gap-2 pt-1">
-                                                    <Button
-                                                        size="sm"
-                                                        onClick={() =>
-                                                            handleCreateFieldWithType(
-                                                                'USER',
-                                                            )
-                                                        }
-                                                        disabled={
-                                                            !roleName.trim() ||
-                                                            isSubmitting
-                                                        }
-                                                        className="flex-1"
-                                                    >
-                                                        {isSubmitting
-                                                            ? 'Creating...'
-                                                            : 'Create'}
-                                                    </Button>
-                                                    <Button
-                                                        variant="outline"
-                                                        size="sm"
-                                                        onClick={
-                                                            handleCancelFieldCreation
-                                                        }
-                                                        disabled={isSubmitting}
-                                                    >
-                                                        Back
-                                                    </Button>
+                                            ) : (
+                                                <div className="space-y-3 w-56">
+                                                    <div>
+                                                        <Label
+                                                            htmlFor="role-name"
+                                                            className="text-xs"
+                                                        >
+                                                            Display label
+                                                        </Label>
+                                                        <p className="text-xs text-muted-foreground mt-0.5 mb-1.5">
+                                                            e.g.
+                                                            &quot;Preparer&quot;,
+                                                            &quot;Reviewer&quot;,
+                                                            &quot;Manager&quot;
+                                                        </p>
+                                                        <input
+                                                            id="role-name"
+                                                            type="text"
+                                                            value={roleName}
+                                                            onChange={(e) =>
+                                                                setRoleName(
+                                                                    e.target
+                                                                        .value,
+                                                                )
+                                                            }
+                                                            placeholder="Label..."
+                                                            className="w-full px-2 py-1.5 text-sm border border-border rounded-md bg-background outline-none focus:ring-0 focus:border-ring"
+                                                            autoFocus
+                                                            onKeyDown={(e) => {
+                                                                if (
+                                                                    e.key ===
+                                                                        'Enter' &&
+                                                                    roleName.trim()
+                                                                ) {
+                                                                    handleCreateFieldWithType(
+                                                                        'USER',
+                                                                    );
+                                                                }
+                                                                if (
+                                                                    e.key ===
+                                                                    'Escape'
+                                                                ) {
+                                                                    handleCancelFieldCreation();
+                                                                }
+                                                            }}
+                                                        />
+                                                    </div>
+                                                    <div>
+                                                        <Label className="text-xs">
+                                                            Select role
+                                                        </Label>
+                                                        <div className="flex flex-col gap-1.5 mt-1.5">
+                                                            {(
+                                                                [
+                                                                    {
+                                                                        value: 'PREPARER',
+                                                                        label: 'Preparer',
+                                                                    },
+                                                                    {
+                                                                        value: 'REVIEWER_1',
+                                                                        label: '1st-level Reviewer',
+                                                                    },
+                                                                    {
+                                                                        value: 'REVIEWER_2',
+                                                                        label: '2nd-level Reviewer',
+                                                                    },
+                                                                ] as const
+                                                            ).map((opt) => (
+                                                                <button
+                                                                    key={
+                                                                        opt.value
+                                                                    }
+                                                                    type="button"
+                                                                    onClick={() =>
+                                                                        setSelectedApprovalRole(
+                                                                            opt.value,
+                                                                        )
+                                                                    }
+                                                                    className={`px-2.5 py-1.5 text-xs text-left rounded-md border transition-colors cursor-pointer ${
+                                                                        selectedApprovalRole ===
+                                                                        opt.value
+                                                                            ? 'bg-primary text-primary-foreground border-primary'
+                                                                            : 'bg-background text-muted-foreground border-border hover:border-ring'
+                                                                    }`}
+                                                                >
+                                                                    {opt.label}
+                                                                </button>
+                                                            ))}
+                                                        </div>
+                                                    </div>
+                                                    <div className="flex gap-2 pt-1">
+                                                        <Button
+                                                            size="sm"
+                                                            onClick={() =>
+                                                                handleCreateFieldWithType(
+                                                                    'USER',
+                                                                )
+                                                            }
+                                                            disabled={
+                                                                !roleName.trim() ||
+                                                                isSubmitting
+                                                            }
+                                                            className="flex-1"
+                                                        >
+                                                            {isSubmitting
+                                                                ? 'Creating...'
+                                                                : 'Create'}
+                                                        </Button>
+                                                        <Button
+                                                            variant="outline"
+                                                            size="sm"
+                                                            onClick={
+                                                                handleCancelFieldCreation
+                                                            }
+                                                            disabled={
+                                                                isSubmitting
+                                                            }
+                                                        >
+                                                            Back
+                                                        </Button>
+                                                    </div>
                                                 </div>
-                                            </div>
-                                        )}
-                                    </PopoverContent>
-                                </Popover>
-                            </div>
+                                            )}
+                                        </PopoverContent>
+                                    </Popover>
+                                </div>
+                            )}
                         </div>
 
                         {/* Table Body */}
@@ -3372,8 +3437,18 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                                       e,
                                                                                   ) => {
                                                                                       e.stopPropagation();
+                                                                                      const eff =
+                                                                                          optimisticApprovalStatus[
+                                                                                              task
+                                                                                                  .id
+                                                                                          ] ??
+                                                                                          task.approvalStatus;
                                                                                       if (
-                                                                                          !readOnly
+                                                                                          !readOnly &&
+                                                                                          eff !==
+                                                                                              'IN_REVIEW' &&
+                                                                                          eff !==
+                                                                                              'COMPLETED'
                                                                                       ) {
                                                                                           setEditingTaskId(
                                                                                               task.id,
@@ -3861,8 +3936,18 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                       e,
                                                                   ) => {
                                                                       e.stopPropagation();
+                                                                      const eff =
+                                                                          optimisticApprovalStatus[
+                                                                              task
+                                                                                  .id
+                                                                          ] ??
+                                                                          task.approvalStatus;
                                                                       if (
-                                                                          !readOnly
+                                                                          !readOnly &&
+                                                                          eff !==
+                                                                              'IN_REVIEW' &&
+                                                                          eff !==
+                                                                              'COMPLETED'
                                                                       ) {
                                                                           setEditingTaskId(
                                                                               task.id,
