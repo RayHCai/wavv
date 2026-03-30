@@ -2529,9 +2529,16 @@ def _acquire_shard_init_lock(
         r = redis.from_url(settings.CELERY_BROKER_URL)
         lock = r.lock(
             f'weaviate_shard_init:{organization_id}',
-            timeout=30,  # Auto-expire after 30s as safety net
+            timeout=60,  # Auto-expire after 60s as safety net
         )
-        lock.acquire(blocking=True, blocking_timeout=15)
+        acquired = lock.acquire(blocking=True, blocking_timeout=30)
+        if not acquired:
+            logger.warning(
+                'shard_init_lock_timeout',
+                organization_id=organization_id,
+            )
+            r.close()
+            return None, None
     except Exception:
         logger.debug(
             'shard_init_lock_skipped',
@@ -2632,7 +2639,7 @@ async def insert_chunks_to_vector_db(
             # Layer 2: Retry loop for transient shard init failures.
             # Only retries the specific chunks that failed (not the whole
             # batch) to avoid creating duplicate objects.
-            max_retries = 3
+            max_retries = 5
             remaining_chunks: list[DocumentChunk] = list(chunks)
 
             for attempt in range(max_retries):
@@ -2712,7 +2719,7 @@ async def insert_chunks_to_vector_db(
                         # full set to avoid data loss
                     else:
                         remaining_chunks = mapped_failures
-                    delay = min(1.0 * 2**attempt, 8.0) + random.uniform(0, 0.5)
+                    delay = min(2.0 * 2**attempt, 15.0) + random.uniform(0, 1.0)
                     logger.warning(
                         'weaviate_shard_init_race_retrying',
                         attempt=attempt + 1,
