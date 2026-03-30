@@ -2704,18 +2704,21 @@ async def insert_chunks_to_vector_db(
             # init concurrently with the batch context.
             shard_ready = _warmup_shard(tenant_collection, organization_id)
 
-            if not shard_ready and tenant_is_new:
+            if not shard_ready:
                 # Shard is stuck in a corrupt "bucket already registered"
-                # state.  Delete and recreate the tenant to force Weaviate
-                # to rebuild the shard from scratch.  Only safe for newly
-                # created tenants (no existing data to lose).
+                # state (common after external tenant deletion leaves stale
+                # LSM buckets).  Delete and recreate the tenant to force
+                # Weaviate to rebuild the shard from scratch.  After 5
+                # warmup attempts (~30s), any existing data is already
+                # inaccessible — recovery is the only option.
                 logger.warning(
                     'shard_stuck_recreating_tenant',
                     organization_id=organization_id,
+                    tenant_was_new=tenant_is_new,
                 )
                 try:
                     collection.tenants.remove(tenants=[organization_id])
-                    time.sleep(2)  # Brief pause for cleanup
+                    time.sleep(5)  # Pause for LSM bucket cleanup
                     collection.tenants.create(tenants=[organization_id])
                     ensure_tenant_active(collection, organization_id)
                     tenant_collection = collection.with_tenant(organization_id)
