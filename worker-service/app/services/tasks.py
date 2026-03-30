@@ -1,4 +1,5 @@
 import asyncio
+import time
 from http import HTTPStatus
 from pathlib import Path
 from typing import Any
@@ -2007,12 +2008,25 @@ def embed_document_task(
                 # Warm up the shard with a probe query so it is fully
                 # initialised before chord workers hit it concurrently.
                 # Prevents Weaviate "bucket already registered" race.
-                try:
-                    _tenant_coll = _collection.with_tenant(organization_id)
-                    _tenant_coll.query.fetch_objects(limit=1)
-                except Exception:
-                    logger.debug(
-                        'shard_warmup_probe_failed',
+                _tenant_coll = _collection.with_tenant(organization_id)
+                _shard_ready = False
+                for _warmup_attempt in range(6):
+                    try:
+                        _tenant_coll.query.fetch_objects(limit=1)
+                        _shard_ready = True
+                        break
+                    except Exception:
+                        _warmup_delay = 2.0 * (_warmup_attempt + 1)
+                        logger.debug(
+                            'shard_warmup_probe_failed',
+                            tenant_id=organization_id,
+                            attempt=_warmup_attempt + 1,
+                            retry_delay=_warmup_delay,
+                        )
+                        time.sleep(_warmup_delay)
+                if not _shard_ready:
+                    logger.warning(
+                        'shard_warmup_exhausted_proceeding',
                         tenant_id=organization_id,
                     )
             finally:
