@@ -236,6 +236,9 @@ resource "aws_iam_role_policy" "secrets_read" {
 }
 
 # EC2 stop self (for idle shutdown)
+# Uses tag condition so the policy stays valid even if the spot instance is
+# replaced with a new instance ID (e.g. after capacity reclaim).
+# The Name tag is guaranteed by the aws_ec2_tag.gpu_worker_name resource.
 resource "aws_iam_role_policy" "ec2_stop_self" {
   name = "ec2-stop-self"
   role = aws_iam_role.gpu_worker.id
@@ -249,7 +252,7 @@ resource "aws_iam_role_policy" "ec2_stop_self" {
         Resource = "arn:aws:ec2:${var.aws_region}:${data.aws_caller_identity.current.account_id}:instance/*"
         Condition = {
           StringEquals = {
-            "ec2:ResourceTag/Name" = "gpu-worker-${var.environment}"
+            "aws:ResourceTag/Name" = "gpu-worker-${var.environment}"
           }
         }
       }

@@ -37,7 +37,7 @@ variable "s3_bucket_arns" {
 variable "idle_timeout_minutes" {
   description = "Minutes of idle time before the GPU instance stops itself"
   type        = number
-  default     = 10
+  default     = 5
 }
 
 variable "root_volume_size" {

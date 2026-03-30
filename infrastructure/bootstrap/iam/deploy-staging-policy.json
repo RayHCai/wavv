@@ -56,6 +56,23 @@
         "arn:aws:iam::401753844890:role/*-staging-ecs-execution-role",
         "arn:aws:iam::401753844890:role/*-staging-ecs-task-role"
       ]
+    },
+    {
+      "Sid": "SSMGetParameter",
+      "Effect": "Allow",
+      "Action": "ssm:GetParameter",
+      "Resource": "*"
+    },
+    {
+      "Sid": "EC2InstanceManagement",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:StopInstances",
+        "ec2:StartInstances",
+        "ec2:RebootInstances",
+        "ec2:DescribeInstances"
+      ],
+      "Resource": "*"
     }
   ]
 }

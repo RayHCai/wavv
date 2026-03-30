@@ -84,11 +84,14 @@ echo "Celery broker configured"
 aws ecr get-login-password --region "$AWS_REGION" | \
   docker login --username AWS --password-stdin "$ECR_REPO_URL"
 
-# Pull latest GPU worker image
-docker pull "$ECR_REPO_URL:latest"
-
 # Stop existing container if running (from previous boot)
 docker rm -f gpu-worker 2>/dev/null || true
+
+# Clean up old Docker images/layers to prevent disk full errors
+docker system prune -af --volumes 2>/dev/null || true
+
+# Pull latest GPU worker image
+docker pull "$ECR_REPO_URL:latest"
 
 # Start GPU worker container
 docker run -d \
