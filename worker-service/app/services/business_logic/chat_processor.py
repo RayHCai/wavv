@@ -1455,20 +1455,20 @@ async def _search_structured_data(
 
         # Build filters: chunk_level=2 + any metadata filters
         filters_list = [
-            weaviate.classes.query.Filter.by_property('chunk_level').equal(
+            weaviate.classes.query.Filter.by_property(_ws.PROP_CHUNK_LEVEL).equal(
                 CHUNK_LEVEL_TEXT
             ),
         ]
 
         if 'tax_year' in search_params.filters:
             filters_list.append(
-                weaviate.classes.query.Filter.by_property('tax_year').equal(
+                weaviate.classes.query.Filter.by_property(_ws.PROP_TAX_YEAR).equal(
                     search_params.filters['tax_year']
                 )
             )
         if 'doc_type' in search_params.filters:
             filters_list.append(
-                weaviate.classes.query.Filter.by_property('doc_type').like(
+                weaviate.classes.query.Filter.by_property(_ws.PROP_DOC_TYPE).like(
                     f'*{search_params.filters["doc_type"]}*'
                 )
             )
@@ -2103,9 +2103,9 @@ def _fetch_sibling_chunks(tenant_collection, parent_id: str) -> list[ChunkCandid
     Returns:
         List of sibling ChunkCandidate objects
     """
-    sibling_filter = weaviate.classes.query.Filter.by_property('parent_id').equal(
-        parent_id
-    )
+    sibling_filter = weaviate.classes.query.Filter.by_property(
+        _ws.PROP_PARENT_ID
+    ).equal(parent_id)
 
     sibling_response = tenant_collection.query.fetch_objects(
         filters=sibling_filter,
@@ -2128,7 +2128,7 @@ def _fetch_parent_chunk(
     Returns:
         Tuple of (parent_content, section_header) or None if not found
     """
-    parent_filter = weaviate.classes.query.Filter.by_property('chunk_id').equal(
+    parent_filter = weaviate.classes.query.Filter.by_property(_ws.PROP_CHUNK_ID).equal(
         parent_id
     )
 
@@ -2856,7 +2856,7 @@ async def get_chunks_by_ids(
             try:
                 # Fetch the chunk by chunk_id
                 chunk_filter = weaviate.classes.query.Filter.by_property(
-                    'chunk_id'
+                    _ws.PROP_CHUNK_ID
                 ).equal(chunk_id)
 
                 response = tenant_collection.query.fetch_objects(
@@ -2878,7 +2878,7 @@ async def get_chunks_by_ids(
                 if parent_id:
                     # Fetch all siblings with same parent_id
                     sibling_filter = weaviate.classes.query.Filter.by_property(
-                        'parent_id'
+                        _ws.PROP_PARENT_ID
                     ).equal(parent_id)
 
                     sibling_response = tenant_collection.query.fetch_objects(

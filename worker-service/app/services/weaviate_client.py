@@ -1,5 +1,7 @@
 """Shared Weaviate client factory."""
 
+import time
+
 import structlog
 import weaviate
 from weaviate.classes.tenants import Tenant, TenantActivityStatus
@@ -100,3 +102,37 @@ def ensure_tenant_exists(
             # Another worker may have created it between our check and create
             logger.debug('tenant_create_race_ok', tenant_id=tenant_id)
     ensure_tenant_active(collection, tenant_id)
+
+
+def wait_for_shard_ready(
+    collection: weaviate.collections.Collection,
+    tenant_id: str,
+    max_attempts: int = 6,
+) -> bool:
+    """Wait for a tenant shard to be fully initialised.
+
+    On Weaviate Cloud Flex, ``ensure_tenant_active`` returns immediately but
+    the underlying shard may still be loading from cold storage.  Operating on
+    the shard before it is ready can corrupt the LSM bucket state ("bucket
+    already registered").  This helper issues a lightweight probe query with
+    exponential back-off until the shard responds or *max_attempts* is reached.
+
+    Returns ``True`` if the shard became ready, ``False`` otherwise.
+    """
+    tenant_coll = collection.with_tenant(tenant_id)
+    for attempt in range(max_attempts):
+        try:
+            tenant_coll.query.fetch_objects(limit=1)
+        except Exception:
+            delay = 2.0 * (attempt + 1)
+            logger.debug(
+                'shard_warmup_probe_failed',
+                tenant_id=tenant_id,
+                attempt=attempt + 1,
+                retry_delay=delay,
+            )
+            time.sleep(delay)
+        else:
+            return True
+    logger.warning('shard_warmup_exhausted', tenant_id=tenant_id)
+    return False

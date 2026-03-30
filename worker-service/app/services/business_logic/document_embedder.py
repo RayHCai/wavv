@@ -36,6 +36,7 @@ from app.services.weaviate_client import (
     create_weaviate_client,
     ensure_tenant_active,
     ensure_tenant_exists,
+    wait_for_shard_ready,
 )
 
 logger = structlog.get_logger()
@@ -2096,7 +2097,7 @@ def _update_supports_form_line(
 ) -> None:
     """Update a single chunk's supports_form_line in Weaviate."""
     try:
-        filter_obj = weaviate.classes.query.Filter.by_property('chunk_id').equal(
+        filter_obj = weaviate.classes.query.Filter.by_property(_ws.PROP_CHUNK_ID).equal(
             chunk_id
         )
         results = tenant_collection.query.fetch_objects(filters=filter_obj, limit=1)
@@ -2104,7 +2105,7 @@ def _update_supports_form_line(
             obj = results.objects[0]
             tenant_collection.data.update(
                 uuid=obj.uuid,
-                properties={'supports_form_line': form_line_ref},
+                properties={_ws.PROP_SUPPORTS_FORM_LINE: form_line_ref},
             )
     except Exception as e:
         logger.warning(
@@ -2166,12 +2167,12 @@ def _cross_ref_return_to_workpapers(
         return
 
     # Query for chunks with structured_data — scoped by entity/year/jurisdiction
-    filters = weaviate.classes.query.Filter.by_property('chunk_level').equal(
+    filters = weaviate.classes.query.Filter.by_property(_ws.PROP_CHUNK_LEVEL).equal(
         CHUNK_LEVEL_TEXT
-    ) & weaviate.classes.query.Filter.by_property('tax_year').equal(tax_year)
+    ) & weaviate.classes.query.Filter.by_property(_ws.PROP_TAX_YEAR).equal(tax_year)
     if entity_name:
         filters = filters & weaviate.classes.query.Filter.by_property(
-            'entity_name'
+            _ws.PROP_ENTITY_NAME
         ).like(f'*{entity_name}*')
     if (
         settings.ENABLE_ENHANCED_CROSS_REF
@@ -2179,13 +2180,18 @@ def _cross_ref_return_to_workpapers(
         and jurisdiction.lower() not in ('multi-state', 'various', '')
     ):
         filters = filters & weaviate.classes.query.Filter.by_property(
-            'jurisdiction'
+            _ws.PROP_JURISDICTION
         ).like(f'*{jurisdiction}*')
 
     results = tenant_collection.query.fetch_objects(
         filters=filters,
         limit=100,
-        return_properties=['chunk_id', 'document_id', 'structured_data', 'doc_type'],
+        return_properties=[
+            _ws.PROP_CHUNK_ID,
+            _ws.PROP_DOCUMENT_ID,
+            _ws.PROP_STRUCTURED_DATA,
+            _ws.PROP_DOC_TYPE,
+        ],
     )
 
     for other_item in other_items:
@@ -2228,23 +2234,28 @@ def _cross_ref_workpaper_to_returns(
         return
 
     # Query for return chunks with structured_data — scoped
-    filters = weaviate.classes.query.Filter.by_property('chunk_level').equal(
+    filters = weaviate.classes.query.Filter.by_property(_ws.PROP_CHUNK_LEVEL).equal(
         CHUNK_LEVEL_TEXT
-    ) & weaviate.classes.query.Filter.by_property('tax_year').equal(tax_year)
+    ) & weaviate.classes.query.Filter.by_property(_ws.PROP_TAX_YEAR).equal(tax_year)
     if settings.ENABLE_ENHANCED_CROSS_REF:
         if entity_name:
             filters = filters & weaviate.classes.query.Filter.by_property(
-                'entity_name'
+                _ws.PROP_ENTITY_NAME
             ).like(f'*{entity_name}*')
         if jurisdiction and jurisdiction.lower() not in ('multi-state', 'various', ''):
             filters = filters & weaviate.classes.query.Filter.by_property(
-                'jurisdiction'
+                _ws.PROP_JURISDICTION
             ).like(f'*{jurisdiction}*')
 
     results = tenant_collection.query.fetch_objects(
         filters=filters,
         limit=100,
-        return_properties=['chunk_id', 'document_id', 'structured_data', 'doc_type'],
+        return_properties=[
+            _ws.PROP_CHUNK_ID,
+            _ws.PROP_DOCUMENT_ID,
+            _ws.PROP_STRUCTURED_DATA,
+            _ws.PROP_DOC_TYPE,
+        ],
     )
 
     for obj in results.objects:
@@ -2482,9 +2493,12 @@ async def delete_document_from_weaviate(
             ConsistencyLevel.ONE
         )
 
+        # Wait for the shard to be fully initialised before deleting.
+        wait_for_shard_ready(collection, organization_id)
+
         # Delete all chunks with this document_id
         result = tenant_collection.data.delete_many(
-            where=weaviate.classes.query.Filter.by_property('document_id').equal(
+            where=weaviate.classes.query.Filter.by_property(_ws.PROP_DOCUMENT_ID).equal(
                 document_id
             )
         )

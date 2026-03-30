@@ -1,5 +1,4 @@
 import asyncio
-import time
 from http import HTTPStatus
 from pathlib import Path
 from typing import Any
@@ -1941,6 +1940,7 @@ def embed_document_task(
     from app.services.weaviate_client import (
         create_weaviate_client,
         ensure_tenant_exists,
+        wait_for_shard_ready,
     )
 
     embedding_options = embedding_options or {}
@@ -2005,30 +2005,8 @@ def embed_document_task(
                 )
                 ensure_tenant_exists(_collection, organization_id)
 
-                # Warm up the shard with a probe query so it is fully
-                # initialised before chord workers hit it concurrently.
-                # Prevents Weaviate "bucket already registered" race.
-                _tenant_coll = _collection.with_tenant(organization_id)
-                _shard_ready = False
-                for _warmup_attempt in range(6):
-                    try:
-                        _tenant_coll.query.fetch_objects(limit=1)
-                        _shard_ready = True
-                        break
-                    except Exception:
-                        _warmup_delay = 2.0 * (_warmup_attempt + 1)
-                        logger.debug(
-                            'shard_warmup_probe_failed',
-                            tenant_id=organization_id,
-                            attempt=_warmup_attempt + 1,
-                            retry_delay=_warmup_delay,
-                        )
-                        time.sleep(_warmup_delay)
-                if not _shard_ready:
-                    logger.warning(
-                        'shard_warmup_exhausted_proceeding',
-                        tenant_id=organization_id,
-                    )
+                # Warm up the shard before chord workers hit it concurrently.
+                wait_for_shard_ready(_collection, organization_id)
             finally:
                 wv_client.close()
             _heartbeat_job(child_job_id)
