@@ -107,7 +107,7 @@ def ensure_tenant_exists(
 def wait_for_shard_ready(
     collection: weaviate.collections.Collection,
     tenant_id: str,
-    max_attempts: int = 6,
+    max_attempts: int = 10,
 ) -> bool:
     """Wait for a tenant shard to be fully initialised.
 
@@ -123,13 +123,14 @@ def wait_for_shard_ready(
     for attempt in range(max_attempts):
         try:
             tenant_coll.query.fetch_objects(limit=1)
-        except Exception:
+        except Exception as exc:
             delay = 2.0 * (attempt + 1)
             logger.debug(
                 'shard_warmup_probe_failed',
                 tenant_id=tenant_id,
                 attempt=attempt + 1,
                 retry_delay=delay,
+                error=str(exc),
             )
             time.sleep(delay)
         else:
