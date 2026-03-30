@@ -2003,6 +2003,18 @@ def embed_document_task(
                     settings.WEAVIATE_COLLECTION_NAME
                 )
                 ensure_tenant_exists(_collection, organization_id)
+
+                # Warm up the shard with a probe query so it is fully
+                # initialised before chord workers hit it concurrently.
+                # Prevents Weaviate "bucket already registered" race.
+                try:
+                    _tenant_coll = _collection.with_tenant(organization_id)
+                    _tenant_coll.query.fetch_objects(limit=1)
+                except Exception:
+                    logger.debug(
+                        'shard_warmup_probe_failed',
+                        tenant_id=organization_id,
+                    )
             finally:
                 wv_client.close()
             _heartbeat_job(child_job_id)

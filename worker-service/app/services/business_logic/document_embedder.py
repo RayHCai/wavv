@@ -32,7 +32,11 @@ from app.services.business_logic.patterns import (
     extract_page_number,
     strip_boilerplate,
 )
-from app.services.weaviate_client import create_weaviate_client, ensure_tenant_active
+from app.services.weaviate_client import (
+    create_weaviate_client,
+    ensure_tenant_active,
+    ensure_tenant_exists,
+)
 
 logger = structlog.get_logger()
 
@@ -2586,8 +2590,17 @@ def _batch_insert_chunks(
             {obj.message for obj in failed_objects[:5]} if failed_objects else set()
         )
 
+        # "bucket already registered" is a Weaviate shard-init race condition
+        # that needs a longer delay to let the shard settle.
+        is_bucket_race = any(
+            'bucket already registered' in msg for msg in error_messages
+        )
+
         if attempt < max_retries - 1:
-            delay = min(2.0 * 2**attempt, 15.0) + random.uniform(0, 1.0)
+            if is_bucket_race:
+                delay = 10.0 + 5.0 * attempt + random.uniform(0, 2.0)
+            else:
+                delay = min(2.0 * 2**attempt, 15.0) + random.uniform(0, 1.0)
             logger.warning(
                 'weaviate_batch_insert_retrying',
                 attempt=attempt + 1,
@@ -2597,6 +2610,7 @@ def _batch_insert_chunks(
                 delay=delay,
                 organization_id=organization_id,
                 error_samples=list(error_messages),
+                is_bucket_race=is_bucket_race,
             )
             time.sleep(delay)
             continue
@@ -2619,43 +2633,69 @@ async def insert_chunks_to_vector_db(
         organization_id=organization_id,
     )
 
-    client = create_weaviate_client()
+    last_error: Exception | None = None
 
-    try:
-        collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
-        ensure_tenant_active(collection, organization_id)
+    # Outer retry: on "bucket already registered" (Weaviate shard-init race),
+    # reconnect with a fresh client to clear any stale connection state.
+    for outer_attempt in range(3):
+        client = create_weaviate_client()
+        try:
+            collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
+            ensure_tenant_exists(collection, organization_id)
 
-        tenant_collection = collection.with_tenant(organization_id)
-        tenant_collection = tenant_collection.with_consistency_level(
-            ConsistencyLevel.ONE
-        )
+            tenant_collection = collection.with_tenant(organization_id)
+            tenant_collection = tenant_collection.with_consistency_level(
+                ConsistencyLevel.ONE
+            )
 
-        _batch_insert_chunks(tenant_collection, chunks, organization_id)
+            _batch_insert_chunks(tenant_collection, chunks, organization_id)
 
-        inserted_count = len(chunks)
-        skipped_count = sum(1 for c in chunks if c.embedding is None)
+            inserted_count = len(chunks)
+            skipped_count = sum(1 for c in chunks if c.embedding is None)
 
-        logger.info(
-            'chunks_inserted_successfully',
-            inserted_count=inserted_count,
-            chunks_without_embedding=skipped_count,
-            organization_id=organization_id,
-        )
+            logger.info(
+                'chunks_inserted_successfully',
+                inserted_count=inserted_count,
+                chunks_without_embedding=skipped_count,
+                organization_id=organization_id,
+            )
 
-        return {
-            'success': True,
-            'inserted_count': inserted_count,
-            'chunks_without_embedding': skipped_count,
-            'total_chunks': len(chunks),
-            'tenant_id': organization_id,
-        }
+            return {
+                'success': True,
+                'inserted_count': inserted_count,
+                'chunks_without_embedding': skipped_count,
+                'total_chunks': len(chunks),
+                'tenant_id': organization_id,
+            }
 
-    except Exception as e:
-        logger.exception(
-            'vector_db_insertion_failed',
-            error=str(e),
-            organization_id=organization_id,
-        )
-        raise
-    finally:
-        client.close()
+        except RuntimeError as e:
+            last_error = e
+            if 'bucket already registered' in str(e) and outer_attempt < 2:
+                delay = 10.0 * (outer_attempt + 1) + random.uniform(0, 3.0)
+                logger.warning(
+                    'bucket_race_reconnecting',
+                    attempt=outer_attempt + 1,
+                    delay=delay,
+                    organization_id=organization_id,
+                )
+                client.close()
+                time.sleep(delay)
+                continue
+            logger.exception(
+                'vector_db_insertion_failed',
+                error=str(e),
+                organization_id=organization_id,
+            )
+            raise
+        except Exception as e:
+            logger.exception(
+                'vector_db_insertion_failed',
+                error=str(e),
+                organization_id=organization_id,
+            )
+            raise
+        finally:
+            client.close()
+
+    # All outer retries exhausted (should not reach here normally)
+    raise last_error  # type: ignore[misc]
