@@ -2530,7 +2530,7 @@ def _warmup_shard(
     tenant_collection: Any,
     organization_id: str,
     max_attempts: int = 5,
-) -> None:
+) -> bool:
     """Force shard initialization with a lightweight read before batch inserts.
 
     After tenant creation / activation, the underlying shard may not be fully
@@ -2539,8 +2539,7 @@ def _warmup_shard(
     shard to come online synchronously, avoiding the race for the batch that
     follows.
 
-    Non-fatal: if the warmup never succeeds we fall back to the existing
-    retry loop inside insert_chunks_to_vector_db.
+    Returns True if the shard is ready, False if warmup exhausted all attempts.
     """
     for attempt in range(max_attempts):
         try:
@@ -2563,6 +2562,7 @@ def _warmup_shard(
                     attempts=max_attempts,
                     error=str(e),
                 )
+                return False
         else:
             if attempt > 0:
                 logger.info(
@@ -2570,7 +2570,8 @@ def _warmup_shard(
                     organization_id=organization_id,
                     attempt=attempt + 1,
                 )
-            return
+            return True
+    return False
 
 
 def _acquire_shard_init_lock(
@@ -2667,8 +2668,10 @@ async def insert_chunks_to_vector_db(
         collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
 
         # Create tenant if it doesn't exist (idempotent — handles concurrent creation)
+        tenant_is_new = False
         try:
             collection.tenants.create(tenants=[organization_id])
+            tenant_is_new = True
             logger.info('tenant_created', tenant_id=organization_id)
         except UnexpectedStatusCodeError as e:
             if e.status_code == 422 and 'already' in str(e).lower():
@@ -2699,7 +2702,42 @@ async def insert_chunks_to_vector_db(
             # before any batch writes.  This avoids the "bucket already
             # registered" race that occurs when a write triggers lazy shard
             # init concurrently with the batch context.
-            _warmup_shard(tenant_collection, organization_id)
+            shard_ready = _warmup_shard(tenant_collection, organization_id)
+
+            if not shard_ready and tenant_is_new:
+                # Shard is stuck in a corrupt "bucket already registered"
+                # state.  Delete and recreate the tenant to force Weaviate
+                # to rebuild the shard from scratch.  Only safe for newly
+                # created tenants (no existing data to lose).
+                logger.warning(
+                    'shard_stuck_recreating_tenant',
+                    organization_id=organization_id,
+                )
+                try:
+                    collection.tenants.remove(tenants=[organization_id])
+                    time.sleep(2)  # Brief pause for cleanup
+                    collection.tenants.create(tenants=[organization_id])
+                    ensure_tenant_active(collection, organization_id)
+                    tenant_collection = collection.with_tenant(organization_id)
+                    tenant_collection = tenant_collection.with_consistency_level(
+                        ConsistencyLevel.ONE
+                    )
+                    # Try warmup again after recreation
+                    if not _warmup_shard(tenant_collection, organization_id):
+                        logger.error(
+                            'shard_stuck_after_recreate',
+                            organization_id=organization_id,
+                        )
+                    else:
+                        logger.info(
+                            'shard_recreate_success',
+                            organization_id=organization_id,
+                        )
+                except Exception:
+                    logger.exception(
+                        'shard_recreate_failed',
+                        organization_id=organization_id,
+                    )
 
             # Layer 2: Retry loop for transient shard init failures.
             # Deterministic UUIDs (UUID5 from chunk_id) make inserts
