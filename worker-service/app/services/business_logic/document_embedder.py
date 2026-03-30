@@ -4,6 +4,7 @@ import json
 import random
 import re
 import time
+import uuid as _uuid
 from dataclasses import asdict, dataclass, field
 from typing import Any, Never
 
@@ -2514,6 +2515,64 @@ async def delete_document_from_weaviate(
         client.close()
 
 
+# Namespace UUID for deterministic Weaviate object UUIDs derived from chunk_id.
+# Using UUID5 ensures the same chunk_id always maps to the same Weaviate UUID,
+# making batch inserts idempotent (safe to retry without creating duplicates).
+_WEAVIATE_UUID_NAMESPACE = _uuid.UUID('b1f7c9a3-2d4e-5f68-9012-a3b4c5d6e7f8')
+
+
+def _chunk_id_to_weaviate_uuid(chunk_id: str) -> str:
+    """Convert a deterministic chunk_id to a deterministic UUID5 for Weaviate."""
+    return str(_uuid.uuid5(_WEAVIATE_UUID_NAMESPACE, chunk_id))
+
+
+def _warmup_shard(
+    tenant_collection: Any,
+    organization_id: str,
+    max_attempts: int = 5,
+) -> None:
+    """Force shard initialization with a lightweight read before batch inserts.
+
+    After tenant creation / activation, the underlying shard may not be fully
+    initialized.  A write hitting an un-initialized shard triggers the
+    "bucket already registered" race.  Issuing a cheap read first forces the
+    shard to come online synchronously, avoiding the race for the batch that
+    follows.
+
+    Non-fatal: if the warmup never succeeds we fall back to the existing
+    retry loop inside insert_chunks_to_vector_db.
+    """
+    for attempt in range(max_attempts):
+        try:
+            tenant_collection.query.fetch_objects(limit=1)
+        except Exception as e:
+            if attempt < max_attempts - 1:
+                delay = min(2.0 * 2**attempt, 15.0)
+                logger.warning(
+                    'shard_warmup_retrying',
+                    organization_id=organization_id,
+                    attempt=attempt + 1,
+                    delay=delay,
+                    error=str(e),
+                )
+                time.sleep(delay)
+            else:
+                logger.warning(
+                    'shard_warmup_exhausted',
+                    organization_id=organization_id,
+                    attempts=max_attempts,
+                    error=str(e),
+                )
+        else:
+            if attempt > 0:
+                logger.info(
+                    'shard_warmup_success',
+                    organization_id=organization_id,
+                    attempt=attempt + 1,
+                )
+            return
+
+
 def _acquire_shard_init_lock(
     organization_id: str,
 ) -> tuple[Any, Any]:
@@ -2636,17 +2695,20 @@ async def insert_chunks_to_vector_db(
         shard_lock, shard_redis = _acquire_shard_init_lock(organization_id)
 
         try:
+            # Layer 1.5: Force shard initialization with a lightweight read
+            # before any batch writes.  This avoids the "bucket already
+            # registered" race that occurs when a write triggers lazy shard
+            # init concurrently with the batch context.
+            _warmup_shard(tenant_collection, organization_id)
+
             # Layer 2: Retry loop for transient shard init failures.
-            # Only retries the specific chunks that failed (not the whole
-            # batch) to avoid creating duplicate objects.
+            # Deterministic UUIDs (UUID5 from chunk_id) make inserts
+            # idempotent, so on shard-race we safely retry ALL chunks.
             max_retries = 5
-            remaining_chunks: list[DocumentChunk] = list(chunks)
 
             for attempt in range(max_retries):
-                uuid_to_chunk: dict[str, DocumentChunk] = {}
-
                 with tenant_collection.batch.dynamic() as batch:
-                    for chunk in remaining_chunks:
+                    for chunk in chunks:
                         searchable_content = _build_searchable_content(
                             chunk.content, chunk.chunk_description or ''
                         )
@@ -2663,14 +2725,20 @@ async def insert_chunks_to_vector_db(
                             chunk, stored_content, searchable_content
                         )
 
+                        # Deterministic UUID from chunk_id — makes retries
+                        # idempotent (same chunk always gets the same UUID).
+                        weaviate_uuid = _chunk_id_to_weaviate_uuid(chunk.chunk_id)
+
                         if chunk.embedding is not None:
                             obj_uuid = batch.add_object(
                                 properties=properties,
                                 vector={'default': chunk.embedding},
+                                uuid=weaviate_uuid,
                             )
                         else:
                             obj_uuid = batch.add_object(
                                 properties=properties,
+                                uuid=weaviate_uuid,
                             )
 
                         if obj_uuid is None:
@@ -2679,7 +2747,6 @@ async def insert_chunks_to_vector_db(
                             # fail loudly rather than silently losing data.
                             msg = f'batch.add_object returned None for chunk {chunk.chunk_id}'
                             raise RuntimeError(msg)
-                        uuid_to_chunk[str(obj_uuid)] = chunk
 
                 # Weaviate batch context manager does NOT raise on insert
                 # failures — it silently stores them in failed_objects.
@@ -2700,32 +2767,17 @@ async def insert_chunks_to_vector_db(
                 )
 
                 if is_shard_race and attempt < max_retries - 1:
-                    # Only retry the chunks that failed — avoid duplicates.
-                    # If any failed UUID can't be mapped back (shouldn't
-                    # happen), fall back to retrying all remaining chunks
-                    # rather than silently dropping them.
-                    failed_uuids = {str(obj.original_uuid) for obj in failed_objects}
-                    mapped_failures = [
-                        uuid_to_chunk[u] for u in failed_uuids if u in uuid_to_chunk
-                    ]
-                    if len(mapped_failures) < failed_count:
-                        logger.warning(
-                            'shard_race_uuid_mapping_gap',
-                            mapped=len(mapped_failures),
-                            failed=failed_count,
-                            organization_id=organization_id,
-                        )
-                        # Can't identify all failed chunks — retry the
-                        # full set to avoid data loss
-                    else:
-                        remaining_chunks = mapped_failures
+                    # Deterministic UUIDs make inserts idempotent — safe
+                    # to retry ALL chunks.  During a shard-race, objects
+                    # reported as "successful" may not have been persisted,
+                    # so we must re-send everything.
                     delay = min(2.0 * 2**attempt, 15.0) + random.uniform(0, 1.0)
                     logger.warning(
                         'weaviate_shard_init_race_retrying',
                         attempt=attempt + 1,
                         max_retries=max_retries,
                         failed_count=failed_count,
-                        retry_count=len(remaining_chunks),
+                        total_chunks=len(chunks),
                         delay=delay,
                         organization_id=organization_id,
                     )

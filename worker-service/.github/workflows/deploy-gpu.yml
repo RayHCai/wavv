@@ -122,11 +122,25 @@ jobs:
         continue-on-error: true
 
       - name: Restart GPU worker instance
+        env:
+          ENV_NAME: ${{ steps.env.outputs.name }}
         run: |
-          INSTANCE_ID=$(aws ssm get-parameter --name "/${{ steps.env.outputs.name }}/gpu-worker/instance-id" --query "Parameter.Value" --output text --region ${{ env.AWS_REGION }})
+          # Look up instance by Name tag — resilient to spot instance replacement
+          INSTANCE_ID=$(aws ec2 describe-instances \
+            --filters "Name=tag:Name,Values=gpu-worker-${ENV_NAME}" \
+                      "Name=instance-state-name,Values=running,stopped,stopping" \
+            --query "Reservations[0].Instances[0].InstanceId" \
+            --output text --region ${{ env.AWS_REGION }})
+
+          if [ -z "$INSTANCE_ID" ] || [ "$INSTANCE_ID" = "None" ]; then
+            echo "::error::No gpu-worker-${ENV_NAME} instance found (running/stopped). Check that the spot request is active."
+            exit 1
+          fi
+
           echo "Restarting GPU worker instance: $INSTANCE_ID"
 
-          STATE=$(aws ec2 describe-instances --instance-ids "$INSTANCE_ID" --query "Reservations[0].Instances[0].State.Name" --output text --region ${{ env.AWS_REGION }})
+          STATE=$(aws ec2 describe-instances --instance-ids "$INSTANCE_ID" \
+            --query "Reservations[0].Instances[0].State.Name" --output text --region ${{ env.AWS_REGION }})
           echo "Current instance state: $STATE"
 
           if [ "$STATE" = "running" ]; then
