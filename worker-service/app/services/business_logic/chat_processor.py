@@ -2215,50 +2215,97 @@ def _fetch_parent_chunk(
     Returns:
         Tuple of (parent_content, section_header) or None if not found
     """
+    weaviate_uuid = chunk_id_to_weaviate_uuid(parent_id)
     logger.info(
         'fetching_parent_chunk',
         parent_id=parent_id,
+        weaviate_uuid=weaviate_uuid,
     )
 
     parent_obj = None
+    uuid_lookup_error: str | None = None
 
     # Primary: deterministic UUID lookup (exact, not affected by tokenization)
     try:
-        weaviate_uuid = chunk_id_to_weaviate_uuid(parent_id)
         parent_obj = tenant_collection.query.fetch_object_by_id(
             weaviate_uuid,
         )
+        if parent_obj is None:
+            logger.warning(
+                'parent_chunk_uuid_returned_none',
+                parent_id=parent_id,
+                weaviate_uuid=weaviate_uuid,
+            )
     except Exception as uuid_err:
+        uuid_lookup_error = str(uuid_err)
         logger.warning(
             'parent_chunk_uuid_lookup_failed',
             parent_id=parent_id,
             weaviate_uuid=weaviate_uuid,
-            error=str(uuid_err),
+            error=uuid_lookup_error,
+            error_type=type(uuid_err).__name__,
         )
 
     # Fallback: property filter (for backward compatibility)
     if parent_obj is None:
-        parent_filter = weaviate.classes.query.Filter.by_property(
-            _ws.PROP_CHUNK_ID
-        ).equal(parent_id)
+        try:
+            parent_filter = weaviate.classes.query.Filter.by_property(
+                _ws.PROP_CHUNK_ID
+            ).equal(parent_id)
 
-        parent_response = tenant_collection.query.fetch_objects(
-            filters=parent_filter,
-            limit=1,
-        )
-
-        if parent_response.objects:
-            parent_obj = parent_response.objects[0]
-            logger.info(
-                'parent_chunk_found_via_filter_fallback',
-                parent_id=parent_id,
+            parent_response = tenant_collection.query.fetch_objects(
+                filters=parent_filter,
+                limit=1,
             )
 
+            if parent_response.objects:
+                parent_obj = parent_response.objects[0]
+                logger.info(
+                    'parent_chunk_found_via_filter_fallback',
+                    parent_id=parent_id,
+                )
+            else:
+                logger.warning(
+                    'parent_chunk_filter_fallback_empty',
+                    parent_id=parent_id,
+                    uuid_error=uuid_lookup_error,
+                )
+        except Exception as filter_err:
+            logger.warning(
+                'parent_chunk_filter_fallback_failed',
+                parent_id=parent_id,
+                error=str(filter_err),
+                error_type=type(filter_err).__name__,
+            )
+
+    # Last resort: chunk_level filter to see if ANY L1 chunks exist
     if parent_obj is None:
-        logger.warning(
-            'parent_chunk_lookup_miss',
-            parent_id=parent_id,
-        )
+        try:
+            level_filter = weaviate.classes.query.Filter.by_property(
+                _ws.PROP_CHUNK_LEVEL
+            ).equal(1)
+            level_response = tenant_collection.query.fetch_objects(
+                filters=level_filter,
+                limit=5,
+            )
+            l1_chunk_ids = [
+                obj.properties.get('chunk_id', '') for obj in level_response.objects
+            ]
+            logger.warning(
+                'parent_chunk_lookup_miss',
+                parent_id=parent_id,
+                weaviate_uuid=weaviate_uuid,
+                uuid_error=uuid_lookup_error,
+                l1_chunks_in_tenant=len(level_response.objects),
+                l1_sample_ids=l1_chunk_ids[:5],
+            )
+        except Exception:
+            logger.warning(
+                'parent_chunk_lookup_miss',
+                parent_id=parent_id,
+                weaviate_uuid=weaviate_uuid,
+                uuid_error=uuid_lookup_error,
+            )
         return None
 
     parent_content = parent_obj.properties.get('content', '')
@@ -2324,11 +2371,62 @@ async def _expand_to_parent_context(
                 # Fetch parent chunk (Level 1)
                 parent_result = _fetch_parent_chunk(tenant_collection, parent_id)
 
+                # Fetch all sibling chunks (same parent_id) — needed for both
+                # normal expansion and the missing-parent fallback below.
+                sibling_candidates = _fetch_sibling_chunks(tenant_collection, parent_id)
+
                 if not parent_result:
-                    # Parent not found — treat children as orphans so they
-                    # still contribute context instead of being silently dropped.
+                    # Parent L1 chunk not found — synthesize parent context
+                    # from sibling chunks so children still get grouped with
+                    # full sibling context instead of being orphaned.
+                    section_header = (
+                        child_candidates[0].section_header if child_candidates else None
+                    )
+
+                    # Merge original candidates into sibling list
+                    sibling_ids = {c.chunk_id for c in sibling_candidates}
+                    for candidate in child_candidates:
+                        if candidate.chunk_id and candidate.chunk_id not in sibling_ids:
+                            sibling_candidates.append(candidate)
+                            sibling_ids.add(candidate.chunk_id)
+
+                    if sibling_candidates:
+                        # Build synthetic parent content from siblings
+                        sorted_siblings = sorted(
+                            sibling_candidates,
+                            key=lambda c: c.page_number or 0,
+                        )
+                        parent_content = '\n\n'.join(
+                            c.content for c in sorted_siblings if c.content
+                        )
+
+                        first = child_candidates[0]
+                        best_score = max(c.score for c in child_candidates)
+                        parent_contexts[parent_id] = ParentContext(
+                            parent_id=parent_id,
+                            parent_content=parent_content,
+                            section_header=section_header,
+                            child_chunks=sibling_candidates,
+                            doc_type=first.doc_type,
+                            tax_year=first.tax_year,
+                            entity_name=first.entity_name,
+                            original_filename=first.original_filename,
+                            filer_code=first.filer_code,
+                            binder_code=first.binder_code,
+                            max_score=best_score,
+                        )
+                        logger.info(
+                            'parent_context_synthesized_from_siblings',
+                            parent_id=parent_id,
+                            num_siblings=len(sibling_candidates),
+                            num_children=len(child_candidates),
+                            synthetic_content_length=len(parent_content),
+                        )
+                        continue
+
+                    # No siblings found either — fall back to orphan handling
                     logger.warning(
-                        'parent_chunk_not_found',
+                        'parent_chunk_not_found_no_siblings',
                         parent_id=parent_id,
                         num_children=len(child_candidates),
                     )
@@ -2336,9 +2434,6 @@ async def _expand_to_parent_context(
                     continue
 
                 parent_content, section_header = parent_result
-
-                # Fetch all sibling chunks (same parent_id)
-                sibling_candidates = _fetch_sibling_chunks(tenant_collection, parent_id)
 
                 # Merge original reranked candidates into sibling list.
                 # Weaviate cloud eventual consistency can cause the sibling
