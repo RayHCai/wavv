@@ -891,6 +891,25 @@ export function TaskDetailView({
         effectiveApprovalStatus === 'COMPLETED' &&
         (isProjectOwner || isFinalReviewer);
 
+    // DEBUG: approval visibility diagnostics
+    if (typeof window !== 'undefined') {
+        console.log('[Approval Debug]', {
+            taskName: task.name,
+            approvalChainLength: approvalChain.length,
+            preparerEntry: preparerEntry
+                ? { userId: preparerEntry.user?.id, role: preparerEntry.role }
+                : null,
+            currentUserId: user?.id,
+            effectiveApprovalStatus,
+            isCurrentUserPreparer,
+            canSubmit,
+            canForward,
+            canApprove,
+            canReject,
+            canReopen,
+        });
+    }
+
     // Name inline edit state
     const [nameValue, setNameValue] = useState(task.name);
     const [isEditingName, setIsEditingName] = useState(false);
