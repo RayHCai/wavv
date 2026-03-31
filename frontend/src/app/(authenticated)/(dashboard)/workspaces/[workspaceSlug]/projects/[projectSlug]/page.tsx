@@ -105,18 +105,6 @@ export default function ProjectPage() {
                 resolvedProjectId,
             );
             const fetchedTasks = tasksResponse.data || [];
-            // DEBUG: check approval chain in fetched tasks
-            if (typeof window !== 'undefined') {
-                fetchedTasks.forEach((t) => {
-                    if (t.approvalChain || t.approvalStatus) {
-                        console.log('[Task Fetch Debug]', {
-                            taskName: t.name,
-                            approvalChain: t.approvalChain,
-                            approvalStatus: t.approvalStatus,
-                        });
-                    }
-                });
-            }
             setTasks(fetchedTasks);
             setCached(cacheKey, {
                 project: fetchedProject,
