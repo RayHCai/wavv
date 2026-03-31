@@ -99,6 +99,8 @@ def ensure_tenant_exists(
             collection.tenants.create(tenants=[tenant_id])
             logger.info('tenant_created', tenant_id=tenant_id)
         except Exception as exc:
+            if _is_bucket_corruption(exc):
+                raise
             # Another worker may have created it between our check and create
             logger.debug('tenant_create_race_ok', tenant_id=tenant_id, error=str(exc))
     ensure_tenant_active(collection, tenant_id)
@@ -110,6 +112,12 @@ def _is_bucket_corruption(exc: Exception) -> bool:
     This happens when a tenant is re-created before Weaviate Cloud
     finishes cleaning up the previous shard's LSM files.  The shard
     will never self-heal — it must be removed and re-created.
+
+    String matching is the only detection method available — Weaviate's
+    gRPC/REST APIs carry no structured error codes for shard-level failures.
+    The matched string originates from a Go sentinel error
+    (``ErrBucketAlreadyRegistered`` in ``lsmkv/global_bucket_registry.go``)
+    so it is unlikely to change without a deliberate breaking change.
     """
     return 'bucket already registered' in str(exc)
 
