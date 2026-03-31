@@ -24,7 +24,7 @@ from weaviate.classes.config import (  # noqa: E402
     Configure,
     DataType,
     Property,
-    Reconfigure,
+    Tokenization,
     VectorDistances,
 )
 from weaviate.exceptions import UnexpectedStatusCodeError  # noqa: E402
@@ -85,10 +85,10 @@ def _desired_properties() -> list[Property]:
     new property, follow the checklist in that module's docstring.
     """
     return [
-        Property(name='chunk_id', data_type=DataType.TEXT),
-        Property(name='document_id', data_type=DataType.TEXT),
+        Property(name='chunk_id', data_type=DataType.TEXT, tokenization=Tokenization.FIELD),
+        Property(name='document_id', data_type=DataType.TEXT, tokenization=Tokenization.FIELD),
         Property(name='content', data_type=DataType.TEXT),
-        Property(name='parent_id', data_type=DataType.TEXT),
+        Property(name='parent_id', data_type=DataType.TEXT, tokenization=Tokenization.FIELD),
         Property(name='chunk_level', data_type=DataType.INT),
         Property(name='section_header', data_type=DataType.TEXT),
         Property(name='page_number', data_type=DataType.INT),
@@ -97,8 +97,8 @@ def _desired_properties() -> list[Property]:
         Property(name='tax_year', data_type=DataType.INT),
         # P0: Metadata extraction fields
         Property(name='entity_name', data_type=DataType.TEXT),
-        Property(name='entity_id', data_type=DataType.TEXT),
-        Property(name='resolved_entity_id', data_type=DataType.TEXT),
+        Property(name='entity_id', data_type=DataType.TEXT, tokenization=Tokenization.FIELD),
+        Property(name='resolved_entity_id', data_type=DataType.TEXT, tokenization=Tokenization.FIELD),
         Property(name='jurisdiction', data_type=DataType.TEXT),
         Property(name='filing_period_start', data_type=DataType.TEXT),
         Property(name='filing_period_end', data_type=DataType.TEXT),
@@ -183,7 +183,7 @@ def _migrate_schema(client: weaviate.WeaviateClient, desired: list[Property]) ->
         for m in migrated:
             print(f'    - {m}')  # noqa: T201
     if skipped:
-        print(f'\n  ⚠ TYPE MISMATCH — Weaviate does not support in-place property type changes.')  # noqa: T201
+        print(f'\n  [WARN] TYPE MISMATCH — Weaviate does not support in-place property type changes.')  # noqa: T201
         print(f'  To fix, drop and recreate the collection:')  # noqa: T201
         print(f'    python scripts/setup_weaviate.py --drop-and-recreate')  # noqa: T201
         print(f'  Mismatched properties ({len(skipped)}):')  # noqa: T201
@@ -192,20 +192,12 @@ def _migrate_schema(client: weaviate.WeaviateClient, desired: list[Property]) ->
     if not added and not migrated and not skipped:
         print('  Schema is up to date — no changes needed.')  # noqa: T201
 
-    # Ensure TEXT_ARRAY properties have index_searchable=True so that
-    # Weaviate's BM25 WAND pre-filter doesn't crash on their roaringset index
-    # during hybrid search.  This is a no-op if the index is already enabled.
-    try:
-        collection.config.update(
-            properties=[
-                Reconfigure.Property(name='jurisdictions', index_searchable=True),
-                Reconfigure.Property(name='document_category', index_searchable=True),
-            ],
-        )
-        logger.info('schema_index_updated', properties=['jurisdictions', 'document_category'], index_searchable=True)
-        print('  Updated jurisdictions, document_category index_searchable=True')  # noqa: T201
-    except Exception as exc:
-        logger.warning('schema_index_update_failed', error=str(exc))
+    # Note: Property-level tokenization changes (e.g. word → field) cannot
+    # be applied to existing properties via schema migration.  The desired
+    # tokenization in _desired_properties() only takes effect when creating
+    # a new collection (--drop-and-recreate).  The correspondence chunker
+    # fix (deterministic hex IDs without hyphens) avoids the tokenization
+    # issue for new data without requiring a schema rebuild.
 
     logger.info(
         'schema_migration_complete',
@@ -354,7 +346,7 @@ def main() -> None:
 
     if drop_and_recreate:
         print(  # noqa: T201
-            f'\n⚠ WARNING: This will permanently delete all data in '
+            f'\n[WARN] WARNING: This will permanently delete all data in '
             f'"{settings.WEAVIATE_COLLECTION_NAME}" and recreate the schema.\n'
             f'All indexed documents will need to be re-embedded.\n'
         )
@@ -371,20 +363,20 @@ def main() -> None:
 
         if created:
             print(
-                f'\n✓ Collection "{settings.WEAVIATE_COLLECTION_NAME}" created successfully'
+                f'\n[OK] Collection "{settings.WEAVIATE_COLLECTION_NAME}" created successfully'
             )
         else:
             print(
-                f'\n✓ Collection "{settings.WEAVIATE_COLLECTION_NAME}" schema migration complete'
+                f'\n[OK] Collection "{settings.WEAVIATE_COLLECTION_NAME}" schema migration complete'
             )
 
         verify_collection()
 
-        print('\n✓ Weaviate setup completed successfully')  # noqa: T201
+        print('\n[OK] Weaviate setup completed successfully')  # noqa: T201
         logger.info('weaviate_setup_completed')
 
     except Exception as e:
-        print(f'\n✗ Error setting up Weaviate: {e}')  # noqa: T201
+        print(f'\n[FAIL] Error setting up Weaviate: {e}')  # noqa: T201
         logger.exception('weaviate_setup_failed', error=str(e))
         sys.exit(1)
 

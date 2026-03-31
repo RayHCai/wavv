@@ -11,7 +11,6 @@ Skips form splitting entirely — correspondence documents don't have form bound
 """
 
 import re
-import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -319,7 +318,10 @@ def chunk_correspondence(
     Returns:
         List of DocumentChunk objects
     """
-    from app.services.business_logic.document_embedder import DocumentChunk
+    from app.services.business_logic.document_embedder import (
+        DocumentChunk,
+        _generate_deterministic_chunk_id,
+    )
 
     blocks = _parse_correspondence_structure(texts)
     if not blocks:
@@ -331,15 +333,23 @@ def chunk_correspondence(
 
     chunks: list[DocumentChunk] = []
 
-    # Create Level 1 section chunk for the correspondence
-    section_chunk_id = str(uuid.uuid4())
+    # Create Level 1 section chunk for the correspondence.
+    # Uses deterministic IDs (hex, no hyphens) for:
+    # - Resume support (same document → same chunk IDs)
+    # - Weaviate filter compatibility (word tokenization splits on hyphens)
+    section_header = (
+        f'Correspondence: {corr_meta.subject or corr_meta.notice_type or "Letter"}'
+    )
+    section_chunk_id = _generate_deterministic_chunk_id(
+        document_id, section_header, CHUNK_LEVEL_SECTION, section_header
+    )
     section_chunk = DocumentChunk(
         chunk_id=section_chunk_id,
         document_id=document_id,
         content='',
         parent_id=parent_chunk_id,
         chunk_level=CHUNK_LEVEL_SECTION,
-        section_header=f'Correspondence: {corr_meta.subject or corr_meta.notice_type or "Letter"}',
+        section_header=section_header,
         page_number=blocks[0].page_number if blocks else None,
         is_table=False,
     )
@@ -352,7 +362,12 @@ def chunk_correspondence(
             and len(block.content) < target_tokens * 4
         ):
             chunk = DocumentChunk(
-                chunk_id=str(uuid.uuid4()),
+                chunk_id=_generate_deterministic_chunk_id(
+                    document_id,
+                    block.content,
+                    CHUNK_LEVEL_TEXT,
+                    block.block_type,
+                ),
                 document_id=document_id,
                 content=block.content,
                 parent_id=section_chunk_id,
@@ -370,7 +385,12 @@ def chunk_correspondence(
             header = '[Body]' if block.block_type == 'body' else '[Thread Reply]'
             for tc in text_chunks:
                 chunk = DocumentChunk(
-                    chunk_id=str(uuid.uuid4()),
+                    chunk_id=_generate_deterministic_chunk_id(
+                        document_id,
+                        tc,
+                        CHUNK_LEVEL_TEXT,
+                        header,
+                    ),
                     document_id=document_id,
                     content=tc,
                     parent_id=section_chunk_id,
@@ -387,7 +407,12 @@ def chunk_correspondence(
             )
             for tc in text_chunks:
                 chunk = DocumentChunk(
-                    chunk_id=str(uuid.uuid4()),
+                    chunk_id=_generate_deterministic_chunk_id(
+                        document_id,
+                        tc,
+                        CHUNK_LEVEL_TEXT,
+                        block.block_type,
+                    ),
                     document_id=document_id,
                     content=tc,
                     parent_id=section_chunk_id,
