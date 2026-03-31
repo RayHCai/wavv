@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useParams, useRouter, notFound } from 'next/navigation';
 import { useAuth } from '@clerk/nextjs';
-import { ArrowLeft, Loader2 } from 'lucide-react';
+import { ArrowLeft, Loader2, Users, UserPlus, Settings2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
     projectApi,
@@ -38,7 +38,10 @@ export default function ProjectSettingsPage() {
     useEffect(() => {
         const el = tabRefs.current[activeTab];
         if (el) {
-            setIndicatorStyle({ left: el.offsetLeft, width: el.offsetWidth });
+            setIndicatorStyle({
+                left: el.offsetLeft,
+                width: el.offsetWidth,
+            });
         }
     }, [activeTab]);
 
@@ -121,39 +124,49 @@ export default function ProjectSettingsPage() {
 
     const projectBackUrl = `/workspaces/${wsSegment}/projects/${projectSlug}`;
 
-    const tabs: { key: SettingsTab; label: string }[] = [
-        { key: 'members', label: 'Members' },
-        { key: 'guests', label: 'Guests' },
-        { key: 'general', label: 'General' },
+    const tabs: { key: SettingsTab; label: string; icon: React.ReactNode }[] = [
+        {
+            key: 'members',
+            label: 'Members',
+            icon: <Users className="h-3 w-3" />,
+        },
+        {
+            key: 'guests',
+            label: 'Guests',
+            icon: <UserPlus className="h-3 w-3" />,
+        },
+        {
+            key: 'general',
+            label: 'General',
+            icon: <Settings2 className="h-3 w-3" />,
+        },
     ];
 
     return (
-        <div className="flex flex-col h-full bg-dashboard-bg overflow-hidden">
-            {/* Header */}
-            <div className="sticky top-0 z-10 border-b border-dashboard-border px-6 py-4 shrink-0 bg-white/95 dark:bg-gray-950/95 backdrop-blur-sm">
-                <div className="flex items-center gap-3">
-                    <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        onClick={() => router.push(projectBackUrl)}
-                        className="h-8 w-8 rounded-lg cursor-pointer"
-                    >
-                        <ArrowLeft className="h-4 w-4" />
-                    </Button>
-                    <div>
-                        <div className="text-[10px] text-dashboard-text-muted dark:text-gray-400 uppercase tracking-wide font-medium">
+        <div className="h-full overflow-auto bg-dashboard-bg dark:bg-gray-950 relative">
+            {/* Top Tab Bar */}
+            <header className="sticky top-0 z-10 flex items-center h-[43px] bg-[rgba(245,245,243,0.85)] dark:bg-gray-900/95 backdrop-blur-xl border-b border-dashboard-border dark:border-gray-800/60 px-5">
+                <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={() => router.push(projectBackUrl)}
+                    className="h-7 w-7 rounded-lg cursor-pointer mr-3 shrink-0"
+                >
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                </Button>
+
+                <div className="flex items-center gap-3 mr-6 shrink-0">
+                    <div className="flex flex-col">
+                        <span className="text-[9px] text-dashboard-text-muted dark:text-gray-400 uppercase tracking-wider font-medium leading-none mb-0.5">
                             Project Settings
-                        </div>
-                        <h1 className="text-[16px] font-semibold text-dashboard-text-primary dark:text-gray-100">
+                        </span>
+                        <span className="text-[13px] font-semibold text-dashboard-text-primary dark:text-gray-100 leading-tight">
                             {project.name}
-                        </h1>
+                        </span>
                     </div>
                 </div>
-            </div>
 
-            {/* Tabs */}
-            <div className="border-b border-dashboard-border bg-white dark:bg-gray-950 px-6">
-                <div className="relative flex gap-1">
+                <nav className="relative flex items-stretch gap-1 ml-auto">
                     {tabs.map((tab) => (
                         <button
                             key={tab.key}
@@ -161,34 +174,51 @@ export default function ProjectSettingsPage() {
                                 tabRefs.current[tab.key] = el;
                             }}
                             onClick={() => setActiveTab(tab.key)}
-                            className={`px-4 py-3 text-[12px] font-medium transition-colors relative cursor-pointer ${
+                            className={`relative flex items-center gap-2 px-5 py-2 text-[11px] font-medium transition-all duration-300 ease-out cursor-pointer rounded-lg ${
                                 activeTab === tab.key
-                                    ? 'text-dashboard-text-primary dark:text-gray-100'
-                                    : 'text-dashboard-text-muted dark:text-gray-400 hover:text-dashboard-text-primary'
+                                    ? 'text-dashboard-text-primary dark:text-gray-50 bg-dashboard-bg/50 dark:bg-gray-800/50'
+                                    : 'text-dashboard-text-muted dark:text-gray-400 hover:text-dashboard-text-body dark:hover:text-gray-300 hover:bg-dashboard-bg/30 dark:hover:bg-gray-800/30'
                             }`}
                         >
-                            {tab.label}
+                            <span
+                                className={`flex items-center transition-all duration-300 ${activeTab === tab.key ? 'opacity-100 scale-100' : 'opacity-60 scale-95'}`}
+                            >
+                                {tab.icon}
+                            </span>
+                            <span className="relative">{tab.label}</span>
                         </button>
                     ))}
+                    {/* Sliding active indicator */}
                     <div
-                        className="absolute bottom-0 h-0.5 bg-dashboard-text-primary dark:bg-gray-100 transition-all duration-200 ease-out rounded-full"
-                        style={indicatorStyle}
+                        className="absolute bottom-0 h-[2px] bg-linear-to-r from-accent to-dashboard-text-primary dark:from-gray-100 dark:to-gray-50 rounded-full transition-all duration-500 ease-out shadow-[0_0_12px_rgba(90,127,154,0.35)] dark:shadow-[0_0_12px_rgba(255,255,255,0.25)]"
+                        style={{
+                            left: `${indicatorStyle.left + indicatorStyle.width * 0.15}px`,
+                            width: `${indicatorStyle.width * 0.7}px`,
+                        }}
                     />
-                </div>
-            </div>
+                </nav>
+            </header>
 
-            {/* Content */}
-            <div className="flex-1 overflow-auto px-6 py-6">
-                <div className="max-w-3xl mx-auto">
-                    {activeTab === 'members' && (
-                        <ProjectMembersTab project={project} />
-                    )}
-                    {activeTab === 'guests' && (
-                        <ProjectGuestsTab project={project} />
-                    )}
-                    {activeTab === 'general' && (
-                        <ProjectGeneralTab project={project} />
-                    )}
+            {/* Tab Content */}
+            <div className="w-full px-6 py-6 pb-12 relative z-[1]">
+                <div className="max-w-[900px] mx-auto">
+                    <div className="grid [&>div]:col-start-1 [&>div]:row-start-1">
+                        <div
+                            className={`transition-opacity duration-200 ease-out ${activeTab === 'members' ? 'opacity-100 z-[1]' : 'opacity-0 pointer-events-none'}`}
+                        >
+                            <ProjectMembersTab project={project} />
+                        </div>
+                        <div
+                            className={`transition-opacity duration-200 ease-out ${activeTab === 'guests' ? 'opacity-100 z-[1]' : 'opacity-0 pointer-events-none'}`}
+                        >
+                            <ProjectGuestsTab project={project} />
+                        </div>
+                        <div
+                            className={`transition-opacity duration-200 ease-out ${activeTab === 'general' ? 'opacity-100 z-[1]' : 'opacity-0 pointer-events-none'}`}
+                        >
+                            <ProjectGeneralTab project={project} />
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>

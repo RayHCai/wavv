@@ -3074,6 +3074,38 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                             },
                                                         )}
                                                     </div>
+                                                    <div className="flex gap-2 pt-1">
+                                                        <Button
+                                                            size="sm"
+                                                            onClick={() =>
+                                                                handleCreateFieldWithType(
+                                                                    fieldType,
+                                                                )
+                                                            }
+                                                            disabled={
+                                                                !fieldName.trim() ||
+                                                                isSubmitting
+                                                            }
+                                                            className="flex-1 cursor-pointer"
+                                                        >
+                                                            {isSubmitting
+                                                                ? 'Creating...'
+                                                                : 'Create'}
+                                                        </Button>
+                                                        <Button
+                                                            variant="outline"
+                                                            size="sm"
+                                                            onClick={
+                                                                handleCancelFieldCreation
+                                                            }
+                                                            disabled={
+                                                                isSubmitting
+                                                            }
+                                                            className="cursor-pointer"
+                                                        >
+                                                            Cancel
+                                                        </Button>
+                                                    </div>
                                                 </div>
                                             ) : (
                                                 <div className="space-y-3 w-56">
