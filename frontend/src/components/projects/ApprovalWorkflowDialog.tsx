@@ -268,6 +268,67 @@ export function ApprovalWorkflowDialog({
                         });
                     }
                 });
+
+                // Auto-fill empty fixed slots by matching USER fields
+                // based on their customOptions role label or field name
+                const usedIds = new Set([
+                    ...newFixed.filter(Boolean),
+                    ...newExtra.map((s) => s.customFieldId),
+                ]);
+                const unassigned = userCustomFields.filter(
+                    (f) => !usedIds.has(f.id),
+                );
+                const ROLE_MATCHERS: ((f: CustomField) => boolean)[] = [
+                    // Slot 0: Preparer
+                    (f) => {
+                        const opt = (f.customOptions?.[0] ?? '').toLowerCase();
+                        const name = f.name.toLowerCase();
+                        return (
+                            opt.includes('preparer') ||
+                            name.includes('preparer')
+                        );
+                    },
+                    // Slot 1: 1st-level Reviewer
+                    (f) => {
+                        const opt = (f.customOptions?.[0] ?? '').toLowerCase();
+                        const name = f.name.toLowerCase();
+                        return (
+                            opt.includes('1st') ||
+                            name.includes('1st') ||
+                            opt.includes('l1') ||
+                            name.includes('l1') ||
+                            ((opt.includes('reviewer') ||
+                                name.includes('reviewer')) &&
+                                !opt.includes('2nd') &&
+                                !name.includes('2nd') &&
+                                !opt.includes('l2') &&
+                                !name.includes('l2'))
+                        );
+                    },
+                    // Slot 2: 2nd-level Reviewer
+                    (f) => {
+                        const opt = (f.customOptions?.[0] ?? '').toLowerCase();
+                        const name = f.name.toLowerCase();
+                        return (
+                            opt.includes('2nd') ||
+                            name.includes('2nd') ||
+                            opt.includes('l2') ||
+                            name.includes('l2')
+                        );
+                    },
+                ];
+                for (let i = 0; i < FIXED_LEVELS.length; i++) {
+                    if (!newFixed[i]) {
+                        const match = unassigned.find((f) =>
+                            ROLE_MATCHERS[i](f),
+                        );
+                        if (match) {
+                            newFixed[i] = match.id;
+                            usedIds.add(match.id);
+                        }
+                    }
+                }
+
                 setFixedFields(newFixed);
                 setExtraSteps(newExtra);
             } catch (err) {
@@ -363,8 +424,9 @@ export function ApprovalWorkflowDialog({
                         Approval Workflow
                     </DialogTitle>
                     <DialogDescription>
-                        Assign a person column to each approval level. Add
-                        additional reviewer levels below if needed.
+                        Person columns with roles are automatically assigned to
+                        their approval levels. Add additional reviewer levels
+                        below if needed.
                     </DialogDescription>
                 </DialogHeader>
 

@@ -3148,11 +3148,18 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                         opt.value
                                                                     }
                                                                     type="button"
-                                                                    onClick={() =>
+                                                                    onClick={() => {
                                                                         setSelectedApprovalRole(
                                                                             opt.value,
-                                                                        )
-                                                                    }
+                                                                        );
+                                                                        if (
+                                                                            !roleName.trim()
+                                                                        ) {
+                                                                            setRoleName(
+                                                                                opt.label,
+                                                                            );
+                                                                        }
+                                                                    }}
                                                                     className={`px-2.5 py-1.5 text-xs text-left rounded-md border transition-colors cursor-pointer ${
                                                                         selectedApprovalRole ===
                                                                         opt.value
