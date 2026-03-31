@@ -2596,11 +2596,12 @@ def _batch_insert_chunks(
                 if chunk.embedding is not None:
                     vector = chunk.embedding
                 else:
-                    # L0/L1 chunks have no real embedding. Provide a zero
-                    # vector so Weaviate fully indexes the object — without
-                    # a vector, fetch_object_by_id and filtered queries on
-                    # Weaviate Cloud silently skip the object.
-                    vector = [0.0] * settings.VOYAGE_EMBEDDING_DIMENSION
+                    # L0/L1 chunks have no real embedding. Provide a
+                    # near-zero vector so Weaviate fully indexes the object.
+                    # Pure zero vectors are degenerate under cosine distance
+                    # (division by zero during normalization), causing HNSW
+                    # to silently skip the object on Weaviate Cloud.
+                    vector = [1e-7] * settings.VOYAGE_EMBEDDING_DIMENSION
 
                 obj_uuid = batch.add_object(
                     properties=properties,
