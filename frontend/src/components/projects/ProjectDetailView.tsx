@@ -32,7 +32,6 @@ import {
     Lock,
     Archive,
     ExternalLink,
-    LayoutGrid,
     Loader2,
     LayoutTemplate,
     GitBranch,
@@ -61,7 +60,6 @@ import { Button } from '@/components/ui/button';
 import { ProjectCalendarView } from '@/components/projects/ProjectCalendarView';
 import { TaskDetailView } from '@/components/tasks/TaskDetailView';
 import { TaskList, type TaskListRef } from './TaskList';
-import { KanbanView } from './KanbanView';
 import { EditTaskDialog } from '@/components/dialogs/EditTaskDialog';
 import { ManageTemplatesDialog } from '@/components/dialogs/ManageTemplatesDialog';
 import { useProjectViewPrefs } from '@/hooks/useProjectViewPrefs';
@@ -110,7 +108,7 @@ interface ProjectDetailViewProps {
     onTasksRemoved?: (taskIds: string[]) => void;
 }
 
-type ViewMode = 'list' | 'calendar' | 'board';
+type ViewMode = 'list' | 'calendar';
 type StatusFilter = 'ALL' | 'IN_PREPARATION' | 'IN_REVIEW' | 'COMPLETED';
 
 interface EditableContentProps {
@@ -1043,18 +1041,6 @@ export function ProjectDetailView({
                             <CalendarIcon className="h-3.5 w-3.5" />
                             Calendar
                         </button>
-                        <button
-                            onClick={() => setView('board')}
-                            className={cn(
-                                'flex items-center gap-1.5 px-2.5 py-1 text-[12px] font-medium transition-all cursor-pointer rounded-[5px]',
-                                view === 'board'
-                                    ? 'text-[#1a1a2e] bg-white shadow-sm'
-                                    : 'text-[#71717a] hover:text-[#1a1a2e]',
-                            )}
-                        >
-                            <LayoutGrid className="h-3.5 w-3.5" />
-                            Board
-                        </button>
                     </div>
 
                     <DropdownMenu>
@@ -1560,35 +1546,6 @@ export function ProjectDetailView({
                             currentUserId={dbUser?.id}
                         />
                     </div>
-                ) : view === 'board' ? (
-                    <KanbanView
-                        tasks={sortedTasks}
-                        sections={sections}
-                        customFields={customFields}
-                        projectId={project.id}
-                        members={Array.from(
-                            new Map(
-                                [...project.owners, ...project.members].map(
-                                    (m) => [m.id, m],
-                                ),
-                            ).values(),
-                        )}
-                        onTaskClick={handleTaskSelect}
-                        onTaskCreated={onRefresh}
-                        onTaskAdded={onTaskAdded}
-                        onAddSection={
-                            !isArchived && !isLocked
-                                ? handleAddSection
-                                : undefined
-                        }
-                        onRenameSection={
-                            !isLocked ? handleRenameSection : undefined
-                        }
-                        onDeleteSection={
-                            !isLocked ? handleDeleteSection : undefined
-                        }
-                        readOnly={isArchived || isLocked}
-                    />
                 ) : (
                     <div className="flex flex-col h-full w-full max-w-full">
                         {!isLoadingCustomFields && (
