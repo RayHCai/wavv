@@ -292,9 +292,9 @@ export function ProjectCalendarView({
     };
 
     return (
-        <div className="w-full h-full border-none rounded-none bg-transparent shadow-none overflow-hidden flex flex-col">
+        <div className="w-full h-full border-none rounded-none bg-transparent shadow-none overflow-hidden flex flex-col text-[12px]">
             {/* Header Controls */}
-            <div className="px-0 py-2 flex items-center justify-between bg-transparent shrink-0">
+            <div className="px-0 py-1.5 flex items-center justify-between bg-transparent shrink-0">
                 <div className="flex items-center gap-2">
                     <Button
                         variant="ghost"
@@ -313,7 +313,7 @@ export function ProjectCalendarView({
                         <ChevronLeft className="h-4 w-4" />
                     </Button>
 
-                    <span className="font-semibold text-lg text-dashboard-text-primary min-w-35 text-center">
+                    <span className="font-semibold text-sm text-dashboard-text-primary min-w-35 text-center">
                         {viewMode === 'week'
                             ? weekDates[0].toLocaleDateString('en-US', {
                                   month: 'long',
@@ -474,7 +474,7 @@ export function ProjectCalendarView({
                                         <div
                                             key={i}
                                             className={cn(
-                                                'flex flex-col items-center justify-center py-4 px-2 border-r border-border/40 text-sm last:border-0 relative min-w-0',
+                                                'flex flex-col items-center justify-center py-2 px-2 border-r border-border/40 text-sm last:border-0 relative min-w-0',
                                                 (i === 5 || i === 6) &&
                                                     'bg-muted/5',
                                                 isTodayDate && 'bg-primary/5',
@@ -495,7 +495,7 @@ export function ProjectCalendarView({
                                             </span>
                                             <div
                                                 className={cn(
-                                                    'h-8 w-8 rounded-full flex items-center justify-center text-sm font-semibold transition-colors',
+                                                    'h-6 w-6 rounded-full flex items-center justify-center text-xs font-semibold transition-colors',
                                                     isTodayDate
                                                         ? 'bg-primary text-primary-foreground shadow-sm'
                                                         : 'text-foreground',
@@ -570,7 +570,7 @@ export function ProjectCalendarView({
                                             <div
                                                 key={task.id}
                                                 className={cn(
-                                                    'min-h-[56px] relative group hover:bg-muted/30 transition-colors border-b border-border/40 last:border-0',
+                                                    'min-h-[44px] relative group hover:bg-muted/30 transition-colors border-b border-border/40 last:border-0',
                                                     compact
                                                         ? 'grid grid-cols-7'
                                                         : 'grid grid-cols-[250px_1fr]',
@@ -707,7 +707,7 @@ export function ProjectCalendarView({
                                                                 asChild
                                                             >
                                                                 <div
-                                                                    className="absolute top-1/2 -translate-y-1/2 h-9 rounded-md flex items-center shadow-sm cursor-pointer transition-all hover:scale-[1.01] hover:shadow-md ring-1 ring-black/5 group-hover:z-10"
+                                                                    className="absolute top-1/2 -translate-y-1/2 h-7 rounded-md flex items-center shadow-sm cursor-pointer transition-all hover:scale-[1.01] hover:shadow-md ring-1 ring-black/5 group-hover:z-10"
                                                                     style={{
                                                                         ...position,
                                                                         backgroundColor: `${colors.hex}20`,
@@ -783,9 +783,9 @@ export function ProjectCalendarView({
                 ) : (
                     <>
                         {/* Month View */}
-                        <div className="h-full">
+                        <div className="h-full flex flex-col">
                             {/* Month View Header - Days of Week */}
-                            <div className="grid grid-cols-7 border-b border-border/50 sticky top-0 z-20 bg-background/95 backdrop-blur-sm shadow-sm">
+                            <div className="grid grid-cols-7 border-b border-border/50 z-20 bg-background/95 backdrop-blur-sm shrink-0">
                                 {[
                                     'Mon',
                                     'Tue',
@@ -797,9 +797,9 @@ export function ProjectCalendarView({
                                 ].map((day, i) => (
                                     <div
                                         key={i}
-                                        className="py-3 px-2 text-center"
+                                        className="py-1.5 px-2 text-center"
                                     >
-                                        <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                                        <span className="text-[10px] font-medium text-muted-foreground uppercase tracking-wide">
                                             {day}
                                         </span>
                                     </div>
@@ -807,22 +807,14 @@ export function ProjectCalendarView({
                             </div>
 
                             {/* Month View Grid */}
-                            <div className="flex flex-col">
+                            <div className="flex flex-col flex-1 min-h-0">
                                 {weeks.map((week, weekIndex) => {
-                                    const { layout, maxRows } =
-                                        getWeekLayout(week);
-                                    const minHeight = Math.max(
-                                        160,
-                                        48 + maxRows * 30 + 10,
-                                    );
+                                    const { layout } = getWeekLayout(week);
 
                                     return (
                                         <div
                                             key={weekIndex}
-                                            className="relative border-b border-border/30 flex-1 w-full"
-                                            style={{
-                                                minHeight: `${minHeight}px`,
-                                            }}
+                                            className="relative border-b border-border/30 flex-1 w-full min-h-0 overflow-hidden"
                                         >
                                             {/* Grid Background (Days) */}
                                             <div className="absolute inset-0 grid grid-cols-7 z-0 pointer-events-none">
@@ -839,7 +831,7 @@ export function ProjectCalendarView({
                                                         <div
                                                             key={i}
                                                             className={cn(
-                                                                'border-r border-border/30 h-full p-3 last:border-r-0 transition-colors',
+                                                                'border-r border-border/30 h-full p-1.5 last:border-r-0 transition-colors',
                                                                 !isCurrentMonthDay
                                                                     ? 'bg-muted/5 opacity-50 text-muted-foreground'
                                                                     : 'bg-transparent',
@@ -860,7 +852,7 @@ export function ProjectCalendarView({
                                                             <div className="flex justify-start">
                                                                 <div
                                                                     className={cn(
-                                                                        'h-7 w-7 rounded-sm flex items-center justify-start pl-1 text-sm font-medium transition-colors date-number',
+                                                                        'h-5 w-5 rounded-sm flex items-center justify-start pl-0.5 text-[11px] font-medium transition-colors date-number',
                                                                         isTodayDate &&
                                                                             'text-primary font-bold',
                                                                         !isTodayDate &&
@@ -885,7 +877,7 @@ export function ProjectCalendarView({
                                             </div>
 
                                             {/* Tasks Layer */}
-                                            <div className="relative z-10 w-full mt-10 pb-2">
+                                            <div className="relative z-10 w-full mt-7 pb-1">
                                                 {layout.map(
                                                     ({
                                                         task,
@@ -905,29 +897,29 @@ export function ProjectCalendarView({
                                                         return (
                                                             <div
                                                                 key={`${task.id}-${weekIndex}`}
-                                                                className="absolute h-[26px] transition-all hover:z-20 group"
+                                                                className="absolute h-[20px] transition-all hover:z-20 group"
                                                                 style={{
                                                                     left: `${(startIdx * 100) / 7}%`,
                                                                     width: `${(span * 100) / 7}%`,
-                                                                    top: `${rowIndex * 30}px`,
+                                                                    top: `${rowIndex * 22}px`,
                                                                 }}
                                                             >
-                                                                <div className="px-1 h-full w-full">
+                                                                <div className="px-0.5 h-full w-full">
                                                                     <TooltipProvider>
                                                                         <Tooltip>
                                                                             <TooltipTrigger
                                                                                 asChild
                                                                             >
                                                                                 <div
-                                                                                    className="h-full w-full rounded-[4px] px-2 flex items-center shadow-sm cursor-pointer hover:shadow-md transition-all border overflow-hidden bg-card/80 backdrop-blur-sm border-l-4"
+                                                                                    className="h-full w-full rounded-[3px] px-1.5 flex items-center shadow-sm cursor-pointer hover:shadow-md transition-all border overflow-hidden bg-card/80 backdrop-blur-sm border-l-[3px]"
                                                                                     style={{
                                                                                         borderLeftColor:
                                                                                             colors.hex,
                                                                                     }}
                                                                                 >
-                                                                                    <span className="text-[11px] font-medium truncate text-foreground/90 flex items-center gap-1.5">
+                                                                                    <span className="text-[10px] font-medium truncate text-foreground/90 flex items-center gap-1">
                                                                                         <div
-                                                                                            className="w-1.5 h-1.5 rounded-full shrink-0"
+                                                                                            className="w-1 h-1 rounded-full shrink-0"
                                                                                             style={{
                                                                                                 backgroundColor:
                                                                                                     colors.hex,
