@@ -247,7 +247,7 @@ export function AppSidebar() {
                 // Auto-expand the workspace that's currently active in the URL
                 const activeWorkspaceId = fetched.find((ws) =>
                     pathname?.includes(
-                        `/workspaces/${workspaceUrlSegment(ws)}`,
+                        `/workspaces/${workspaceUrlSegment(ws, dbUser?.id)}`,
                     ),
                 )?.id;
                 if (activeWorkspaceId) {
@@ -758,6 +758,7 @@ export function AppSidebar() {
                                                                             handleWorkspaceClick(
                                                                                 workspaceUrlSegment(
                                                                                     workspace,
+                                                                                    dbUser?.id,
                                                                                 ),
                                                                             )
                                                                         }
@@ -768,9 +769,16 @@ export function AppSidebar() {
                                                                     >
                                                                         <Folder className="h-3.5 w-3.5 shrink-0 text-sidebar-foreground/40" />
                                                                         <span className="truncate tracking-tight">
-                                                                            {
-                                                                                workspace.name
-                                                                            }
+                                                                            {workspace.isPersonal &&
+                                                                            !workspace.owners?.some(
+                                                                                (
+                                                                                    o,
+                                                                                ) =>
+                                                                                    o.id ===
+                                                                                    dbUser?.id,
+                                                                            )
+                                                                                ? `${workspace.owners?.[0]?.firstName ?? 'User'}'s Workspace`
+                                                                                : workspace.name}
                                                                         </span>
                                                                     </SidebarMenuButton>
                                                                     {!isGuest && (
@@ -903,7 +911,7 @@ export function AppSidebar() {
                                                                                                         <SidebarMenuButton
                                                                                                             onClick={() =>
                                                                                                                 router.push(
-                                                                                                                    `/workspaces/${workspaceUrlSegment(workspace)}/projects/${project.slug ?? project.id}`,
+                                                                                                                    `/workspaces/${workspaceUrlSegment(workspace, dbUser?.id)}/projects/${project.slug ?? project.id}`,
                                                                                                                 )
                                                                                                             }
                                                                                                             className="text-[12.5px] font-normal cursor-pointer rounded-md pl-5 flex-1 h-7"

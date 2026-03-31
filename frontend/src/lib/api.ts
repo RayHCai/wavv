@@ -93,11 +93,21 @@ export interface Project {
     members: User[];
 }
 
-/** Returns the URL segment for a workspace — 'my-workspace' for personal, slug or id otherwise */
+/** Returns the URL segment for a workspace — 'my-workspace' for the current user's personal workspace, slug or id otherwise */
 export function workspaceUrlSegment(
-    workspace: Pick<Workspace, 'id' | 'slug' | 'isPersonal'>,
+    workspace: Pick<Workspace, 'id' | 'slug' | 'isPersonal'> & {
+        owners?: User[];
+    },
+    currentUserId?: string,
 ): string {
-    if (workspace.isPersonal) return 'my-workspace';
+    if (workspace.isPersonal) {
+        // If we don't have owner info or no currentUserId, assume it's the user's own
+        if (!currentUserId || !workspace.owners?.length) return 'my-workspace';
+        // Only use 'my-workspace' if the current user is an owner
+        if (workspace.owners.some((o) => o.id === currentUserId))
+            return 'my-workspace';
+        return workspace.id;
+    }
     return workspace.slug ?? workspace.id;
 }
 

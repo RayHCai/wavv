@@ -12,6 +12,7 @@ import {
     workspaceUrlSegment,
 } from '@/lib/api';
 import { toast } from 'sonner';
+import { useUser as useDbUser } from '@/contexts/UserContext';
 import { ProjectMembersTab } from '@/components/projects/ProjectMembersTab';
 import { ProjectGuestsTab } from '@/components/projects/ProjectGuestsTab';
 
@@ -23,6 +24,7 @@ export default function ProjectSettingsPage() {
     const params = useParams();
     const router = useRouter();
     const { getToken } = useAuth();
+    const { user: dbUser } = useDbUser();
     const projectSlug = params.projectSlug as string;
     const workspaceSlug = params.workspaceSlug as string;
 
@@ -114,7 +116,7 @@ export default function ProjectSettingsPage() {
     }
 
     const wsSegment = project.workspace
-        ? workspaceUrlSegment(project.workspace)
+        ? workspaceUrlSegment(project.workspace, dbUser?.id)
         : workspaceSlug;
 
     const projectBackUrl = `/workspaces/${wsSegment}/projects/${projectSlug}`;

@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import Link from 'next/link';
 import { workspaceApi, workspaceUrlSegment, type Workspace } from '@/lib/api';
 import { getCached, setCached, invalidateCached } from '@/lib/pageCache';
+import { useUser as useDbUser } from '@/contexts/UserContext';
 import { CreateWorkspaceDialog } from '@/components/dialogs/CreateWorkspaceDialog';
 import {
     DropdownMenu,
@@ -39,6 +40,7 @@ const CACHE_KEY = 'workspaces';
 
 export default function WorkspacesPage() {
     const { getToken } = useAuth();
+    const { user: dbUser } = useDbUser();
     const [workspaces, setWorkspaces] = useState<Workspace[]>(
         () => getCached<Workspace[]>(CACHE_KEY) ?? [],
     );
@@ -236,7 +238,7 @@ export default function WorkspacesPage() {
                             {filteredWorkspaces.map((workspace) => (
                                 <Link
                                     key={workspace.id}
-                                    href={`/workspaces/${workspaceUrlSegment(workspace)}`}
+                                    href={`/workspaces/${workspaceUrlSegment(workspace, dbUser?.id)}`}
                                     className="block"
                                 >
                                     <div className="flex items-center gap-4 px-8 py-3.5 border-b border-dashboard-border hover:bg-accent-subtle/30 transition-colors group cursor-pointer">
@@ -248,7 +250,12 @@ export default function WorkspacesPage() {
                                         {/* Name + description */}
                                         <div className="flex-1 min-w-0">
                                             <p className="text-sm font-medium text-dashboard-text-primary group-hover:underline decoration-dashboard-text-muted/40 underline-offset-2 truncate">
-                                                {workspace.name}
+                                                {workspace.isPersonal &&
+                                                !workspace.owners?.some(
+                                                    (o) => o.id === dbUser?.id,
+                                                )
+                                                    ? `${workspace.owners?.[0]?.firstName ?? 'User'}'s Workspace`
+                                                    : workspace.name}
                                             </p>
                                             <p className="text-xs text-dashboard-text-muted truncate mt-0.5">
                                                 {workspace.description ||

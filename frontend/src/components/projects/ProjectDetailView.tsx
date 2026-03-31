@@ -428,7 +428,7 @@ export function ProjectDetailView({
     };
 
     const handleArchiveProject = async () => {
-        const workspaceUrl = `/workspaces/${workspaceUrlSegment(project.workspace)}`;
+        const workspaceUrl = `/workspaces/${workspaceUrlSegment(project.workspace, dbUser?.id)}`;
         invalidateCached(`workspace:${project.workspaceId}`);
         triggerRefresh();
         router.push(workspaceUrl);
@@ -444,7 +444,7 @@ export function ProjectDetailView({
     };
 
     const handleDeleteProject = async () => {
-        const workspaceUrl = `/workspaces/${workspaceUrlSegment(project.workspace)}`;
+        const workspaceUrl = `/workspaces/${workspaceUrlSegment(project.workspace, dbUser?.id)}`;
         const workspaceCacheKey = `workspace:${project.workspaceId}`;
 
         // Optimistic: close dialog, navigate away, refresh sidebar immediately
