@@ -2594,16 +2594,19 @@ def _batch_insert_chunks(
                 weaviate_uuid = _chunk_id_to_weaviate_uuid(chunk.chunk_id)
 
                 if chunk.embedding is not None:
-                    obj_uuid = batch.add_object(
-                        properties=properties,
-                        vector={'default': chunk.embedding},
-                        uuid=weaviate_uuid,
-                    )
+                    vector = chunk.embedding
                 else:
-                    obj_uuid = batch.add_object(
-                        properties=properties,
-                        uuid=weaviate_uuid,
-                    )
+                    # L0/L1 chunks have no real embedding. Provide a zero
+                    # vector so Weaviate fully indexes the object — without
+                    # a vector, fetch_object_by_id and filtered queries on
+                    # Weaviate Cloud silently skip the object.
+                    vector = [0.0] * settings.VOYAGE_EMBEDDING_DIMENSION
+
+                obj_uuid = batch.add_object(
+                    properties=properties,
+                    vector={'default': vector},
+                    uuid=weaviate_uuid,
+                )
 
                 if obj_uuid is None:
                     msg = f'batch.add_object returned None for chunk {chunk.chunk_id}'

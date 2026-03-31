@@ -90,6 +90,7 @@ class Settings(BaseSettings):
     ANTHROPIC_API_KEY: str | None = None
     VOYAGE_AI_API_KEY: str | None = None
     VOYAGE_EMBEDDING_MODEL: str = 'voyage-finance-2'
+    VOYAGE_EMBEDDING_DIMENSION: int = 1024  # voyage-finance-2 output dim
 
     # Chunking Parameters
     CHUNK_TARGET_TOKENS: int = 512
