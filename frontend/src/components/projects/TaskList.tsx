@@ -4731,6 +4731,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                                                       <p className="text-xs text-muted-foreground mb-2 font-medium">
                                                                                                           Section
                                                                                                           color
+                                                                                                          (all)
                                                                                                       </p>
                                                                                                       <div className="grid grid-cols-5 gap-1">
                                                                                                           {SECTION_COLORS.map(
@@ -4745,14 +4746,22 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                                                                           color.label
                                                                                                                       }
                                                                                                                       onClick={async () => {
+                                                                                                                          // Apply color to ALL sections
                                                                                                                           setSectionColors(
-                                                                                                                              (
-                                                                                                                                  prev,
-                                                                                                                              ) => ({
-                                                                                                                                  ...prev,
-                                                                                                                                  [section.id]:
-                                                                                                                                      color.value,
-                                                                                                                              }),
+                                                                                                                              () => {
+                                                                                                                                  const next: Record<
+                                                                                                                                      string,
+                                                                                                                                      string
+                                                                                                                                  > =
+                                                                                                                                      {};
+                                                                                                                                  for (const s of sections) {
+                                                                                                                                      next[
+                                                                                                                                          s.id
+                                                                                                                                      ] =
+                                                                                                                                          color.value;
+                                                                                                                                  }
+                                                                                                                                  return next;
+                                                                                                                              },
                                                                                                                           );
                                                                                                                           try {
                                                                                                                               const token =
@@ -4760,15 +4769,22 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                                                                               if (
                                                                                                                                   token
                                                                                                                               ) {
-                                                                                                                                  await sectionApi.updateSection(
-                                                                                                                                      token,
-                                                                                                                                      projectId,
-                                                                                                                                      section.id,
-                                                                                                                                      {
-                                                                                                                                          color:
-                                                                                                                                              color.value ||
-                                                                                                                                              null,
-                                                                                                                                      },
+                                                                                                                                  await Promise.all(
+                                                                                                                                      sections.map(
+                                                                                                                                          (
+                                                                                                                                              s,
+                                                                                                                                          ) =>
+                                                                                                                                              sectionApi.updateSection(
+                                                                                                                                                  token,
+                                                                                                                                                  projectId,
+                                                                                                                                                  s.id,
+                                                                                                                                                  {
+                                                                                                                                                      color:
+                                                                                                                                                          color.value ||
+                                                                                                                                                          null,
+                                                                                                                                                  },
+                                                                                                                                              ),
+                                                                                                                                      ),
                                                                                                                                   );
                                                                                                                               }
                                                                                                                           } catch {
