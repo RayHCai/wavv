@@ -253,12 +253,24 @@ export function ApprovalWorkflowDialog({
                     response.data ?? []
                 ).sort((a, b) => a.order - b.order);
 
-                // Map backend steps back onto the 3 fixed slots + extras
+                // Map backend steps back onto the 3 fixed slots by TYPE, not index
                 const newFixed = ['', '', ''];
                 const newExtra: StepEntry[] = [];
-                existing.forEach((ws, i) => {
-                    if (i < FIXED_LEVELS.length) {
-                        newFixed[i] = ws.customFieldId;
+                // Separate by type
+                const preparerSteps = existing.filter(
+                    (ws) => ws.type === 'PREPARER',
+                );
+                const reviewerSteps = existing.filter(
+                    (ws) => ws.type === 'REVIEWER',
+                );
+                // Slot 0 = PREPARER (at most one)
+                if (preparerSteps[0]) {
+                    newFixed[0] = preparerSteps[0].customFieldId;
+                }
+                // Slots 1-2 = first two REVIEWERs, rest go to extras
+                reviewerSteps.forEach((ws, i) => {
+                    if (i < 2) {
+                        newFixed[i + 1] = ws.customFieldId;
                     } else {
                         newExtra.push({
                             localId: ws.id,
