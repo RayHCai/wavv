@@ -16,6 +16,7 @@ import weaviate
 
 from app.core.config import settings
 from app.services.business_logic import weaviate_schema as _ws
+from app.services.business_logic.document_embedder import chunk_id_to_weaviate_uuid
 from app.services.business_logic.entity_normalization import normalize_entity_name
 from app.services.business_logic.haiku_helpers import parse_json_response
 from app.services.business_logic.jurisdiction_utils import (
@@ -2204,6 +2205,9 @@ def _fetch_parent_chunk(
     """
     Fetch parent chunk content and section header.
 
+    Uses deterministic UUID lookup (fast, exact) with a property-filter
+    fallback for chunks inserted before UUID-based storage.
+
     Args:
         tenant_collection: Weaviate tenant collection
         parent_id: Parent chunk ID
@@ -2211,30 +2215,52 @@ def _fetch_parent_chunk(
     Returns:
         Tuple of (parent_content, section_header) or None if not found
     """
-    parent_filter = weaviate.classes.query.Filter.by_property(_ws.PROP_CHUNK_ID).equal(
-        parent_id
-    )
-
     logger.info(
         'fetching_parent_chunk',
         parent_id=parent_id,
-        filter_property=_ws.PROP_CHUNK_ID,
     )
 
-    parent_response = tenant_collection.query.fetch_objects(
-        filters=parent_filter,
-        limit=1,
-    )
+    parent_obj = None
 
-    if not parent_response.objects:
+    # Primary: deterministic UUID lookup (exact, not affected by tokenization)
+    try:
+        weaviate_uuid = chunk_id_to_weaviate_uuid(parent_id)
+        parent_obj = tenant_collection.query.fetch_object_by_id(
+            weaviate_uuid,
+        )
+    except Exception as uuid_err:
+        logger.warning(
+            'parent_chunk_uuid_lookup_failed',
+            parent_id=parent_id,
+            weaviate_uuid=weaviate_uuid,
+            error=str(uuid_err),
+        )
+
+    # Fallback: property filter (for backward compatibility)
+    if parent_obj is None:
+        parent_filter = weaviate.classes.query.Filter.by_property(
+            _ws.PROP_CHUNK_ID
+        ).equal(parent_id)
+
+        parent_response = tenant_collection.query.fetch_objects(
+            filters=parent_filter,
+            limit=1,
+        )
+
+        if parent_response.objects:
+            parent_obj = parent_response.objects[0]
+            logger.info(
+                'parent_chunk_found_via_filter_fallback',
+                parent_id=parent_id,
+            )
+
+    if parent_obj is None:
         logger.warning(
             'parent_chunk_lookup_miss',
             parent_id=parent_id,
-            filter_property=_ws.PROP_CHUNK_ID,
         )
         return None
 
-    parent_obj = parent_response.objects[0]
     parent_content = parent_obj.properties.get('content', '')
     section_header = parent_obj.properties.get('section_header')
 
@@ -2394,11 +2420,13 @@ def _count_tokens(text: str) -> int:
 def _classify_chunks(
     all_chunks: list[ChunkCandidate],
     reranked_chunk_ids: set[str],
-) -> tuple[list[ChunkCandidate], list[ChunkCandidate]]:
-    """Classify chunks into reranked hits and adjacent siblings, sorted for assembly.
+) -> tuple[list[ChunkCandidate], list[ChunkCandidate], list[ChunkCandidate]]:
+    """Classify chunks into reranked hits, adjacent siblings, and remaining siblings.
 
     Returns:
-        Tuple of (hits sorted by score desc, adjacent sorted by page order).
+        Tuple of (hits sorted by score desc, adjacent sorted by page order,
+        remaining sorted by page order). Remaining siblings fill the token
+        budget after hits and adjacent are exhausted.
     """
     hit_pages: set[int] = set()
     hits: list[ChunkCandidate] = []
@@ -2413,10 +2441,16 @@ def _classify_chunks(
             others.append(chunk)
 
     # Adjacent = siblings within ±1 page of any hit
-    adjacent: list[ChunkCandidate] = [
-        chunk
-        for chunk in others
-        if any(abs((chunk.page_number or 0) - hp) <= 1 for hp in hit_pages)
+    adjacent_ids: set[str] = set()
+    adjacent: list[ChunkCandidate] = []
+    for chunk in others:
+        if any(abs((chunk.page_number or 0) - hp) <= 1 for hp in hit_pages):
+            adjacent.append(chunk)
+            adjacent_ids.add(chunk.chunk_id)
+
+    # Remaining = all other siblings (budget-fill tier)
+    remaining: list[ChunkCandidate] = [
+        chunk for chunk in others if chunk.chunk_id not in adjacent_ids
     ]
 
     # Safety net: if no chunk_id matched (e.g. eventual consistency caused
@@ -2429,11 +2463,13 @@ def _classify_chunks(
             num_reranked_ids=len(reranked_chunk_ids),
         )
         adjacent = list(all_chunks)
+        remaining = []
 
     hits.sort(key=lambda c: c.score, reverse=True)
     adjacent.sort(key=lambda c: c.page_number if c.page_number else 0)
+    remaining.sort(key=lambda c: c.page_number if c.page_number else 0)
 
-    return hits, adjacent
+    return hits, adjacent, remaining
 
 
 def _build_section_label(parent_context: ParentContext) -> str:
@@ -2568,15 +2604,16 @@ async def _assemble_context_window(
                         remaining_tokens=remaining_tokens,
                     )
 
-        hits, adjacent = _classify_chunks(
+        hits, adjacent, remaining = _classify_chunks(
             parent_context.child_chunks,
             reranked_chunk_ids,
         )
-        total_available += len(hits) + len(adjacent)
+        total_available += len(hits) + len(adjacent) + len(remaining)
         reranked_available += len(hits)
 
-        # Add chunks in priority order: reranked hits first, then adjacent
-        for chunk in hits + adjacent:
+        # Add chunks in priority order: reranked hits first, then adjacent,
+        # then remaining siblings to fill the token budget.
+        for chunk in hits + adjacent + remaining:
             if _try_add_text(_format_chunk(chunk)):
                 total_included += 1
                 if chunk.chunk_id in reranked_chunk_ids:

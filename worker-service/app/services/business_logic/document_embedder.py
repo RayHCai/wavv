@@ -2548,6 +2548,14 @@ def _chunk_id_to_weaviate_uuid(chunk_id: str) -> str:
     return str(_uuid.uuid5(_WEAVIATE_UUID_NAMESPACE, chunk_id))
 
 
+def chunk_id_to_weaviate_uuid(chunk_id: str) -> str:
+    """Convert a deterministic chunk_id to a deterministic UUID5 for Weaviate.
+
+    Public wrapper for cross-module use (e.g. parent chunk lookup).
+    """
+    return _chunk_id_to_weaviate_uuid(chunk_id)
+
+
 def _raise_batch_insert_error(
     failed_count: int,
     inserted_count: int,
