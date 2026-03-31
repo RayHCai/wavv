@@ -387,7 +387,7 @@ export function ProjectDetailView({
     const [isCreatingSection, setIsCreatingSection] = useState(false);
 
     // Grouping & Deep Filtering
-    const [groupByField, setGroupByField] = useState<string | null>('status');
+    const [groupByField, setGroupByField] = useState<string | null>(null);
     const [columnFilters, setColumnFilters] = useState<
         Record<string, { value: string; type: 'text' | 'date' }>
     >({});
@@ -1164,7 +1164,7 @@ export function ProjectDetailView({
             {/* Content Controls — Linear-style toolbar */}
             {view === 'list' && (
                 <div className="flex items-center gap-1.5 px-5 py-1.5 border-b border-[#e4e4e7] bg-white">
-                    {!isArchived && !isLocked && (
+                    {!isArchived && !isLocked && !groupByField && (
                         <Button
                             variant="ghost"
                             size="sm"

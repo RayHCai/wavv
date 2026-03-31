@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@clerk/nextjs';
-import { ChevronRight, MoreVertical, FolderInput } from 'lucide-react';
+import { ChevronRight, MoreVertical, FolderInput, Trash2 } from 'lucide-react';
 import {
     type Project,
     type Task,
@@ -18,8 +18,19 @@ import {
     DropdownMenuSub,
     DropdownMenuSubContent,
     DropdownMenuSubTrigger,
+    DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import { useSidebarRefresh } from '@/contexts/SidebarContext';
@@ -41,6 +52,10 @@ export function ProjectListView({
     const { getToken } = useAuth();
     const { triggerRefresh } = useSidebarRefresh();
     const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+    const [deleteTarget, setDeleteTarget] = useState<{
+        id: string;
+        name: string;
+    } | null>(null);
 
     // Fetch all workspaces for the move menu
     useEffect(() => {
@@ -86,6 +101,28 @@ export function ProjectListView({
         } catch (error) {
             console.error('Failed to move project:', error);
             toast.error('Failed to move project');
+        }
+    };
+
+    const handleDeleteProject = async () => {
+        if (!deleteTarget) return;
+
+        try {
+            const token = await getToken();
+            if (!token) {
+                toast.error('Authentication required');
+                return;
+            }
+
+            await projectApi.deleteProject(token, deleteTarget.id);
+            toast.success('Project deleted');
+            triggerRefresh();
+            onRefresh?.();
+        } catch (error) {
+            console.error('Failed to delete project:', error);
+            toast.error('Failed to delete project');
+        } finally {
+            setDeleteTarget(null);
         }
     };
 
@@ -224,6 +261,20 @@ export function ProjectListView({
                                                 )}
                                             </DropdownMenuSubContent>
                                         </DropdownMenuSub>
+                                        <DropdownMenuSeparator />
+                                        <DropdownMenuItem
+                                            className="text-red-600 focus:text-red-600 cursor-pointer"
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                setDeleteTarget({
+                                                    id: project.id,
+                                                    name: project.name,
+                                                });
+                                            }}
+                                        >
+                                            <Trash2 className="h-4 w-4 mr-2" />
+                                            Delete
+                                        </DropdownMenuItem>
                                     </DropdownMenuContent>
                                 </DropdownMenu>
                             </div>
@@ -231,6 +282,35 @@ export function ProjectListView({
                     );
                 })}
             </div>
+
+            {/* Delete Confirmation */}
+            <AlertDialog
+                open={!!deleteTarget}
+                onOpenChange={(open) => !open && setDeleteTarget(null)}
+            >
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>Delete project</AlertDialogTitle>
+                        <AlertDialogDescription>
+                            Are you sure you want to delete &quot;
+                            {deleteTarget?.name}&quot;? This will permanently
+                            remove the project and all its tasks. This action
+                            cannot be undone.
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel className="cursor-pointer">
+                            Cancel
+                        </AlertDialogCancel>
+                        <AlertDialogAction
+                            className="bg-red-600 hover:bg-red-700 cursor-pointer"
+                            onClick={handleDeleteProject}
+                        >
+                            Delete
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
         </div>
     );
 }
