@@ -976,6 +976,7 @@ export function ProjectDetailView({
                 )}
                 workspaceMembers={workspaceMembers}
                 isProjectOwner={isProjectManager}
+                isProjectLocked={isLocked}
             />
         );
     }
@@ -1657,6 +1658,7 @@ export function ProjectDetailView({
                 userCustomFields={customFields.filter(
                     (f) => f.dataType === 'USER',
                 )}
+                onSuccess={onRefresh}
             />
 
             {/* Import Tasks Dialog (#9) */}

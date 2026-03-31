@@ -194,6 +194,8 @@ export interface ApprovalWorkflowDialogProps {
     projectId: string;
     /** USER-type custom fields for this project */
     userCustomFields: CustomField[];
+    /** Called after workflow is saved successfully */
+    onSuccess?: () => void;
 }
 
 export function ApprovalWorkflowDialog({
@@ -201,6 +203,7 @@ export function ApprovalWorkflowDialog({
     onOpenChange,
     projectId,
     userCustomFields,
+    onSuccess,
 }: ApprovalWorkflowDialogProps) {
     const { getToken } = useAuth();
 
@@ -419,6 +422,7 @@ export function ApprovalWorkflowDialog({
             await approvalApi.setWorkflow(token, projectId, stepsToSave);
             toast.success('Approval workflow saved');
             onOpenChange(false);
+            onSuccess?.();
         } catch (err) {
             console.error('Failed to save workflow', err);
             toast.error('Failed to save approval workflow');

@@ -656,6 +656,7 @@ interface TaskDetailViewProps {
     projectMembers?: User[];
     workspaceMembers?: User[];
     isProjectOwner?: boolean;
+    isProjectLocked?: boolean;
 }
 
 // ─── TaskDetailView ────────────────────────────────────────────────────────────
@@ -674,6 +675,7 @@ export function TaskDetailView({
     projectMembers = [],
     workspaceMembers = [],
     isProjectOwner = false,
+    isProjectLocked = false,
 }: TaskDetailViewProps) {
     const { getToken } = useAuth();
     const { user } = useUser();
@@ -854,8 +856,9 @@ export function TaskDetailView({
     const reviewerChain = approvalChain
         .filter((e) => e.role === 'REVIEWER')
         .sort((a, b) => (a.stepOrder ?? 0) - (b.stepOrder ?? 0));
-    // Task is locked for editing when it's under review or completed
+    // Task is locked for editing when project is locked, under review, or completed
     const isLocked =
+        isProjectLocked ||
         effectiveApprovalStatus === 'IN_REVIEW' ||
         effectiveApprovalStatus === 'COMPLETED';
 
@@ -870,24 +873,29 @@ export function TaskDetailView({
         !!preparerEntry?.user && preparerEntry.user.id === user?.id;
     const isCurrentUserActiveReviewer =
         !!activeReviewerEntry?.user && activeReviewerEntry.user.id === user?.id;
-    // Only the assigned preparer can submit from IN_PREPARATION
+    // Only the assigned preparer can submit from IN_PREPARATION (not when project is locked)
     const canSubmit =
-        effectiveApprovalStatus === 'IN_PREPARATION' && isCurrentUserPreparer;
+        !isProjectLocked &&
+        effectiveApprovalStatus === 'IN_PREPARATION' &&
+        isCurrentUserPreparer;
     // Active reviewer can forward to next reviewer (not the last step)
     const isLastReviewerStep =
         task.currentStepIndex >= reviewerChain.length &&
         reviewerChain.length > 0;
-    const canForward = isCurrentUserActiveReviewer && !isLastReviewerStep;
+    const canForward =
+        !isProjectLocked && isCurrentUserActiveReviewer && !isLastReviewerStep;
     // Only the last reviewer can approve (which completes the task)
-    const canApprove = isCurrentUserActiveReviewer && isLastReviewerStep;
+    const canApprove =
+        !isProjectLocked && isCurrentUserActiveReviewer && isLastReviewerStep;
     const hasUnresolvedComments = canApprove && openCommentsCount > 0;
-    const canReject = isCurrentUserActiveReviewer;
+    const canReject = !isProjectLocked && isCurrentUserActiveReviewer;
     // Only the final reviewer or project owner can reopen a completed task
     const isFinalReviewer =
         reviewerChain.length > 0 &&
         !!reviewerChain[reviewerChain.length - 1]?.user &&
         reviewerChain[reviewerChain.length - 1].user!.id === user?.id;
     const canReopen =
+        !isProjectLocked &&
         effectiveApprovalStatus === 'COMPLETED' &&
         (isProjectOwner || isFinalReviewer);
 
