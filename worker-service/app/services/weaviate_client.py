@@ -125,47 +125,108 @@ def _is_bucket_corruption(exc: Exception) -> bool:
 def _repair_corrupted_shard(
     collection: weaviate.collections.Collection,
     tenant_id: str,
-    repair_wait: float = 10.0,
+    repair_wait: float = 15.0,
+    max_cycles: int = 3,
 ) -> bool:
     """Remove and re-create a tenant whose shard has LSM bucket corruption.
 
+    Retries the full remove→wait→recreate cycle up to *max_cycles* times.
+    Each cycle increases the grace period to give Weaviate Cloud Flex more
+    time to clean up internal LSM files.
+
     Returns ``True`` if the repaired shard becomes queryable.
     """
-    logger.warning(
-        'shard_bucket_corruption_detected',
-        tenant_id=tenant_id,
-        action='remove_and_recreate',
-    )
-    try:
-        collection.tenants.remove([tenant_id])
-    except Exception as exc:
-        logger.exception(
-            'shard_repair_remove_failed', tenant_id=tenant_id, error=str(exc)
+    for cycle in range(max_cycles):
+        grace = 15 + (cycle * 10)  # 15s, 25s, 35s — escalating grace
+        logger.warning(
+            'shard_bucket_corruption_detected',
+            tenant_id=tenant_id,
+            action='remove_and_recreate',
+            cycle=cycle + 1,
+            max_cycles=max_cycles,
+            grace_seconds=grace,
         )
-        return False
+        try:
+            collection.tenants.remove([tenant_id])
+        except Exception as exc:
+            logger.exception(
+                'shard_repair_remove_failed',
+                tenant_id=tenant_id,
+                cycle=cycle + 1,
+                error=str(exc),
+            )
+            return False
 
-    # Wait for Weaviate Cloud to fully tear down the old shard files
-    for _i in range(int(repair_wait)):
-        remaining = collection.tenants.get_by_names([tenant_id])
-        if tenant_id not in remaining:
-            break
-        time.sleep(1)
-    # Extra grace period for internal LSM cleanup
-    time.sleep(5)
+        # Wait for Weaviate Cloud to fully tear down the old shard files
+        for _i in range(int(repair_wait)):
+            remaining = collection.tenants.get_by_names([tenant_id])
+            if tenant_id not in remaining:
+                break
+            time.sleep(1)
+        # Extra grace period for internal LSM cleanup on Cloud Flex
+        time.sleep(grace)
 
-    try:
-        collection.tenants.create(tenants=[tenant_id])
-        logger.info('shard_repair_tenant_recreated', tenant_id=tenant_id)
-    except Exception as exc:
-        logger.exception(
-            'shard_repair_create_failed', tenant_id=tenant_id, error=str(exc)
+        try:
+            collection.tenants.create(tenants=[tenant_id])
+            logger.info(
+                'shard_repair_tenant_recreated',
+                tenant_id=tenant_id,
+                cycle=cycle + 1,
+            )
+        except Exception as exc:
+            logger.exception(
+                'shard_repair_create_failed',
+                tenant_id=tenant_id,
+                cycle=cycle + 1,
+                error=str(exc),
+            )
+            return False
+
+        ensure_tenant_active(collection, tenant_id)
+
+        # Wait for the fresh shard to warm up (don't recurse into repair —
+        # we handle retry at this level instead)
+        if _wait_for_shard_ready_no_repair(collection, tenant_id, max_attempts=10):
+            return True
+
+        logger.warning(
+            'shard_repair_cycle_failed',
+            tenant_id=tenant_id,
+            cycle=cycle + 1,
+            max_cycles=max_cycles,
         )
-        return False
 
-    ensure_tenant_active(collection, tenant_id)
+    return False
 
-    # Wait for the fresh shard to warm up
-    return wait_for_shard_ready(collection, tenant_id, max_attempts=10)
+
+def _wait_for_shard_ready_no_repair(
+    collection: weaviate.collections.Collection,
+    tenant_id: str,
+    max_attempts: int = 10,
+) -> bool:
+    """Wait for a tenant shard to be fully initialised (no auto-repair).
+
+    Used internally by ``_repair_corrupted_shard`` to avoid recursive repair
+    loops.  Returns ``True`` if the shard became ready, ``False`` otherwise.
+    """
+    tenant_coll = collection.with_tenant(tenant_id)
+    for attempt in range(max_attempts):
+        try:
+            tenant_coll.query.fetch_objects(limit=1)
+        except Exception as exc:
+            delay = 3.0 * (attempt + 1)
+            logger.debug(
+                'shard_warmup_probe_failed',
+                tenant_id=tenant_id,
+                attempt=attempt + 1,
+                retry_delay=delay,
+                error=str(exc),
+            )
+            time.sleep(delay)
+        else:
+            return True
+    logger.warning('shard_warmup_exhausted', tenant_id=tenant_id)
+    return False
 
 
 def wait_for_shard_ready(
@@ -183,7 +244,7 @@ def wait_for_shard_ready(
 
     If the shard has permanent LSM bucket corruption (from a tenant being
     re-created before the old shard was fully torn down), it is automatically
-    repaired via remove→wait→recreate.
+    repaired via a multi-cycle remove→wait→recreate loop.
 
     Returns ``True`` if the shard became ready, ``False`` otherwise.
     """
@@ -194,7 +255,7 @@ def wait_for_shard_ready(
         except Exception as exc:
             if _is_bucket_corruption(exc):
                 return _repair_corrupted_shard(collection, tenant_id)
-            delay = 2.0 * (attempt + 1)
+            delay = 3.0 * (attempt + 1)
             logger.debug(
                 'shard_warmup_probe_failed',
                 tenant_id=tenant_id,
