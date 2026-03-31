@@ -256,9 +256,9 @@ def setup_weaviate_collection() -> bool:
             inverted_index_config=Configure.inverted_index(
                 bm25_b=0.75,
                 bm25_k1=1.2,
-                index_null_state=True,
-                index_property_length=True,
-                index_timestamps=True,
+                index_null_state=False,
+                index_property_length=False,
+                index_timestamps=False,
             ),
         )
 
