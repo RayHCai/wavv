@@ -741,6 +741,23 @@ Average Chunk Size: {total_content_length // len(chunks) if chunks else 0} chara
             collection = self.client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
             collection.tenants.remove([tenant_name])
 
+            # Wait for Weaviate Cloud to fully tear down the shard.
+            # Re-creating a tenant before cleanup completes causes
+            # permanent "bucket already registered" LSM corruption.
+            import time
+            max_wait = 30
+            for i in range(max_wait):
+                remaining = collection.tenants.get_by_names([tenant_name])
+                if tenant_name not in remaining:
+                    break
+                time.sleep(1)
+            else:
+                logger.warning('tenant_delete_slow', tenant=tenant_name,
+                               waited_seconds=max_wait)
+
+            # Extra grace period for internal shard file cleanup
+            time.sleep(5)
+
             messagebox.showinfo('Success', f'Tenant "{tenant_name}" deleted successfully.')
             logger.info('tenant_deleted', tenant=tenant_name)
 

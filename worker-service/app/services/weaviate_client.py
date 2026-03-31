@@ -104,6 +104,62 @@ def ensure_tenant_exists(
     ensure_tenant_active(collection, tenant_id)
 
 
+def _is_bucket_corruption(exc: Exception) -> bool:
+    """Detect the permanent 'bucket already registered' LSM corruption.
+
+    This happens when a tenant is re-created before Weaviate Cloud
+    finishes cleaning up the previous shard's LSM files.  The shard
+    will never self-heal — it must be removed and re-created.
+    """
+    return 'bucket already registered' in str(exc)
+
+
+def _repair_corrupted_shard(
+    collection: weaviate.collections.Collection,
+    tenant_id: str,
+    repair_wait: float = 10.0,
+) -> bool:
+    """Remove and re-create a tenant whose shard has LSM bucket corruption.
+
+    Returns ``True`` if the repaired shard becomes queryable.
+    """
+    logger.warning(
+        'shard_bucket_corruption_detected',
+        tenant_id=tenant_id,
+        action='remove_and_recreate',
+    )
+    try:
+        collection.tenants.remove([tenant_id])
+    except Exception as exc:
+        logger.exception(
+            'shard_repair_remove_failed', tenant_id=tenant_id, error=str(exc)
+        )
+        return False
+
+    # Wait for Weaviate Cloud to fully tear down the old shard files
+    for _i in range(int(repair_wait)):
+        remaining = collection.tenants.get_by_names([tenant_id])
+        if tenant_id not in remaining:
+            break
+        time.sleep(1)
+    # Extra grace period for internal LSM cleanup
+    time.sleep(5)
+
+    try:
+        collection.tenants.create(tenants=[tenant_id])
+        logger.info('shard_repair_tenant_recreated', tenant_id=tenant_id)
+    except Exception as exc:
+        logger.exception(
+            'shard_repair_create_failed', tenant_id=tenant_id, error=str(exc)
+        )
+        return False
+
+    ensure_tenant_active(collection, tenant_id)
+
+    # Wait for the fresh shard to warm up
+    return wait_for_shard_ready(collection, tenant_id, max_attempts=10)
+
+
 def wait_for_shard_ready(
     collection: weaviate.collections.Collection,
     tenant_id: str,
@@ -117,6 +173,10 @@ def wait_for_shard_ready(
     already registered").  This helper issues a lightweight probe query with
     exponential back-off until the shard responds or *max_attempts* is reached.
 
+    If the shard has permanent LSM bucket corruption (from a tenant being
+    re-created before the old shard was fully torn down), it is automatically
+    repaired via remove→wait→recreate.
+
     Returns ``True`` if the shard became ready, ``False`` otherwise.
     """
     tenant_coll = collection.with_tenant(tenant_id)
@@ -124,6 +184,8 @@ def wait_for_shard_ready(
         try:
             tenant_coll.query.fetch_objects(limit=1)
         except Exception as exc:
+            if _is_bucket_corruption(exc):
+                return _repair_corrupted_shard(collection, tenant_id)
             delay = 2.0 * (attempt + 1)
             logger.debug(
                 'shard_warmup_probe_failed',
