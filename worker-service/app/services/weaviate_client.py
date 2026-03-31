@@ -125,8 +125,8 @@ def _is_bucket_corruption(exc: Exception) -> bool:
 def _repair_corrupted_shard(
     collection: weaviate.collections.Collection,
     tenant_id: str,
-    repair_wait: float = 15.0,
-    max_cycles: int = 3,
+    repair_wait: float = 30.0,
+    max_cycles: int = 4,
 ) -> bool:
     """Remove and re-create a tenant whose shard has LSM bucket corruption.
 
@@ -137,7 +137,7 @@ def _repair_corrupted_shard(
     Returns ``True`` if the repaired shard becomes queryable.
     """
     for cycle in range(max_cycles):
-        grace = 15 + (cycle * 10)  # 15s, 25s, 35s — escalating grace
+        grace = 45 + (cycle * 30)  # 45s, 75s, 105s, 135s — escalating grace
         logger.warning(
             'shard_bucket_corruption_detected',
             tenant_id=tenant_id,
@@ -174,12 +174,15 @@ def _repair_corrupted_shard(
                 cycle=cycle + 1,
             )
         except Exception as exc:
-            logger.exception(
+            logger.warning(
                 'shard_repair_create_failed',
                 tenant_id=tenant_id,
                 cycle=cycle + 1,
                 error=str(exc),
             )
+            if _is_bucket_corruption(exc):
+                # LSM files not yet cleaned up — next cycle uses a longer grace
+                continue
             return False
 
         ensure_tenant_active(collection, tenant_id)
