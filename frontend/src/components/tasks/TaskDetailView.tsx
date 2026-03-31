@@ -895,7 +895,15 @@ export function TaskDetailView({
     if (typeof window !== 'undefined') {
         console.log('[Approval Debug]', {
             taskName: task.name,
+            rawApprovalChain: task.approvalChain,
             approvalChainLength: approvalChain.length,
+            approvalChainEntries: approvalChain.map((e) => ({
+                role: e.role,
+                userId: e.user?.id,
+                userName: e.user?.firstName,
+                customFieldId: e.customFieldId,
+                stepOrder: e.stepOrder,
+            })),
             preparerEntry: preparerEntry
                 ? { userId: preparerEntry.user?.id, role: preparerEntry.role }
                 : null,
