@@ -1,5 +1,4 @@
 import asyncio
-import contextlib
 import hashlib
 import json
 import re
@@ -3188,9 +3187,25 @@ async def get_chunks_by_ids(
                 # Primary: deterministic UUID lookup (not affected by
                 # filter index rebuild lag after shard reactivation)
                 weaviate_uuid = chunk_id_to_weaviate_uuid(chunk_id)
-                with contextlib.suppress(Exception):
+                try:
                     obj = tenant_collection.query.fetch_object_by_id(
                         weaviate_uuid,
+                    )
+                    if obj is None:
+                        logger.warning(
+                            'chunk_uuid_lookup_returned_none',
+                            chunk_id=chunk_id,
+                            weaviate_uuid=weaviate_uuid,
+                            organization_id=organization_id,
+                        )
+                except Exception as uuid_err:
+                    logger.warning(
+                        'chunk_uuid_lookup_failed',
+                        chunk_id=chunk_id,
+                        weaviate_uuid=weaviate_uuid,
+                        organization_id=organization_id,
+                        error=str(uuid_err),
+                        error_type=type(uuid_err).__name__,
                     )
 
                 # Fallback: property filter
@@ -3206,6 +3221,16 @@ async def get_chunks_by_ids(
 
                     if response.objects:
                         obj = response.objects[0]
+                        logger.info(
+                            'chunk_found_via_filter_fallback',
+                            chunk_id=chunk_id,
+                        )
+                    else:
+                        logger.warning(
+                            'chunk_filter_fallback_empty',
+                            chunk_id=chunk_id,
+                            organization_id=organization_id,
+                        )
 
                 if obj is None:
                     continue
