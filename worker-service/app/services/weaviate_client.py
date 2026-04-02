@@ -4,6 +4,7 @@ import time
 
 import structlog
 import weaviate
+from weaviate.classes.query import Filter
 from weaviate.classes.tenants import Tenant, TenantActivityStatus
 
 from app.core.config import settings
@@ -213,9 +214,13 @@ def _wait_for_shard_ready_no_repair(
     loops.  Returns ``True`` if the shard became ready, ``False`` otherwise.
     """
     tenant_coll = collection.with_tenant(tenant_id)
+    _filter_probe = Filter.by_property('chunk_level').greater_or_equal(0)
     for attempt in range(max_attempts):
         try:
-            tenant_coll.query.fetch_objects(limit=1)
+            tenant_coll.query.fetch_objects(
+                filters=_filter_probe,
+                limit=1,
+            )
         except Exception as exc:
             delay = 3.0 * (attempt + 1)
             logger.debug(
@@ -242,8 +247,15 @@ def wait_for_shard_ready(
     On Weaviate Cloud Flex, ``ensure_tenant_active`` returns immediately but
     the underlying shard may still be loading from cold storage.  Operating on
     the shard before it is ready can corrupt the LSM bucket state ("bucket
-    already registered").  This helper issues a lightweight probe query with
-    exponential back-off until the shard responds or *max_attempts* is reached.
+    already registered").  This helper issues a lightweight **filtered** probe
+    query with linear back-off until the shard responds or *max_attempts* is
+    reached.
+
+    The probe uses a filtered query (``chunk_level >= 0``) rather than a bare
+    ``fetch_objects(limit=1)`` because Weaviate Cloud Flex may serve unfiltered
+    reads before the inverted filter indices are fully rebuilt after shard
+    reactivation.  Using a filter ensures the shard's indices are ready for
+    the filtered lookups that follow (e.g. ``get_chunks_by_ids``).
 
     If the shard has permanent LSM bucket corruption (from a tenant being
     re-created before the old shard was fully torn down), it is automatically
@@ -252,9 +264,13 @@ def wait_for_shard_ready(
     Returns ``True`` if the shard became ready, ``False`` otherwise.
     """
     tenant_coll = collection.with_tenant(tenant_id)
+    _filter_probe = Filter.by_property('chunk_level').greater_or_equal(0)
     for attempt in range(max_attempts):
         try:
-            tenant_coll.query.fetch_objects(limit=1)
+            tenant_coll.query.fetch_objects(
+                filters=_filter_probe,
+                limit=1,
+            )
         except Exception as exc:
             if _is_bucket_corruption(exc):
                 return _repair_corrupted_shard(collection, tenant_id)

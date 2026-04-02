@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import hashlib
 import json
 import re
@@ -3174,26 +3175,40 @@ async def get_chunks_by_ids(
         ensure_tenant_ready(collection, organization_id)
         tenant_collection = collection.with_tenant(organization_id)
 
-        # Search for each chunk
+        # Search for each chunk (UUID-first with filter fallback,
+        # mirroring _fetch_parent_chunk — Weaviate Cloud Flex shards
+        # may serve UUID lookups before filter indices are rebuilt).
         for chunk_id in chunk_ids:
             if chunk_id in found_chunk_ids:
                 continue
 
             try:
-                # Fetch the chunk by chunk_id
-                chunk_filter = weaviate.classes.query.Filter.by_property(
-                    _ws.PROP_CHUNK_ID
-                ).equal(chunk_id)
+                obj = None
 
-                response = tenant_collection.query.fetch_objects(
-                    filters=chunk_filter,
-                    limit=1,
-                )
+                # Primary: deterministic UUID lookup (not affected by
+                # filter index rebuild lag after shard reactivation)
+                weaviate_uuid = chunk_id_to_weaviate_uuid(chunk_id)
+                with contextlib.suppress(Exception):
+                    obj = tenant_collection.query.fetch_object_by_id(
+                        weaviate_uuid,
+                    )
 
-                if not response.objects:
+                # Fallback: property filter
+                if obj is None:
+                    chunk_filter = weaviate.classes.query.Filter.by_property(
+                        _ws.PROP_CHUNK_ID
+                    ).equal(chunk_id)
+
+                    response = tenant_collection.query.fetch_objects(
+                        filters=chunk_filter,
+                        limit=1,
+                    )
+
+                    if response.objects:
+                        obj = response.objects[0]
+
+                if obj is None:
                     continue
-
-                obj = response.objects[0]
                 props = obj.properties
 
                 # Get sibling information if parent_id exists
