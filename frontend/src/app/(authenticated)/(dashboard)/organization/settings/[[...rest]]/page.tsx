@@ -570,6 +570,23 @@ function DocumentsTab({
         return ext.toUpperCase();
     };
 
+    const getSourceLabel = (source?: string) => {
+        switch (source) {
+            case 'TASK_UPLOAD':
+                return 'Task Upload';
+            case 'CHAT_UPLOAD':
+                return 'Chat Upload';
+            case 'TAX_LIBRARY_UPLOAD':
+                return 'Tax Library';
+            case 'USER_UPLOAD':
+                return 'Upload';
+            case 'SHAREPOINT_SYNC':
+                return 'SharePoint';
+            default:
+                return 'Upload';
+        }
+    };
+
     return (
         <>
             {/* Section Header */}
@@ -777,12 +794,16 @@ function DocumentsTab({
                                                                 doc
                                                                     .sharepointSite
                                                                     ?.siteName ||
-                                                                'SharePoint'
+                                                                getSourceLabel(
+                                                                    doc.source,
+                                                                )
                                                             }
                                                         >
                                                             {doc.sharepointSite
                                                                 ?.siteName ||
-                                                                'SharePoint'}
+                                                                getSourceLabel(
+                                                                    doc.source,
+                                                                )}
                                                         </span>
                                                     </div>
 

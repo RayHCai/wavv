@@ -1726,6 +1726,12 @@ export interface OrganizationDocument {
         | 'FAILED_EMBEDDING'
         | 'DELETING'
         | 'DELETED';
+    source?:
+        | 'SHAREPOINT_SYNC'
+        | 'TAX_LIBRARY_UPLOAD'
+        | 'USER_UPLOAD'
+        | 'CHAT_UPLOAD'
+        | 'TASK_UPLOAD';
     createdAt: string;
     updatedAt: string;
     sharepointSite?: {
