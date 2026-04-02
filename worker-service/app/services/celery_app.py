@@ -44,6 +44,17 @@ celery_app.conf.update(
     # Concurrency settings for ML tasks
     worker_max_memory_per_child=500000,  # 500MB max memory per worker child (adjust for ML tasks)
     broker_connection_retry_on_startup=True,
+    broker_connection_retry=True,
+    broker_connection_max_retries=10,
+    broker_transport_options={
+        'socket_timeout': 30,
+        'socket_connect_timeout': 15,
+        'retry_on_timeout': True,
+        'socket_keepalive': True,
+    },
+    redis_socket_timeout=30,
+    redis_socket_connect_timeout=15,
+    redis_retry_on_timeout=True,
     # Queue routing: GPU Docling processing on gpu queue, everything else on default
     task_routes={
         # Document processing: orchestrator + callbacks on default, GPU work on gpu queue
