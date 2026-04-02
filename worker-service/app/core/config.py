@@ -242,6 +242,12 @@ class Settings(BaseSettings):
     # form number is matched by BM25 via content_searchable instead.
     ENABLE_INTENT_AWARE_DOC_TYPE_FILTER: bool = True
 
+    # Content-Aware Token Budget (Phase 10)
+    # When retrieved content exceeds the query-type base budget, raise
+    # the budget to fit reranked hits + parent context (up to ceiling).
+    ENABLE_CONTENT_AWARE_TOKEN_BUDGET: bool = True
+    CONTENT_AWARE_MAX_TOKENS: int = 16_000
+
     model_config = SettingsConfigDict(
         env_file='.env', env_file_encoding='utf-8', case_sensitive=True, extra='ignore'
     )

@@ -247,7 +247,7 @@ QUERY_ANALYSIS_SYSTEM_PROMPT = """Extract search filters from a user query about
 - "binder_code": Binder code or binder identifier if mentioned (e.g. "C0002161", "CUMI"). These link a return to its supporting workpapers. null if not mentioned.
 - "document_number": Document tracking number if mentioned (e.g. "#200", "document 12345"). null if not mentioned.
 - "original_filename": File name if the user references a specific file (e.g. "depreciation.xlsx", "CT-1120CU.pdf"). null if not mentioned.
-- "document_id": Document UUID if mentioned (for scoping search to a single document). null if not mentioned.
+- "document_id": Document UUID(s) if mentioned. A single string if one ID, or an array of strings if multiple IDs are mentioned. null if not mentioned.
 - "is_table": true if the query specifically asks about table data, numeric values in a table, or spreadsheet data. null otherwise.
 - "query_type": One of "exact_lookup", "form_specific", "document_discovery", or "conceptual".
   - "exact_lookup": query contains dollar amounts ($), EIN numbers (XX-XXXXXXX), or specific line numbers (Line X).
@@ -669,7 +669,30 @@ def _build_filters_from_llm(parsed: dict[str, Any]) -> dict[str, Any]:
         filters['tax_year'] = int(parsed['tax_year'])
     for src, dst in _str_fields.items():
         if parsed.get(src):
-            value = str(parsed[src])
+            value = parsed[src]
+            if dst == 'document_id':
+                # LLM may return a list, a stringified list, or a single string.
+                if isinstance(value, list):
+                    filters[dst] = [str(v) for v in value]
+                else:
+                    value = str(value).strip()
+                    if value.startswith('['):
+                        try:
+                            parsed_list = json.loads(value.replace("'", '"'))
+                            if isinstance(parsed_list, list) and len(parsed_list) > 1:
+                                filters[dst] = [str(v) for v in parsed_list]
+                            elif (
+                                isinstance(parsed_list, list) and len(parsed_list) == 1
+                            ):
+                                filters[dst] = str(parsed_list[0])
+                            else:
+                                filters[dst] = value
+                        except (json.JSONDecodeError, ValueError):
+                            filters[dst] = value
+                    else:
+                        filters[dst] = value
+                continue
+            value = str(value)
             if dst == 'entity_name' and settings.ENABLE_ENTITY_NAME_NORMALIZATION:
                 value = normalize_entity_name(value)
             filters[dst] = value
@@ -972,20 +995,24 @@ async def _compute_dynamic_alpha(
 def _adjust_token_budget(
     base_budget: int,
     candidates: list[ChunkCandidate],
+    parent_contexts: list[ParentContext] | None = None,
 ) -> int:
-    """Scale token budget by result set diversity.
+    """Scale token budget by result set diversity and retrieved content size.
 
     When results span many documents, doc types, or entities, the context
-    window needs more room to represent the variety. Conversely, a
-    homogeneous result set can use the base budget.
+    window needs more room to represent the variety.  When the retrieved
+    content itself is large (e.g. table chunks from a multi-state workpaper),
+    the budget is raised to fit the reranked hits + parent context.
 
     Args:
         base_budget: Base token budget from query type
         candidates: Reranked search results
+        parent_contexts: Expanded parent contexts (for content-aware sizing)
 
     Returns:
-        Adjusted budget, capped at MAX_CONTEXT_TOKENS
+        Adjusted budget
     """
+    # --- Diversity scaling (existing) ---
     diversity_factor = 1.0
     unique_docs = len({c.document_id for c in candidates})
     unique_types = len({c.doc_type for c in candidates if c.doc_type})
@@ -998,12 +1025,12 @@ def _adjust_token_budget(
     if unique_entities > 1:
         diversity_factor += 0.15
 
-    adjusted = int(base_budget * diversity_factor)
+    diversity_adjusted = int(base_budget * diversity_factor)
     # Cap at the larger of the base budget and MAX_CONTEXT_TOKENS so that
     # query-type budgets (e.g. document_discovery=16k) are never shrunk
     # below their intended floor by the diversity cap.
-    cap = max(base_budget, settings.MAX_CONTEXT_TOKENS)
-    result = min(adjusted, cap)
+    diversity_cap = max(base_budget, settings.MAX_CONTEXT_TOKENS)
+    result = min(diversity_adjusted, diversity_cap)
 
     if diversity_factor > 1.0:
         logger.debug(
@@ -1015,6 +1042,35 @@ def _adjust_token_budget(
             unique_types=unique_types,
             unique_entities=unique_entities,
         )
+
+    # --- Content-aware floor (Phase 10) ---
+    # Measure the actual token size of retrieved content.  When it exceeds
+    # the diversity-adjusted budget, raise the budget so reranked hits and
+    # parent context fit in the context window.
+    if settings.ENABLE_CONTENT_AWARE_TOKEN_BUDGET and parent_contexts is not None:
+        hit_tokens = sum(_count_tokens(c.content) for c in candidates)
+        parent_tokens = sum(
+            _count_tokens(pc.parent_content)
+            for pc in parent_contexts
+            if pc.parent_content
+        )
+        # ~80 tokens per chunk for source metadata header + separators
+        format_overhead = len(candidates) * 80
+        content_floor = hit_tokens + parent_tokens + format_overhead
+
+        if content_floor > result:
+            content_aware_budget = min(content_floor, settings.CONTENT_AWARE_MAX_TOKENS)
+            logger.info(
+                'content_aware_token_budget',
+                base_budget=base_budget,
+                diversity_result=result,
+                content_floor=content_floor,
+                hit_tokens=hit_tokens,
+                parent_tokens=parent_tokens,
+                format_overhead=format_overhead,
+                content_aware_budget=content_aware_budget,
+            )
+            result = content_aware_budget
 
     return result
 
@@ -1342,7 +1398,6 @@ def _build_search_filters(
         _ws.PROP_DOCUMENT_NUMBER: 'like',
         _ws.PROP_ORIGINAL_FILENAME: 'like',
         _ws.PROP_TAX_YEAR: 'equal',
-        _ws.PROP_DOCUMENT_ID: 'equal',
         _ws.PROP_DOCUMENT_CATEGORY: 'equal',
     }
     for key, match_type in _simple_filters.items():
@@ -1353,6 +1408,25 @@ def _build_search_filters(
                 filters_list.append(prop.like(f'*{val}*'))
             else:
                 filters_list.append(prop.equal(val))
+
+    # document_id: supports single string or list of IDs (OR filter).
+    if _ws.PROP_DOCUMENT_ID in search_params.filters:
+        doc_id_val = search_params.filters[_ws.PROP_DOCUMENT_ID]
+        if isinstance(doc_id_val, list):
+            doc_id_filters = [
+                weaviate.classes.query.Filter.by_property(_ws.PROP_DOCUMENT_ID).equal(
+                    did
+                )
+                for did in doc_id_val
+            ]
+            if doc_id_filters:
+                filters_list.append(reduce(or_, doc_id_filters))
+        else:
+            filters_list.append(
+                weaviate.classes.query.Filter.by_property(_ws.PROP_DOCUMENT_ID).equal(
+                    doc_id_val
+                )
+            )
 
     if _ws.PROP_JURISDICTION in search_params.filters:
         from app.services.business_logic.jurisdiction_utils import ABBREV_TO_FULL
@@ -3603,7 +3677,9 @@ async def process_chat(
             effective_budget = intent.token_budget
             if settings.ENABLE_DYNAMIC_TOKEN_BUDGET and reranked_candidates:
                 effective_budget = _adjust_token_budget(
-                    intent.token_budget, reranked_candidates
+                    intent.token_budget,
+                    reranked_candidates,
+                    parent_contexts=parent_contexts,
                 )
 
             reranked_chunk_ids = {c.chunk_id for c in reranked_candidates}
@@ -3694,6 +3770,9 @@ async def process_chat(
             'unique_source_count': unique_source_count,
             'low_source_diversity': low_source_diversity,
             'same_doc_expanded': same_doc_expanded,
+            'content_aware_budget_applied': effective_budget != intent.token_budget
+            and settings.ENABLE_CONTENT_AWARE_TOKEN_BUDGET,
+            'effective_token_budget': effective_budget,
         }
 
         logger.info(

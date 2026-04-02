@@ -118,7 +118,7 @@ def _desired_properties() -> list[Property]:
         # Form-line cross-referencing
         Property(name='supports_form_line', data_type=DataType.TEXT),
         # Phase 4: Document-type classification
-        Property(name='document_category', data_type=DataType.TEXT),
+        Property(name='document_category', data_type=DataType.TEXT, tokenization=Tokenization.FIELD),
         # Phase 5: Enriched content for BM25 (separate from raw content for embedding)
         Property(name='content_searchable', data_type=DataType.TEXT),
         # Phase 3: Per-chunk content classification and quality signals
