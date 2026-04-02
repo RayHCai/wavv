@@ -1731,7 +1731,23 @@ async def _hybrid_search(
             'query_properties': _BM25_QUERY_PROPERTIES,
         }
 
-        response = tenant_collection.query.hybrid(**hybrid_kwargs)
+        try:
+            response = tenant_collection.query.hybrid(**hybrid_kwargs)
+        except weaviate.exceptions.WeaviateQueryError as exc:
+            # Existing collections may still have a searchable index on
+            # TEXT_ARRAY properties (jurisdictions), causing BM25's WAND
+            # algorithm to crash with "got roaringset".  Fall back to
+            # pure vector search (alpha=1.0) to skip BM25 entirely.
+            if 'roaringset' in str(exc):
+                logger.warning(
+                    'hybrid_search_wand_roaringset_fallback',
+                    alpha=search_params.alpha,
+                    filters=search_params.filters,
+                )
+                hybrid_kwargs['alpha'] = 1.0
+                response = tenant_collection.query.hybrid(**hybrid_kwargs)
+            else:
+                raise
 
         # Convert to ChunkCandidate objects
         all_candidates.extend(
