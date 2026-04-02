@@ -13,6 +13,12 @@ export interface ChunkDetail {
     sibling_index: number | null;
     total_siblings: number | null;
     sharepoint_site_id: string | null;
+    entity_name?: string;
+    original_filename?: string;
+    filer_code?: string;
+    binder_code?: string;
+    document_number?: string;
+    is_table?: boolean;
 }
 
 export interface ChunksResponse {
@@ -69,71 +75,56 @@ export class WorkerService {
     }
 
     /**
-     * Retrieve chunk details by their IDs from the Worker Service
-     * Searches across the specified organization
+     * Retrieve chunk details by their IDs from the Worker Service.
+     * Fetches each chunk individually via GET since the worker only
+     * exposes a single-chunk endpoint.
      */
     static async getChunksByIds(
         chunkIds: string[],
         organizationId: string,
     ): Promise<ChunksResponse> {
-        const url = `${this.baseUrl}api/v1/chunks`;
-
         logger.info('Fetching chunks from Worker Service', {
             numChunkIds: chunkIds.length,
             organizationId,
         });
 
-        try {
-            const response = await fetch(url, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-Service-Secret': config.auth.workerServiceSecret,
-                },
-                body: JSON.stringify({
-                    chunk_ids: chunkIds,
-                    organization_id: organizationId,
-                }),
-            });
+        const results = await Promise.allSettled(
+            chunkIds.map((id) => this.getChunkById(id, organizationId)),
+        );
 
-            if (!response.ok) {
-                const errorText = await response.text();
-                throw new Error(
-                    `Worker Service returned ${response.status}: ${errorText}`,
-                );
+        const chunks: ChunkDetail[] = [];
+        const notFound: string[] = [];
+
+        for (let i = 0; i < results.length; i++) {
+            const result = results[i];
+            if (result.status === 'fulfilled' && result.value) {
+                chunks.push(result.value);
             }
-
-            const data = (await response.json()) as ChunksResponse;
-
-            logger.info('Chunks retrieved from Worker Service', {
-                numFound: data.chunks.length,
-                numNotFound: data.not_found.length,
-            });
-
-            return data;
+            else {
+                notFound.push(chunkIds[i]);
+            }
         }
-        catch (error) {
-            logger.error('Failed to fetch chunks from Worker Service', {
-                error,
-                numChunkIds: chunkIds.length,
-                organizationId,
-            });
-            throw error;
-        }
+
+        logger.info('Chunks retrieved from Worker Service', {
+            numFound: chunks.length,
+            numNotFound: notFound.length,
+        });
+
+        return { chunks, not_found: notFound };
     }
 
     /**
      * Parse citation IDs from a chat response string.
-     * Handles both single [ID: chunk_id] and grouped [ID: id1, ID: id2, ...] formats.
+     * Handles [ID: chunk_id], [DOC: chunk_id], and grouped formats.
      */
     static parseCitationIds(response: string): string[] {
         const ids = new Set<string>();
-        // Match any bracket that contains at least one "ID:" token
-        const bracketPattern = /\[([^\]]*ID:[^\]]*)\]/gi;
+        // Match any bracket containing at least one "ID:" or "DOC:" token
+        const bracketPattern = /\[([^\]]*(?:ID|DOC):[^\]]*)\]/gi;
         let bracketMatch;
         while ((bracketMatch = bracketPattern.exec(response)) !== null) {
-            // Extract each hex ID that follows an "ID:" prefix within the bracket
-            const idPattern = /ID:\s*([0-9a-f]{8,})/gi;
+            // Extract each ID that follows an "ID:" or "DOC:" prefix
+            const idPattern = /(?:ID|DOC):\s*([^\],\s]+)/gi;
             let idMatch;
             while ((idMatch = idPattern.exec(bracketMatch[1])) !== null) {
                 ids.add(idMatch[1]);
