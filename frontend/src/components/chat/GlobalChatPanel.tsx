@@ -16,6 +16,8 @@ import {
     Trash2,
     ThumbsUp,
     ThumbsDown,
+    Paperclip,
+    Building2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import ReactMarkdown from 'react-markdown';
@@ -28,7 +30,6 @@ import {
 } from '@/lib/api';
 import { useChatPanel } from '@/contexts/ChatPanelContext';
 import { Button } from '@/components/ui/button';
-import { Toggle } from '@/components/ui/toggle';
 import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import {
@@ -116,6 +117,8 @@ export function GlobalChatPanel() {
     const [isPending, setIsPending] = useState(false);
     const [isLoadingConversation, setIsLoadingConversation] = useState(false);
     const [externalSearch, setExternalSearch] = useState(false);
+    const [firmKnowledge, setFirmKnowledge] = useState(false);
+    const fileInputRef = useRef<HTMLInputElement>(null);
     const scrollRef = useRef<HTMLDivElement>(null);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const cancelPollRef = useRef<(() => void) | null>(null);
@@ -662,37 +665,86 @@ export function GlobalChatPanel() {
 
             {/* Input area */}
             <div className="px-3 py-1.5 shrink-0 bg-white border-t border-dashboard-border">
-                <div className="flex items-end gap-1.5 bg-accent-subtle/50 border border-dashboard-border rounded-lg px-2 py-0.5 focus-within:border-[var(--accent)] transition-colors">
-                    <Toggle
-                        pressed={externalSearch}
-                        onPressedChange={setExternalSearch}
-                        size="sm"
-                        className="shrink-0 h-6 w-6 rounded-md p-0 text-dashboard-text-muted data-[state=on]:bg-[var(--accent)] data-[state=on]:text-white"
-                    >
-                        <Globe className="h-3 w-3" />
-                    </Toggle>
-                    <textarea
-                        ref={textareaRef}
-                        value={input}
-                        onChange={(e) => setInput(e.target.value)}
-                        onKeyDown={handleKeyDown}
-                        placeholder="Ask me anything..."
-                        disabled={isSending || isPending}
-                        rows={1}
-                        className="flex-1 min-h-6 max-h-24 resize-none bg-transparent border-0 font-sans text-[12px] leading-snug text-dashboard-text-body placeholder:text-dashboard-text-muted focus:outline-none focus:ring-0 overflow-y-auto py-1"
-                    />
-                    <Button
-                        onClick={handleSend}
-                        size="icon"
-                        disabled={!input.trim() || isSending || isPending}
-                        className="shrink-0 h-6 w-6 rounded-full bg-[var(--accent)] text-white hover:bg-accent-light disabled:opacity-40"
-                    >
-                        {isSending ? (
-                            <Loader2 className="h-3 w-3 animate-spin" />
-                        ) : (
-                            <Send className="h-3 w-3" />
-                        )}
-                    </Button>
+                <div className="bg-accent-subtle/50 border border-dashboard-border rounded-lg px-2 py-0.5 focus-within:border-[var(--accent)] transition-colors">
+                    <div className="flex items-end gap-1.5">
+                        <textarea
+                            ref={textareaRef}
+                            value={input}
+                            onChange={(e) => setInput(e.target.value)}
+                            onKeyDown={handleKeyDown}
+                            placeholder="Ask me anything..."
+                            disabled={isSending || isPending}
+                            rows={1}
+                            className="flex-1 min-h-6 max-h-24 resize-none bg-transparent border-0 font-sans text-[12px] leading-snug text-dashboard-text-body placeholder:text-dashboard-text-muted focus:outline-none focus:ring-0 overflow-y-auto py-1"
+                        />
+                        <Button
+                            onClick={handleSend}
+                            size="icon"
+                            disabled={!input.trim() || isSending || isPending}
+                            className="shrink-0 h-6 w-6 rounded-full bg-[var(--accent)] text-white hover:bg-accent-light disabled:opacity-40 cursor-pointer"
+                        >
+                            {isSending ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                                <Send className="h-3 w-3" />
+                            )}
+                        </Button>
+                    </div>
+                    {/* Action buttons */}
+                    <div className="flex items-center gap-1.5 pt-0.5 pb-1">
+                        <input
+                            ref={fileInputRef}
+                            type="file"
+                            className="hidden"
+                            accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.txt"
+                            onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (file) {
+                                    toast.info(
+                                        `File "${file.name}" selected — file upload coming soon`,
+                                    );
+                                }
+                                e.target.value = '';
+                            }}
+                        />
+                        <button
+                            type="button"
+                            onClick={() => fileInputRef.current?.click()}
+                            className={cn(
+                                'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition-colors cursor-pointer',
+                                'border-dashboard-border text-dashboard-text-muted hover:bg-accent-subtle hover:text-dashboard-text-body',
+                            )}
+                        >
+                            <Paperclip className="h-2.5 w-2.5" />
+                            Files
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setFirmKnowledge(!firmKnowledge)}
+                            className={cn(
+                                'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition-colors cursor-pointer',
+                                firmKnowledge
+                                    ? 'border-[var(--accent)] bg-[var(--accent)] text-white'
+                                    : 'border-dashboard-border text-dashboard-text-muted hover:bg-accent-subtle hover:text-dashboard-text-body',
+                            )}
+                        >
+                            <Building2 className="h-2.5 w-2.5" />
+                            Firm Knowledge
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setExternalSearch(!externalSearch)}
+                            className={cn(
+                                'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition-colors cursor-pointer',
+                                externalSearch
+                                    ? 'border-[var(--accent)] bg-[var(--accent)] text-white'
+                                    : 'border-dashboard-border text-dashboard-text-muted hover:bg-accent-subtle hover:text-dashboard-text-body',
+                            )}
+                        >
+                            <Globe className="h-2.5 w-2.5" />
+                            Web Search
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>

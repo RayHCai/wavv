@@ -1,18 +1,13 @@
 'use client';
 
 import { useRef, useEffect, useState } from 'react';
-import { Send, Loader2, Globe } from 'lucide-react';
+import { Send, Loader2, Globe, Paperclip, Building2 } from 'lucide-react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Kbd } from '@/components/ui/kbd';
 import { Separator } from '@/components/ui/separator';
-import { Toggle } from '@/components/ui/toggle';
-import {
-    Tooltip,
-    TooltipContent,
-    TooltipProvider,
-    TooltipTrigger,
-} from '@/components/ui/tooltip';
+import { cn } from '@/lib/utils';
 
 interface ChatCommandBarProps {
     message: string;
@@ -30,7 +25,9 @@ export function ChatCommandBar({
     placeholder = 'Ask me anything...',
 }: ChatCommandBarProps) {
     const textareaRef = useRef<HTMLTextAreaElement>(null);
+    const fileInputRef = useRef<HTMLInputElement>(null);
     const [externalSearchEnabled, setExternalSearchEnabled] = useState(false);
+    const [firmKnowledge, setFirmKnowledge] = useState(false);
 
     useEffect(() => {
         if (textareaRef.current) {
@@ -60,40 +57,16 @@ export function ChatCommandBar({
                     onChange={(e) => onChange(e.target.value)}
                     onKeyDown={handleKeyDown}
                     placeholder={placeholder}
-                    className="min-h-14 max-h-64 resize-none border-0 bg-transparent pl-14 pr-14 md:pl-16 md:pr-16 py-4 focus-visible:ring-0 focus-visible:ring-offset-0 text-base placeholder:text-muted-foreground/60 scrollbar-thin overflow-y-auto"
+                    className="min-h-14 max-h-64 resize-none border-0 bg-transparent pl-5 pr-14 md:pl-6 md:pr-16 py-4 focus-visible:ring-0 focus-visible:ring-offset-0 text-base placeholder:text-muted-foreground/60 scrollbar-thin overflow-y-auto"
                     disabled={isSubmitting}
                     rows={1}
                 />
-                <div className="absolute left-3 bottom-3">
-                    <TooltipProvider delayDuration={300}>
-                        <Tooltip>
-                            <TooltipTrigger asChild>
-                                <Toggle
-                                    pressed={externalSearchEnabled}
-                                    onPressedChange={setExternalSearchEnabled}
-                                    size="sm"
-                                    className="h-8 w-8 rounded-full p-0 data-[state=on]:bg-primary data-[state=on]:text-primary-foreground"
-                                    aria-label="Toggle external search"
-                                >
-                                    <Globe className="h-4 w-4" />
-                                </Toggle>
-                            </TooltipTrigger>
-                            <TooltipContent side="top">
-                                <p>
-                                    {externalSearchEnabled
-                                        ? 'External search enabled'
-                                        : 'Enable external search'}
-                                </p>
-                            </TooltipContent>
-                        </Tooltip>
-                    </TooltipProvider>
-                </div>
                 <div className="absolute right-3 bottom-3">
                     <Button
                         type="submit"
                         size="icon"
                         disabled={!message.trim() || isSubmitting}
-                        className="h-10 w-10 rounded-full shadow-md hover:shadow-lg transition-all disabled:opacity-40"
+                        className="h-10 w-10 rounded-full shadow-md hover:shadow-lg transition-all disabled:opacity-40 cursor-pointer"
                     >
                         {isSubmitting ? (
                             <Loader2 className="h-5 w-5 animate-spin" />
@@ -101,6 +74,63 @@ export function ChatCommandBar({
                             <Send className="h-5 w-5" />
                         )}
                     </Button>
+                </div>
+                {/* Action buttons */}
+                <div className="flex items-center gap-2 px-5 pb-3">
+                    <input
+                        ref={fileInputRef}
+                        type="file"
+                        className="hidden"
+                        accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.txt"
+                        onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (file) {
+                                toast.info(
+                                    `File "${file.name}" selected — file upload coming soon`,
+                                );
+                            }
+                            e.target.value = '';
+                        }}
+                    />
+                    <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className={cn(
+                            'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors cursor-pointer',
+                            'border-border text-muted-foreground hover:bg-muted hover:text-foreground',
+                        )}
+                    >
+                        <Paperclip className="h-3 w-3" />
+                        Files
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setFirmKnowledge(!firmKnowledge)}
+                        className={cn(
+                            'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors cursor-pointer',
+                            firmKnowledge
+                                ? 'border-primary bg-primary text-primary-foreground'
+                                : 'border-border text-muted-foreground hover:bg-muted hover:text-foreground',
+                        )}
+                    >
+                        <Building2 className="h-3 w-3" />
+                        Firm Knowledge
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() =>
+                            setExternalSearchEnabled(!externalSearchEnabled)
+                        }
+                        className={cn(
+                            'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors cursor-pointer',
+                            externalSearchEnabled
+                                ? 'border-primary bg-primary text-primary-foreground'
+                                : 'border-border text-muted-foreground hover:bg-muted hover:text-foreground',
+                        )}
+                    >
+                        <Globe className="h-3 w-3" />
+                        Web Search
+                    </button>
                 </div>
             </div>
             <div className="flex items-center justify-center gap-2 mt-3 text-xs text-muted-foreground/60">
