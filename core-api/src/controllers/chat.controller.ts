@@ -191,7 +191,14 @@ export class ChatController {
                 }
             }
 
-            // Fetch all cited chunks in a single request
+            logger.info('Parsed citation IDs from conversation', {
+                conversationId: id,
+                numCitationIds: allCitationIds.size,
+                citationIds: Array.from(allCitationIds),
+                organizationId,
+            });
+
+            // Fetch all cited chunks individually from the worker service
             let sources = null;
             if (allCitationIds.size > 0 && organizationId) {
                 try {
@@ -200,14 +207,20 @@ export class ChatController {
                         organizationId,
                     );
                     sources = chunksResponse.chunks;
+                    logger.info('Citation enrichment result', {
+                        conversationId: id,
+                        numFound: chunksResponse.chunks.length,
+                        numNotFound: chunksResponse.not_found.length,
+                        notFoundIds: chunksResponse.not_found,
+                    });
                 }
                 catch (enrichError) {
-                    // Log error but don't fail the request
-                    logger.warn(
+                    logger.error(
                         'Failed to enrich conversation with chunk details',
                         {
                             error: enrichError,
                             conversationId: id,
+                            citationIds: Array.from(allCitationIds),
                         },
                     );
                 }

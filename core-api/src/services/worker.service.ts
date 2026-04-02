@@ -27,7 +27,10 @@ export interface ChunksResponse {
 }
 
 export class WorkerService {
-    private static baseUrl = config.workerService.baseUrl;
+    private static get baseUrl() {
+        const raw = config.workerService.baseUrl;
+        return raw.endsWith('/') ? raw : `${raw}/`;
+    }
 
     /**
      * Retrieve a single chunk by ID from the Worker Service
@@ -39,6 +42,7 @@ export class WorkerService {
         const url = `${this.baseUrl}api/v1/chunks/${encodeURIComponent(chunkId)}?organization_id=${encodeURIComponent(organizationId)}`;
 
         logger.info('Fetching chunk from Worker Service', {
+            url,
             chunkId,
             organizationId,
         });
