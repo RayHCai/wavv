@@ -33,7 +33,6 @@ import {
     Archive,
     ExternalLink,
     Loader2,
-    LayoutTemplate,
     GitBranch,
     Eye,
     ArrowUpDown,
@@ -61,7 +60,6 @@ import { ProjectCalendarView } from '@/components/projects/ProjectCalendarView';
 import { TaskDetailView } from '@/components/tasks/TaskDetailView';
 import { TaskList, type TaskListRef } from './TaskList';
 import { EditTaskDialog } from '@/components/dialogs/EditTaskDialog';
-import { ManageTemplatesDialog } from '@/components/dialogs/ManageTemplatesDialog';
 import { useProjectViewPrefs } from '@/hooks/useProjectViewPrefs';
 import { ApprovalWorkflowDialog } from './ApprovalWorkflowDialog';
 import { MemberPickerDialog } from '@/components/dialogs/MemberPickerDialog';
@@ -319,8 +317,6 @@ export function ProjectDetailView({
     const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
     const [editTaskOpen, setEditTaskOpen] = useState(false);
     const [taskToEdit, setTaskToEdit] = useState<Task | null>(null);
-    // Templates
-    const [templatesOpen, setTemplatesOpen] = useState(false);
     // Approval Workflow
     const [approvalWorkflowOpen, setApprovalWorkflowOpen] = useState(false);
     // Import modal
@@ -1155,7 +1151,7 @@ export function ProjectDetailView({
                         <Button
                             variant="ghost"
                             size="sm"
-                            className="gap-1.5 text-[#71717a] hover:text-[#1a1a2e] hover:bg-[#f4f4f5] font-medium cursor-pointer"
+                            className="gap-1.5 text-[#71717a] hover:text-[#1a1a2e] hover:bg-[#f4f4f5] cursor-pointer"
                             onClick={handleAddSection}
                             disabled={isCreatingSection}
                         >
@@ -1469,15 +1465,6 @@ export function ProjectDetailView({
                     {!isArchived && isProjectManager && (
                         <>
                             <div className="h-4 w-px bg-[#e4e4e7] mx-0.5" />
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                className="gap-1.5 text-[#71717a] hover:text-[#1a1a2e] hover:bg-[#f4f4f5] cursor-pointer"
-                                onClick={() => setTemplatesOpen(true)}
-                            >
-                                <LayoutTemplate className="h-3.5 w-3.5" />
-                                Templates
-                            </Button>
 
                             <Button
                                 variant="ghost"
@@ -1642,13 +1629,6 @@ export function ProjectDetailView({
                     onSuccess={onRefresh}
                 />
             )}
-
-            {/* Manage Templates Dialog */}
-            <ManageTemplatesDialog
-                open={templatesOpen}
-                onOpenChange={setTemplatesOpen}
-                workspaceId={project.workspaceId}
-            />
 
             {/* Approval Workflow Dialog */}
             <ApprovalWorkflowDialog

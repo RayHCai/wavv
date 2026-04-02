@@ -482,7 +482,7 @@ const EditableHeader = ({
                             'rounded px-1 py-0.5 -mx-1 -my-0.5',
                             'bg-muted/40 focus:bg-muted/60',
                             'transition-colors duration-150',
-                            'text-[11px] font-medium tracking-wide uppercase truncate',
+                            'text-[11px] font-medium tracking-wide uppercase truncate text-[#a1a1aa]',
                             'min-h-[1.5em]',
                         )}
                         onClick={(e) => e.stopPropagation()}
@@ -529,7 +529,7 @@ const EditableHeader = ({
             )}
             <span
                 className={cn(
-                    'text-[11px] font-medium tracking-wide uppercase truncate',
+                    'text-[11px] font-medium tracking-wide uppercase truncate text-[#a1a1aa]',
                     !displayValue && 'text-muted-foreground/50 italic',
                 )}
             >
@@ -2784,7 +2784,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                             )}
                             {/* Task Name Column Header - Sticky Left & Top */}
                             <div
-                                className="sticky left-0 z-40 shrink-0 px-3 py-1.5 border-r border-[#e4e4e7] bg-white flex items-center justify-between shadow-[1px_0_0_0_#e4e4e7] group relative"
+                                className="sticky left-0 z-40 shrink-0 px-3 py-1 border-r border-[#e4e4e7] bg-white flex items-center justify-between shadow-[1px_0_0_0_#e4e4e7] group relative"
                                 style={{ width: nameColWidth }}
                             >
                                 <div className="flex items-center gap-3">
@@ -2823,7 +2823,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
 
                             {/* System Status Column Header */}
                             <div
-                                className="shrink-0 px-3 py-1.5 border-r border-[#e4e4e7] bg-white flex items-center gap-1.5"
+                                className="shrink-0 px-3 py-1 border-r border-[#e4e4e7] bg-white flex items-center gap-1.5"
                                 style={{ width: STATUS_COL_WIDTH }}
                             >
                                 <span className="text-[11px] font-medium tracking-wide text-[#a1a1aa] uppercase">
@@ -2877,7 +2877,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                 }}
                                             >
                                                 {(dragHandleProps) => (
-                                                    <div className="px-2 py-1.5 border-r border-[#e4e4e7] flex items-center gap-1.5 bg-white group relative h-full">
+                                                    <div className="px-2 py-1 border-r border-[#e4e4e7] flex items-center gap-1.5 bg-white group relative h-full">
                                                         {/* Column drag handle */}
                                                         <div
                                                             {...dragHandleProps}
@@ -2913,17 +2913,6 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                     placeholder="Field name..."
                                                                 />
                                                             </div>
-                                                            {field.dataType ===
-                                                                'USER' &&
-                                                            field
-                                                                .customOptions?.[0] ? (
-                                                                <span className="text-[10px] text-muted-foreground/70 pl-5 truncate font-normal mt-0.5">
-                                                                    {
-                                                                        field
-                                                                            .customOptions[0]
-                                                                    }
-                                                                </span>
-                                                            ) : null}
                                                         </div>
 
                                                         {/* Column actions dropdown */}
@@ -2988,7 +2977,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
 
                             {/* Add Column Button */}
                             {!readOnly && (
-                                <div className="w-[150px] shrink-0 px-2 py-1.5 bg-white border-r border-[#e4e4e7]">
+                                <div className="w-[150px] shrink-0 px-2 py-1 bg-white border-r border-[#e4e4e7]">
                                     <Popover
                                         open={isCreatingField}
                                         onOpenChange={setIsCreatingField}
@@ -3392,7 +3381,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                         Let's just duplicate the row markup for now to access closures.
                                                     */}
                                                                       <div
-                                                                          className="sticky left-0 z-20 shrink-0 px-3 py-1.5 border-r border-[#f0f0f2] bg-white group-hover:bg-[#f8f9fa] transition-colors shadow-[1px_0_0_0_#f0f0f2] flex items-center gap-3"
+                                                                          className="sticky left-0 z-20 shrink-0 px-3 py-1 border-r border-[#f0f0f2] bg-white group-hover:bg-[#f8f9fa] transition-colors shadow-[1px_0_0_0_#f0f0f2] flex items-center gap-3"
                                                                           style={{
                                                                               width: nameColWidth,
                                                                           }}
@@ -3541,7 +3530,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
 
                                                                       {/* System Status Cell */}
                                                                       <div
-                                                                          className="shrink-0 px-3 py-1.5 border-r border-[#f0f0f2] flex items-center"
+                                                                          className="shrink-0 px-3 py-1 border-r border-[#f0f0f2] flex items-center"
                                                                           style={{
                                                                               width: STATUS_COL_WIDTH,
                                                                           }}
@@ -3573,7 +3562,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                                           ] ??
                                                                                           150,
                                                                                   }}
-                                                                                  className="shrink-0 px-3 py-1.5 border-r border-[#f0f0f2] flex items-center"
+                                                                                  className="shrink-0 px-3 py-1 border-r border-[#f0f0f2] flex items-center"
                                                                               >
                                                                                   <div className="w-full">
                                                                                       {renderCustomFieldCell(
@@ -3586,7 +3575,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                       )}
 
                                                                       {/* Actions Column */}
-                                                                      <div className="w-[150px] shrink-0 px-3 py-1.5 flex items-center justify-end">
+                                                                      <div className="w-[150px] shrink-0 px-3 py-1 flex items-center justify-end">
                                                                           <DropdownMenu>
                                                                               <DropdownMenuTrigger
                                                                                   asChild
@@ -3882,7 +3871,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                   >
                                                       {/* Task Name - Sticky */}
                                                       <div
-                                                          className="sticky left-0 z-20 shrink-0 px-3 py-1.5 border-r border-[#f0f0f2] bg-white group-hover:bg-[#f8f9fa] transition-colors shadow-[1px_0_0_0_#f0f0f2] flex items-center gap-3"
+                                                          className="sticky left-0 z-20 shrink-0 px-3 py-1 border-r border-[#f0f0f2] bg-white group-hover:bg-[#f8f9fa] transition-colors shadow-[1px_0_0_0_#f0f0f2] flex items-center gap-3"
                                                           style={{
                                                               width: nameColWidth,
                                                           }}
@@ -4038,7 +4027,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
 
                                                       {/* System Status Cell */}
                                                       <div
-                                                          className="shrink-0 px-3 py-1.5 border-r border-[#f0f0f2] flex items-center"
+                                                          className="shrink-0 px-3 py-1 border-r border-[#f0f0f2] flex items-center"
                                                           style={{
                                                               width: STATUS_COL_WIDTH,
                                                           }}
@@ -4066,7 +4055,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                           ] ??
                                                                           150,
                                                                   }}
-                                                                  className="shrink-0 px-3 py-1.5 border-r border-[#f0f0f2] flex items-center"
+                                                                  className="shrink-0 px-3 py-1 border-r border-[#f0f0f2] flex items-center"
                                                               >
                                                                   <div className="w-full">
                                                                       {renderCustomFieldCell(
@@ -4079,7 +4068,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                       )}
 
                                                       {/* Actions Column */}
-                                                      <div className="w-[150px] shrink-0 px-3 py-1.5 flex items-center justify-end">
+                                                      <div className="w-[150px] shrink-0 px-3 py-1 flex items-center justify-end">
                                                           <DropdownMenu>
                                                               <DropdownMenuTrigger
                                                                   asChild
@@ -4346,7 +4335,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                               }}
                                           >
                                               <div
-                                                  className="sticky left-0 z-20 shrink-0 px-3 py-1.5 border-r border-[#f0f0f2] bg-white group-hover:bg-[#f8f9fa] transition-colors shadow-[1px_0_0_0_#f0f0f2] flex items-center gap-2 text-[13px] text-[#a1a1aa] group-hover:text-[#5a7f9a]"
+                                                  className="sticky left-0 z-20 shrink-0 px-3 py-1 border-r border-[#f0f0f2] bg-white group-hover:bg-[#f8f9fa] transition-colors shadow-[1px_0_0_0_#f0f0f2] flex items-center gap-2 text-[13px] text-[#a1a1aa] group-hover:text-[#5a7f9a]"
                                                   style={{
                                                       width: nameColWidth,
                                                   }}
@@ -4384,7 +4373,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                               className="flex border-b border-[#f0f0f2] bg-[#5a7f9a]/5 min-w-max animate-in fade-in slide-in-from-top-1 duration-150"
                                           >
                                               <div
-                                                  className="sticky left-0 z-20 shrink-0 px-3 py-1.5 border-r border-[#f0f0f2] bg-[#5a7f9a]/5 shadow-[1px_0_0_0_#f0f0f2]"
+                                                  className="sticky left-0 z-20 shrink-0 px-3 py-1 border-r border-[#f0f0f2] bg-[#5a7f9a]/5 shadow-[1px_0_0_0_#f0f0f2]"
                                                   style={{
                                                       width: nameColWidth,
                                                   }}

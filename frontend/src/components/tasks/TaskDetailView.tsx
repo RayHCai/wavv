@@ -1612,56 +1612,91 @@ export function TaskDetailView({
                 <div className="flex-1 min-w-0 overflow-y-auto flex flex-col">
                     {/* ── Title — Linear large title ────────────────────── */}
                     <div className="px-10 pt-8 pb-2">
-                        {isEditingName ? (
-                            <input
-                                ref={nameRef}
-                                value={nameValue}
-                                autoFocus
-                                onChange={(e) => setNameValue(e.target.value)}
-                                onBlur={() => handleSaveName(nameValue)}
-                                onKeyDown={(e) => {
-                                    if (e.key === 'Enter') {
-                                        e.preventDefault();
-                                        nameRef.current?.blur();
+                        <div className="flex items-center gap-3">
+                            {isEditingName ? (
+                                <input
+                                    ref={nameRef}
+                                    value={nameValue}
+                                    autoFocus
+                                    onChange={(e) =>
+                                        setNameValue(e.target.value)
                                     }
-                                    if (e.key === 'Escape') {
-                                        setNameValue(task.name);
-                                        setIsEditingName(false);
+                                    onBlur={() => handleSaveName(nameValue)}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                            e.preventDefault();
+                                            nameRef.current?.blur();
+                                        }
+                                        if (e.key === 'Escape') {
+                                            setNameValue(task.name);
+                                            setIsEditingName(false);
+                                        }
+                                    }}
+                                    className="text-2xl font-bold tracking-tight text-[#1a1a2e] leading-tight bg-transparent border-none outline-none flex-1 min-w-0 p-0"
+                                />
+                            ) : (
+                                <h1
+                                    role={isLocked ? undefined : 'button'}
+                                    tabIndex={isLocked ? undefined : 0}
+                                    onClick={
+                                        isLocked
+                                            ? undefined
+                                            : () => setIsEditingName(true)
                                     }
-                                }}
-                                className="text-2xl font-bold tracking-tight text-[#1a1a2e] leading-tight bg-transparent border-none outline-none w-full min-w-0 p-0"
-                            />
-                        ) : (
-                            <h1
-                                role={isLocked ? undefined : 'button'}
-                                tabIndex={isLocked ? undefined : 0}
-                                onClick={
-                                    isLocked
-                                        ? undefined
-                                        : () => setIsEditingName(true)
-                                }
-                                onKeyDown={
-                                    isLocked
-                                        ? undefined
-                                        : (e) => {
-                                              if (
-                                                  e.key === 'Enter' ||
-                                                  e.key === ' '
-                                              ) {
-                                                  e.preventDefault();
-                                                  setIsEditingName(true);
+                                    onKeyDown={
+                                        isLocked
+                                            ? undefined
+                                            : (e) => {
+                                                  if (
+                                                      e.key === 'Enter' ||
+                                                      e.key === ' '
+                                                  ) {
+                                                      e.preventDefault();
+                                                      setIsEditingName(true);
+                                                  }
                                               }
-                                          }
-                                }
-                                title={isLocked ? undefined : 'Click to rename'}
+                                    }
+                                    title={
+                                        isLocked ? undefined : 'Click to rename'
+                                    }
+                                    className={cn(
+                                        'text-2xl font-bold tracking-tight text-[#1a1a2e] leading-tight',
+                                        !isLocked && 'cursor-text',
+                                    )}
+                                >
+                                    {nameValue}
+                                </h1>
+                            )}
+                            {/* Status badge inline with title */}
+                            <span
                                 className={cn(
-                                    'text-2xl font-bold tracking-tight text-[#1a1a2e] leading-tight',
-                                    !isLocked && 'cursor-text',
+                                    'inline-flex items-center gap-1.5 shrink-0 text-[12px] font-medium px-2.5 py-1 rounded-full border',
+                                    effectiveApprovalStatus === 'COMPLETED' &&
+                                        'text-green-600 bg-green-50 border-green-200',
+                                    effectiveApprovalStatus === 'IN_REVIEW' &&
+                                        'text-amber-600 bg-amber-50 border-amber-200',
+                                    effectiveApprovalStatus ===
+                                        'IN_PREPARATION' &&
+                                        'text-[#71717a] bg-[#f4f4f5] border-[#e4e4e7]',
                                 )}
                             >
-                                {nameValue}
-                            </h1>
-                        )}
+                                {effectiveApprovalStatus === 'COMPLETED' && (
+                                    <CheckCircle2 className="h-3.5 w-3.5" />
+                                )}
+                                {effectiveApprovalStatus === 'IN_REVIEW' && (
+                                    <Lock className="h-3.5 w-3.5" />
+                                )}
+                                {effectiveApprovalStatus ===
+                                    'IN_PREPARATION' && (
+                                    <CircleDot className="h-3.5 w-3.5" />
+                                )}
+                                {approvalStatusLabel(
+                                    effectiveApprovalStatus,
+                                    task.currentStepIndex,
+                                    reviewerChain.length,
+                                )}
+                            </span>
+                        </div>
                     </div>
 
                     {/* ── Description — inline editable ────────────────── */}
@@ -1870,63 +1905,6 @@ export function TaskDetailView({
 
                 {/* ── Right Sidebar — Linear style ─────────────────────────── */}
                 <div className="w-72 xl:w-80 shrink-0 border-l border-[#e4e4e7] bg-white overflow-y-auto">
-                    {/* Status */}
-                    <div className="px-5 py-4 border-b border-[#e4e4e7]">
-                        <div className="flex items-center justify-between">
-                            <span className="text-[13px] font-semibold text-[#27272a]">
-                                Status
-                            </span>
-                            <span
-                                className={cn(
-                                    'inline-flex items-center gap-1.5 text-[13px] font-medium',
-                                    effectiveApprovalStatus === 'COMPLETED' &&
-                                        'text-green-600',
-                                    effectiveApprovalStatus === 'IN_REVIEW' &&
-                                        'text-amber-600',
-                                    effectiveApprovalStatus ===
-                                        'IN_PREPARATION' && 'text-[#a1a1aa]',
-                                )}
-                            >
-                                {effectiveApprovalStatus === 'COMPLETED' && (
-                                    <CheckCircle2 className="h-3.5 w-3.5" />
-                                )}
-                                {effectiveApprovalStatus === 'IN_REVIEW' && (
-                                    <Lock className="h-3.5 w-3.5" />
-                                )}
-                                {effectiveApprovalStatus ===
-                                    'IN_PREPARATION' && (
-                                    <CircleDot className="h-3.5 w-3.5" />
-                                )}
-                                {approvalStatusLabel(
-                                    effectiveApprovalStatus,
-                                    task.currentStepIndex,
-                                    reviewerChain.length,
-                                )}
-                            </span>
-                        </div>
-                        {formattedTaskId && (
-                            <div className="flex items-center justify-between mt-3">
-                                <span className="text-[13px] text-[#a1a1aa]">
-                                    ID
-                                </span>
-                                <span className="text-[13px] font-mono text-[#71717a]">
-                                    {formattedTaskId}
-                                </span>
-                            </div>
-                        )}
-                        {isLocked && (
-                            <div className="flex items-center justify-between mt-3">
-                                <span className="text-[13px] text-[#a1a1aa]">
-                                    Lock
-                                </span>
-                                <span className="inline-flex items-center gap-1 text-[12px] text-amber-600">
-                                    <Lock className="h-3 w-3" />
-                                    Locked for review
-                                </span>
-                            </div>
-                        )}
-                    </div>
-
                     {/* Properties / Custom Fields */}
                     <div className="px-5 py-4 border-b border-[#e4e4e7]">
                         <div className="flex items-center justify-between mb-3">

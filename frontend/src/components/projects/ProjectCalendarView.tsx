@@ -93,17 +93,15 @@ export function ProjectCalendarView({
         return result;
     }, [tasks, myTasksOnly, currentUserId]);
 
-    // Generate current week dates
+    // Generate current week dates (Sunday-first)
     const weekDates = useMemo(() => {
         const currentDay = currentDate.getDay();
-        const monday = new Date(currentDate);
-        monday.setDate(
-            currentDate.getDate() - (currentDay === 0 ? 6 : currentDay - 1),
-        );
+        const sunday = new Date(currentDate);
+        sunday.setDate(currentDate.getDate() - currentDay);
 
         return Array.from({ length: 7 }, (_, i) => {
-            const date = new Date(monday);
-            date.setDate(monday.getDate() + i);
+            const date = new Date(sunday);
+            date.setDate(sunday.getDate() + i);
             return date;
         });
     }, [currentDate]);
@@ -115,7 +113,8 @@ export function ProjectCalendarView({
 
         const firstDay = new Date(year, month, 1);
         const firstDayOfWeek = firstDay.getDay();
-        const offset = firstDayOfWeek === 0 ? 6 : firstDayOfWeek - 1;
+        // Sunday-first: getDay() returns 0 for Sunday, so offset is already correct
+        const offset = firstDayOfWeek;
         const startDate = new Date(firstDay);
         startDate.setDate(startDate.getDate() - offset);
 
@@ -225,7 +224,7 @@ export function ProjectCalendarView({
         return { layout, maxRows: slots.length };
     };
 
-    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
     const today = new Date();
 
     const getTaskPosition = (task: Task) => {
@@ -294,11 +293,9 @@ export function ProjectCalendarView({
     return (
         <div className="w-full h-full border-none rounded-none bg-transparent shadow-none overflow-hidden flex flex-col text-[12px]">
             {/* Header Controls */}
-            <div className="px-0 py-1.5 flex items-center justify-between bg-transparent shrink-0">
+            <div className="px-1 py-1.5 flex items-center justify-between bg-transparent shrink-0">
                 <div className="flex items-center gap-2">
-                    <Button
-                        variant="ghost"
-                        size="icon"
+                    <button
                         onClick={() => {
                             const newDate = new Date(currentDate);
                             if (viewMode === 'week') {
@@ -308,12 +305,12 @@ export function ProjectCalendarView({
                             }
                             setCurrentDate(newDate);
                         }}
-                        className="h-8 w-8 hover:bg-accent-hover text-dashboard-text-muted"
+                        className="p-1 rounded-md border border-[#e4e4e7] bg-white text-[#71717a] transition-colors hover:bg-[#f4f4f5] cursor-pointer"
                     >
-                        <ChevronLeft className="h-4 w-4" />
-                    </Button>
+                        <ChevronLeft className="w-3.5 h-3.5" />
+                    </button>
 
-                    <span className="font-semibold text-sm text-dashboard-text-primary min-w-35 text-center">
+                    <span className="font-semibold text-sm text-[#1a1a2e] min-w-35 text-center">
                         {viewMode === 'week'
                             ? weekDates[0].toLocaleDateString('en-US', {
                                   month: 'long',
@@ -325,9 +322,7 @@ export function ProjectCalendarView({
                               })}
                     </span>
 
-                    <Button
-                        variant="ghost"
-                        size="icon"
+                    <button
                         onClick={() => {
                             const newDate = new Date(currentDate);
                             if (viewMode === 'week') {
@@ -337,15 +332,15 @@ export function ProjectCalendarView({
                             }
                             setCurrentDate(newDate);
                         }}
-                        className="h-8 w-8 hover:bg-accent-hover text-dashboard-text-muted"
+                        className="p-1 rounded-md border border-[#e4e4e7] bg-white text-[#71717a] transition-colors hover:bg-[#f4f4f5] cursor-pointer"
                     >
-                        <ChevronRight className="h-4 w-4" />
-                    </Button>
+                        <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2.5">
                     {/* Legend */}
-                    <div className="hidden md:flex items-center gap-3 mr-2">
+                    <div className="hidden md:flex items-center gap-2.5">
                         {(
                             Object.keys(PROGRESS_COLORS) as Array<
                                 keyof typeof PROGRESS_COLORS
@@ -356,13 +351,13 @@ export function ProjectCalendarView({
                                 className="flex items-center gap-1.5"
                             >
                                 <div
-                                    className="w-3 h-2 rounded-sm"
+                                    className="w-2 h-2 rounded-sm"
                                     style={{
                                         backgroundColor:
                                             PROGRESS_COLORS[key].hex,
                                     }}
                                 />
-                                <span className="text-[10px] text-muted-foreground whitespace-nowrap">
+                                <span className="text-[9px] text-[#71717a] whitespace-nowrap">
                                     {PROGRESS_LABELS[key]}
                                 </span>
                             </div>
@@ -376,10 +371,10 @@ export function ProjectCalendarView({
                             size="sm"
                             onClick={() => setMyTasksOnly((v) => !v)}
                             className={cn(
-                                'h-8 gap-1.5 text-xs',
+                                'h-7 gap-1.5 text-[10px] font-medium cursor-pointer',
                                 myTasksOnly
-                                    ? 'bg-accent-blue hover:bg-accent-blue/90 text-white border-accent-blue'
-                                    : 'border-dashboard-border text-dashboard-text-muted hover:text-dashboard-text-primary hover:border-accent-blue hover:bg-accent-subtle',
+                                    ? 'bg-[#5a7f9a] hover:bg-[#5a7f9a]/90 text-white border-[#5a7f9a]'
+                                    : 'border-[#e4e4e7] text-[#71717a] hover:text-[#1a1a2e] hover:border-[#5a7f9a] hover:bg-[#5a7f9a]/5',
                             )}
                         >
                             <User className="h-3 w-3" />
@@ -387,22 +382,20 @@ export function ProjectCalendarView({
                         </Button>
                     )}
 
-                    <Button
-                        variant="outline"
-                        size="sm"
+                    <button
                         onClick={() => setCurrentDate(new Date())}
-                        className="h-8 border-dashboard-border text-dashboard-text-muted hover:text-dashboard-text-primary hover:border-accent-blue hover:bg-accent-subtle"
+                        className="px-2.5 py-1 rounded-md border border-[#e4e4e7] bg-white text-[#71717a] text-[10px] font-medium transition-colors hover:bg-[#f4f4f5] cursor-pointer"
                     >
                         Today
-                    </Button>
-                    <div className="flex items-center bg-dashboard-surface rounded-lg border border-dashboard-border overflow-hidden">
+                    </button>
+                    <div className="flex items-center bg-muted/40 rounded-md p-0.5 gap-0.5">
                         <button
                             onClick={() => setViewMode('week')}
                             className={cn(
-                                'px-3 h-8 text-sm font-medium transition-colors',
+                                'px-2.5 py-1 rounded text-[10px] font-medium transition-colors cursor-pointer',
                                 viewMode === 'week'
-                                    ? 'bg-accent-blue text-white'
-                                    : 'text-dashboard-text-muted hover:text-dashboard-text-primary hover:bg-accent-hover',
+                                    ? 'bg-white shadow-sm text-[#1a1a2e]'
+                                    : 'text-[#71717a] hover:text-[#1a1a2e]',
                             )}
                         >
                             Week
@@ -410,10 +403,10 @@ export function ProjectCalendarView({
                         <button
                             onClick={() => setViewMode('month')}
                             className={cn(
-                                'px-3 h-8 text-sm font-medium transition-colors',
+                                'px-2.5 py-1 rounded text-[10px] font-medium transition-colors cursor-pointer',
                                 viewMode === 'month'
-                                    ? 'bg-accent-blue text-white'
-                                    : 'text-dashboard-text-muted hover:text-dashboard-text-primary hover:bg-accent-hover',
+                                    ? 'bg-white shadow-sm text-[#1a1a2e]'
+                                    : 'text-[#71717a] hover:text-[#1a1a2e]',
                             )}
                         >
                             Month
@@ -431,12 +424,12 @@ export function ProjectCalendarView({
                 ).map((key) => (
                     <div key={key} className="flex items-center gap-1.5">
                         <div
-                            className="w-3 h-2 rounded-sm"
+                            className="w-2 h-2 rounded-sm"
                             style={{
                                 backgroundColor: PROGRESS_COLORS[key].hex,
                             }}
                         />
-                        <span className="text-[10px] text-muted-foreground whitespace-nowrap">
+                        <span className="text-[9px] text-[#71717a] whitespace-nowrap">
                             {PROGRESS_LABELS[key]}
                         </span>
                     </div>
@@ -450,14 +443,14 @@ export function ProjectCalendarView({
                         {/* Week View - Timeline Header */}
                         <div
                             className={cn(
-                                'border-b border-dashboard-border sticky top-0 z-20 bg-white/95 backdrop-blur-sm shadow-sm',
+                                'border-b border-[#e4e4e7] sticky top-0 z-20 bg-white',
                                 compact
                                     ? 'grid grid-cols-7'
                                     : 'grid grid-cols-[250px_1fr]',
                             )}
                         >
                             {!compact && (
-                                <div className="p-4 flex items-end font-medium text-xs text-dashboard-text-muted uppercase tracking-wider border-r border-dashboard-border">
+                                <div className="p-4 flex items-end font-medium text-[10px] text-[#71717a] uppercase tracking-wider border-r border-[#e4e4e7]">
                                     Task Name
                                 </div>
                             )}
@@ -474,21 +467,22 @@ export function ProjectCalendarView({
                                         <div
                                             key={i}
                                             className={cn(
-                                                'flex flex-col items-center justify-center py-2 px-2 border-r border-border/40 text-sm last:border-0 relative min-w-0',
-                                                (i === 5 || i === 6) &&
-                                                    'bg-muted/5',
-                                                isTodayDate && 'bg-primary/5',
+                                                'flex flex-col items-center justify-center py-2 px-2 border-r border-[#e4e4e7]/40 text-sm last:border-0 relative min-w-0',
+                                                (i === 0 || i === 6) &&
+                                                    'bg-[#fafafa]',
+                                                isTodayDate &&
+                                                    'bg-[rgba(90,127,154,0.04)]',
                                             )}
                                         >
                                             {isTodayDate && (
-                                                <div className="absolute top-0 left-0 right-0 h-0.5 bg-primary" />
+                                                <div className="absolute top-0 left-0 right-0 h-0.5 bg-[#5a7f9a]" />
                                             )}
                                             <span
                                                 className={cn(
-                                                    'text-xs font-medium mb-1 whitespace-nowrap',
+                                                    'text-[10px] font-medium mb-1 whitespace-nowrap uppercase tracking-wider',
                                                     isTodayDate
-                                                        ? 'text-primary'
-                                                        : 'text-muted-foreground',
+                                                        ? 'text-[#5a7f9a]'
+                                                        : 'text-[#71717a]',
                                                 )}
                                             >
                                                 {days[i]}
@@ -497,8 +491,8 @@ export function ProjectCalendarView({
                                                 className={cn(
                                                     'h-6 w-6 rounded-full flex items-center justify-center text-xs font-semibold transition-colors',
                                                     isTodayDate
-                                                        ? 'bg-primary text-primary-foreground shadow-sm'
-                                                        : 'text-foreground',
+                                                        ? 'bg-[#5a7f9a] text-white'
+                                                        : 'text-[#1a1a2e]',
                                                 )}
                                             >
                                                 {date.getDate()}
@@ -510,7 +504,7 @@ export function ProjectCalendarView({
                         </div>
 
                         {/* Week View - Task Rows */}
-                        <div className="divide-y divide-border/40 relative bg-background/30 min-h-[300px]">
+                        <div className="divide-y divide-[#e4e4e7]/30 relative bg-white min-h-[300px]">
                             {/* Background Grid Lines */}
                             <div
                                 className={cn(
@@ -521,7 +515,7 @@ export function ProjectCalendarView({
                                 )}
                             >
                                 {!compact && (
-                                    <div className="border-r border-border/40 h-full bg-muted/5" />
+                                    <div className="border-r border-[#e4e4e7]/40 h-full bg-[#fafafa]" />
                                 )}
                                 <div
                                     className={cn(
@@ -534,10 +528,11 @@ export function ProjectCalendarView({
                                         <div
                                             key={i}
                                             className={cn(
-                                                'border-r border-border/40 h-full last:border-0',
-                                                (i === 5 || i === 6) &&
-                                                    'bg-muted/5',
-                                                isToday(date) && 'bg-primary/5',
+                                                'border-r border-[#e4e4e7]/40 h-full last:border-0',
+                                                (i === 0 || i === 6) &&
+                                                    'bg-[#fafafa]',
+                                                isToday(date) &&
+                                                    'bg-[rgba(90,127,154,0.04)]',
                                             )}
                                         />
                                     ))}
@@ -785,21 +780,21 @@ export function ProjectCalendarView({
                         {/* Month View */}
                         <div className="h-full flex flex-col">
                             {/* Month View Header - Days of Week */}
-                            <div className="grid grid-cols-7 border-b border-border/50 z-20 bg-background/95 backdrop-blur-sm shrink-0">
+                            <div className="grid grid-cols-7 border-b border-[#e4e4e7] z-20 bg-white shrink-0">
                                 {[
-                                    'Mon',
-                                    'Tue',
-                                    'Wed',
-                                    'Thu',
-                                    'Fri',
-                                    'Sat',
-                                    'Sun',
+                                    'SUN',
+                                    'MON',
+                                    'TUE',
+                                    'WED',
+                                    'THU',
+                                    'FRI',
+                                    'SAT',
                                 ].map((day, i) => (
                                     <div
                                         key={i}
-                                        className="py-1.5 px-2 text-center"
+                                        className="py-2 px-2 text-center"
                                     >
-                                        <span className="text-[10px] font-medium text-muted-foreground uppercase tracking-wide">
+                                        <span className="text-[10px] font-medium text-[#71717a] uppercase tracking-wider">
                                             {day}
                                         </span>
                                     </div>
@@ -814,7 +809,7 @@ export function ProjectCalendarView({
                                     return (
                                         <div
                                             key={weekIndex}
-                                            className="relative border-b border-border/30 flex-1 w-full min-h-0 overflow-hidden"
+                                            className="relative border-b border-[#e4e4e7]/50 flex-1 w-full min-h-0 overflow-hidden"
                                         >
                                             {/* Grid Background (Days) */}
                                             <div className="absolute inset-0 grid grid-cols-7 z-0 pointer-events-none">
@@ -831,45 +826,34 @@ export function ProjectCalendarView({
                                                         <div
                                                             key={i}
                                                             className={cn(
-                                                                'border-r border-border/30 h-full p-1.5 last:border-r-0 transition-colors',
+                                                                'border-r border-[#e4e4e7]/40 h-full p-1.5 last:border-r-0 transition-colors',
                                                                 !isCurrentMonthDay
-                                                                    ? 'bg-muted/5 opacity-50 text-muted-foreground'
+                                                                    ? 'bg-[#f9f9f9] text-[#a1a1aa]'
                                                                     : 'bg-transparent',
                                                                 isWeekend &&
                                                                     isCurrentMonthDay &&
-                                                                    'bg-muted/5',
+                                                                    'bg-[#fafafa]',
                                                             )}
-                                                            style={
-                                                                isWeekend &&
-                                                                isCurrentMonthDay
-                                                                    ? {
-                                                                          backgroundImage:
-                                                                              'repeating-linear-gradient(45deg, transparent, transparent 10px, rgba(0,0,0,0.02) 10px, rgba(0,0,0,0.02) 20px)',
-                                                                      }
-                                                                    : {}
-                                                            }
                                                         >
                                                             <div className="flex justify-start">
                                                                 <div
                                                                     className={cn(
-                                                                        'h-5 w-5 rounded-sm flex items-center justify-start pl-0.5 text-[11px] font-medium transition-colors date-number',
+                                                                        'h-5 w-5 rounded-sm flex items-center justify-start pl-0.5 text-[11px] font-medium transition-colors',
                                                                         isTodayDate &&
-                                                                            'text-primary font-bold',
+                                                                            'text-[#5a7f9a] font-semibold',
                                                                         !isTodayDate &&
                                                                             isCurrentMonthDay &&
-                                                                            'text-foreground',
+                                                                            'text-[#1a1a2e]',
                                                                         !isTodayDate &&
                                                                             !isCurrentMonthDay &&
-                                                                            'text-muted-foreground/50',
-                                                                        isTodayDate &&
-                                                                            "relative after:content-[''] after:absolute after:-bottom-1 after:left-1 after:w-full after:h-0.5 after:bg-primary",
+                                                                            'text-[#a1a1aa]/50',
                                                                     )}
                                                                 >
                                                                     {date.getDate()}
                                                                 </div>
                                                             </div>
                                                             {isTodayDate && (
-                                                                <div className="absolute inset-0 border-2 border-primary/20 pointer-events-none rounded-sm" />
+                                                                <div className="absolute inset-0 border-[1.5px] border-[#5a7f9a]/20 pointer-events-none bg-[rgba(90,127,154,0.04)]" />
                                                             )}
                                                         </div>
                                                     );
