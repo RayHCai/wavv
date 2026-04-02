@@ -1520,6 +1520,12 @@ export interface ChunkDetail {
     sibling_index: number | null;
     total_siblings: number | null;
     sharepoint_site_id: string | null;
+    entity_name?: string;
+    original_filename?: string;
+    filer_code?: string;
+    binder_code?: string;
+    document_number?: string;
+    is_table?: boolean;
 }
 
 export type ChatMessageFeedback = 'POSITIVE' | 'NEGATIVE' | null;

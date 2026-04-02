@@ -56,11 +56,11 @@ function buildCitationMap(
 ): Map<string, CitationEntry> {
     const map = new Map<string, CitationEntry>();
     let num = 1;
-    // Match any bracket containing one or more "ID:" tokens
-    const bracketPattern = /\[([^\]]*ID:[^\]]*)\]/gi;
+    // Match any bracket containing "ID:" or "DOC:" tokens
+    const bracketPattern = /\[([^\]]*(?:ID|DOC):[^\]]*)\]/gi;
     let bracketMatch;
     while ((bracketMatch = bracketPattern.exec(text)) !== null) {
-        const idPattern = /ID:\s*([0-9a-f]{8,})/gi;
+        const idPattern = /(?:ID|DOC):\s*([^\],\s]+)/gi;
         let idMatch;
         while ((idMatch = idPattern.exec(bracketMatch[1])) !== null) {
             const id = idMatch[1];
@@ -239,8 +239,8 @@ function RenderMarkdown({
 
     const parseInline = (str: string): React.ReactNode[] => {
         const parts: React.ReactNode[] = [];
-        // Match **bold** or any bracket containing ID citations
-        const regex = /\*\*(.+?)\*\*|\[([^\]]*ID:[^\]]*)\]/gi;
+        // Match **bold** or any bracket containing ID/DOC citations
+        const regex = /\*\*(.+?)\*\*|\[([^\]]*(?:ID|DOC):[^\]]*)\]/gi;
         let last = 0;
         let match;
         while ((match = regex.exec(str)) !== null) {
@@ -249,7 +249,7 @@ function RenderMarkdown({
                 parts.push(<strong key={match.index}>{match[1]}</strong>);
             } else if (match[2] !== undefined && citationMap) {
                 // Extract each ID from the bracket (handles single and grouped)
-                const idPattern = /ID:\s*([0-9a-f]{8,})/gi;
+                const idPattern = /(?:ID|DOC):\s*([^\],\s]+)/gi;
                 let idMatch;
                 while ((idMatch = idPattern.exec(match[2])) !== null) {
                     const id = idMatch[1];
