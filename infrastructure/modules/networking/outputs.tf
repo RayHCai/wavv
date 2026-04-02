@@ -5,12 +5,12 @@ output "ecs_tasks_security_group_id" {
 
 output "vpc_endpoints_security_group_id" {
   description = "ID of the VPC endpoints security group"
-  value       = aws_security_group.vpc_endpoints.id
+  value       = var.enable_vpc_endpoints ? aws_security_group.vpc_endpoints[0].id : null
 }
 
 output "sqs_vpc_endpoint_id" {
   description = "ID of the SQS VPC endpoint"
-  value       = aws_vpc_endpoint.sqs.id
+  value       = var.enable_vpc_endpoints ? aws_vpc_endpoint.sqs[0].id : null
 }
 
 output "vpc_cidr_block" {

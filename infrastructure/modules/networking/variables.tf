@@ -23,3 +23,9 @@ variable "service_ports" {
   type        = map(number)
   default     = {}
 }
+
+variable "enable_vpc_endpoints" {
+  description = "Enable VPC endpoints for private subnet access to AWS services (~$14/month per endpoint)"
+  type        = bool
+  default     = false
+}

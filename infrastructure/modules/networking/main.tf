@@ -49,6 +49,8 @@ resource "aws_security_group_rule" "service_ingress" {
 # =============================================================================
 
 resource "aws_security_group" "vpc_endpoints" {
+  count = var.enable_vpc_endpoints ? 1 : 0
+
   name        = "${var.project_name}-vpc-endpoints-sg"
   description = "Security group for VPC endpoints"
   vpc_id      = data.aws_vpc.main.id
@@ -71,11 +73,13 @@ resource "aws_security_group" "vpc_endpoints" {
 # =============================================================================
 
 resource "aws_vpc_endpoint" "sqs" {
+  count = var.enable_vpc_endpoints ? 1 : 0
+
   vpc_id              = data.aws_vpc.main.id
   service_name        = "com.amazonaws.${var.aws_region}.sqs"
   vpc_endpoint_type   = "Interface"
   subnet_ids          = var.private_subnet_ids
-  security_group_ids  = [aws_security_group.vpc_endpoints.id]
+  security_group_ids  = [aws_security_group.vpc_endpoints[0].id]
   private_dns_enabled = true
 
   tags = {
