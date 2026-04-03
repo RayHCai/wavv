@@ -93,6 +93,10 @@ When the specific document cannot be found, follow this graduated fallback:
 
 At each rung, try at least 2 query variations before descending to the next rung.
 
+## Core Principle
+
+RAG chat is for **discovery** — finding which documents exist and where. Once a RAG response references a document by name or ID, immediately pivot to direct access (`mcp_get_document` → `download_file` → `python3`). Do not ask the RAG to read, summarize, or extract data from a document it already identified. The RAG returns excerpts within a token budget and cannot guarantee complete tables, full schedules, or every line item in a breakdown.
+
 ## Approach
 
 ### Step 1 — Identify Document Coordinates
@@ -116,10 +120,13 @@ Run queries in order of specificity (most specific first):
 
 ### Step 3 — Evaluate and Pivot
 
-After each query:
-- If the result contains the target document → download and verify
-- If the result contains a related document → note it as a potential fallback source and continue
-- If the result is empty → immediately try the next variation (do NOT retry the same query with minor rephrasing)
+After each RAG query, check the response for document references and act accordingly:
+
+- **Response names or IDs a document** → **Stop searching. Pivot immediately.** Call `mcp_get_document` → `download_file` → `python3` to access the document directly. Do NOT fire another RAG query asking for details from a document the RAG already found — the RAG returned what it could within its token budget. The source file has everything.
+- **Response references a related but not target document** → Note it as a fallback source, continue with the next query variation.
+- **Response is empty or irrelevant** → Immediately try the next variation. Do NOT retry the same query with minor rephrasing — the retrieval ceiling is the same regardless of wording.
+
+**Anti-pattern to avoid:** Firing 2–3 RAG queries that all ask "what is the breakdown of $X" or "what are the specific line items in [schedule]" with slightly different phrasing. If the first query found the document but returned truncated data, the second and third will hit the same truncation. Download the file instead.
 
 ### Step 4 — Descend the Fallback Ladder
 
@@ -139,6 +146,7 @@ After search completion:
 
 - Max 5 `create_conversation` calls per fallback rung
 - Max 15 total `create_conversation` calls across the full search
+- **Max 1 RAG query per document once identified** — after any RAG response that names a document ID, your next action for that document must be direct access, not another RAG query
 - Do NOT exceed these limits — if a document cannot be found within budget, record the gap and proceed
 
 ## Tools Required

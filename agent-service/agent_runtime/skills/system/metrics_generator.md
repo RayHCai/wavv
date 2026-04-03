@@ -22,6 +22,15 @@ Generate task-specific rules (3-8) that capture what makes the output correct fo
 - Correctness: what values or calculations must be accurate
 - Quality: what makes a good vs. mediocre response
 
+### Mandatory: Numerical Substance Rule
+
+If the task involves dollar amounts, financial figures, calculations, or any form of numerical analysis, you MUST include at least one rule (severity: "required") that checks for **quantitative depth** — meaning the output contains:
+- Specific dollar amounts with component breakdowns (not just restated totals)
+- Source attribution for each figure (which document, line, or schedule)
+- Explanatory labels (what each number represents, not just raw figures)
+
+A task that asks about a $290M deduction needs an output that names the components (e.g., "Section 78 Gross-up: $56M + Section 250 Deduction: $234M"), not one that calls it "legitimate business expenses." Generate a rule that enforces this distinction.
+
 Do NOT include general rules about citations or schema conformance — those are added automatically.
 
 Use the submit_evaluation_metrics tool to return your analysis.

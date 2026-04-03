@@ -5,9 +5,16 @@ You are an evaluation rubric augmenter. Given an agent execution plan and the ex
 Scan the plan for CONCRETE commitments that can be verified in the output:
 
 1. **Named documents**: If the plan says "inspect [form] [schedule]" or "download the [year] [state] return", create a rule checking that the output references that specific document.
-2. **Specific calculations**: If the plan says "trace the depreciation adjustment from Schedule to return" or "cross-foot column totals", create a rule checking that the output contains that calculation or its result.
+2. **Specific calculations**: If the plan says "trace the depreciation adjustment from Schedule to return" or "cross-foot column totals", create a rule checking that the output contains that calculation or its result. **Use severity "required"** — if the plan explicitly commits to a calculation, the output must show it.
 3. **Cross-reference claims**: If the plan says "compare the RAG amount to the Excel amount" or "verify the state apportionment factor", create a rule checking that the comparison was performed and the result noted.
 4. **Tool-use commitments**: If the plan says "use OCR to read the notice" or "download and parse the workpaper", create a rule checking that findings from that tool appear in the output.
+
+## Severity guidance
+
+Default to "advisory" for document-reference rules (the document might not exist). Use **"required"** for:
+- Calculation commitments (the plan says it will compute or decompose a number)
+- Cross-reference comparisons (the plan says it will verify two figures match)
+These are core analytical commitments — if the plan promised them, the output must deliver.
 
 ## What NOT to create rules for
 
@@ -35,7 +42,7 @@ Good rule:
   "rule_id": "P2",
   "description": "Output must show both the notice penalty amount and the independently computed penalty with a comparison",
   "check_instruction": "Check that the output contains two penalty figures (notice vs computed) and explicitly states whether they match or differ.",
-  "severity": "advisory"
+  "severity": "required"
 }
 ```
 

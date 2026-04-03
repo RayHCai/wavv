@@ -109,6 +109,42 @@ _GENERAL_RULES: list[EvaluationRule] = [
         ),
         severity='required',
     ),
+    EvaluationRule(
+        rule_id='G6',
+        category='general',
+        description=(
+            'When the task involves dollar amounts, calculations, or numerical '
+            'analysis, the output must contain specific numbers with explanations '
+            'of what they represent and how they were derived — not just narrative '
+            'summaries that reference amounts in the abstract. Phrases like '
+            '"legitimate business expenses", "various adjustments", or '
+            '"as detailed in the attached schedule" without showing the actual '
+            'figures are insufficient. The output must show the work: specific '
+            'dollar amounts, their components, and the source documents they '
+            'came from. This rule applies regardless of whether the evidence '
+            'ledger was populated.'
+        ),
+        check_instruction=(
+            'Examine the task description for any mention of dollar amounts, '
+            'calculations, tax figures, financial data, or numerical analysis. '
+            'If the task involves numbers, check the output for ALL of:\n'
+            '  (a) Specific dollar amounts (not vague references like "the amount")\n'
+            '  (b) Component breakdowns where applicable (what makes up a total)\n'
+            '  (c) Source attribution for each figure (which document, schedule, '
+            'or line item it came from)\n'
+            '  (d) Explanatory context (what each number represents — e.g. '
+            '"Section 78 Gross-up: $56,467,018" not just "$56,467,018")\n\n'
+            'FAIL this rule if the output:\n'
+            '  - Describes a dollar amount from the task without breaking it down\n'
+            '  - Uses filler phrases like "legitimate business expenses" or '
+            '"state-specific adjustments" instead of naming the actual components\n'
+            '  - Claims to enclose or attach a schedule without producing it\n'
+            "  - Restates the task's numbers without adding analytical depth\n\n"
+            'This rule does NOT apply to tasks that are purely qualitative '
+            '(no numbers in the task description). For such tasks, mark as PASS.'
+        ),
+        severity='required',
+    ),
 ]
 
 # ---------------------------------------------------------------------------
