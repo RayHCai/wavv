@@ -3174,6 +3174,23 @@ async def get_chunks_by_ids(
         ensure_tenant_ready(collection, organization_id)
         tenant_collection = collection.with_tenant(organization_id)
 
+        # Diagnostic: log collection info and object count
+        try:
+            agg = tenant_collection.aggregate.over_all(total_count=True)
+            logger.info(
+                'chunk_retrieval_diagnostic',
+                collection_name=settings.WEAVIATE_COLLECTION_NAME,
+                weaviate_url=settings.WEAVIATE_URL,
+                organization_id=organization_id,
+                total_objects_in_tenant=agg.total_count,
+                requested_chunk_ids=chunk_ids,
+            )
+        except Exception as diag_err:
+            logger.warning(
+                'chunk_retrieval_diagnostic_failed',
+                error=str(diag_err),
+            )
+
         # Search for each chunk (UUID-first with filter fallback,
         # mirroring _fetch_parent_chunk — Weaviate Cloud Flex shards
         # may serve UUID lookups before filter indices are rebuilt).
