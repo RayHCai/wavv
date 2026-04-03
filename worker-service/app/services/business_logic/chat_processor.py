@@ -2368,34 +2368,32 @@ def _fetch_parent_chunk(
                 error_type=type(filter_err).__name__,
             )
 
-    # Last resort: chunk_level filter to see if ANY L1 chunks exist
+    # Last resort: unfiltered scan (Weaviate Cloud Flex shard index issue)
     if parent_obj is None:
         try:
-            level_filter = weaviate.classes.query.Filter.by_property(
-                _ws.PROP_CHUNK_LEVEL
-            ).equal(1)
-            level_response = tenant_collection.query.fetch_objects(
-                filters=level_filter,
-                limit=5,
+            scan_response = tenant_collection.query.fetch_objects(
+                limit=1000,
+                include_vector=False,
             )
-            l1_chunk_ids = [
-                obj.properties.get('chunk_id', '') for obj in level_response.objects
-            ]
-            logger.warning(
-                'parent_chunk_lookup_miss',
-                parent_id=parent_id,
-                weaviate_uuid=weaviate_uuid,
-                uuid_error=uuid_lookup_error,
-                l1_chunks_in_tenant=len(level_response.objects),
-                l1_sample_ids=l1_chunk_ids[:5],
-            )
+            for candidate in scan_response.objects:
+                if candidate.properties.get(_ws.PROP_CHUNK_ID) == parent_id:
+                    parent_obj = candidate
+                    logger.info(
+                        'parent_chunk_found_via_scan_fallback',
+                        parent_id=parent_id,
+                        organization_id=getattr(tenant_collection, '_tenant', ''),
+                    )
+                    break
         except Exception:
-            logger.warning(
-                'parent_chunk_lookup_miss',
-                parent_id=parent_id,
-                weaviate_uuid=weaviate_uuid,
-                uuid_error=uuid_lookup_error,
-            )
+            pass
+
+    if parent_obj is None:
+        logger.warning(
+            'parent_chunk_lookup_miss',
+            parent_id=parent_id,
+            weaviate_uuid=weaviate_uuid,
+            uuid_error=uuid_lookup_error,
+        )
         return None
 
     parent_content = parent_obj.properties.get('content', '')
@@ -3194,6 +3192,10 @@ async def get_chunks_by_ids(
         # Search for each chunk (UUID-first with filter fallback,
         # mirroring _fetch_parent_chunk — Weaviate Cloud Flex shards
         # may serve UUID lookups before filter indices are rebuilt).
+        # Lazy-loaded scan cache: populated once if any UUID+filter
+        # lookups fail, then reused for remaining chunk_ids.
+        _scan_cache: dict[str, Any] | None = None
+
         for chunk_id in chunk_ids:
             if chunk_id in found_chunk_ids:
                 continue
@@ -3247,6 +3249,53 @@ async def get_chunks_by_ids(
                             'chunk_filter_fallback_empty',
                             chunk_id=chunk_id,
                             organization_id=organization_id,
+                        )
+
+                # Last-resort fallback: unfiltered scan.
+                # Weaviate Cloud Flex shards can serve unfiltered reads
+                # while UUID and inverted-filter indices are still
+                # unavailable after shard reactivation.  Scan all
+                # objects once and cache by chunk_id for reuse.
+                if obj is None:
+                    if _scan_cache is None:
+                        _scan_cache = {}
+                        try:
+                            scan_response = tenant_collection.query.fetch_objects(
+                                limit=1000,
+                                include_vector=False,
+                            )
+                            for candidate in scan_response.objects:
+                                cid = candidate.properties.get(_ws.PROP_CHUNK_ID)
+                                if cid:
+                                    _scan_cache[cid] = candidate
+                            logger.info(
+                                'chunk_scan_cache_built',
+                                organization_id=organization_id,
+                                scanned_objects=len(scan_response.objects),
+                                cached_chunk_ids=len(_scan_cache),
+                            )
+                        except Exception as scan_err:
+                            logger.warning(
+                                'chunk_scan_fallback_failed',
+                                organization_id=organization_id,
+                                error=str(scan_err),
+                            )
+
+                    if chunk_id in _scan_cache:
+                        obj = _scan_cache[chunk_id]
+                        logger.info(
+                            'chunk_found_via_scan_fallback',
+                            chunk_id=chunk_id,
+                            organization_id=organization_id,
+                            weaviate_uuid_expected=str(weaviate_uuid),
+                            weaviate_uuid_actual=str(obj.uuid),
+                        )
+                    else:
+                        logger.warning(
+                            'chunk_scan_fallback_not_found',
+                            chunk_id=chunk_id,
+                            organization_id=organization_id,
+                            scanned_objects=len(_scan_cache),
                         )
 
                 if obj is None:
