@@ -452,6 +452,222 @@ export class OrganizationController {
         }
     }
 
+    // ─── Branding ────────────────────────────────────────────────
+
+    /**
+     * Get organization branding
+     * GET /api/v1/organizations/:organizationId/branding
+     */
+    static async getBranding(req: ServiceAuthRequest, res: Response) {
+        try {
+            if (!req.clerkUserId) {
+                return ResponseUtil.error(
+                    res,
+                    'User not authenticated',
+                    401,
+                    'UNAUTHORIZED',
+                );
+            }
+
+            const { organizationId } = req.params;
+
+            if (!organizationId) {
+                return ResponseUtil.error(
+                    res,
+                    'Organization ID is required',
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
+
+            const branding =
+                await OrganizationService.getBranding(organizationId);
+
+            return ResponseUtil.success(res, branding);
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            return ResponseUtil.error(
+                res,
+                `Failed to get branding: ${errorMessage}`,
+                500,
+                'INTERNAL_ERROR',
+            );
+        }
+    }
+
+    /**
+     * Update organization branding (colors)
+     * PATCH /api/v1/organizations/:organizationId/branding
+     */
+    static async updateBranding(req: ServiceAuthRequest, res: Response) {
+        try {
+            if (!req.clerkUserId) {
+                return ResponseUtil.error(
+                    res,
+                    'User not authenticated',
+                    401,
+                    'UNAUTHORIZED',
+                );
+            }
+
+            const { organizationId } = req.params;
+            const { brandColor, accentColor } = req.body;
+
+            if (!organizationId) {
+                return ResponseUtil.error(
+                    res,
+                    'Organization ID is required',
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
+
+            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            if (!user) {
+                return ResponseUtil.error(
+                    res,
+                    'User not found',
+                    404,
+                    'USER_NOT_FOUND',
+                );
+            }
+
+            const branding = await OrganizationService.updateBranding(
+                organizationId,
+                { brandColor, accentColor },
+                { userId: user.id, organizationId },
+            );
+
+            return ResponseUtil.success(res, branding);
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            return ResponseUtil.error(
+                res,
+                `Failed to update branding: ${errorMessage}`,
+                500,
+                'INTERNAL_ERROR',
+            );
+        }
+    }
+
+    /**
+     * Get a signed upload URL for the organization logo
+     * POST /api/v1/organizations/:organizationId/branding/logo-upload-url
+     */
+    static async getLogoUploadUrl(req: ServiceAuthRequest, res: Response) {
+        try {
+            if (!req.clerkUserId) {
+                return ResponseUtil.error(
+                    res,
+                    'User not authenticated',
+                    401,
+                    'UNAUTHORIZED',
+                );
+            }
+
+            const { organizationId } = req.params;
+            const { contentType } = req.body;
+
+            if (!organizationId) {
+                return ResponseUtil.error(
+                    res,
+                    'Organization ID is required',
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
+
+            if (
+                !contentType ||
+                typeof contentType !== 'string' ||
+                !contentType.startsWith('image/')
+            ) {
+                return ResponseUtil.error(
+                    res,
+                    'A valid image content type is required (e.g. image/png)',
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
+
+            const result = await OrganizationService.getLogoUploadUrl(
+                organizationId,
+                contentType,
+            );
+
+            return ResponseUtil.success(res, result);
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            return ResponseUtil.error(
+                res,
+                `Failed to get logo upload URL: ${errorMessage}`,
+                500,
+                'INTERNAL_ERROR',
+            );
+        }
+    }
+
+    /**
+     * Delete the organization logo
+     * DELETE /api/v1/organizations/:organizationId/branding/logo
+     */
+    static async deleteLogo(req: ServiceAuthRequest, res: Response) {
+        try {
+            if (!req.clerkUserId) {
+                return ResponseUtil.error(
+                    res,
+                    'User not authenticated',
+                    401,
+                    'UNAUTHORIZED',
+                );
+            }
+
+            const { organizationId } = req.params;
+
+            if (!organizationId) {
+                return ResponseUtil.error(
+                    res,
+                    'Organization ID is required',
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
+
+            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            if (!user) {
+                return ResponseUtil.error(
+                    res,
+                    'User not found',
+                    404,
+                    'USER_NOT_FOUND',
+                );
+            }
+
+            const result = await OrganizationService.deleteLogo(
+                organizationId,
+                { userId: user.id, organizationId },
+            );
+
+            return ResponseUtil.success(res, result);
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            return ResponseUtil.error(
+                res,
+                `Failed to delete logo: ${errorMessage}`,
+                500,
+                'INTERNAL_ERROR',
+            );
+        }
+    }
+
     static async updateMemberRole(req: ServiceAuthRequest, res: Response) {
         try {
             if (!req.clerkUserId) {

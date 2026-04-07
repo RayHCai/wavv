@@ -1,7 +1,9 @@
 import { Prisma, OrganizationRole } from '@prisma/client';
+import { randomUUID } from 'crypto';
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/utils/logger';
 import { ActionService } from './action.service';
+import { s3Service } from './s3.service';
 import { computeChanges, computeDeleteChanges } from '@/utils/action-helpers';
 import { ActorContext } from '@/types';
 
@@ -558,6 +560,230 @@ export class OrganizationService {
                     `Chat limit reached. Your plan allows up to ${org.chatLimit} conversations.`,
                 );
             }
+        }
+    }
+
+    // ─── Branding ────────────────────────────────────────────────
+
+    /**
+     * Get branding data for an organization
+     */
+    static async getBranding(organizationId: string) {
+        try {
+            const org = await prisma.organization.findUnique({
+                where: { id: organizationId },
+                select: {
+                    logoS3Key: true,
+                    logoUrl: true,
+                    faviconS3Key: true,
+                    brandColor: true,
+                    accentColor: true,
+                },
+            });
+
+            if (!org) throw new Error('Organization not found');
+
+            return org;
+        }
+        catch (error) {
+            logger.error('Error getting organization branding', {
+                error,
+                organizationId,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Update brand / accent colors
+     */
+    static async updateBranding(
+        organizationId: string,
+        params: { brandColor?: string; accentColor?: string },
+        actor?: ActorContext,
+    ) {
+        try {
+            const organization = await prisma.$transaction(
+                async (tx: Prisma.TransactionClient) => {
+                    const previousOrg = await tx.organization.findUnique({
+                        where: { id: organizationId },
+                        select: {
+                            brandColor: true,
+                            accentColor: true,
+                        },
+                    });
+
+                    const updated = await tx.organization.update({
+                        where: { id: organizationId },
+                        data: {
+                            brandColor: params.brandColor,
+                            accentColor: params.accentColor,
+                        },
+                        select: {
+                            logoS3Key: true,
+                            logoUrl: true,
+                            faviconS3Key: true,
+                            brandColor: true,
+                            accentColor: true,
+                        },
+                    });
+
+                    if (actor && previousOrg) {
+                        const changes = computeChanges(previousOrg, params, [
+                            'brandColor',
+                            'accentColor',
+                        ]);
+                        if (changes) {
+                            await ActionService.createAction(
+                                {
+                                    type: 'UPDATED',
+                                    entityType: 'ORGANIZATION',
+                                    entityId: organizationId,
+                                    changes,
+                                    userId: actor.userId,
+                                    organizationId,
+                                },
+                                tx,
+                            );
+                        }
+                    }
+
+                    return updated;
+                },
+            );
+
+            logger.info('Updated organization branding', { organizationId });
+
+            return organization;
+        }
+        catch (error) {
+            logger.error('Error updating organization branding', {
+                error,
+                organizationId,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Generate a signed upload URL for the organization logo and persist the S3 key.
+     */
+    static async getLogoUploadUrl(organizationId: string, contentType: string) {
+        try {
+            const ext = contentType.split('/')[1] || 'png';
+            const key = `logos/${organizationId}/${randomUUID()}.${ext}`;
+
+            const uploadUrl = await s3Service.getSignedUploadUrl({
+                key,
+                contentType,
+                expiresIn: 600, // 10 minutes
+            });
+
+            // Persist the new S3 key (clears any cached logoUrl)
+            await prisma.organization.update({
+                where: { id: organizationId },
+                data: {
+                    logoS3Key: key,
+                    logoUrl: null,
+                },
+            });
+
+            logger.info('Generated logo upload URL', {
+                organizationId,
+                key,
+            });
+
+            return { uploadUrl, key };
+        }
+        catch (error) {
+            logger.error('Error generating logo upload URL', {
+                error,
+                organizationId,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Delete the organization logo from S3 and clear DB fields
+     */
+    static async deleteLogo(organizationId: string, actor?: ActorContext) {
+        try {
+            const org = await prisma.organization.findUnique({
+                where: { id: organizationId },
+                select: { logoS3Key: true },
+            });
+
+            if (!org) throw new Error('Organization not found');
+
+            if (org.logoS3Key) {
+                await s3Service.deleteFile(org.logoS3Key);
+            }
+
+            await prisma.organization.update({
+                where: { id: organizationId },
+                data: {
+                    logoS3Key: null,
+                    logoUrl: null,
+                },
+            });
+
+            if (actor) {
+                await ActionService.createAction({
+                    type: 'UPDATED',
+                    entityType: 'ORGANIZATION',
+                    entityId: organizationId,
+                    changes: { logo: { from: org.logoS3Key, to: null } },
+                    userId: actor.userId,
+                    organizationId,
+                });
+            }
+
+            logger.info('Deleted organization logo', { organizationId });
+
+            return { success: true };
+        }
+        catch (error) {
+            logger.error('Error deleting organization logo', {
+                error,
+                organizationId,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Return a signed download URL for the organization logo
+     */
+    static async getLogoDownloadUrl(organizationId: string) {
+        try {
+            const org = await prisma.organization.findUnique({
+                where: { id: organizationId },
+                select: { logoS3Key: true },
+            });
+
+            if (!org) throw new Error('Organization not found');
+            if (!org.logoS3Key) return { url: null };
+
+            const url = await s3Service.getSignedDownloadUrl({
+                key: org.logoS3Key,
+                expiresIn: 3600,
+            });
+
+            // Cache the URL on the org record
+            await prisma.organization.update({
+                where: { id: organizationId },
+                data: { logoUrl: url },
+            });
+
+            return { url };
+        }
+        catch (error) {
+            logger.error('Error getting logo download URL', {
+                error,
+                organizationId,
+            });
+            throw error;
         }
     }
 

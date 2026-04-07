@@ -100,6 +100,47 @@ router.patch(
     asyncHandler(OrganizationController.updateMemberRole),
 );
 
+// ─── Branding ────────────────────────────────────────────────
+
+// Get organization branding (any member)
+router.get(
+    '/:organizationId/branding',
+    authenticate,
+    requireAuth('user'),
+    loadAuthContext,
+    asyncHandler(OrganizationController.getBranding),
+);
+
+// Update organization branding colors (admin only)
+router.patch(
+    '/:organizationId/branding',
+    authenticate,
+    requireAuth('user'),
+    loadAuthContext,
+    requireOrgAdmin(),
+    asyncHandler(OrganizationController.updateBranding),
+);
+
+// Get signed upload URL for organization logo (admin only)
+router.post(
+    '/:organizationId/branding/logo-upload-url',
+    authenticate,
+    requireAuth('user'),
+    loadAuthContext,
+    requireOrgAdmin(),
+    asyncHandler(OrganizationController.getLogoUploadUrl),
+);
+
+// Delete organization logo (admin only)
+router.delete(
+    '/:organizationId/branding/logo',
+    authenticate,
+    requireAuth('user'),
+    loadAuthContext,
+    requireOrgAdmin(),
+    asyncHandler(OrganizationController.deleteLogo),
+);
+
 // List access links for organization
 router.get(
     '/:organizationId/access-links',

@@ -19,6 +19,13 @@ model Organization {
   size        String?
   description String?
 
+  // Branding
+  logoS3Key    String?
+  logoUrl      String?
+  faviconS3Key String?
+  brandColor   String?
+  accentColor  String?
+
   // Shell limits (null = unlimited)
   userLimit     Int?
   documentLimit Int?
