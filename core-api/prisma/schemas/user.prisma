@@ -91,7 +91,7 @@ model User {
 
   // Relations
   documents              Document[]
-  workspaceMemberships   WorkspaceMembership[]
+  ownedWorkspaces        Workspace[]            @relation("WorkspaceOwner")
   projectMemberships     ProjectMembership[]
   taskComments           TaskComment[]
   commentReactions       TaskCommentReaction[]
@@ -116,20 +116,6 @@ model User {
   @@map("users")
 }
 
-model WorkspaceMembership {
-  id          String         @id @default(cuid())
-  role        MembershipRole
-  userId      String
-  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  workspaceId String
-  workspace   Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  createdAt   DateTime       @default(now())
-
-  @@unique([userId, workspaceId])
-  @@index([workspaceId])
-  @@index([userId])
-  @@map("workspace_memberships")
-}
 
 model ProjectMembership {
   id        String         @id @default(cuid())
@@ -178,12 +164,8 @@ model AccessLink {
   projectId String?
   project   Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
-  workspaceId String?
-  workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-
   @@index([createdById])
   @@index([projectId])
-  @@index([workspaceId])
   @@index([organizationId])
   @@index([email])
   @@map("access_links")

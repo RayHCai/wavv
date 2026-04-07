@@ -170,8 +170,9 @@ export class AdminController {
                             name: true,
                             isPersonal: true,
                             createdAt: true,
+                            ownerId: true,
                             _count: {
-                                select: { projects: true, memberships: true },
+                                select: { workspaceProjects: true },
                             },
                         },
                         orderBy: { createdAt: 'asc' },

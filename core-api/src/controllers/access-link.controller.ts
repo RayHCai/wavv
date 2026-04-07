@@ -261,7 +261,7 @@ export class AccessLinkController {
             }
 
             const { projectId } = req.params;
-            const { email, expiresAt, organizationId, workspaceId } = req.body;
+            const { email, expiresAt, organizationId } = req.body;
 
             if (!projectId) {
                 return ResponseUtil.error(
@@ -285,15 +285,6 @@ export class AccessLinkController {
                 return ResponseUtil.error(
                     res,
                     'Organization ID is required',
-                    400,
-                    'VALIDATION_ERROR',
-                );
-            }
-
-            if (!workspaceId) {
-                return ResponseUtil.error(
-                    res,
-                    'Workspace ID is required',
                     400,
                     'VALIDATION_ERROR',
                 );
@@ -345,7 +336,6 @@ export class AccessLinkController {
                 createdById: user.id,
                 projectId,
                 organizationId,
-                workspaceId,
             });
 
             return ResponseUtil.success(res, accessLink, 201);

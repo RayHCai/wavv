@@ -1,6 +1,6 @@
 import { Response, NextFunction } from 'express';
 import { verifyToken } from '@clerk/backend';
-import { AgentTaskStatus, MembershipRole } from '@prisma/client';
+import { AgentTaskStatus } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { config } from '@/config/env';
 import { UnauthorizedError } from '@/utils/errors';
@@ -175,9 +175,7 @@ export function requireAuth(...allowed: AuthType[]) {
  *
  * Builds an AuthContext containing:
  * - organizationId and organizationRole (from User record)
- * - workspaceMemberships map (workspaceId -> MembershipRole)
  * - projectMemberships map (projectId -> MembershipRole)
- * - projectToWorkspace map (for cascading workspace access to projects)
  */
 export async function loadAuthContext(
     req: ServiceAuthRequest,
@@ -251,37 +249,18 @@ export async function loadAuthContext(
             throw new UnauthorizedError('Guest access has expired');
         }
 
-        // Fetch workspace memberships
-        const workspaceMemberships = await prisma.workspaceMembership.findMany({
-            where: { userId: user.id },
-            select: { workspaceId: true, role: true },
-        });
-
-        const workspaceMembershipMap: Record<string, MembershipRole> = {};
-        for (const wm of workspaceMemberships) {
-            workspaceMembershipMap[wm.workspaceId] = wm.role;
-        }
-
         // Fetch project memberships
         const projectMemberships = await prisma.projectMembership.findMany({
             where: { userId: user.id },
             select: { projectId: true, role: true },
         });
 
-        const projectMembershipMap: Record<string, MembershipRole> = {};
+        const projectMembershipMap: Record<
+            string,
+            (typeof projectMemberships)[number]['role']
+        > = {};
         for (const pm of projectMemberships) {
             projectMembershipMap[pm.projectId] = pm.role;
-        }
-
-        // Build projectId -> workspaceId map for workspace access cascading
-        const projectToWorkspace: Record<string, string | null> = {};
-        const projects = await prisma.project.findMany({
-            where: { organizationId: user.organizationId },
-            select: { id: true, workspaceId: true },
-        });
-
-        for (const project of projects) {
-            projectToWorkspace[project.id] = project.workspaceId;
         }
 
         const authContext: AuthContext = {
@@ -289,9 +268,7 @@ export async function loadAuthContext(
             clerkUserId: user.clerkId,
             organizationId: user.organizationId,
             organizationRole: user.organizationRole,
-            workspaceMemberships: workspaceMembershipMap,
             projectMemberships: projectMembershipMap,
-            projectToWorkspace,
         };
 
         req.authContext = authContext;
@@ -299,7 +276,6 @@ export async function loadAuthContext(
         logger.debug('Auth context loaded', {
             userId: user.id,
             organizationRole: user.organizationRole,
-            workspaceCount: Object.keys(workspaceMembershipMap).length,
             projectCount: Object.keys(projectMembershipMap).length,
             isAgentAuth: !!req.isAgentAuth,
         });

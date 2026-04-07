@@ -11,31 +11,28 @@ import {
     requireProjectAccess,
     requireProjectNotLocked,
     requireProjectNotArchived,
-    requireWorkspaceAccess,
     requireOrgMember,
-    resolveWorkspaceParam,
     resolveProjectParam,
 } from '@/middleware';
 import { asyncHandler } from '@/utils/asyncHandler';
 
 const router = Router();
 
-// Get archived projects (organization-scoped)
+// Get all projects (organization-scoped, with optional filters)
 router.get(
-    '/archived',
+    '/all',
     authenticate,
     requireAuth('user'),
-    asyncHandler(ProjectController.getArchivedProjects),
+    asyncHandler(ProjectController.getAllProjects),
 );
 
-// Get projects by workspace
+// Get projects by workspace (via join table)
 router.get(
     '/workspace/:workspaceId',
     authenticate,
     requireAuth('user'),
     loadAuthContext,
-    resolveWorkspaceParam('workspaceId'),
-    requireWorkspaceAccess('guest', 'workspaceId'),
+    requireOrgMember(),
     asyncHandler(ProjectController.getProjectsByWorkspace),
 );
 

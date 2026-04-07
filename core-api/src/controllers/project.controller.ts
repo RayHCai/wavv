@@ -39,7 +39,7 @@ export class ProjectController {
         }
 
         // Validate request body
-        const { name, description, workspaceId, dueDate } = req.body;
+        const { name, description, dueDate } = req.body;
 
         if (!name) {
             return ResponseUtil.error(
@@ -75,7 +75,6 @@ export class ProjectController {
             const project = await ProjectService.createProject({
                 name,
                 description,
-                workspaceId,
                 dueDate: dueDate ? new Date(dueDate) : undefined,
                 ownerId: user.id,
                 organizationId: user.organizationId,
@@ -115,7 +114,6 @@ export class ProjectController {
                     recipients,
                     {
                         projectName: project.name,
-                        workspaceName: (project as any).workspace?.name ?? '',
                     },
                 );
             }
@@ -128,7 +126,6 @@ export class ProjectController {
             logger.error('Failed to create project', {
                 error: errorMessage,
                 clerkUserId: req.clerkUserId,
-                workspaceId,
             });
             return ResponseUtil.error(
                 res,
@@ -256,10 +253,10 @@ export class ProjectController {
     }
 
     /**
-     * Get archived projects for the authenticated user's organization
-     * GET /api/v1/projects/archived
+     * Get all projects for the authenticated user's organization
+     * GET /api/v1/projects/all
      */
-    static async getArchivedProjects(req: ServiceAuthRequest, res: Response) {
+    static async getAllProjects(req: ServiceAuthRequest, res: Response) {
         if (!req.clerkUserId) {
             return ResponseUtil.error(
                 res,
@@ -270,6 +267,11 @@ export class ProjectController {
         }
 
         const search = req.query.search as string | undefined;
+        const archived = req.query.archived as
+            | 'true'
+            | 'false'
+            | 'all'
+            | undefined;
 
         try {
             const user = await UserService.findUserByClerkId(req.clerkUserId);
@@ -291,9 +293,9 @@ export class ProjectController {
                 );
             }
 
-            const projects = await ProjectService.getArchivedProjects(
+            const projects = await ProjectService.getAllProjects(
                 user.organizationId,
-                search,
+                { search, archived },
             );
 
             return ResponseUtil.success(res, projects.map(formatProject));
@@ -301,13 +303,13 @@ export class ProjectController {
         catch (error) {
             const errorMessage =
                 error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to fetch archived projects', {
+            logger.error('Failed to fetch projects', {
                 error: errorMessage,
                 clerkUserId: req.clerkUserId,
             });
             return ResponseUtil.error(
                 res,
-                `Failed to fetch archived projects: ${errorMessage}`,
+                `Failed to fetch projects: ${errorMessage}`,
                 500,
                 'INTERNAL_SERVER_ERROR',
             );
@@ -330,7 +332,7 @@ export class ProjectController {
         }
 
         const { id } = req.params;
-        const { name, description, workspaceId, order } = req.body;
+        const { name, description, order } = req.body;
 
         try {
             // Get user database ID
@@ -379,7 +381,7 @@ export class ProjectController {
             // Update project
             const project = await ProjectService.updateProject(
                 id,
-                { name, description, workspaceId, order },
+                { name, description, order },
                 { userId: user.id, organizationId: user.organizationId },
             );
 
@@ -400,8 +402,6 @@ export class ProjectController {
                         recipients,
                         {
                             projectName: project.name,
-                            workspaceName:
-                                (project as any).workspace?.name ?? '',
                         },
                     );
                 }
@@ -671,6 +671,23 @@ export class ProjectController {
                 userId: user.id,
                 organizationId: user.organizationId,
             });
+
+            // Trigger project-assigned notification for the newly added member
+            if (userToAdd.clerkId && userToAdd.clerkId !== req.clerkUserId) {
+                triggerNotification(
+                    'project-assigned',
+                    {
+                        id: req.clerkUserId!,
+                        name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
+                    },
+                    [userToAdd.clerkId],
+                    {
+                        projectId: id,
+                        projectName: existingProject?.name ?? '',
+                        projectSlug: existingProject?.slug ?? id,
+                    },
+                );
+            }
 
             return ResponseUtil.success(res, project);
         }

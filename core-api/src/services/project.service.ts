@@ -14,7 +14,6 @@ import { ActorContext } from '@/types';
 export interface CreateProjectParams {
     name: string;
     description?: string;
-    workspaceId?: string;
     ownerId: string;
     dueDate?: Date;
     organizationId: string;
@@ -23,7 +22,6 @@ export interface CreateProjectParams {
 export interface UpdateProjectParams {
     name?: string;
     description?: string;
-    workspaceId?: string;
     order?: number;
 }
 
@@ -46,15 +44,6 @@ const MEMBERSHIP_INCLUDE = {
 };
 
 const PROJECT_INCLUDE = {
-    workspace: {
-        select: {
-            id: true,
-            slug: true,
-            name: true,
-            description: true,
-            isPersonal: true,
-        },
-    },
     ...MEMBERSHIP_INCLUDE,
 };
 
@@ -66,49 +55,9 @@ export class ProjectService {
         try {
             const project = await prisma.$transaction(
                 async (tx: Prisma.TransactionClient) => {
-                    let workspaceId = params.workspaceId;
-
-                    // If no workspace is provided, find or create personal workspace
-                    if (!workspaceId) {
-                        const personalWorkspace = await tx.workspace.findFirst({
-                            where: {
-                                isPersonal: true,
-                                organizationId: params.organizationId,
-                                memberships: {
-                                    some: {
-                                        userId: params.ownerId,
-                                        role: MembershipRole.OWNER,
-                                    },
-                                },
-                            },
-                        });
-
-                        if (personalWorkspace) {
-                            workspaceId = personalWorkspace.id;
-                        }
-                        else {
-                            const newWorkspace = await tx.workspace.create({
-                                data: {
-                                    name: 'My Workspace',
-                                    description: 'Personal workspace',
-                                    isPersonal: true,
-                                    organizationId: params.organizationId,
-                                },
-                            });
-                            await tx.workspaceMembership.create({
-                                data: {
-                                    userId: params.ownerId,
-                                    workspaceId: newWorkspace.id,
-                                    role: MembershipRole.OWNER,
-                                },
-                            });
-                            workspaceId = newWorkspace.id;
-                        }
-                    }
-
-                    // Find the highest order for projects in the target workspace
+                    // Find the highest order for projects in the organization
                     const highestOrderProject = await tx.project.findFirst({
-                        where: { workspaceId },
+                        where: { organizationId: params.organizationId },
                         orderBy: { order: 'desc' },
                         select: { order: true },
                     });
@@ -117,7 +66,7 @@ export class ProjectService {
                         ? highestOrderProject.order + 1
                         : 0;
 
-                    // Create the project
+                    // Create the project at org level
                     const newProject = await tx.project.create({
                         data: {
                             name: params.name,
@@ -125,7 +74,6 @@ export class ProjectService {
                             description: params.description,
                             order: newOrder,
                             organizationId: params.organizationId,
-                            workspaceId,
                             createdById: params.ownerId,
                         },
                     });
@@ -139,6 +87,32 @@ export class ProjectService {
                         },
                     });
 
+                    // Bookmark in creator's personal workspace
+                    const personalWs = await tx.workspace.findFirst({
+                        where: {
+                            ownerId: params.ownerId,
+                            isPersonal: true,
+                            organizationId: params.organizationId,
+                        },
+                    });
+                    if (personalWs) {
+                        const highestOrder =
+                            await tx.workspaceProject.findFirst({
+                                where: { workspaceId: personalWs.id },
+                                orderBy: { order: 'desc' },
+                                select: { order: true },
+                            });
+                        await tx.workspaceProject.create({
+                            data: {
+                                workspaceId: personalWs.id,
+                                projectId: newProject.id,
+                                order: highestOrder
+                                    ? highestOrder.order + 1
+                                    : 0,
+                            },
+                        });
+                    }
+
                     // Record action
                     await ActionService.createAction(
                         {
@@ -149,9 +123,8 @@ export class ProjectService {
                                 {
                                     name: params.name,
                                     description: params.description,
-                                    workspaceId,
                                 },
-                                ['name', 'description', 'workspaceId'],
+                                ['name', 'description'],
                             ),
                             userId: params.ownerId,
                             organizationId: params.organizationId,
@@ -169,7 +142,6 @@ export class ProjectService {
 
             logger.info('Created new project', {
                 projectId: project?.id,
-                workspaceId: project?.workspaceId,
                 ownerId: params.ownerId,
                 order: project?.order,
             });
@@ -179,7 +151,6 @@ export class ProjectService {
         catch (error) {
             logger.error('Error creating project', {
                 error,
-                workspaceId: params.workspaceId,
                 ownerId: params.ownerId,
             });
             throw error;
@@ -209,13 +180,15 @@ export class ProjectService {
      */
     static async getProjectsByWorkspace(workspaceId: string) {
         try {
-            const projects = await prisma.project.findMany({
-                where: { workspaceId, isArchived: false },
-                include: PROJECT_INCLUDE,
+            const workspaceProjects = await prisma.workspaceProject.findMany({
+                where: { workspaceId },
+                include: {
+                    project: { include: PROJECT_INCLUDE },
+                },
                 orderBy: { order: 'asc' },
             });
 
-            return projects;
+            return workspaceProjects.map((wp) => wp.project);
         }
         catch (error) {
             logger.error('Error fetching projects by workspace', {
@@ -227,15 +200,30 @@ export class ProjectService {
     }
 
     /**
-     * Get all archived projects for an organization (optional search)
+     * Get all projects for an organization with optional filters
      */
-    static async getArchivedProjects(organizationId: string, search?: string) {
+    static async getAllProjects(
+        organizationId: string,
+        options?: {
+            search?: string;
+            archived?: 'true' | 'false' | 'all';
+        },
+    ) {
         try {
             const where: Prisma.ProjectWhereInput = {
                 organizationId,
-                isArchived: true,
-                ...(search
-                    ? { name: { contains: search, mode: 'insensitive' } }
+                ...(options?.archived === 'true'
+                    ? { isArchived: true }
+                    : options?.archived === 'false'
+                        ? { isArchived: false }
+                        : {}),
+                ...(options?.search
+                    ? {
+                        name: {
+                            contains: options.search,
+                            mode: 'insensitive',
+                        },
+                    }
                     : {}),
             };
 
@@ -248,7 +236,7 @@ export class ProjectService {
             return projects;
         }
         catch (error) {
-            logger.error('Error fetching archived projects', {
+            logger.error('Error fetching projects', {
                 error,
                 organizationId,
             });
@@ -273,9 +261,7 @@ export class ProjectService {
                             name: true,
                             description: true,
                             order: true,
-                            workspaceId: true,
                             organizationId: true,
-                            workspace: true,
                         },
                     });
 
@@ -283,88 +269,42 @@ export class ProjectService {
                         throw new Error('Project not found');
                     }
 
-                    let newOrder =
+                    const newOrder =
                         params.order !== undefined
                             ? params.order
                             : currentProject.order;
-                    const workspaceChanged =
-                        params.workspaceId &&
-                        params.workspaceId !== currentProject.workspaceId;
                     const orderChanged =
                         params.order !== undefined &&
                         params.order !== currentProject.order;
 
-                    if (workspaceChanged || orderChanged) {
-                        if (workspaceChanged) {
-                            // Close gap in old workspace
-                            const oldWhere = currentProject.workspaceId
-                                ? { workspaceId: currentProject.workspaceId }
-                                : {
-                                    organizationId:
-                                          currentProject.organizationId,
-                                    workspaceId: null as string | null,
-                                };
+                    if (orderChanged) {
+                        const whereClause = {
+                            organizationId: currentProject.organizationId,
+                        };
 
+                        if (newOrder < currentProject.order) {
                             await tx.project.updateMany({
                                 where: {
-                                    ...oldWhere,
-                                    order: { gt: currentProject.order },
+                                    ...whereClause,
+                                    order: {
+                                        gte: newOrder,
+                                        lt: currentProject.order,
+                                    },
+                                },
+                                data: { order: { increment: 1 } },
+                            });
+                        }
+                        else {
+                            await tx.project.updateMany({
+                                where: {
+                                    ...whereClause,
+                                    order: {
+                                        gt: currentProject.order,
+                                        lte: newOrder,
+                                    },
                                 },
                                 data: { order: { decrement: 1 } },
                             });
-
-                            if (params.order === undefined) {
-                                const highest = await tx.project.findFirst({
-                                    where: { workspaceId: params.workspaceId },
-                                    orderBy: { order: 'desc' },
-                                    select: { order: true },
-                                });
-                                newOrder = highest ? highest.order + 1 : 0;
-                            }
-
-                            if (params.order !== undefined) {
-                                await tx.project.updateMany({
-                                    where: {
-                                        workspaceId: params.workspaceId,
-                                        order: { gte: params.order },
-                                    },
-                                    data: { order: { increment: 1 } },
-                                });
-                            }
-                        }
-                        else if (orderChanged) {
-                            const whereClause = currentProject.workspaceId
-                                ? { workspaceId: currentProject.workspaceId }
-                                : {
-                                    organizationId:
-                                          currentProject.organizationId,
-                                    workspaceId: null as string | null,
-                                };
-
-                            if (newOrder < currentProject.order) {
-                                await tx.project.updateMany({
-                                    where: {
-                                        ...whereClause,
-                                        order: {
-                                            gte: newOrder,
-                                            lt: currentProject.order,
-                                        },
-                                    },
-                                    data: { order: { increment: 1 } },
-                                });
-                            }
-                            else {
-                                await tx.project.updateMany({
-                                    where: {
-                                        ...whereClause,
-                                        order: {
-                                            gt: currentProject.order,
-                                            lte: newOrder,
-                                        },
-                                    },
-                                    data: { order: { decrement: 1 } },
-                                });
-                            }
                         }
                     }
 
@@ -373,7 +313,6 @@ export class ProjectService {
                         data: {
                             name: params.name,
                             description: params.description,
-                            workspaceId: params.workspaceId,
                             order: newOrder,
                         },
                         include: PROJECT_INCLUDE,
@@ -386,9 +325,8 @@ export class ProjectService {
                             {
                                 name: params.name,
                                 description: params.description,
-                                workspaceId: params.workspaceId,
                             },
-                            ['name', 'description', 'workspaceId'],
+                            ['name', 'description'],
                         );
                         if (changes) {
                             await ActionService.createAction(
@@ -435,7 +373,6 @@ export class ProjectService {
                     select: {
                         name: true,
                         description: true,
-                        workspaceId: true,
                         organizationId: true,
                     },
                 });
@@ -449,7 +386,6 @@ export class ProjectService {
                             changes: computeDeleteChanges(projectData, [
                                 'name',
                                 'description',
-                                'workspaceId',
                             ]),
                             userId: actor.userId,
                             organizationId: actor.organizationId,
@@ -534,28 +470,6 @@ export class ProjectService {
         try {
             const project = await prisma.$transaction(
                 async (tx: Prisma.TransactionClient) => {
-                    // Ensure user is also a member of the parent workspace
-                    const proj = await tx.project.findUnique({
-                        where: { id: projectId },
-                        select: { workspaceId: true },
-                    });
-                    if (proj?.workspaceId) {
-                        await tx.workspaceMembership.upsert({
-                            where: {
-                                userId_workspaceId: {
-                                    userId,
-                                    workspaceId: proj.workspaceId,
-                                },
-                            },
-                            update: {},
-                            create: {
-                                userId,
-                                workspaceId: proj.workspaceId,
-                                role: MembershipRole.GUEST,
-                            },
-                        });
-                    }
-
                     // Check if membership already exists (to detect add vs role change)
                     const existing = await tx.projectMembership.findUnique({
                         where: { userId_projectId: { userId, projectId } },
@@ -952,7 +866,6 @@ export class ProjectService {
                         where: { id: projectId },
                         select: {
                             order: true,
-                            workspaceId: true,
                             organizationId: true,
                         },
                     });
@@ -970,12 +883,9 @@ export class ProjectService {
                         });
                     }
 
-                    const whereClause = project.workspaceId
-                        ? { workspaceId: project.workspaceId }
-                        : {
-                            organizationId: project.organizationId,
-                            workspaceId: null as string | null,
-                        };
+                    const whereClause = {
+                        organizationId: project.organizationId,
+                    };
 
                     if (newOrder < currentOrder) {
                         await tx.project.updateMany({
@@ -1062,13 +972,9 @@ export class ProjectService {
             const copiedProject = await prisma.$transaction(
                 async (tx: Prisma.TransactionClient) => {
                     const highestOrderProject = await tx.project.findFirst({
-                        where: originalProject.workspaceId
-                            ? { workspaceId: originalProject.workspaceId }
-                            : {
-                                organizationId:
-                                      originalProject.organizationId,
-                                workspaceId: null,
-                            },
+                        where: {
+                            organizationId: originalProject.organizationId,
+                        },
                         orderBy: { order: 'desc' },
                         select: { order: true },
                     });
@@ -1083,7 +989,6 @@ export class ProjectService {
                             description: originalProject.description,
                             order: newOrder,
                             organizationId: originalProject.organizationId,
-                            workspaceId: originalProject.workspaceId,
                             createdById: originalProject.createdById,
                         },
                     });
@@ -1169,7 +1074,6 @@ export class ProjectService {
             logger.info('Copied project', {
                 originalProjectId: projectId,
                 copiedProjectId: copiedProject.newProject.id,
-                workspaceId: originalProject.workspaceId,
                 tasksCount: originalProject.tasks.length,
                 customFieldsCount: originalProject.customFields.length,
                 membershipsCount: originalProject.memberships.length,

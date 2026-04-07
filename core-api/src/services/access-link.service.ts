@@ -24,7 +24,6 @@ export interface CreateGuestAccessLinkParams {
     createdById: string;
     projectId: string;
     organizationId: string;
-    workspaceId: string;
 }
 
 export interface AcceptAccessLinkParams {
@@ -155,7 +154,6 @@ export class AccessLinkService {
                     createdById: params.createdById,
                     projectId: params.projectId,
                     organizationId: params.organizationId,
-                    workspaceId: params.workspaceId,
                 },
                 include: {
                     createdBy: {
@@ -528,7 +526,6 @@ export class AccessLinkService {
                         select: {
                             id: true,
                             organizationId: true,
-                            workspaceId: true,
                         },
                     },
                 },
@@ -559,7 +556,6 @@ export class AccessLinkService {
             }
 
             const organizationId = accessLink.project.organizationId;
-            const workspaceId = accessLink.project.workspaceId;
 
             // Generate a temporary Clerk ID if not provided
             const tempClerkId =
@@ -601,24 +597,6 @@ export class AccessLinkService {
                             role: MembershipRole.GUEST,
                         },
                     });
-
-                    // Create WorkspaceMembership (GUEST) if project has a workspace
-                    if (workspaceId) {
-                        await tx.workspaceMembership.upsert({
-                            where: {
-                                userId_workspaceId: {
-                                    userId: user.id,
-                                    workspaceId,
-                                },
-                            },
-                            update: {},
-                            create: {
-                                userId: user.id,
-                                workspaceId,
-                                role: MembershipRole.GUEST,
-                            },
-                        });
-                    }
 
                     // Mark access link as used
                     await tx.accessLink.update({

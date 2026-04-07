@@ -27,7 +27,7 @@ function meetsMinLevel(actual: AccessLevel, required: AccessLevel): boolean {
  * Determine a user's access level for a specific project using the waterfall:
  * 1. Org admin → full access
  * 2. Direct ProjectMembership (OWNER → full, MEMBER → member, GUEST → guest)
- * 3. WorkspaceMembership for the project's workspace (OWNER → full, MEMBER → member, GUEST → guest)
+ * 3. Org MEMBER → guest access (all org members can view all projects)
  * 4. Otherwise → none
  */
 export function getProjectAccess(
@@ -43,34 +43,8 @@ export function getProjectAccess(
     if (projectRole === 'MEMBER') return 'member';
     if (projectRole === 'GUEST') return 'guest';
 
-    // 3. Workspace membership cascades to workspace projects
-    const workspaceId = authContext.projectToWorkspace[projectId];
-    if (workspaceId) {
-        const wsRole = authContext.workspaceMemberships[workspaceId];
-        if (wsRole === 'OWNER') return 'full';
-        if (wsRole === 'MEMBER') return 'member';
-        if (wsRole === 'GUEST') return 'guest';
-    }
-
-    return 'none';
-}
-
-/**
- * Determine a user's access level for a specific workspace.
- * 1. Org admin → full access
- * 2. WorkspaceMembership (OWNER → full, MEMBER → member, GUEST → guest)
- * 3. Otherwise → none
- */
-export function getWorkspaceAccess(
-    authContext: AuthContext,
-    workspaceId: string,
-): AccessLevel {
-    if (authContext.organizationRole === 'ADMIN') return 'full';
-
-    const wsRole = authContext.workspaceMemberships[workspaceId];
-    if (wsRole === 'OWNER') return 'full';
-    if (wsRole === 'MEMBER') return 'member';
-    if (wsRole === 'GUEST') return 'guest';
+    // 3. Org members get guest-level access to all projects
+    if (authContext.organizationRole === 'MEMBER') return 'guest';
 
     return 'none';
 }
@@ -85,21 +59,6 @@ export function hasProjectAccess(
 ): boolean {
     if (!authContext) return false;
     return meetsMinLevel(getProjectAccess(authContext, projectId), minLevel);
-}
-
-/**
- * Check if user has at least the given access level for a workspace.
- */
-export function hasWorkspaceAccess(
-    authContext: AuthContext | undefined,
-    workspaceId: string,
-    minLevel: AccessLevel = 'guest',
-): boolean {
-    if (!authContext) return false;
-    return meetsMinLevel(
-        getWorkspaceAccess(authContext, workspaceId),
-        minLevel,
-    );
 }
 
 /**
@@ -175,71 +134,6 @@ export function requireProjectAccess(
 }
 
 /**
- * Middleware: require minimum access level for a workspace.
- * Reads workspaceId from req.params[workspaceIdParam].
- */
-export function requireWorkspaceAccess(
-    minLevel: AccessLevel,
-    workspaceIdParam: string = 'workspaceId',
-) {
-    return async (
-        req: ServiceAuthRequest,
-        _res: Response,
-        next: NextFunction,
-    ): Promise<void> => {
-        try {
-            if (req.isServiceAuth) {
-                next();
-                return;
-            }
-
-            if (!req.authContext) {
-                throw new UnauthorizedError(
-                    'Auth context not loaded. Ensure loadAuthContext middleware is applied.',
-                );
-            }
-
-            const workspaceId = req.params[workspaceIdParam];
-            if (!workspaceId) {
-                throw new ForbiddenError(
-                    `Workspace ID parameter '${workspaceIdParam}' not found in request`,
-                );
-            }
-
-            const access = getWorkspaceAccess(req.authContext, workspaceId);
-
-            if (!meetsMinLevel(access, minLevel)) {
-                logger.warn('Workspace access denied', {
-                    userId: req.authContext.userId,
-                    workspaceId,
-                    actual: access,
-                    required: minLevel,
-                });
-                throw new ForbiddenError(
-                    'You do not have permission to perform this action',
-                );
-            }
-
-            next();
-        }
-        catch (error) {
-            if (
-                error instanceof UnauthorizedError ||
-                error instanceof ForbiddenError
-            ) {
-                next(error);
-            }
-            else {
-                logger.error('Error checking workspace access', {
-                    error: error instanceof Error ? error.message : error,
-                });
-                next(new ForbiddenError('Permission check failed'));
-            }
-        }
-    };
-}
-
-/**
  * Middleware: resolve a workspace param that may be a slug instead of an ID.
  * Replaces req.params[paramName] with the real workspace ID before permission checks.
  */
@@ -267,9 +161,7 @@ export function resolveWorkspaceParam(paramName: string = 'id') {
                     where: {
                         isPersonal: true,
                         organizationId: req.authContext.organizationId,
-                        memberships: {
-                            some: { userId: req.authContext.userId },
-                        },
+                        ownerId: req.authContext.userId,
                     },
                     select: { id: true },
                 });
@@ -290,18 +182,11 @@ export function resolveWorkspaceParam(paramName: string = 'id') {
                 return;
             }
 
-            const workspace =
-                (await prisma.workspace.findFirst({
-                    where: {
-                        slug: param,
-                        organizationId: req.authContext.organizationId,
-                    },
-                    select: { id: true },
-                })) ??
-                (await prisma.workspace.findUnique({
-                    where: { id: param },
-                    select: { id: true },
-                }));
+            // Workspaces no longer have slugs — try direct ID lookup
+            const workspace = await prisma.workspace.findUnique({
+                where: { id: param },
+                select: { id: true },
+            });
 
             if (!workspace) {
                 next(new NotFoundError('Workspace not found'));
@@ -780,14 +665,18 @@ export function requireProjectPermission(
             }
 
             // Resolve the user's effective project role
-            let effectiveRole = req.authContext.projectMemberships[projectId];
+            const effectiveRole = req.authContext.projectMemberships[projectId];
 
+            // If no direct membership but user is an org MEMBER, they get
+            // guest-level implicit access. Check if the permission is allowed
+            // for GUEST role in that case.
             if (!effectiveRole) {
-                const workspaceId =
-                    req.authContext.projectToWorkspace[projectId];
-                if (workspaceId) {
-                    effectiveRole =
-                        req.authContext.workspaceMemberships[workspaceId];
+                if (
+                    req.authContext.organizationRole === 'MEMBER' &&
+                    projectRoleHasPermission('GUEST', permission)
+                ) {
+                    next();
+                    return;
                 }
             }
 

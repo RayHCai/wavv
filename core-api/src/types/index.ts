@@ -51,11 +51,10 @@ export type AccessLevel = 'full' | 'member' | 'guest' | 'none';
  * Populated by loadAuthContext middleware to avoid repeated DB queries.
  *
  * Permission waterfall:
- * 1. Org admin → full access (except other users' personal workspace projects)
- * 2. WorkspaceMembership (OWNER/MEMBER) for project's workspace → access
- * 3. ProjectMembership (OWNER/MEMBER) directly → access
- * 4. WorkspaceMembership or ProjectMembership with GUEST → view-only
- * 5. Otherwise → denied
+ * 1. Org admin → full access
+ * 2. Direct ProjectMembership → access based on role
+ * 3. Org MEMBER → guest-level access (all org members can view all projects)
+ * 4. Otherwise → denied
  */
 export interface AuthContext {
     userId: string; // Database user ID
@@ -63,12 +62,8 @@ export interface AuthContext {
     organizationId: string; // User's organization
     organizationRole: OrganizationRole; // ADMIN or MEMBER
 
-    // Workspace memberships: workspaceId -> MembershipRole
-    workspaceMemberships: Record<string, MembershipRole>;
     // Project memberships: projectId -> MembershipRole
     projectMemberships: Record<string, MembershipRole>;
-    // Map projectId -> workspaceId (for cascading workspace access to projects)
-    projectToWorkspace: Record<string, string | null>;
 }
 
 export interface ActorContext {

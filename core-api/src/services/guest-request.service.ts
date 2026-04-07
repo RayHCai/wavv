@@ -146,29 +146,6 @@ export class GuestRequestService {
             },
         });
 
-        // Also add workspace membership if project has a workspace
-        const project = await prisma.project.findUnique({
-            where: { id: guestRequest.projectId },
-            select: { workspaceId: true },
-        });
-
-        if (project?.workspaceId) {
-            await prisma.workspaceMembership.upsert({
-                where: {
-                    userId_workspaceId: {
-                        userId: user.id,
-                        workspaceId: project.workspaceId,
-                    },
-                },
-                update: {},
-                create: {
-                    userId: user.id,
-                    workspaceId: project.workspaceId,
-                    role: MembershipRole.GUEST,
-                },
-            });
-        }
-
         // Update the request status
         const updatedRequest = await prisma.guestRequest.update({
             where: { id: requestId },

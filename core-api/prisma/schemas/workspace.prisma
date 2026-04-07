@@ -1,7 +1,6 @@
 model Workspace {
   id          String  @id @default(cuid())
   name        String
-  slug        String?
   description String?
   order       Int     @default(0)
   isPersonal  Boolean @default(false)
@@ -10,18 +9,20 @@ model Workspace {
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
+  // Owner — every workspace belongs to exactly one user (personal filing)
+  ownerId String
+  owner   User @relation("WorkspaceOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+
   // Relations
-  memberships       WorkspaceMembership[]
-  projects          Project[]
-  accessLinks       AccessLink[]
+  workspaceProjects WorkspaceProject[]
   chatConversations ChatConversation[]
 
   // Timestamps
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@unique([organizationId, slug])
   @@index([organizationId])
+  @@index([ownerId])
   @@map("workspaces")
 }
 
@@ -40,16 +41,13 @@ model Project {
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  // Workspace relation (optional)
-  workspaceId String?
-  workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-
   // Created by
   createdById String
   createdBy   User @relation("ProjectCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
 
   // Relations
   memberships           ProjectMembership[]
+  workspaceProjects     WorkspaceProject[]
   tasks                 Task[]
   sections              Section[]
   customFields          CustomField[]
@@ -62,9 +60,26 @@ model Project {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@unique([workspaceId, slug])
+  @@unique([organizationId, slug])
   @@index([organizationId])
-  @@index([workspaceId])
   @@index([createdById])
   @@map("projects")
+}
+
+model WorkspaceProject {
+  id          String @id @default(cuid())
+  order       Int    @default(0)
+
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  projectId   String
+  project     Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  createdAt   DateTime @default(now())
+
+  @@unique([workspaceId, projectId])
+  @@index([workspaceId])
+  @@index([projectId])
+  @@map("workspace_projects")
 }

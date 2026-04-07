@@ -6,9 +6,7 @@ import {
     authenticate,
     requireAuth,
     loadAuthContext,
-    requireWorkspaceAccess,
     requireOrgMember,
-    resolveWorkspaceParam,
 } from '@/middleware';
 import { asyncHandler } from '@/utils/asyncHandler';
 
@@ -33,27 +31,18 @@ router.get(
     '/:id',
     authenticate,
     requireAuth('user'),
-    loadAuthContext,
-    resolveWorkspaceParam('id'),
-    requireWorkspaceAccess('guest', 'id'),
     asyncHandler(WorkspaceController.getWorkspace),
 );
 router.patch(
     '/:id',
     authenticate,
     requireAuth('user'),
-    loadAuthContext,
-    resolveWorkspaceParam('id'),
-    requireWorkspaceAccess('member', 'id'),
     asyncHandler(WorkspaceController.updateWorkspace),
 );
 router.delete(
     '/:id',
     authenticate,
     requireAuth('user'),
-    loadAuthContext,
-    resolveWorkspaceParam('id'),
-    requireWorkspaceAccess('full', 'id'),
     asyncHandler(WorkspaceController.deleteWorkspace),
 );
 
@@ -63,29 +52,21 @@ router.get(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
-    resolveWorkspaceParam('id'),
-    requireWorkspaceAccess('guest', 'id'),
     asyncHandler(ActionController.getWorkspaceActions),
 );
 
-// Member management
+// Project bookmarks
 router.post(
-    '/:id/members',
+    '/:id/projects',
     authenticate,
     requireAuth('user'),
-    loadAuthContext,
-    resolveWorkspaceParam('id'),
-    requireWorkspaceAccess('full', 'id'),
-    asyncHandler(WorkspaceController.addMember),
+    asyncHandler(WorkspaceController.addProjectToWorkspace),
 );
 router.delete(
-    '/:id/members/:userId',
+    '/:id/projects/:projectId',
     authenticate,
     requireAuth('user'),
-    loadAuthContext,
-    resolveWorkspaceParam('id'),
-    requireWorkspaceAccess('full', 'id'),
-    asyncHandler(WorkspaceController.removeMember),
+    asyncHandler(WorkspaceController.removeProjectFromWorkspace),
 );
 
 // Reorder workspace
@@ -93,9 +74,6 @@ router.patch(
     '/:id/reorder',
     authenticate,
     requireAuth('user'),
-    loadAuthContext,
-    resolveWorkspaceParam('id'),
-    requireWorkspaceAccess('member', 'id'),
     asyncHandler(WorkspaceController.reorderWorkspace),
 );
 

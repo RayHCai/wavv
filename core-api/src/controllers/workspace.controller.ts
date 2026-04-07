@@ -5,18 +5,6 @@ import { UserService } from '@/services/user.service';
 import { ResponseUtil } from '@/utils/response';
 import { ServiceAuthRequest } from '@/types';
 import { logger } from '@/utils/logger';
-import { triggerNotification } from '@/lib/knock';
-
-function formatWorkspace(workspace: any) {
-    const { memberships, ...rest } = workspace;
-    const owners = (memberships ?? [])
-        .filter((m: any) => m.role === 'OWNER')
-        .map((m: any) => m.user);
-    const members = (memberships ?? [])
-        .filter((m: any) => m.role !== 'OWNER')
-        .map((m: any) => m.user);
-    return { ...rest, owners, members };
-}
 
 export class WorkspaceController {
     /**
@@ -82,25 +70,7 @@ export class WorkspaceController {
                 );
             }
 
-            const allUsers = (workspace.memberships ?? []).map(
-                (m: any) => m.user,
-            );
-            const recipients = [
-                ...new Set(allUsers.map((u: any) => u.clerkId)),
-            ].filter((id) => id !== req.clerkUserId) as string[];
-            if (recipients.length > 0) {
-                triggerNotification(
-                    'workspace-created',
-                    {
-                        id: req.clerkUserId,
-                        name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
-                    },
-                    recipients,
-                    { workspaceName: workspace.name },
-                );
-            }
-
-            return ResponseUtil.success(res, formatWorkspace(workspace), 201);
+            return ResponseUtil.success(res, workspace, 201);
         }
         catch (error) {
             const errorMessage =
@@ -158,10 +128,8 @@ export class WorkspaceController {
                 );
             }
 
-            // Check if user is a member of the workspace
-            const isMember = await WorkspaceService.isUserMember(id, user.id);
-
-            if (!isMember) {
+            // Only the owner can access the workspace
+            if (workspace.ownerId !== user.id) {
                 return ResponseUtil.error(
                     res,
                     'You do not have access to this workspace',
@@ -170,7 +138,7 @@ export class WorkspaceController {
                 );
             }
 
-            return ResponseUtil.success(res, formatWorkspace(workspace));
+            return ResponseUtil.success(res, workspace);
         }
         catch (error) {
             const errorMessage =
@@ -218,10 +186,9 @@ export class WorkspaceController {
 
             const workspaces = await WorkspaceService.getUserWorkspaces(
                 user.id,
-                user.organizationRole,
             );
 
-            return ResponseUtil.success(res, workspaces.map(formatWorkspace));
+            return ResponseUtil.success(res, workspaces);
         }
         catch (error) {
             const errorMessage =
@@ -276,33 +243,24 @@ export class WorkspaceController {
                 );
             }
 
+            // Only the owner can update the workspace
+            const isOwner = await WorkspaceService.isUserOwner(id, user.id);
+            if (!isOwner) {
+                return ResponseUtil.error(
+                    res,
+                    'Only the workspace owner can update the workspace',
+                    403,
+                    'FORBIDDEN',
+                );
+            }
+
             const workspace = await WorkspaceService.updateWorkspace(
                 id,
                 { name, description, order },
                 { userId: user.id, organizationId: user.organizationId },
             );
 
-            if (workspace && (name || description)) {
-                const allUsers = (workspace.memberships ?? []).map(
-                    (m: any) => m.user,
-                );
-                const recipients = [
-                    ...new Set(allUsers.map((u: any) => u.clerkId)),
-                ].filter((id) => id !== req.clerkUserId) as string[];
-                if (recipients.length > 0) {
-                    triggerNotification(
-                        'workspace-updated',
-                        {
-                            id: req.clerkUserId,
-                            name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
-                        },
-                        recipients,
-                        { workspaceName: workspace.name },
-                    );
-                }
-            }
-
-            return ResponseUtil.success(res, formatWorkspace(workspace));
+            return ResponseUtil.success(res, workspace);
         }
         catch (error) {
             const errorMessage =
@@ -322,166 +280,7 @@ export class WorkspaceController {
     }
 
     /**
-     * Add a member to workspace
-     * POST /api/v1/workspaces/:id/members
-     */
-    static async addMember(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
-        const { id } = req.params;
-        const { userId, role } = req.body;
-
-        if (!userId) {
-            return ResponseUtil.error(
-                res,
-                'User ID is required',
-                400,
-                'VALIDATION_ERROR',
-            );
-        }
-
-        try {
-            // Get the authenticated user's database ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
-
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
-
-            // Check if user is an owner of the workspace
-            const isOwner = await WorkspaceService.isUserOwner(id, user.id);
-
-            if (!isOwner) {
-                return ResponseUtil.error(
-                    res,
-                    'Only workspace owners can add members',
-                    403,
-                    'FORBIDDEN',
-                );
-            }
-
-            // Verify the user to be added exists
-            const userToAdd = await UserService.getUserById(userId);
-
-            if (!userToAdd) {
-                return ResponseUtil.error(
-                    res,
-                    'User to add not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
-
-            const workspace = await WorkspaceService.addMember(
-                id,
-                userId,
-                role,
-                {
-                    userId: user.id,
-                    organizationId: user.organizationId,
-                },
-            );
-
-            return ResponseUtil.success(res, formatWorkspace(workspace));
-        }
-        catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to add member', {
-                error: errorMessage,
-                workspaceId: id,
-                userId,
-                clerkUserId: req.clerkUserId,
-            });
-            return ResponseUtil.error(
-                res,
-                `Failed to add member: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
-        }
-    }
-
-    /**
-     * Remove a member from workspace
-     * DELETE /api/v1/workspaces/:id/members/:userId
-     */
-    static async removeMember(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
-        const { id, userId } = req.params;
-
-        try {
-            // Get the authenticated user's database ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
-
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
-
-            // Check if user is an owner of the workspace
-            const isOwner = await WorkspaceService.isUserOwner(id, user.id);
-
-            if (!isOwner) {
-                return ResponseUtil.error(
-                    res,
-                    'Only workspace owners can remove members',
-                    403,
-                    'FORBIDDEN',
-                );
-            }
-
-            const workspace = await WorkspaceService.removeMember(id, userId, {
-                userId: user.id,
-                organizationId: user.organizationId,
-            });
-
-            return ResponseUtil.success(res, formatWorkspace(workspace));
-        }
-        catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to remove member', {
-                error: errorMessage,
-                workspaceId: id,
-                userId,
-                clerkUserId: req.clerkUserId,
-            });
-            return ResponseUtil.error(
-                res,
-                `Failed to remove member: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
-        }
-    }
-
-    /**
-     * Delete workspace (admin only)
+     * Delete workspace (owner only)
      * DELETE /api/v1/workspaces/:id
      */
     static async deleteWorkspace(req: ServiceAuthRequest, res: Response) {
@@ -508,7 +307,7 @@ export class WorkspaceController {
                 );
             }
 
-            // Check if workspace exists
+            // Check if workspace exists and user is owner
             const workspace = await WorkspaceService.getWorkspaceById(id);
 
             if (!workspace) {
@@ -520,42 +319,19 @@ export class WorkspaceController {
                 );
             }
 
-            // Check if user is an owner
-            const isOwner = await WorkspaceService.isUserOwner(id, user.id);
-            if (!isOwner) {
+            if (workspace.ownerId !== user.id) {
                 return ResponseUtil.error(
                     res,
-                    'Only workspace owners can delete the workspace',
+                    'Only the workspace owner can delete the workspace',
                     403,
                     'FORBIDDEN',
                 );
             }
 
-            // Capture members before deletion for notification
-            const allUsers = (workspace.memberships ?? []).map(
-                (m: any) => m.user,
-            );
-            const recipients = [
-                ...new Set(allUsers.map((u: any) => u.clerkId)),
-            ].filter((cid) => cid !== req.clerkUserId) as string[];
-            const workspaceName = workspace.name;
-
-            await WorkspaceService.deleteWorkspace(id, user.id, {
+            await WorkspaceService.deleteWorkspace(id, {
                 userId: user.id,
                 organizationId: user.organizationId,
             });
-
-            if (recipients.length > 0) {
-                triggerNotification(
-                    'workspace-deleted',
-                    {
-                        id: req.clerkUserId,
-                        name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
-                    },
-                    recipients,
-                    { workspaceName },
-                );
-            }
 
             return ResponseUtil.success(res, {
                 message: 'Workspace deleted successfully',
@@ -618,13 +394,13 @@ export class WorkspaceController {
                 );
             }
 
-            // Check if user is an owner of the workspace
+            // Only the owner can reorder their workspaces
             const isOwner = await WorkspaceService.isUserOwner(id, user.id);
 
             if (!isOwner) {
                 return ResponseUtil.error(
                     res,
-                    'Only workspace owners can reorder workspaces',
+                    'Only the workspace owner can reorder workspaces',
                     403,
                     'FORBIDDEN',
                 );
@@ -635,7 +411,7 @@ export class WorkspaceController {
                 order,
             );
 
-            return ResponseUtil.success(res, formatWorkspace(workspace));
+            return ResponseUtil.success(res, workspace);
         }
         catch (error) {
             const errorMessage =
@@ -649,6 +425,132 @@ export class WorkspaceController {
             return ResponseUtil.error(
                 res,
                 `Failed to reorder workspace: ${errorMessage}`,
+                500,
+                'INTERNAL_SERVER_ERROR',
+            );
+        }
+    }
+
+    /**
+     * Add a project to workspace (bookmark)
+     * POST /api/v1/workspaces/:id/projects
+     */
+    static async addProjectToWorkspace(req: ServiceAuthRequest, res: Response) {
+        if (!req.clerkUserId) {
+            return ResponseUtil.error(
+                res,
+                'User not authenticated',
+                401,
+                'UNAUTHORIZED',
+            );
+        }
+
+        const { id } = req.params;
+        const { projectId } = req.body;
+
+        if (!projectId) {
+            return ResponseUtil.error(
+                res,
+                'Project ID is required',
+                400,
+                'VALIDATION_ERROR',
+            );
+        }
+
+        try {
+            const user = await UserService.findUserByClerkId(req.clerkUserId);
+
+            if (!user) {
+                return ResponseUtil.error(
+                    res,
+                    'User not found',
+                    404,
+                    'NOT_FOUND',
+                );
+            }
+
+            const workspaceProject =
+                await WorkspaceService.addProjectToWorkspace(
+                    id,
+                    projectId,
+                    user.id,
+                );
+
+            return ResponseUtil.success(res, workspaceProject, 201);
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            logger.error('Failed to add project to workspace', {
+                error: errorMessage,
+                workspaceId: id,
+                projectId,
+                clerkUserId: req.clerkUserId,
+            });
+            return ResponseUtil.error(
+                res,
+                `Failed to add project to workspace: ${errorMessage}`,
+                500,
+                'INTERNAL_SERVER_ERROR',
+            );
+        }
+    }
+
+    /**
+     * Remove a project from workspace (unbookmark)
+     * DELETE /api/v1/workspaces/:id/projects/:projectId
+     */
+    static async removeProjectFromWorkspace(
+        req: ServiceAuthRequest,
+        res: Response,
+    ) {
+        if (!req.clerkUserId) {
+            return ResponseUtil.error(
+                res,
+                'User not authenticated',
+                401,
+                'UNAUTHORIZED',
+            );
+        }
+
+        const { id, projectId } = req.params;
+
+        try {
+            const user = await UserService.findUserByClerkId(req.clerkUserId);
+
+            if (!user) {
+                return ResponseUtil.error(
+                    res,
+                    'User not found',
+                    404,
+                    'NOT_FOUND',
+                );
+            }
+
+            await WorkspaceService.removeProjectFromWorkspace(
+                id,
+                projectId,
+                user.id,
+            );
+
+            return ResponseUtil.success(res, {
+                message: 'Project removed from workspace',
+                workspaceId: id,
+                projectId,
+            });
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            logger.error('Failed to remove project from workspace', {
+                error: errorMessage,
+                workspaceId: id,
+                projectId,
+                clerkUserId: req.clerkUserId,
+            });
+            return ResponseUtil.error(
+                res,
+                `Failed to remove project from workspace: ${errorMessage}`,
                 500,
                 'INTERNAL_SERVER_ERROR',
             );
