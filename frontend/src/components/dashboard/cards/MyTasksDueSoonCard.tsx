@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useMemo } from 'react';
-import { CheckCircle2, Circle, Clock, ListChecks } from 'lucide-react';
+import { CheckCircle2, Circle, Clock, ClipboardList } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Separator } from '@/components/ui/separator';
+import { Empty } from '@/components/ui/empty';
 import type { DashboardTask } from '@/lib/api';
 
 interface MyTasksDueSoonCardProps {
@@ -11,31 +13,25 @@ interface MyTasksDueSoonCardProps {
     className?: string;
 }
 
-const STATUS_CONFIG: Record<
-    string,
-    { icon: React.ReactNode; color: string; label: string }
-> = {
-    APPROVED: {
-        icon: <CheckCircle2 className="w-3.5 h-3.5" />,
-        color: 'text-emerald-500',
-        label: 'Complete',
-    },
-    IN_REVIEW: {
-        icon: <Clock className="w-3.5 h-3.5" />,
-        color: 'text-blue-500',
-        label: 'In Review',
-    },
-    CHANGES_REQUESTED: {
-        icon: <Clock className="w-3.5 h-3.5" />,
-        color: 'text-amber-500',
-        label: 'Changes Requested',
-    },
-};
+const STATUS_CONFIG: Record<string, { icon: React.ReactNode; color: string }> =
+    {
+        APPROVED: {
+            icon: <CheckCircle2 className="w-3 h-3" />,
+            color: 'text-[var(--status-complete)]',
+        },
+        IN_REVIEW: {
+            icon: <Clock className="w-3 h-3" />,
+            color: 'text-[var(--status-review)]',
+        },
+        CHANGES_REQUESTED: {
+            icon: <Clock className="w-3 h-3" />,
+            color: 'text-[var(--status-pending)]',
+        },
+    };
 
 const DEFAULT_STATUS_CONFIG = {
-    icon: <Circle className="w-3.5 h-3.5" />,
-    color: 'text-[var(--dashboard-text-muted)]',
-    label: 'In Preparation',
+    icon: <Circle className="w-3 h-3" />,
+    color: 'text-dashboard-text-muted',
 };
 
 export function MyTasksDueSoonCard({
@@ -60,7 +56,6 @@ export function MyTasksDueSoonCard({
                 return dateA - dateB;
             });
 
-        // If fewer than 10 tasks in next 7 days, show all tasks with due dates
         if (upcoming.length < 10) {
             return tasks
                 .filter((task) => task.dueAt)
@@ -98,84 +93,85 @@ export function MyTasksDueSoonCard({
         const diffMs = date.getTime() - now.getTime();
         const diffDays = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
 
-        if (diffDays < 0) return 'text-red-500';
-        if (diffDays <= 1) return 'text-amber-500';
-        return 'text-[var(--dashboard-text-muted)]';
+        if (diffDays < 0) return 'text-[var(--status-urgent)]';
+        if (diffDays <= 1) return 'text-[var(--status-pending)]';
+        return 'text-dashboard-text-faint';
     }
 
     return (
         <div
             className={cn(
-                'bg-[var(--dashboard-surface)] rounded-xl border border-[var(--dashboard-border)]',
+                'bg-dashboard-surface rounded-xl border border-dashboard-border',
                 'overflow-hidden flex flex-col',
                 'transition-shadow duration-200 hover:shadow-[0_2px_16px_rgba(90,127,154,0.05)]',
                 className,
             )}
         >
             {/* Header */}
-            <div className="flex items-center justify-between px-5 py-3 border-b border-[var(--dashboard-border)]">
-                <h2 className="text-[14px] font-semibold tracking-tight text-[var(--dashboard-text-primary)]">
+            <div className="flex items-center justify-between px-4.5 py-3 border-b border-dashboard-border">
+                <h2 className="text-[14px] font-semibold tracking-tight text-dashboard-text-primary">
                     My Tasks Due Soon
                 </h2>
-                <span className="text-[11px] text-[var(--dashboard-text-muted)]">
+                <span className="font-sans text-[9px] font-medium uppercase tracking-wider text-dashboard-text-muted">
                     {filteredTasks.length}{' '}
                     {filteredTasks.length === 1 ? 'task' : 'tasks'}
                 </span>
             </div>
 
             {/* Task list */}
-            <div className="flex-1 overflow-y-auto px-2 py-1">
+            <div className="flex-1 overflow-y-auto">
                 {filteredTasks.length === 0 ? (
-                    <div className="flex flex-col items-center justify-center py-10 text-center">
-                        <ListChecks className="w-8 h-8 text-[var(--dashboard-text-muted)] mb-2 opacity-40" />
-                        <p className="text-[12px] font-medium text-[var(--dashboard-text-muted)]">
-                            All caught up!
-                        </p>
-                        <p className="text-[11px] text-[var(--dashboard-text-muted)] mt-0.5 opacity-70">
-                            No tasks due soon
-                        </p>
-                    </div>
+                    <Empty
+                        icon={<ClipboardList className="w-5 h-5" />}
+                        title="All caught up!"
+                        description="No tasks due soon"
+                        className="py-10"
+                    />
                 ) : (
-                    <div className="flex flex-col gap-0.5">
-                        {filteredTasks.map((task) => {
+                    <div>
+                        {filteredTasks.map((task, index) => {
                             const statusConfig =
                                 STATUS_CONFIG[task.approvalStatus] ??
                                 DEFAULT_STATUS_CONFIG;
 
                             return (
-                                <button
-                                    key={task.id}
-                                    onClick={() => onTaskClick?.(task)}
-                                    className={cn(
-                                        'flex items-center gap-3 w-full text-left px-3 py-2 rounded-lg',
-                                        'transition-colors duration-150 cursor-pointer',
-                                        'hover:bg-[var(--accent-hover)]',
-                                    )}
-                                >
-                                    <span
+                                <React.Fragment key={task.id}>
+                                    <button
+                                        onClick={() => onTaskClick?.(task)}
                                         className={cn(
-                                            'shrink-0',
-                                            statusConfig.color,
+                                            'flex items-center gap-2.5 w-full text-left px-4.5 py-2',
+                                            'transition-colors duration-150 cursor-pointer',
+                                            'hover:bg-accent-row-hover',
                                         )}
                                     >
-                                        {statusConfig.icon}
-                                    </span>
-                                    <div className="flex-1 min-w-0">
-                                        <p className="text-[12px] font-medium text-[var(--dashboard-text-primary)] truncate">
-                                            {task.name}
-                                        </p>
-                                    </div>
-                                    {task.dueAt && (
                                         <span
                                             className={cn(
-                                                'text-[10px] shrink-0 font-medium whitespace-nowrap',
-                                                getDueDateColor(task.dueAt),
+                                                'shrink-0',
+                                                statusConfig.color,
                                             )}
                                         >
-                                            {formatDueDate(task.dueAt)}
+                                            {statusConfig.icon}
                                         </span>
+                                        <div className="flex-1 min-w-0">
+                                            <p className="font-sans text-[12px] font-[450] text-dashboard-text-primary truncate">
+                                                {task.name}
+                                            </p>
+                                        </div>
+                                        {task.dueAt && (
+                                            <span
+                                                className={cn(
+                                                    'font-sans text-[9px] font-medium shrink-0 whitespace-nowrap',
+                                                    getDueDateColor(task.dueAt),
+                                                )}
+                                            >
+                                                {formatDueDate(task.dueAt)}
+                                            </span>
+                                        )}
+                                    </button>
+                                    {index < filteredTasks.length - 1 && (
+                                        <Separator className="bg-dashboard-border-light" />
                                     )}
-                                </button>
+                                </React.Fragment>
                             );
                         })}
                     </div>

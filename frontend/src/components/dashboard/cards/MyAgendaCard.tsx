@@ -9,6 +9,7 @@ import {
     CalendarDays,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Separator } from '@/components/ui/separator';
 import type { DashboardTask } from '@/lib/api';
 
 type ViewMode = 'day' | 'week';
@@ -36,7 +37,7 @@ function isInWeek(date: Date, weekStart: Date): boolean {
 function getWeekStart(date: Date): Date {
     const d = new Date(date);
     const day = d.getDay();
-    const diff = d.getDate() - day + (day === 0 ? -6 : 1); // Monday start
+    const diff = d.getDate() - day + (day === 0 ? -6 : 1);
     d.setDate(diff);
     d.setHours(0, 0, 0, 0);
     return d;
@@ -69,22 +70,22 @@ const STATUS_ICON_MAP: Record<
     { icon: React.ReactNode; color: string }
 > = {
     APPROVED: {
-        icon: <CheckCircle2 className="w-3.5 h-3.5" />,
-        color: 'text-emerald-500',
+        icon: <CheckCircle2 className="w-3 h-3" />,
+        color: 'text-[var(--status-complete)]',
     },
     IN_REVIEW: {
-        icon: <Circle className="w-3.5 h-3.5" />,
-        color: 'text-blue-500',
+        icon: <Circle className="w-3 h-3" />,
+        color: 'text-[var(--status-review)]',
     },
     CHANGES_REQUESTED: {
-        icon: <Circle className="w-3.5 h-3.5" />,
-        color: 'text-amber-500',
+        icon: <Circle className="w-3 h-3" />,
+        color: 'text-[var(--status-pending)]',
     },
 };
 
 const DEFAULT_STATUS = {
-    icon: <Circle className="w-3.5 h-3.5" />,
-    color: 'text-[var(--dashboard-text-muted)]',
+    icon: <Circle className="w-3 h-3" />,
+    color: 'text-dashboard-text-muted',
 };
 
 export function MyAgendaCard({
@@ -132,15 +133,15 @@ export function MyAgendaCard({
     return (
         <div
             className={cn(
-                'bg-[var(--dashboard-surface)] rounded-xl border border-[var(--dashboard-border)]',
+                'bg-dashboard-surface rounded-xl border border-dashboard-border',
                 'overflow-hidden flex flex-col',
                 'transition-shadow duration-200 hover:shadow-[0_2px_16px_rgba(90,127,154,0.05)]',
                 className,
             )}
         >
             {/* Header */}
-            <div className="flex items-center justify-between px-5 py-3 border-b border-[var(--dashboard-border)]">
-                <h2 className="text-[14px] font-semibold tracking-tight text-[var(--dashboard-text-primary)]">
+            <div className="flex items-center justify-between px-4.5 py-3 border-b border-dashboard-border">
+                <h2 className="text-[14px] font-semibold tracking-tight text-dashboard-text-primary">
                     My Agenda
                 </h2>
 
@@ -149,10 +150,10 @@ export function MyAgendaCard({
                     <button
                         onClick={() => setViewMode('day')}
                         className={cn(
-                            'px-2.5 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer',
+                            'px-2 py-0.5 rounded text-[10px] font-medium transition-colors cursor-pointer',
                             viewMode === 'day'
-                                ? 'bg-background shadow-sm text-[var(--dashboard-text-primary)]'
-                                : 'text-[var(--dashboard-text-muted)] hover:text-[var(--dashboard-text-primary)]',
+                                ? 'bg-background shadow-sm text-dashboard-text-primary'
+                                : 'text-dashboard-text-muted hover:text-dashboard-text-primary',
                         )}
                     >
                         Day
@@ -160,10 +161,10 @@ export function MyAgendaCard({
                     <button
                         onClick={() => setViewMode('week')}
                         className={cn(
-                            'px-2.5 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer',
+                            'px-2 py-0.5 rounded text-[10px] font-medium transition-colors cursor-pointer',
                             viewMode === 'week'
-                                ? 'bg-background shadow-sm text-[var(--dashboard-text-primary)]'
-                                : 'text-[var(--dashboard-text-muted)] hover:text-[var(--dashboard-text-primary)]',
+                                ? 'bg-background shadow-sm text-dashboard-text-primary'
+                                : 'text-dashboard-text-muted hover:text-dashboard-text-primary',
                         )}
                     >
                         Week
@@ -172,41 +173,49 @@ export function MyAgendaCard({
             </div>
 
             {/* Date navigation */}
-            <div className="flex items-center justify-between px-5 py-2.5 border-b border-[var(--dashboard-border)]">
+            <div className="flex items-center justify-between px-4.5 py-2 border-b border-dashboard-border">
                 <button
                     onClick={() => navigate('prev')}
-                    className="p-1 rounded-md hover:bg-[var(--accent-hover)] transition-colors cursor-pointer text-[var(--dashboard-text-muted)]"
+                    className={cn(
+                        'p-1 rounded-md border border-dashboard-border',
+                        'bg-dashboard-surface text-dashboard-text-muted',
+                        'transition-colors hover:bg-accent-row-hover cursor-pointer',
+                    )}
                 >
-                    <ChevronLeft className="w-4 h-4" />
+                    <ChevronLeft className="w-3.5 h-3.5" />
                 </button>
-                <span className="text-[12px] font-medium text-[var(--dashboard-text-primary)]">
+                <span className="text-[10px] font-medium text-dashboard-text-muted">
                     {dateLabel}
                 </span>
                 <button
                     onClick={() => navigate('next')}
-                    className="p-1 rounded-md hover:bg-[var(--accent-hover)] transition-colors cursor-pointer text-[var(--dashboard-text-muted)]"
+                    className={cn(
+                        'p-1 rounded-md border border-dashboard-border',
+                        'bg-dashboard-surface text-dashboard-text-muted',
+                        'transition-colors hover:bg-accent-row-hover cursor-pointer',
+                    )}
                 >
-                    <ChevronRight className="w-4 h-4" />
+                    <ChevronRight className="w-3.5 h-3.5" />
                 </button>
             </div>
 
             {/* Agenda list */}
-            <div className="flex-1 overflow-y-auto px-2 py-2">
+            <div className="flex-1 overflow-y-auto">
                 {filteredTasks.length === 0 ? (
                     <div className="flex flex-col items-center justify-center py-12 text-center">
-                        <CalendarDays className="w-8 h-8 text-[var(--dashboard-text-muted)] mb-2 opacity-40" />
-                        <p className="text-[12px] font-medium text-[var(--dashboard-text-muted)]">
+                        <CalendarDays className="w-5 h-5 text-dashboard-text-muted mb-2 opacity-40" />
+                        <p className="font-sans text-[12px] text-dashboard-text-muted">
                             No upcoming events
                         </p>
-                        <p className="text-[11px] text-[var(--dashboard-text-muted)] mt-0.5 opacity-70">
+                        <p className="font-sans text-[10px] text-dashboard-text-faint mt-0.5">
                             {viewMode === 'day'
                                 ? 'Nothing scheduled for this day'
                                 : 'Nothing scheduled for this week'}
                         </p>
                     </div>
                 ) : (
-                    <div className="flex flex-col gap-0.5">
-                        {filteredTasks.map((task) => {
+                    <div>
+                        {filteredTasks.map((task, index) => {
                             const statusInfo =
                                 STATUS_ICON_MAP[task.approvalStatus] ??
                                 DEFAULT_STATUS;
@@ -215,45 +224,49 @@ export function MyAgendaCard({
                                 : null;
 
                             return (
-                                <button
-                                    key={task.id}
-                                    onClick={() => onTaskClick?.(task)}
-                                    className={cn(
-                                        'flex items-center gap-3 w-full text-left px-3 py-2.5 rounded-lg',
-                                        'transition-colors duration-150 cursor-pointer',
-                                        'hover:bg-[var(--accent-hover)]',
-                                    )}
-                                >
-                                    <span
+                                <React.Fragment key={task.id}>
+                                    <button
+                                        onClick={() => onTaskClick?.(task)}
                                         className={cn(
-                                            'shrink-0',
-                                            statusInfo.color,
+                                            'flex items-center gap-2.5 w-full text-left px-4.5 py-2.5',
+                                            'transition-colors duration-150 cursor-pointer',
+                                            'hover:bg-accent-row-hover',
                                         )}
                                     >
-                                        {statusInfo.icon}
-                                    </span>
-                                    <div className="flex-1 min-w-0">
-                                        <p className="text-[12px] font-medium text-[var(--dashboard-text-primary)] truncate">
-                                            {task.name}
-                                        </p>
-                                        {task.project?.name && (
-                                            <p className="text-[10px] text-[var(--dashboard-text-muted)] truncate mt-0.5">
-                                                {task.project.name}
-                                            </p>
-                                        )}
-                                    </div>
-                                    {dueDate && (
-                                        <span className="text-[10px] text-[var(--dashboard-text-muted)] shrink-0 whitespace-nowrap">
-                                            {dueDate.toLocaleDateString(
-                                                'en-US',
-                                                {
-                                                    month: 'short',
-                                                    day: 'numeric',
-                                                },
+                                        <span
+                                            className={cn(
+                                                'shrink-0',
+                                                statusInfo.color,
                                             )}
+                                        >
+                                            {statusInfo.icon}
                                         </span>
+                                        <div className="flex-1 min-w-0">
+                                            <p className="font-sans text-[12px] font-[450] text-dashboard-text-primary truncate">
+                                                {task.name}
+                                            </p>
+                                            {task.project?.name && (
+                                                <p className="font-sans text-[10px] text-dashboard-text-muted truncate">
+                                                    {task.project.name}
+                                                </p>
+                                            )}
+                                        </div>
+                                        {dueDate && (
+                                            <span className="font-sans text-[9px] text-dashboard-text-faint shrink-0 whitespace-nowrap">
+                                                {dueDate.toLocaleDateString(
+                                                    'en-US',
+                                                    {
+                                                        month: 'short',
+                                                        day: 'numeric',
+                                                    },
+                                                )}
+                                            </span>
+                                        )}
+                                    </button>
+                                    {index < filteredTasks.length - 1 && (
+                                        <Separator className="bg-dashboard-border-light" />
                                     )}
-                                </button>
+                                </React.Fragment>
                             );
                         })}
                     </div>
