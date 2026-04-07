@@ -41,8 +41,15 @@ export default function AdminOrganizationsPage() {
                 });
 
                 if (res.data) {
-                    setOrganizations(res.data.organizations);
-                    setTotal(res.data.total);
+                    // Handle both paginated { organizations, total } and flat array responses
+                    const orgs = Array.isArray(res.data)
+                        ? res.data
+                        : (res.data.organizations ?? []);
+                    const count = Array.isArray(res.data)
+                        ? res.data.length
+                        : (res.data.total ?? 0);
+                    setOrganizations(orgs);
+                    setTotal(count);
                 }
             } catch {
                 try {
