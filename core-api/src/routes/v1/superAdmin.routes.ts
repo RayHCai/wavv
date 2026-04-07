@@ -56,6 +56,13 @@ router.post(
     asyncHandler(SuperAdminController.addUserToOrganization),
 );
 
+// Access link management (super admin can create for any org)
+router.post(
+    '/organizations/:organizationId/access-links',
+    ...superAdminMiddleware,
+    asyncHandler(SuperAdminController.createAccessLink),
+);
+
 // Super admin user management
 router.get(
     '/admins',

@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/utils/logger';
+import { AccessLinkService } from './access-link.service';
 
 export interface ListOrganizationsParams {
     page?: number;
@@ -383,6 +384,60 @@ export class SuperAdminService {
                 error,
                 organizationId,
                 email: data.email,
+            });
+            throw error;
+        }
+    }
+
+    /**
+     * Create an access link for any organization (super admin bypass).
+     */
+    static async createAccessLink(
+        organizationId: string,
+        data: {
+            email: string;
+            firstName?: string;
+            lastName?: string;
+        },
+        createdById: string,
+    ) {
+        try {
+            // Verify org exists
+            const org = await prisma.organization.findUnique({
+                where: { id: organizationId },
+                select: { id: true },
+            });
+
+            if (!org) {
+                throw Object.assign(new Error('Organization not found'), {
+                    statusCode: 404,
+                });
+            }
+
+            const expiresAt = new Date();
+            expiresAt.setDate(expiresAt.getDate() + 7);
+
+            const accessLink = await AccessLinkService.createMemberAccessLink({
+                email: data.email,
+                firstName: data.firstName,
+                lastName: data.lastName,
+                expiresAt,
+                createdById,
+                organizationId,
+            });
+
+            logger.info('SuperAdmin: Created access link for organization', {
+                accessLinkId: accessLink.id,
+                organizationId,
+                email: data.email,
+            });
+
+            return accessLink;
+        }
+        catch (error) {
+            logger.error('SuperAdmin: Error creating access link', {
+                error,
+                organizationId,
             });
             throw error;
         }

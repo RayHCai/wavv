@@ -3,6 +3,7 @@ import { ServiceAuthRequest } from '@/types';
 import { ResponseUtil } from '@/utils/response';
 import { logger } from '@/utils/logger';
 import { SuperAdminService } from '@/services/superAdmin.service';
+import { UserService } from '@/services/user.service';
 
 export class SuperAdminController {
     /**
@@ -217,6 +218,64 @@ export class SuperAdminController {
                 'Failed to add user to organization',
                 500,
             );
+        }
+    }
+
+    /**
+     * POST /api/v1/admin/organizations/:organizationId/access-links
+     * Create a member access link for any organization.
+     */
+    static async createAccessLink(req: ServiceAuthRequest, res: Response) {
+        try {
+            const { organizationId } = req.params;
+            const { email, firstName, lastName } = req.body;
+
+            if (!email || typeof email !== 'string' || !email.includes('@')) {
+                return ResponseUtil.error(
+                    res,
+                    'Valid email is required',
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
+
+            if (!req.clerkUserId) {
+                return ResponseUtil.error(
+                    res,
+                    'User not authenticated',
+                    401,
+                    'UNAUTHORIZED',
+                );
+            }
+
+            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            if (!user) {
+                return ResponseUtil.error(
+                    res,
+                    'User not found',
+                    404,
+                    'USER_NOT_FOUND',
+                );
+            }
+
+            const accessLink = await SuperAdminService.createAccessLink(
+                organizationId,
+                {
+                    email: email.trim().toLowerCase(),
+                    firstName: firstName?.trim(),
+                    lastName: lastName?.trim(),
+                },
+                user.id,
+            );
+
+            return ResponseUtil.success(res, accessLink, 201);
+        }
+        catch (error: any) {
+            if (error?.statusCode === 404) {
+                return ResponseUtil.error(res, error.message, 404, 'NOT_FOUND');
+            }
+            logger.error('SuperAdmin: createAccessLink error', { error });
+            return ResponseUtil.error(res, 'Failed to create access link', 500);
         }
     }
 
