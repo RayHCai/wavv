@@ -67,7 +67,7 @@ function StatCard({
                 </div>
                 <div>
                     <p className="text-2xl font-bold tracking-tight">
-                        {value.toLocaleString()}
+                        {value?.toLocaleString() ?? '—'}
                     </p>
                     <p className="text-xs text-muted-foreground">{label}</p>
                 </div>
