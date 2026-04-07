@@ -583,6 +583,12 @@ export class OrganizationService {
 
             if (!org) throw new Error('Organization not found');
 
+            // If we have an S3 key but no cached download URL, generate one
+            if (org.logoS3Key && !org.logoUrl) {
+                const { url } = await this.getLogoDownloadUrl(organizationId);
+                org.logoUrl = url ?? null;
+            }
+
             return org;
         }
         catch (error) {
