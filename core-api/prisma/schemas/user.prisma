@@ -76,6 +76,8 @@ model User {
   firstName String @default("")
   lastName  String @default("")
 
+  isSuperAdmin Boolean @default(false)
+
   deletedAt      DateTime?
   guestExpiresAt DateTime?
 

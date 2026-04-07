@@ -1,0 +1,172 @@
+import { Response } from 'express';
+import { ServiceAuthRequest } from '@/types';
+import { ResponseUtil } from '@/utils/response';
+import { logger } from '@/utils/logger';
+import { SuperAdminService } from '@/services/superAdmin.service';
+
+export class SuperAdminController {
+    /**
+     * GET /api/v1/admin/organizations
+     * Paginated list of all organizations with counts.
+     */
+    static async listOrganizations(req: ServiceAuthRequest, res: Response) {
+        try {
+            const page = parseInt((req.query.page as string) || '1', 10);
+            const limit = parseInt((req.query.limit as string) || '20', 10);
+            const search = (req.query.search as string) || undefined;
+            const active =
+                req.query.active !== undefined
+                    ? req.query.active === 'true'
+                    : undefined;
+
+            const result = await SuperAdminService.listOrganizations({
+                page,
+                limit,
+                search,
+                active,
+            });
+
+            return ResponseUtil.success(res, result.organizations, 200, {
+                pagination: {
+                    page: result.page,
+                    limit: result.limit,
+                    total: result.total,
+                    totalPages: Math.ceil(result.total / result.limit),
+                },
+            });
+        }
+        catch (error) {
+            logger.error('SuperAdmin: listOrganizations error', { error });
+            return ResponseUtil.error(res, 'Failed to list organizations', 500);
+        }
+    }
+
+    /**
+     * GET /api/v1/admin/organizations/:organizationId
+     * Full detail for a single organization.
+     */
+    static async getOrganizationDetail(req: ServiceAuthRequest, res: Response) {
+        try {
+            const { organizationId } = req.params;
+            const organization =
+                await SuperAdminService.getOrganizationDetail(organizationId);
+
+            if (!organization) {
+                return ResponseUtil.error(
+                    res,
+                    'Organization not found',
+                    404,
+                    'NOT_FOUND',
+                );
+            }
+
+            return ResponseUtil.success(res, organization);
+        }
+        catch (error) {
+            logger.error('SuperAdmin: getOrganizationDetail error', { error });
+            return ResponseUtil.error(res, 'Failed to fetch organization', 500);
+        }
+    }
+
+    /**
+     * PATCH /api/v1/admin/organizations/:organizationId
+     * Update organization settings.
+     */
+    static async updateOrganization(req: ServiceAuthRequest, res: Response) {
+        try {
+            const { organizationId } = req.params;
+            const { active, userLimit, documentLimit, chatLimit, name } =
+                req.body;
+
+            const organization = await SuperAdminService.updateOrganization(
+                organizationId,
+                {
+                    active,
+                    userLimit,
+                    documentLimit,
+                    chatLimit,
+                    name,
+                },
+            );
+
+            return ResponseUtil.success(res, organization);
+        }
+        catch (error) {
+            logger.error('SuperAdmin: updateOrganization error', { error });
+            return ResponseUtil.error(
+                res,
+                'Failed to update organization',
+                500,
+            );
+        }
+    }
+
+    /**
+     * GET /api/v1/admin/stats
+     * Platform-wide aggregate statistics.
+     */
+    static async getPlatformStats(_req: ServiceAuthRequest, res: Response) {
+        try {
+            const stats = await SuperAdminService.getPlatformStats();
+            return ResponseUtil.success(res, stats);
+        }
+        catch (error) {
+            logger.error('SuperAdmin: getPlatformStats error', { error });
+            return ResponseUtil.error(
+                res,
+                'Failed to fetch platform stats',
+                500,
+            );
+        }
+    }
+
+    /**
+     * GET /api/v1/admin/admins
+     * List all super admins.
+     */
+    static async listSuperAdmins(_req: ServiceAuthRequest, res: Response) {
+        try {
+            const admins = await SuperAdminService.listSuperAdmins();
+            return ResponseUtil.success(res, admins);
+        }
+        catch (error) {
+            logger.error('SuperAdmin: listSuperAdmins error', { error });
+            return ResponseUtil.error(res, 'Failed to list super admins', 500);
+        }
+    }
+
+    /**
+     * PATCH /api/v1/admin/admins/:userId
+     * Toggle super-admin status for a user.
+     */
+    static async setSuperAdmin(req: ServiceAuthRequest, res: Response) {
+        try {
+            const { userId } = req.params;
+            const { isSuperAdmin } = req.body;
+
+            if (typeof isSuperAdmin !== 'boolean') {
+                return ResponseUtil.error(
+                    res,
+                    'isSuperAdmin must be a boolean',
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
+
+            const user = await SuperAdminService.setSuperAdmin(
+                userId,
+                isSuperAdmin,
+            );
+
+            return ResponseUtil.success(res, user);
+        }
+        catch (error) {
+            logger.error('SuperAdmin: setSuperAdmin error', { error });
+            return ResponseUtil.error(
+                res,
+                'Failed to update super admin status',
+                500,
+            );
+        }
+    }
+}

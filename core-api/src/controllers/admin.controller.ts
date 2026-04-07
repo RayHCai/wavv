@@ -14,9 +14,23 @@ export class AdminController {
      * Returns whether the current user is a super-admin.
      */
     static async checkAccess(req: ServiceAuthRequest, res: Response) {
-        const isSuperAdmin = config.admin.superAdminClerkIds.includes(
-            req.clerkUserId ?? '',
-        );
+        // Check DB-level flag first, then fall back to env var list
+        let isSuperAdmin = false;
+
+        if (req.clerkUserId) {
+            const user = await prisma.user.findUnique({
+                where: { clerkId: req.clerkUserId, deletedAt: null },
+                select: { isSuperAdmin: true },
+            });
+            isSuperAdmin = user?.isSuperAdmin ?? false;
+        }
+
+        if (!isSuperAdmin) {
+            isSuperAdmin = config.admin.superAdminClerkIds.includes(
+                req.clerkUserId ?? '',
+            );
+        }
+
         return ResponseUtil.success(res, { isSuperAdmin });
     }
 
