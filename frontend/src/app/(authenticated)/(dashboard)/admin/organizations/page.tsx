@@ -5,18 +5,9 @@ import { useAuth } from '@clerk/nextjs';
 import { useRouter } from 'next/navigation';
 import { Search, ChevronLeft, ChevronRight } from 'lucide-react';
 import { adminApi, type AdminOrganization } from '@/lib/api';
-import {
-    Table,
-    TableHeader,
-    TableBody,
-    TableHead,
-    TableRow,
-    TableCell,
-} from '@/components/ui/table';
-import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { cn } from '@/lib/utils';
 
 const PAGE_LIMIT = 20;
 
@@ -54,7 +45,6 @@ export default function AdminOrganizationsPage() {
                     setTotal(res.data.total);
                 }
             } catch {
-                // Fallback: try the search endpoint
                 try {
                     const token = await getTokenRef.current();
                     if (!token) return;
@@ -102,165 +92,176 @@ export default function AdminOrganizationsPage() {
 
     return (
         <div className="flex-1 overflow-auto">
-            <div className="max-w-6xl mx-auto px-6 py-8">
-                <div className="mb-6">
-                    <h1 className="text-lg font-semibold">Organizations</h1>
-                    <p className="text-sm text-muted-foreground mt-1">
+            <div className="max-w-6xl mx-auto px-6 py-6 space-y-5">
+                <div>
+                    <h1 className="text-[14px] font-semibold tracking-tight text-dashboard-text-primary">
+                        Organizations
+                    </h1>
+                    <p className="font-sans text-[11px] text-dashboard-text-muted mt-0.5">
                         Manage all tenant organizations on the platform.
                     </p>
                 </div>
 
                 {/* Search */}
-                <div className="mb-4 relative max-w-sm">
-                    <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-                    <Input
+                <div className="relative max-w-xs">
+                    <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-dashboard-text-muted" />
+                    <input
                         placeholder="Search organizations..."
                         value={search}
                         onChange={(e) => handleSearchChange(e.target.value)}
-                        className="pl-8 h-9"
+                        className="w-full h-8 pl-8 pr-3 rounded-md border border-dashboard-border bg-dashboard-surface text-[12px] text-dashboard-text-body placeholder:text-dashboard-text-muted focus:outline-none focus:border-(--accent) transition-colors"
                     />
                 </div>
 
                 {error && (
-                    <div className="mb-4 p-3 rounded-lg border border-red-200 bg-red-50 text-sm text-red-700">
+                    <div className="p-3 rounded-lg border border-status-urgent/20 bg-status-urgent-bg text-[12px] text-status-urgent">
                         {error}
                     </div>
                 )}
 
                 {/* Table */}
-                <div className="border rounded-lg">
-                    <Table>
-                        <TableHeader>
-                            <TableRow>
-                                <TableHead>Name</TableHead>
-                                <TableHead>Members</TableHead>
-                                <TableHead>Projects</TableHead>
-                                <TableHead>Documents</TableHead>
-                                <TableHead>Chats</TableHead>
-                                <TableHead>Status</TableHead>
-                                <TableHead>Created</TableHead>
-                            </TableRow>
-                        </TableHeader>
-                        <TableBody>
+                <div className="bg-dashboard-surface rounded-xl border border-dashboard-border overflow-hidden">
+                    <table className="w-full">
+                        <thead>
+                            <tr className="border-b border-dashboard-border">
+                                <th className="px-4.5 py-2 text-left font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                    Name
+                                </th>
+                                <th className="px-4.5 py-2 text-left font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                    Members
+                                </th>
+                                <th className="px-4.5 py-2 text-left font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                    Projects
+                                </th>
+                                <th className="px-4.5 py-2 text-left font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                    Documents
+                                </th>
+                                <th className="px-4.5 py-2 text-left font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                    Status
+                                </th>
+                                <th className="px-4.5 py-2 text-left font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                    Created
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody>
                             {loading ? (
                                 Array.from({ length: 5 }).map((_, i) => (
-                                    <TableRow key={i}>
-                                        <TableCell>
-                                            <Skeleton className="h-4 w-32" />
-                                        </TableCell>
-                                        <TableCell>
-                                            <Skeleton className="h-4 w-10" />
-                                        </TableCell>
-                                        <TableCell>
-                                            <Skeleton className="h-4 w-10" />
-                                        </TableCell>
-                                        <TableCell>
-                                            <Skeleton className="h-4 w-10" />
-                                        </TableCell>
-                                        <TableCell>
-                                            <Skeleton className="h-4 w-10" />
-                                        </TableCell>
-                                        <TableCell>
-                                            <Skeleton className="h-4 w-16" />
-                                        </TableCell>
-                                        <TableCell>
-                                            <Skeleton className="h-4 w-20" />
-                                        </TableCell>
-                                    </TableRow>
+                                    <tr
+                                        key={i}
+                                        className="border-b border-dashboard-border-light last:border-0"
+                                    >
+                                        <td className="px-4.5 py-2.5">
+                                            <Skeleton className="h-3 w-28 bg-dashboard-border" />
+                                        </td>
+                                        <td className="px-4.5 py-2.5">
+                                            <Skeleton className="h-3 w-8 bg-dashboard-border" />
+                                        </td>
+                                        <td className="px-4.5 py-2.5">
+                                            <Skeleton className="h-3 w-8 bg-dashboard-border" />
+                                        </td>
+                                        <td className="px-4.5 py-2.5">
+                                            <Skeleton className="h-3 w-8 bg-dashboard-border" />
+                                        </td>
+                                        <td className="px-4.5 py-2.5">
+                                            <Skeleton className="h-4 w-14 rounded-full bg-dashboard-border" />
+                                        </td>
+                                        <td className="px-4.5 py-2.5">
+                                            <Skeleton className="h-3 w-20 bg-dashboard-border" />
+                                        </td>
+                                    </tr>
                                 ))
                             ) : organizations.length === 0 ? (
-                                <TableRow>
-                                    <TableCell
-                                        colSpan={7}
-                                        className="text-center py-8 text-muted-foreground"
+                                <tr>
+                                    <td
+                                        colSpan={6}
+                                        className="text-center py-10 font-sans text-[12px] text-dashboard-text-muted"
                                     >
                                         No organizations found.
-                                    </TableCell>
-                                </TableRow>
+                                    </td>
+                                </tr>
                             ) : (
                                 organizations.map((org) => (
-                                    <TableRow
+                                    <tr
                                         key={org.id}
-                                        className="cursor-pointer"
                                         onClick={() =>
                                             router.push(
                                                 `/admin/organizations/${org.id}`,
                                             )
                                         }
+                                        className="border-b border-dashboard-border-light last:border-0 hover:bg-accent-row-hover cursor-pointer transition-colors"
                                     >
-                                        <TableCell className="font-medium">
+                                        <td className="px-4.5 py-2">
                                             <div>
-                                                <p>{org.name}</p>
+                                                <p className="font-sans text-[12px] font-[450] text-dashboard-text-primary">
+                                                    {org.name}
+                                                </p>
                                                 {org.slug && (
-                                                    <p className="text-xs text-muted-foreground font-mono">
+                                                    <p className="font-mono text-[9px] text-dashboard-text-faint">
                                                         {org.slug}
                                                     </p>
                                                 )}
                                             </div>
-                                        </TableCell>
-                                        <TableCell>
+                                        </td>
+                                        <td className="px-4.5 py-2 font-sans text-[12px] text-dashboard-text-body">
                                             {org._count.users}
-                                        </TableCell>
-                                        <TableCell>
+                                        </td>
+                                        <td className="px-4.5 py-2 font-sans text-[12px] text-dashboard-text-body">
                                             {org._count.projects}
-                                        </TableCell>
-                                        <TableCell>
+                                        </td>
+                                        <td className="px-4.5 py-2 font-sans text-[12px] text-dashboard-text-body">
                                             {org._count.documents}
-                                        </TableCell>
-                                        <TableCell>
-                                            {org._count.chatConversations}
-                                        </TableCell>
-                                        <TableCell>
+                                        </td>
+                                        <td className="px-4.5 py-2">
                                             <Badge
-                                                variant={
+                                                variant="outline"
+                                                className={cn(
+                                                    'text-[9px] font-semibold uppercase tracking-wide px-1.5 py-0 border-transparent',
                                                     org.active
-                                                        ? 'default'
-                                                        : 'secondary'
-                                                }
-                                                className="text-[10px]"
+                                                        ? 'text-status-complete bg-status-complete-bg'
+                                                        : 'text-dashboard-text-muted bg-muted/40',
+                                                )}
                                             >
                                                 {org.active
                                                     ? 'Active'
                                                     : 'Inactive'}
                                             </Badge>
-                                        </TableCell>
-                                        <TableCell className="text-xs text-muted-foreground">
+                                        </td>
+                                        <td className="px-4.5 py-2 font-sans text-[9px] text-dashboard-text-faint">
                                             {formatDate(org.createdAt)}
-                                        </TableCell>
-                                    </TableRow>
+                                        </td>
+                                    </tr>
                                 ))
                             )}
-                        </TableBody>
-                    </Table>
+                        </tbody>
+                    </table>
                 </div>
 
                 {/* Pagination */}
                 {totalPages > 1 && (
-                    <div className="flex items-center justify-between mt-4">
-                        <p className="text-sm text-muted-foreground">
+                    <div className="flex items-center justify-between">
+                        <p className="font-sans text-[10px] text-dashboard-text-muted">
                             Showing {(page - 1) * PAGE_LIMIT + 1} to{' '}
                             {Math.min(page * PAGE_LIMIT, total)} of {total}
                         </p>
-                        <div className="flex items-center gap-2">
-                            <Button
-                                variant="outline"
-                                size="sm"
+                        <div className="flex items-center gap-1.5">
+                            <button
                                 disabled={page <= 1}
                                 onClick={() => setPage((p) => p - 1)}
+                                className="p-1 rounded-md border border-dashboard-border bg-dashboard-surface text-dashboard-text-muted transition-colors hover:bg-accent-row-hover cursor-pointer disabled:opacity-40"
                             >
-                                <ChevronLeft className="h-4 w-4" />
-                            </Button>
-                            <span className="text-sm">
+                                <ChevronLeft className="w-3.5 h-3.5" />
+                            </button>
+                            <span className="font-sans text-[10px] text-dashboard-text-muted">
                                 {page} / {totalPages}
                             </span>
-                            <Button
-                                variant="outline"
-                                size="sm"
+                            <button
                                 disabled={page >= totalPages}
                                 onClick={() => setPage((p) => p + 1)}
+                                className="p-1 rounded-md border border-dashboard-border bg-dashboard-surface text-dashboard-text-muted transition-colors hover:bg-accent-row-hover cursor-pointer disabled:opacity-40"
                             >
-                                <ChevronRight className="h-4 w-4" />
-                            </Button>
+                                <ChevronRight className="w-3.5 h-3.5" />
+                            </button>
                         </div>
                     </div>
                 )}

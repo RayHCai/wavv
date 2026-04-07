@@ -4,18 +4,11 @@ import { useEffect, useState, useRef } from 'react';
 import { useAuth } from '@clerk/nextjs';
 import { ShieldCheck } from 'lucide-react';
 import { adminApi, type AdminUser } from '@/lib/api';
-import {
-    Table,
-    TableHeader,
-    TableBody,
-    TableHead,
-    TableRow,
-    TableCell,
-} from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
+import { cn } from '@/lib/utils';
 
 export default function AdminAdminsPage() {
     const { getToken } = useAuth();
@@ -35,7 +28,6 @@ export default function AdminAdminsPage() {
                 const res = await adminApi.listAdmins(token);
                 if (res.data) setAdmins(res.data);
             } catch {
-                // Fallback: try the searchUsers endpoint
                 try {
                     const token = await getTokenRef.current();
                     if (!token) return;
@@ -62,7 +54,6 @@ export default function AdminAdminsPage() {
             toast.success(
                 `Super admin status updated for ${user.firstName} ${user.lastName}`,
             );
-            // Refresh list
             const res = await adminApi.listAdmins(token);
             if (res.data) setAdmins(res.data);
         } catch {
@@ -86,91 +77,110 @@ export default function AdminAdminsPage() {
 
     return (
         <div className="flex-1 overflow-auto">
-            <div className="max-w-5xl mx-auto px-6 py-8">
-                <div className="mb-6">
-                    <h1 className="text-lg font-semibold flex items-center gap-2">
-                        <ShieldCheck className="h-5 w-5" />
-                        Super Admins
-                    </h1>
-                    <p className="text-sm text-muted-foreground mt-1">
-                        Manage platform-level super administrator access.
-                    </p>
+            <div className="max-w-5xl mx-auto px-6 py-6 space-y-5">
+                <div className="flex items-center gap-2">
+                    <ShieldCheck className="h-4 w-4 text-(--accent)" />
+                    <div>
+                        <h1 className="text-[14px] font-semibold tracking-tight text-dashboard-text-primary">
+                            Super Admins
+                        </h1>
+                        <p className="font-sans text-[11px] text-dashboard-text-muted mt-0.5">
+                            Manage platform-level super administrator access.
+                        </p>
+                    </div>
                 </div>
 
                 {error && (
-                    <div className="mb-4 p-3 rounded-lg border border-red-200 bg-red-50 text-sm text-red-700">
+                    <div className="p-3 rounded-lg border border-status-urgent/20 bg-status-urgent-bg text-[12px] text-status-urgent">
                         {error}
                     </div>
                 )}
 
-                <div className="border rounded-lg">
-                    <Table>
-                        <TableHeader>
-                            <TableRow>
-                                <TableHead>Name</TableHead>
-                                <TableHead>Email</TableHead>
-                                <TableHead>Organization</TableHead>
-                                <TableHead>Role</TableHead>
-                                <TableHead>Joined</TableHead>
-                                <TableHead className="text-right">
+                <div className="bg-dashboard-surface rounded-xl border border-dashboard-border overflow-hidden">
+                    <table className="w-full">
+                        <thead>
+                            <tr className="border-b border-dashboard-border">
+                                <th className="px-4.5 py-2 text-left font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                    Name
+                                </th>
+                                <th className="px-4.5 py-2 text-left font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                    Email
+                                </th>
+                                <th className="px-4.5 py-2 text-left font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                    Organization
+                                </th>
+                                <th className="px-4.5 py-2 text-left font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                    Role
+                                </th>
+                                <th className="px-4.5 py-2 text-left font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                    Joined
+                                </th>
+                                <th className="px-4.5 py-2 text-right font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
                                     Super Admin
-                                </TableHead>
-                            </TableRow>
-                        </TableHeader>
-                        <TableBody>
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody>
                             {loading ? (
                                 Array.from({ length: 3 }).map((_, i) => (
-                                    <TableRow key={i}>
-                                        <TableCell>
-                                            <Skeleton className="h-4 w-28" />
-                                        </TableCell>
-                                        <TableCell>
-                                            <Skeleton className="h-4 w-36" />
-                                        </TableCell>
-                                        <TableCell>
-                                            <Skeleton className="h-4 w-24" />
-                                        </TableCell>
-                                        <TableCell>
-                                            <Skeleton className="h-4 w-16" />
-                                        </TableCell>
-                                        <TableCell>
-                                            <Skeleton className="h-4 w-20" />
-                                        </TableCell>
-                                        <TableCell>
-                                            <Skeleton className="h-4 w-10 ml-auto" />
-                                        </TableCell>
-                                    </TableRow>
+                                    <tr
+                                        key={i}
+                                        className="border-b border-dashboard-border-light last:border-0"
+                                    >
+                                        <td className="px-4.5 py-2.5">
+                                            <Skeleton className="h-3 w-28 bg-dashboard-border" />
+                                        </td>
+                                        <td className="px-4.5 py-2.5">
+                                            <Skeleton className="h-3 w-36 bg-dashboard-border" />
+                                        </td>
+                                        <td className="px-4.5 py-2.5">
+                                            <Skeleton className="h-3 w-24 bg-dashboard-border" />
+                                        </td>
+                                        <td className="px-4.5 py-2.5">
+                                            <Skeleton className="h-4 w-14 rounded-full bg-dashboard-border" />
+                                        </td>
+                                        <td className="px-4.5 py-2.5">
+                                            <Skeleton className="h-3 w-20 bg-dashboard-border" />
+                                        </td>
+                                        <td className="px-4.5 py-2.5 text-right">
+                                            <Skeleton className="h-4 w-8 ml-auto bg-dashboard-border" />
+                                        </td>
+                                    </tr>
                                 ))
                             ) : admins.length === 0 ? (
-                                <TableRow>
-                                    <TableCell
+                                <tr>
+                                    <td
                                         colSpan={6}
-                                        className="text-center py-8 text-muted-foreground"
+                                        className="text-center py-10 font-sans text-[12px] text-dashboard-text-muted"
                                     >
                                         No admins found.
-                                    </TableCell>
-                                </TableRow>
+                                    </td>
+                                </tr>
                             ) : (
                                 admins.map((admin) => (
-                                    <TableRow key={admin.id}>
-                                        <TableCell className="font-medium">
+                                    <tr
+                                        key={admin.id}
+                                        className="border-b border-dashboard-border-light last:border-0 hover:bg-accent-row-hover transition-colors"
+                                    >
+                                        <td className="px-4.5 py-2 font-sans text-[12px] font-[450] text-dashboard-text-primary">
                                             {admin.firstName} {admin.lastName}
-                                        </TableCell>
-                                        <TableCell className="text-muted-foreground">
+                                        </td>
+                                        <td className="px-4.5 py-2 font-sans text-[11px] text-dashboard-text-muted">
                                             {admin.email}
-                                        </TableCell>
-                                        <TableCell>
-                                            {admin.organization?.name || '-'}
-                                        </TableCell>
-                                        <TableCell>
+                                        </td>
+                                        <td className="px-4.5 py-2 font-sans text-[12px] text-dashboard-text-body">
+                                            {admin.organization?.name || '—'}
+                                        </td>
+                                        <td className="px-4.5 py-2">
                                             <Badge
-                                                variant={
+                                                variant="outline"
+                                                className={cn(
+                                                    'text-[9px] font-semibold uppercase tracking-wide px-1.5 py-0 border-transparent',
                                                     admin.organizationRole ===
-                                                    'ADMIN'
-                                                        ? 'default'
-                                                        : 'secondary'
-                                                }
-                                                className="text-[10px]"
+                                                        'ADMIN'
+                                                        ? 'text-(--accent) bg-accent-subtle'
+                                                        : 'text-dashboard-text-muted bg-muted/40',
+                                                )}
                                             >
                                                 {admin.organizationRole
                                                     .charAt(0)
@@ -179,11 +189,11 @@ export default function AdminAdminsPage() {
                                                         .slice(1)
                                                         .toLowerCase()}
                                             </Badge>
-                                        </TableCell>
-                                        <TableCell className="text-xs text-muted-foreground">
+                                        </td>
+                                        <td className="px-4.5 py-2 font-sans text-[9px] text-dashboard-text-faint">
                                             {formatDate(admin.createdAt)}
-                                        </TableCell>
-                                        <TableCell className="text-right">
+                                        </td>
+                                        <td className="px-4.5 py-2 text-right">
                                             <Switch
                                                 checked={true}
                                                 disabled={togglingIds.has(
@@ -196,12 +206,12 @@ export default function AdminAdminsPage() {
                                                 }
                                                 size="sm"
                                             />
-                                        </TableCell>
-                                    </TableRow>
+                                        </td>
+                                    </tr>
                                 ))
                             )}
-                        </TableBody>
-                    </Table>
+                        </tbody>
+                    </table>
                 </div>
             </div>
         </div>

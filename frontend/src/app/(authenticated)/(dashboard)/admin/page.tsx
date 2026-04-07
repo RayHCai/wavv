@@ -24,10 +24,7 @@ import {
     type AdminDocument,
 } from '@/lib/api';
 import { toast } from 'sonner';
-import { Input } from '@/components/ui/input';
-import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Separator } from '@/components/ui/separator';
 import { Button } from '@/components/ui/button';
 import {
@@ -41,14 +38,7 @@ import {
     AlertDialogTitle,
     AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '@/components/ui/table';
+import { cn } from '@/lib/utils';
 
 function StatCard({
     label,
@@ -60,19 +50,19 @@ function StatCard({
     icon: React.ElementType;
 }) {
     return (
-        <Card>
-            <CardContent className="p-4 flex items-center gap-4">
-                <div className="h-10 w-10 rounded-lg bg-muted flex items-center justify-center shrink-0">
-                    <Icon className="h-5 w-5 text-muted-foreground" />
-                </div>
-                <div>
-                    <p className="text-2xl font-bold tracking-tight">
-                        {value?.toLocaleString() ?? '—'}
-                    </p>
-                    <p className="text-xs text-muted-foreground">{label}</p>
-                </div>
-            </CardContent>
-        </Card>
+        <div className="bg-dashboard-surface rounded-xl border border-dashboard-border p-4 flex items-center gap-3 transition-shadow duration-200 hover:shadow-[0_2px_16px_rgba(90,127,154,0.05)]">
+            <div className="h-8 w-8 rounded-lg bg-accent-subtle flex items-center justify-center shrink-0">
+                <Icon className="h-4 w-4 text-(--accent)" />
+            </div>
+            <div>
+                <p className="text-lg font-semibold tracking-tight text-dashboard-text-primary leading-none">
+                    {value?.toLocaleString() ?? '—'}
+                </p>
+                <p className="font-sans text-[10px] text-dashboard-text-muted mt-0.5">
+                    {label}
+                </p>
+            </div>
+        </div>
     );
 }
 
@@ -84,6 +74,9 @@ export default function AdminPage() {
     const [organizations, setOrganizations] = useState<AdminOrganization[]>([]);
     const [users, setUsers] = useState<AdminUser[]>([]);
     const [documents, setDocuments] = useState<AdminDocument[]>([]);
+    const [activeTab, setActiveTab] = useState<
+        'organizations' | 'users' | 'documents'
+    >('organizations');
     const [orgSearch, setOrgSearch] = useState('');
     const [userSearch, setUserSearch] = useState('');
     const [docSearch, setDocSearch] = useState('');
@@ -211,63 +204,58 @@ export default function AdminPage() {
         [getToken],
     );
 
-    if (isAuthorized === null || isAuthorized === false) {
+    if (isAuthorized === null || isAuthorized === false || isLoading) {
         return (
             <div className="flex items-center justify-center h-full">
-                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+                <Loader2 className="h-5 w-5 animate-spin text-dashboard-text-muted" />
             </div>
         );
     }
 
-    if (isLoading) {
-        return (
-            <div className="flex items-center justify-center h-full">
-                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-            </div>
-        );
-    }
+    const tabs = [
+        {
+            id: 'organizations' as const,
+            label: 'Organizations',
+            icon: Building2,
+        },
+        { id: 'users' as const, label: 'Users', icon: Users },
+        { id: 'documents' as const, label: 'Documents', icon: FileText },
+    ];
 
     return (
         <div className="flex-1 overflow-auto">
-            <div className="max-w-6xl mx-auto px-6 py-8 space-y-8">
+            <div className="max-w-6xl mx-auto px-6 py-6 space-y-5">
                 {/* Header */}
                 <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                        <div className="h-9 w-9 rounded-lg bg-gradient-to-br from-rose-500 to-pink-600 flex items-center justify-center">
-                            <ShieldCheck className="h-5 w-5 text-white" />
-                        </div>
-                        <div>
-                            <h1 className="text-lg font-semibold">
-                                Admin Panel
-                            </h1>
-                            <p className="text-sm text-muted-foreground">
-                                Internal CRM and data management
-                            </p>
-                        </div>
+                    <div>
+                        <h1 className="text-[14px] font-semibold tracking-tight text-dashboard-text-primary">
+                            Admin Panel
+                        </h1>
+                        <p className="font-sans text-[11px] text-dashboard-text-muted mt-0.5">
+                            Internal CRM and data management
+                        </p>
                     </div>
-                    <div className="flex items-center gap-2">
-                        <Button
-                            variant="outline"
-                            size="sm"
+                    <div className="flex items-center gap-1.5">
+                        <button
                             onClick={() => router.push('/admin/organizations')}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-dashboard-border bg-dashboard-surface text-[11px] font-medium text-dashboard-text-body hover:bg-accent-row-hover transition-colors cursor-pointer"
                         >
-                            <Building2 className="h-3.5 w-3.5 mr-1.5" />
+                            <Building2 className="h-3.5 w-3.5" />
                             Organizations
-                        </Button>
-                        <Button
-                            variant="outline"
-                            size="sm"
+                        </button>
+                        <button
                             onClick={() => router.push('/admin/admins')}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-dashboard-border bg-dashboard-surface text-[11px] font-medium text-dashboard-text-body hover:bg-accent-row-hover transition-colors cursor-pointer"
                         >
-                            <ShieldCheck className="h-3.5 w-3.5 mr-1.5" />
+                            <ShieldCheck className="h-3.5 w-3.5" />
                             Admins
-                        </Button>
+                        </button>
                     </div>
                 </div>
 
                 {/* Stats */}
                 {stats && (
-                    <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
+                    <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-2.5">
                         <StatCard
                             label="Organizations"
                             value={stats.totalOrganizations}
@@ -306,154 +294,189 @@ export default function AdminPage() {
                     </div>
                 )}
 
-                <Separator />
+                <Separator className="bg-dashboard-border-light" />
 
-                {/* Tabs */}
-                <Tabs defaultValue="organizations">
-                    <TabsList>
-                        <TabsTrigger value="organizations" className="gap-1.5">
-                            <Building2 className="h-3.5 w-3.5" />
-                            Organizations
-                        </TabsTrigger>
-                        <TabsTrigger value="users" className="gap-1.5">
-                            <Users className="h-3.5 w-3.5" />
-                            Users
-                        </TabsTrigger>
-                        <TabsTrigger value="documents" className="gap-1.5">
-                            <FileText className="h-3.5 w-3.5" />
-                            Documents
-                        </TabsTrigger>
-                    </TabsList>
+                {/* Tab bar */}
+                <div className="flex items-center gap-0.5 bg-muted/40 rounded-md p-0.5 w-fit">
+                    {tabs.map((tab) => (
+                        <button
+                            key={tab.id}
+                            onClick={() => setActiveTab(tab.id)}
+                            className={cn(
+                                'inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-[11px] font-medium transition-colors cursor-pointer',
+                                activeTab === tab.id
+                                    ? 'bg-background shadow-sm text-dashboard-text-primary'
+                                    : 'text-dashboard-text-muted hover:text-dashboard-text-primary',
+                            )}
+                        >
+                            <tab.icon className="h-3.5 w-3.5" />
+                            {tab.label}
+                        </button>
+                    ))}
+                </div>
 
-                    {/* Organizations Tab */}
-                    <TabsContent value="organizations" className="space-y-4">
-                        <div className="relative max-w-sm">
-                            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-                            <Input
+                {/* Organizations Tab */}
+                {activeTab === 'organizations' && (
+                    <div className="space-y-3">
+                        <div className="relative max-w-xs">
+                            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-dashboard-text-muted" />
+                            <input
                                 placeholder="Search organizations..."
                                 value={orgSearch}
                                 onChange={(e) => setOrgSearch(e.target.value)}
-                                className="pl-8 h-9"
+                                className="w-full h-8 pl-8 pr-3 rounded-md border border-dashboard-border bg-dashboard-surface text-[12px] text-dashboard-text-body placeholder:text-dashboard-text-muted focus:outline-none focus:border-(--accent) transition-colors"
                             />
                         </div>
-                        <Card>
-                            <Table>
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead>Name</TableHead>
-                                        <TableHead>Slug</TableHead>
-                                        <TableHead>Users</TableHead>
-                                        <TableHead>Documents</TableHead>
-                                        <TableHead>Projects</TableHead>
-                                        <TableHead>Chats</TableHead>
-                                        <TableHead>Created</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
+                        <div className="bg-dashboard-surface rounded-xl border border-dashboard-border overflow-hidden">
+                            <table className="w-full">
+                                <thead>
+                                    <tr className="border-b border-dashboard-border">
+                                        <th className="px-4.5 py-2 text-left font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                            Name
+                                        </th>
+                                        <th className="px-4.5 py-2 text-left font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                            Slug
+                                        </th>
+                                        <th className="px-4.5 py-2 text-left font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                            Users
+                                        </th>
+                                        <th className="px-4.5 py-2 text-left font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                            Documents
+                                        </th>
+                                        <th className="px-4.5 py-2 text-left font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                            Projects
+                                        </th>
+                                        <th className="px-4.5 py-2 text-left font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                            Chats
+                                        </th>
+                                        <th className="px-4.5 py-2 text-left font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                            Created
+                                        </th>
+                                    </tr>
+                                </thead>
+                                <tbody>
                                     {organizations.map((org) => (
-                                        <TableRow
+                                        <tr
                                             key={org.id}
-                                            className="cursor-pointer"
                                             onClick={() =>
                                                 router.push(
                                                     `/admin/organizations/${org.id}`,
                                                 )
                                             }
+                                            className="border-b border-dashboard-border-light last:border-0 hover:bg-accent-row-hover cursor-pointer transition-colors"
                                         >
-                                            <TableCell className="font-medium">
-                                                {org.name}
+                                            <td className="px-4.5 py-2">
+                                                <span className="font-sans text-[12px] font-[450] text-dashboard-text-primary">
+                                                    {org.name}
+                                                </span>
                                                 {!org.active && (
                                                     <Badge
                                                         variant="outline"
-                                                        className="ml-2 text-[10px]"
+                                                        className="ml-2 text-[9px] font-medium border-dashboard-border text-dashboard-text-muted px-1.5 py-0"
                                                     >
                                                         Inactive
                                                     </Badge>
                                                 )}
-                                            </TableCell>
-                                            <TableCell className="text-muted-foreground font-mono text-xs">
+                                            </td>
+                                            <td className="px-4.5 py-2 font-mono text-[10px] text-dashboard-text-muted">
                                                 {org.slug}
-                                            </TableCell>
-                                            <TableCell>
+                                            </td>
+                                            <td className="px-4.5 py-2 font-sans text-[12px] text-dashboard-text-body">
                                                 {org._count.users}
-                                            </TableCell>
-                                            <TableCell>
+                                            </td>
+                                            <td className="px-4.5 py-2 font-sans text-[12px] text-dashboard-text-body">
                                                 {org._count.documents}
-                                            </TableCell>
-                                            <TableCell>
+                                            </td>
+                                            <td className="px-4.5 py-2 font-sans text-[12px] text-dashboard-text-body">
                                                 {org._count.projects}
-                                            </TableCell>
-                                            <TableCell>
+                                            </td>
+                                            <td className="px-4.5 py-2 font-sans text-[12px] text-dashboard-text-body">
                                                 {org._count.chatConversations}
-                                            </TableCell>
-                                            <TableCell className="text-xs text-muted-foreground">
+                                            </td>
+                                            <td className="px-4.5 py-2 font-sans text-[9px] text-dashboard-text-faint">
                                                 {new Date(
                                                     org.createdAt,
                                                 ).toLocaleDateString()}
-                                            </TableCell>
-                                        </TableRow>
+                                            </td>
+                                        </tr>
                                     ))}
                                     {organizations.length === 0 && (
-                                        <TableRow>
-                                            <TableCell
+                                        <tr>
+                                            <td
                                                 colSpan={7}
-                                                className="text-center py-8 text-muted-foreground"
+                                                className="text-center py-10 font-sans text-[12px] text-dashboard-text-muted"
                                             >
                                                 No organizations found
-                                            </TableCell>
-                                        </TableRow>
+                                            </td>
+                                        </tr>
                                     )}
-                                </TableBody>
-                            </Table>
-                        </Card>
-                    </TabsContent>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                )}
 
-                    {/* Users Tab */}
-                    <TabsContent value="users" className="space-y-4">
-                        <div className="relative max-w-sm">
-                            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-                            <Input
+                {/* Users Tab */}
+                {activeTab === 'users' && (
+                    <div className="space-y-3">
+                        <div className="relative max-w-xs">
+                            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-dashboard-text-muted" />
+                            <input
                                 placeholder="Search users..."
                                 value={userSearch}
                                 onChange={(e) => setUserSearch(e.target.value)}
-                                className="pl-8 h-9"
+                                className="w-full h-8 pl-8 pr-3 rounded-md border border-dashboard-border bg-dashboard-surface text-[12px] text-dashboard-text-body placeholder:text-dashboard-text-muted focus:outline-none focus:border-(--accent) transition-colors"
                             />
                         </div>
-                        <Card>
-                            <Table>
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead>Name</TableHead>
-                                        <TableHead>Email</TableHead>
-                                        <TableHead>Role</TableHead>
-                                        <TableHead>Organization</TableHead>
-                                        <TableHead>Created</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
+                        <div className="bg-dashboard-surface rounded-xl border border-dashboard-border overflow-hidden">
+                            <table className="w-full">
+                                <thead>
+                                    <tr className="border-b border-dashboard-border">
+                                        <th className="px-4.5 py-2 text-left font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                            Name
+                                        </th>
+                                        <th className="px-4.5 py-2 text-left font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                            Email
+                                        </th>
+                                        <th className="px-4.5 py-2 text-left font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                            Role
+                                        </th>
+                                        <th className="px-4.5 py-2 text-left font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                            Organization
+                                        </th>
+                                        <th className="px-4.5 py-2 text-left font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                            Created
+                                        </th>
+                                    </tr>
+                                </thead>
+                                <tbody>
                                     {users.map((user) => (
-                                        <TableRow key={user.id}>
-                                            <TableCell className="font-medium">
+                                        <tr
+                                            key={user.id}
+                                            className="border-b border-dashboard-border-light last:border-0 hover:bg-accent-row-hover transition-colors"
+                                        >
+                                            <td className="px-4.5 py-2 font-sans text-[12px] font-[450] text-dashboard-text-primary">
                                                 {user.firstName} {user.lastName}
-                                            </TableCell>
-                                            <TableCell className="text-muted-foreground">
+                                            </td>
+                                            <td className="px-4.5 py-2 font-sans text-[11px] text-dashboard-text-muted">
                                                 {user.email}
-                                            </TableCell>
-                                            <TableCell>
+                                            </td>
+                                            <td className="px-4.5 py-2">
                                                 <Badge
-                                                    variant={
+                                                    variant="outline"
+                                                    className={cn(
+                                                        'text-[9px] font-semibold uppercase tracking-wide px-1.5 py-0 border-transparent',
                                                         user.organizationRole ===
-                                                        'ADMIN'
-                                                            ? 'default'
-                                                            : 'secondary'
-                                                    }
-                                                    className="text-[10px]"
+                                                            'ADMIN'
+                                                            ? 'text-(--accent) bg-accent-subtle'
+                                                            : 'text-dashboard-text-muted bg-muted/40',
+                                                    )}
                                                 >
                                                     {user.organizationRole}
                                                 </Badge>
-                                            </TableCell>
-                                            <TableCell
-                                                className="cursor-pointer hover:underline"
+                                            </td>
+                                            <td
+                                                className="px-4.5 py-2 font-sans text-[12px] text-(--accent) cursor-pointer hover:underline"
                                                 onClick={() =>
                                                     router.push(
                                                         `/admin/organizations/${user.organizationId}`,
@@ -461,81 +484,99 @@ export default function AdminPage() {
                                                 }
                                             >
                                                 {user.organization.name}
-                                            </TableCell>
-                                            <TableCell className="text-xs text-muted-foreground">
+                                            </td>
+                                            <td className="px-4.5 py-2 font-sans text-[9px] text-dashboard-text-faint">
                                                 {new Date(
                                                     user.createdAt,
                                                 ).toLocaleDateString()}
-                                            </TableCell>
-                                        </TableRow>
+                                            </td>
+                                        </tr>
                                     ))}
                                     {users.length === 0 && (
-                                        <TableRow>
-                                            <TableCell
+                                        <tr>
+                                            <td
                                                 colSpan={5}
-                                                className="text-center py-8 text-muted-foreground"
+                                                className="text-center py-10 font-sans text-[12px] text-dashboard-text-muted"
                                             >
                                                 No users found
-                                            </TableCell>
-                                        </TableRow>
+                                            </td>
+                                        </tr>
                                     )}
-                                </TableBody>
-                            </Table>
-                        </Card>
-                    </TabsContent>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                )}
 
-                    {/* Documents Tab */}
-                    <TabsContent value="documents" className="space-y-4">
-                        <div className="relative max-w-sm">
-                            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-                            <Input
+                {/* Documents Tab */}
+                {activeTab === 'documents' && (
+                    <div className="space-y-3">
+                        <div className="relative max-w-xs">
+                            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-dashboard-text-muted" />
+                            <input
                                 placeholder="Search documents..."
                                 value={docSearch}
                                 onChange={(e) => setDocSearch(e.target.value)}
-                                className="pl-8 h-9"
+                                className="w-full h-8 pl-8 pr-3 rounded-md border border-dashboard-border bg-dashboard-surface text-[12px] text-dashboard-text-body placeholder:text-dashboard-text-muted focus:outline-none focus:border-(--accent) transition-colors"
                             />
                         </div>
-                        <Card>
-                            <Table>
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead>Name</TableHead>
-                                        <TableHead>Status</TableHead>
-                                        <TableHead>Source</TableHead>
-                                        <TableHead>Organization</TableHead>
-                                        <TableHead>Size</TableHead>
-                                        <TableHead>Created</TableHead>
-                                        <TableHead className="w-16" />
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
+                        <div className="bg-dashboard-surface rounded-xl border border-dashboard-border overflow-hidden">
+                            <table className="w-full">
+                                <thead>
+                                    <tr className="border-b border-dashboard-border">
+                                        <th className="px-4.5 py-2 text-left font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                            Name
+                                        </th>
+                                        <th className="px-4.5 py-2 text-left font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                            Status
+                                        </th>
+                                        <th className="px-4.5 py-2 text-left font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                            Source
+                                        </th>
+                                        <th className="px-4.5 py-2 text-left font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                            Organization
+                                        </th>
+                                        <th className="px-4.5 py-2 text-left font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                            Size
+                                        </th>
+                                        <th className="px-4.5 py-2 text-left font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                            Created
+                                        </th>
+                                        <th className="w-10" />
+                                    </tr>
+                                </thead>
+                                <tbody>
                                     {documents.map((doc) => (
-                                        <TableRow key={doc.id}>
-                                            <TableCell className="font-medium max-w-48 truncate">
+                                        <tr
+                                            key={doc.id}
+                                            className="border-b border-dashboard-border-light last:border-0 hover:bg-accent-row-hover transition-colors"
+                                        >
+                                            <td className="px-4.5 py-2 font-sans text-[12px] font-[450] text-dashboard-text-primary max-w-48 truncate">
                                                 {doc.originalName}
-                                            </TableCell>
-                                            <TableCell>
+                                            </td>
+                                            <td className="px-4.5 py-2">
                                                 <Badge
-                                                    variant={
+                                                    variant="outline"
+                                                    className={cn(
+                                                        'text-[9px] font-semibold uppercase tracking-wide px-1.5 py-0 border-transparent',
                                                         doc.status === 'READY'
-                                                            ? 'default'
+                                                            ? 'text-status-complete bg-status-complete-bg'
                                                             : doc.status ===
                                                                 'FAILED'
-                                                              ? 'destructive'
-                                                              : 'secondary'
-                                                    }
-                                                    className="text-[10px]"
+                                                              ? 'text-status-urgent bg-status-urgent-bg'
+                                                              : 'text-status-pending bg-status-pending-bg',
+                                                    )}
                                                 >
                                                     {doc.status}
                                                 </Badge>
-                                            </TableCell>
-                                            <TableCell className="text-xs text-muted-foreground">
+                                            </td>
+                                            <td className="px-4.5 py-2 font-sans text-[10px] text-dashboard-text-muted">
                                                 {doc.source
                                                     .replace(/_/g, ' ')
                                                     .toLowerCase()}
-                                            </TableCell>
-                                            <TableCell
-                                                className="cursor-pointer hover:underline"
+                                            </td>
+                                            <td
+                                                className="px-4.5 py-2 font-sans text-[12px] text-(--accent) cursor-pointer hover:underline"
                                                 onClick={() =>
                                                     router.push(
                                                         `/admin/organizations/${doc.organization.id}`,
@@ -543,27 +584,27 @@ export default function AdminPage() {
                                                 }
                                             >
                                                 {doc.organization.name}
-                                            </TableCell>
-                                            <TableCell className="text-xs text-muted-foreground">
+                                            </td>
+                                            <td className="px-4.5 py-2 font-sans text-[10px] text-dashboard-text-muted">
                                                 {(
                                                     doc.filesize /
                                                     1024 /
                                                     1024
                                                 ).toFixed(2)}{' '}
                                                 MB
-                                            </TableCell>
-                                            <TableCell className="text-xs text-muted-foreground">
+                                            </td>
+                                            <td className="px-4.5 py-2 font-sans text-[9px] text-dashboard-text-faint">
                                                 {new Date(
                                                     doc.createdAt,
                                                 ).toLocaleDateString()}
-                                            </TableCell>
-                                            <TableCell>
+                                            </td>
+                                            <td className="px-2 py-2">
                                                 <AlertDialog>
                                                     <AlertDialogTrigger asChild>
                                                         <Button
                                                             variant="ghost"
                                                             size="icon"
-                                                            className="h-8 w-8 text-muted-foreground hover:text-destructive cursor-pointer"
+                                                            className="h-7 w-7 text-dashboard-text-muted hover:text-status-urgent cursor-pointer"
                                                             disabled={deletingDocIds.has(
                                                                 doc.id,
                                                             )}
@@ -571,9 +612,9 @@ export default function AdminPage() {
                                                             {deletingDocIds.has(
                                                                 doc.id,
                                                             ) ? (
-                                                                <Loader2 className="h-4 w-4 animate-spin" />
+                                                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
                                                             ) : (
-                                                                <Trash2 className="h-4 w-4" />
+                                                                <Trash2 className="h-3.5 w-3.5" />
                                                             )}
                                                         </Button>
                                                     </AlertDialogTrigger>
@@ -616,24 +657,24 @@ export default function AdminPage() {
                                                         </AlertDialogFooter>
                                                     </AlertDialogContent>
                                                 </AlertDialog>
-                                            </TableCell>
-                                        </TableRow>
+                                            </td>
+                                        </tr>
                                     ))}
                                     {documents.length === 0 && (
-                                        <TableRow>
-                                            <TableCell
+                                        <tr>
+                                            <td
                                                 colSpan={7}
-                                                className="text-center py-8 text-muted-foreground"
+                                                className="text-center py-10 font-sans text-[12px] text-dashboard-text-muted"
                                             >
                                                 No documents found
-                                            </TableCell>
-                                        </TableRow>
+                                            </td>
+                                        </tr>
                                     )}
-                                </TableBody>
-                            </Table>
-                        </Card>
-                    </TabsContent>
-                </Tabs>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                )}
             </div>
         </div>
     );
