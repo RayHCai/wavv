@@ -34,22 +34,15 @@ function getFormattedDate(): string {
 
 function OrgLogo() {
     const { logoUrl, organizationName } = useTenantBranding();
-    const initial = organizationName.charAt(0).toUpperCase() || '?';
 
-    if (logoUrl) {
-        return (
-            <img
-                src={logoUrl}
-                alt={organizationName}
-                className="h-12 w-12 rounded-xl object-cover"
-            />
-        );
-    }
+    if (!logoUrl) return null;
 
     return (
-        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-accent-subtle text-(--accent) font-semibold text-lg">
-            {initial}
-        </div>
+        <img
+            src={logoUrl}
+            alt={organizationName}
+            className="h-12 w-12 rounded-xl object-cover"
+        />
     );
 }
 
