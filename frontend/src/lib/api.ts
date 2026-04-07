@@ -2487,6 +2487,14 @@ export const adminApi = {
             body: JSON.stringify({ isSuperAdmin }),
         });
     },
+
+    createOrganization: async (token: string, data: { name: string }) => {
+        return apiRequest<AdminOrganization>('/api/v1/admin/organizations', {
+            method: 'POST',
+            token,
+            body: JSON.stringify(data),
+        });
+    },
 };
 
 // Guest Request types and API functions

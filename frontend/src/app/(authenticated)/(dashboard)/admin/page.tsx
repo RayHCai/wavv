@@ -15,6 +15,7 @@ import {
     Loader2,
     ShieldCheck,
     Trash2,
+    Plus,
 } from 'lucide-react';
 import {
     adminApi,
@@ -39,6 +40,7 @@ import {
     AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
 import { cn } from '@/lib/utils';
+import { CreateOrganizationDialog } from '@/components/admin/CreateOrganizationDialog';
 
 function StatCard({
     label,
@@ -84,6 +86,7 @@ export default function AdminPage() {
         new Set(),
     );
     const [isLoading, setIsLoading] = useState(true);
+    const [createOrgOpen, setCreateOrgOpen] = useState(false);
 
     useEffect(() => {
         const check = async () => {
@@ -236,6 +239,13 @@ export default function AdminPage() {
                         </p>
                     </div>
                     <div className="flex items-center gap-1.5">
+                        <button
+                            onClick={() => setCreateOrgOpen(true)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-dashboard-border bg-dashboard-surface text-[11px] font-medium text-dashboard-text-body hover:bg-accent-row-hover transition-colors cursor-pointer"
+                        >
+                            <Plus className="h-3.5 w-3.5" />
+                            New Organization
+                        </button>
                         <button
                             onClick={() => router.push('/admin/organizations')}
                             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-dashboard-border bg-dashboard-surface text-[11px] font-medium text-dashboard-text-body hover:bg-accent-row-hover transition-colors cursor-pointer"
@@ -507,6 +517,12 @@ export default function AdminPage() {
                         </div>
                     </div>
                 )}
+
+                <CreateOrganizationDialog
+                    open={createOrgOpen}
+                    onOpenChange={setCreateOrgOpen}
+                    onCreated={() => searchOrgs(orgSearch)}
+                />
 
                 {/* Documents Tab */}
                 {activeTab === 'documents' && (

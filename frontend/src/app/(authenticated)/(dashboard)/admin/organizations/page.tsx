@@ -3,11 +3,18 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { useAuth } from '@clerk/nextjs';
 import { useRouter } from 'next/navigation';
-import { Search, ChevronLeft, ChevronRight, ArrowLeft } from 'lucide-react';
+import {
+    Search,
+    ChevronLeft,
+    ChevronRight,
+    ArrowLeft,
+    Plus,
+} from 'lucide-react';
 import { adminApi, type AdminOrganization } from '@/lib/api';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
+import { CreateOrganizationDialog } from '@/components/admin/CreateOrganizationDialog';
 
 const PAGE_LIMIT = 20;
 
@@ -23,6 +30,7 @@ export default function AdminOrganizationsPage() {
     const [search, setSearch] = useState('');
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
+    const [createOrgOpen, setCreateOrgOpen] = useState(false);
 
     const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -117,16 +125,31 @@ export default function AdminOrganizationsPage() {
                     </div>
                 </div>
 
-                {/* Search */}
-                <div className="relative max-w-xs">
-                    <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-dashboard-text-muted" />
-                    <input
-                        placeholder="Search organizations..."
-                        value={search}
-                        onChange={(e) => handleSearchChange(e.target.value)}
-                        className="w-full h-8 pl-8 pr-3 rounded-md border border-dashboard-border bg-dashboard-surface text-[12px] text-dashboard-text-body placeholder:text-dashboard-text-muted focus:outline-none focus:border-(--accent) transition-colors"
-                    />
+                {/* Search + New Org */}
+                <div className="flex items-center gap-2">
+                    <div className="relative max-w-xs flex-1">
+                        <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-dashboard-text-muted" />
+                        <input
+                            placeholder="Search organizations..."
+                            value={search}
+                            onChange={(e) => handleSearchChange(e.target.value)}
+                            className="w-full h-8 pl-8 pr-3 rounded-md border border-dashboard-border bg-dashboard-surface text-[12px] text-dashboard-text-body placeholder:text-dashboard-text-muted focus:outline-none focus:border-(--accent) transition-colors"
+                        />
+                    </div>
+                    <button
+                        onClick={() => setCreateOrgOpen(true)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-dashboard-border bg-dashboard-surface text-[11px] font-medium text-dashboard-text-body hover:bg-accent-row-hover transition-colors cursor-pointer shrink-0"
+                    >
+                        <Plus className="h-3.5 w-3.5" />
+                        New Organization
+                    </button>
                 </div>
+
+                <CreateOrganizationDialog
+                    open={createOrgOpen}
+                    onOpenChange={setCreateOrgOpen}
+                    onCreated={() => fetchOrganizations(page, search)}
+                />
 
                 {error && (
                     <div className="p-3 rounded-lg border border-status-urgent/20 bg-status-urgent-bg text-[12px] text-status-urgent">
