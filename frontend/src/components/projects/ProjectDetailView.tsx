@@ -1151,7 +1151,7 @@ export function ProjectDetailView({
                         <Button
                             variant="ghost"
                             size="sm"
-                            className="gap-1.5 text-[#71717a] hover:text-[#1a1a2e] hover:bg-[#f4f4f5] cursor-pointer"
+                            className="gap-1.5 text-[var(--accent)] hover:text-[var(--accent)] hover:bg-[var(--accent-subtle)] cursor-pointer"
                             onClick={handleAddSection}
                             disabled={isCreatingSection}
                         >

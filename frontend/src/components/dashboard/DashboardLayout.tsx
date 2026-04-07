@@ -13,9 +13,14 @@ import { KnockClientProvider } from '@/components/providers/KnockClientProvider'
 import { UniversalSearch } from '@/components/search/UniversalSearch';
 import { ChatPanelProvider, useChatPanel } from '@/contexts/ChatPanelContext';
 import {
+    DocumentViewerProvider,
+    useDocumentViewer,
+} from '@/contexts/DocumentViewerContext';
+import {
     GlobalChatFab,
     GlobalChatPanel,
 } from '@/components/chat/GlobalChatPanel';
+import { DocumentViewerPanel } from '@/components/documents/DocumentViewerPanel';
 
 interface DashboardLayoutProps {
     children: React.ReactNode;
@@ -25,9 +30,32 @@ const CHAT_DEFAULT_WIDTH = 380;
 const CHAT_MIN_WIDTH = 320;
 const CHAT_MAX_WIDTH = 600;
 
-function DashboardContent({ children }: { children: React.ReactNode }) {
-    const { isOpen } = useChatPanel();
-    const [chatWidth, setChatWidth] = useState(CHAT_DEFAULT_WIDTH);
+function ResizeHandle({
+    onMouseDown,
+}: {
+    onMouseDown: (e: React.MouseEvent) => void;
+}) {
+    return (
+        <div
+            onMouseDown={onMouseDown}
+            className="shrink-0 w-px bg-dashboard-border cursor-col-resize relative flex items-center justify-center group hover:bg-[var(--accent)]/30 active:bg-[var(--accent)]/40 transition-colors"
+        >
+            {/* Wider hit area */}
+            <div className="absolute inset-y-0 -left-1.5 -right-1.5" />
+            {/* Grip indicator */}
+            <div className="absolute z-10 flex h-6 w-3.5 items-center justify-center rounded-sm border border-dashboard-border bg-white opacity-0 group-hover:opacity-100 transition-opacity">
+                <GripVertical className="h-3 w-3 text-dashboard-text-muted" />
+            </div>
+        </div>
+    );
+}
+
+function useResizable(
+    defaultWidth: number,
+    minWidth: number,
+    maxWidth: number,
+) {
+    const [width, setWidth] = useState(defaultWidth);
     const isDraggingRef = useRef(false);
 
     const onResizeStart = useCallback(
@@ -35,19 +63,15 @@ function DashboardContent({ children }: { children: React.ReactNode }) {
             e.preventDefault();
             isDraggingRef.current = true;
             const startX = e.clientX;
-            const startWidth = chatWidth;
+            const startWidth = width;
 
             document.body.style.cursor = 'col-resize';
             document.body.style.userSelect = 'none';
 
             const onMouseMove = (ev: MouseEvent) => {
-                // Dragging left → wider chat, dragging right → narrower
                 const delta = startX - ev.clientX;
-                setChatWidth(
-                    Math.max(
-                        CHAT_MIN_WIDTH,
-                        Math.min(CHAT_MAX_WIDTH, startWidth + delta),
-                    ),
+                setWidth(
+                    Math.max(minWidth, Math.min(maxWidth, startWidth + delta)),
                 );
             };
 
@@ -62,8 +86,22 @@ function DashboardContent({ children }: { children: React.ReactNode }) {
             document.addEventListener('mousemove', onMouseMove);
             document.addEventListener('mouseup', onMouseUp);
         },
-        [chatWidth],
+        [width, minWidth, maxWidth],
     );
+
+    return { width, onResizeStart };
+}
+
+function DashboardContent({ children }: { children: React.ReactNode }) {
+    const { isOpen: chatOpen } = useChatPanel();
+    const { isOpen: docOpen } = useDocumentViewer();
+
+    const chat = useResizable(
+        CHAT_DEFAULT_WIDTH,
+        CHAT_MIN_WIDTH,
+        CHAT_MAX_WIDTH,
+    );
+    const doc = useResizable(600, 400, 1000);
 
     return (
         <SidebarInset className="min-w-0 overflow-hidden bg-dashboard-bg h-svh flex flex-col">
@@ -79,25 +117,26 @@ function DashboardContent({ children }: { children: React.ReactNode }) {
                     {children}
                 </div>
 
-                {isOpen && (
+                {/* Document viewer panel */}
+                {docOpen && (
                     <>
-                        {/* Resize handle */}
-                        <div
-                            onMouseDown={onResizeStart}
-                            className="shrink-0 w-px bg-dashboard-border cursor-col-resize relative flex items-center justify-center group hover:bg-[var(--accent)]/30 active:bg-[var(--accent)]/40 transition-colors"
-                        >
-                            {/* Wider hit area */}
-                            <div className="absolute inset-y-0 -left-1.5 -right-1.5" />
-                            {/* Grip indicator */}
-                            <div className="absolute z-10 flex h-6 w-3.5 items-center justify-center rounded-sm border border-dashboard-border bg-white opacity-0 group-hover:opacity-100 transition-opacity">
-                                <GripVertical className="h-3 w-3 text-dashboard-text-muted" />
-                            </div>
-                        </div>
-
-                        {/* Chat panel */}
+                        <ResizeHandle onMouseDown={doc.onResizeStart} />
                         <div
                             className="shrink-0 h-full"
-                            style={{ width: chatWidth }}
+                            style={{ width: doc.width }}
+                        >
+                            <DocumentViewerPanel />
+                        </div>
+                    </>
+                )}
+
+                {/* Chat panel */}
+                {chatOpen && (
+                    <>
+                        <ResizeHandle onMouseDown={chat.onResizeStart} />
+                        <div
+                            className="shrink-0 h-full"
+                            style={{ width: chat.width }}
                         >
                             <GlobalChatPanel />
                         </div>
@@ -110,8 +149,15 @@ function DashboardContent({ children }: { children: React.ReactNode }) {
                 {children}
             </div>
 
+            {/* Mobile: full-screen overlay when document viewer is open */}
+            {docOpen && (
+                <div className="md:hidden fixed inset-0 z-50">
+                    <DocumentViewerPanel />
+                </div>
+            )}
+
             {/* Mobile: full-screen overlay when chat is open */}
-            {isOpen && (
+            {chatOpen && (
                 <div className="md:hidden fixed inset-0 z-50">
                     <GlobalChatPanel />
                 </div>
@@ -124,13 +170,15 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
     return (
         <KnockClientProvider>
             <ChatPanelProvider>
-                <SidebarProvider>
-                    <SidebarRefreshProvider>
-                        <AppSidebar />
-                        <DashboardContent>{children}</DashboardContent>
-                        <GlobalChatFab />
-                    </SidebarRefreshProvider>
-                </SidebarProvider>
+                <DocumentViewerProvider>
+                    <SidebarProvider>
+                        <SidebarRefreshProvider>
+                            <AppSidebar />
+                            <DashboardContent>{children}</DashboardContent>
+                            <GlobalChatFab />
+                        </SidebarRefreshProvider>
+                    </SidebarProvider>
+                </DocumentViewerProvider>
             </ChatPanelProvider>
         </KnockClientProvider>
     );

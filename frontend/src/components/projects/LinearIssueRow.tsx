@@ -63,7 +63,7 @@ export function LinearIssueRow({
 
             {/* Task ID */}
             {taskId && (
-                <span className="text-[12px] text-[#8c969e] font-mono w-[60px] shrink-0 tabular-nums">
+                <span className="text-[13px] text-[#9ca3af] font-mono w-[68px] shrink-0 tabular-nums">
                     {taskId}
                 </span>
             )}

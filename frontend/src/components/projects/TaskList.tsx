@@ -155,19 +155,23 @@ interface TaskListProps {
     isProjectOwner?: boolean;
 }
 
-const STATUS_COL_WIDTH = 140;
+const STATUS_COL_WIDTH = 160;
 
-function formatApprovalStatus(status: string | null | undefined): string {
-    switch (status) {
-        case 'IN_PREPARATION':
-            return 'In Preparation';
-        case 'IN_REVIEW':
-            return 'In Review';
-        case 'COMPLETED':
-            return 'Completed';
-        default:
-            return status ?? '—';
+function formatApprovalStatus(task: Task): string {
+    if (task.approvalStatus === 'COMPLETED') return 'Complete';
+    if (task.approvalStatus === 'IN_REVIEW') {
+        const totalSteps = (task.approvalChain ?? []).filter(
+            (e) => e.role === 'REVIEWER',
+        ).length;
+        if (totalSteps <= 1) return 'Under Review';
+        const level = task.currentStepIndex;
+        const s = ['th', 'st', 'nd', 'rd'];
+        const v = level % 100;
+        const ord = s[(v - 20) % 10] ?? s[v] ?? s[0];
+        return `${level}${ord} Level Review`;
     }
+    if (task.approvalStatus === 'IN_PREPARATION') return 'In Preparation';
+    return task.approvalStatus ?? '—';
 }
 
 // Field types shown in the "New field" dropdown (Text is the default, not shown)
@@ -482,7 +486,7 @@ const EditableHeader = ({
                             'rounded px-1 py-0.5 -mx-1 -my-0.5',
                             'bg-muted/40 focus:bg-muted/60',
                             'transition-colors duration-150',
-                            'text-[11px] font-medium tracking-wide uppercase truncate text-[#a1a1aa]',
+                            'text-[11px] font-semibold tracking-wide uppercase truncate text-[#a1a1aa]',
                             'min-h-[1.5em]',
                         )}
                         onClick={(e) => e.stopPropagation()}
@@ -529,7 +533,7 @@ const EditableHeader = ({
             )}
             <span
                 className={cn(
-                    'text-[11px] font-medium tracking-wide uppercase truncate text-[#a1a1aa]',
+                    'text-[11px] font-semibold tracking-wide uppercase truncate text-[#a1a1aa]',
                     !displayValue && 'text-muted-foreground/50 italic',
                 )}
             >
@@ -2805,7 +2809,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                             className="translate-y-[1px]"
                                         />
                                     </div>
-                                    <span className="text-[11px] font-medium tracking-wide text-[#a1a1aa] uppercase">
+                                    <span className="text-[11px] font-semibold tracking-wide text-[#a1a1aa] uppercase">
                                         Task
                                     </span>
                                 </div>
@@ -2826,7 +2830,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                 className="shrink-0 px-3 py-1 border-r border-[#e4e4e7] bg-white flex items-center gap-1.5"
                                 style={{ width: STATUS_COL_WIDTH }}
                             >
-                                <span className="text-[11px] font-medium tracking-wide text-[#a1a1aa] uppercase">
+                                <span className="text-[11px] font-semibold tracking-wide text-[#a1a1aa] uppercase">
                                     Status
                                 </span>
                             </div>
@@ -3492,7 +3496,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                                       {formatTaskId(
                                                                                           task.taskNumber,
                                                                                       ) && (
-                                                                                          <span className="text-[11px] font-mono text-[#a1a1aa] shrink-0">
+                                                                                          <span className="text-[13px] font-mono text-[#9ca3af] shrink-0">
                                                                                               {formatTaskId(
                                                                                                   task.taskNumber,
                                                                                               )}
@@ -3537,7 +3541,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                       >
                                                                           <StatusPill
                                                                               value={formatApprovalStatus(
-                                                                                  task.approvalStatus,
+                                                                                  task,
                                                                               )}
                                                                               options={[]}
                                                                               onChange={() => {}}
@@ -3991,7 +3995,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                       {formatTaskId(
                                                                           task.taskNumber,
                                                                       ) && (
-                                                                          <span className="text-[11px] font-mono text-[#a1a1aa] shrink-0">
+                                                                          <span className="text-[13px] font-mono text-[#9ca3af] shrink-0">
                                                                               {formatTaskId(
                                                                                   task.taskNumber,
                                                                               )}
@@ -4034,7 +4038,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                       >
                                                           <StatusPill
                                                               value={formatApprovalStatus(
-                                                                  task.approvalStatus,
+                                                                  task,
                                                               )}
                                                               options={[]}
                                                               onChange={() => {}}

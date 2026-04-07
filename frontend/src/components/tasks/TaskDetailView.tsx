@@ -97,6 +97,8 @@ import {
     SheetHeader,
     SheetTitle,
 } from '@/components/ui/sheet';
+import { useDocumentViewer } from '@/contexts/DocumentViewerContext';
+import { useChatPanel } from '@/contexts/ChatPanelContext';
 
 // ─── Helper: compact relative timestamps ──────────────────────────────────────
 function formatRelativeTime(date: Date): string {
@@ -679,6 +681,8 @@ export function TaskDetailView({
 }: TaskDetailViewProps) {
     const { getToken } = useAuth();
     const { user } = useUser();
+    const { openDocument } = useDocumentViewer();
+    const { openChat } = useChatPanel();
     const orgPrefix = user?.organization?.name
         ? user.organization.name
               .replace(/[^a-zA-Z]/g, '')
@@ -802,15 +806,17 @@ export function TaskDetailView({
         }
     };
 
-    const handleDownloadFile = async (documentId: string) => {
+    const handleOpenFile = async (documentId: string, fileName: string) => {
         try {
             const token = await getToken();
             if (!token) return;
             const result = await documentApi.getDownloadUrl(token, documentId);
-            if (result.data?.signedS3Url)
-                window.open(result.data.signedS3Url, '_blank');
+            if (result.data?.signedS3Url) {
+                openDocument(documentId, fileName, result.data.signedS3Url);
+                openChat();
+            }
         } catch {
-            toast.error('Failed to get download link');
+            toast.error('Failed to open file');
         }
     };
 
@@ -2033,7 +2039,10 @@ export function TaskDetailView({
                                         <button
                                             className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer"
                                             onClick={() =>
-                                                handleDownloadFile(file.id)
+                                                handleOpenFile(
+                                                    file.id,
+                                                    file.originalName,
+                                                )
                                             }
                                         >
                                             <div className="h-7 w-7 bg-[#5a7f9a]/5 rounded-md flex items-center justify-center text-[#5a7f9a] shrink-0">

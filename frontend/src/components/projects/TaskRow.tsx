@@ -50,16 +50,20 @@ export function TaskRow({
         }
     };
 
-    const getStatusLabel = (status: Task['approvalStatus']) => {
-        switch (status) {
-            case 'COMPLETED':
-                return 'Completed';
-            case 'IN_REVIEW':
-                return 'In Review';
-            case 'IN_PREPARATION':
-            default:
-                return 'In Preparation';
+    const getStatusLabel = (t: Task) => {
+        if (t.approvalStatus === 'COMPLETED') return 'Complete';
+        if (t.approvalStatus === 'IN_REVIEW') {
+            const totalSteps = (t.approvalChain ?? []).filter(
+                (e) => e.role === 'REVIEWER',
+            ).length;
+            if (totalSteps <= 1) return 'Under Review';
+            const level = t.currentStepIndex;
+            const s = ['th', 'st', 'nd', 'rd'];
+            const v = level % 100;
+            const ord = s[(v - 20) % 10] ?? s[v] ?? s[0];
+            return `${level}${ord} Level Review`;
         }
+        return 'In Preparation';
     };
 
     // Get custom field value for this task (placeholder - would need task.customFieldValues from API)
@@ -80,11 +84,11 @@ export function TaskRow({
                     <ArrowUpRight className="h-3.5 w-3.5 opacity-0 -translate-y-1 translate-x-1 group-hover:opacity-100 group-hover:translate-y-0 group-hover:translate-x-0 transition-all text-muted-foreground" />
                 </div>
             </div>
-            <div className="w-[120px] shrink-0">
+            <div className="w-[150px] shrink-0">
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
                     {getStatusIcon(task.approvalStatus)}
                     <span className="text-sm text-muted-foreground">
-                        {getStatusLabel(task.approvalStatus)}
+                        {getStatusLabel(task)}
                     </span>
                 </div>
             </div>
