@@ -2518,6 +2518,23 @@ export const adminApi = {
             token,
             body: JSON.stringify(data),
         }),
+
+    createAccessLink: async (
+        token: string,
+        organizationId: string,
+        data: { email: string; firstName?: string; lastName?: string },
+    ) =>
+        apiRequest<{
+            id: string;
+            type: string;
+            email: string;
+            expiresAt: string;
+            organizationId: string;
+        }>(`/api/v1/admin/organizations/${organizationId}/access-links`, {
+            method: 'POST',
+            token,
+            body: JSON.stringify(data),
+        }),
 };
 
 // Guest Request types and API functions

@@ -19,6 +19,10 @@ import {
     Trash2,
     Palette,
     Plus,
+    Link2,
+    Copy,
+    Check,
+    Eye,
 } from 'lucide-react';
 import { adminApi, brandingApi, type AdminOrganizationDetail } from '@/lib/api';
 import { extractColors } from '@/lib/colorExtractor';
@@ -27,6 +31,7 @@ import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
 import { Separator } from '@/components/ui/separator';
 import { cn } from '@/lib/utils';
+import { useImpersonation } from '@/contexts/ImpersonationContext';
 
 export default function AdminOrgDetailPage() {
     const params = useParams();
@@ -35,6 +40,7 @@ export default function AdminOrgDetailPage() {
     const getTokenRef = useRef(getToken);
     getTokenRef.current = getToken;
     const orgId = params.id as string;
+    const { startImpersonation } = useImpersonation();
 
     const [org, setOrg] = useState<AdminOrganizationDetail | null>(null);
     const [isLoading, setIsLoading] = useState(true);
@@ -64,6 +70,15 @@ export default function AdminOrgDetailPage() {
         'MEMBER',
     );
     const [addingUser, setAddingUser] = useState(false);
+
+    // Invite link state
+    const [showInviteLink, setShowInviteLink] = useState(false);
+    const [inviteLinkEmail, setInviteLinkEmail] = useState('');
+    const [inviteLinkFirstName, setInviteLinkFirstName] = useState('');
+    const [inviteLinkLastName, setInviteLinkLastName] = useState('');
+    const [generatingLink, setGeneratingLink] = useState(false);
+    const [generatedLinkId, setGeneratedLinkId] = useState<string | null>(null);
+    const [linkCopied, setLinkCopied] = useState(false);
 
     const fetchOrg = async () => {
         try {
@@ -106,6 +121,50 @@ export default function AdminOrgDetailPage() {
             toast.error('Failed to add user');
         } finally {
             setAddingUser(false);
+        }
+    };
+
+    const handleGenerateInviteLink = async () => {
+        if (!inviteLinkEmail.trim()) {
+            toast.error('Email is required');
+            return;
+        }
+        try {
+            setGeneratingLink(true);
+            const token = await getTokenRef.current();
+            if (!token) return;
+            const res = await adminApi.createAccessLink(token, orgId, {
+                email: inviteLinkEmail.trim(),
+                firstName: inviteLinkFirstName.trim() || undefined,
+                lastName: inviteLinkLastName.trim() || undefined,
+            });
+            if (res.error) {
+                toast.error(
+                    res.error.message || 'Failed to generate invite link',
+                );
+                return;
+            }
+            if (res.data) {
+                setGeneratedLinkId(res.data.id);
+                toast.success('Invite link generated');
+            }
+        } catch {
+            toast.error('Failed to generate invite link');
+        } finally {
+            setGeneratingLink(false);
+        }
+    };
+
+    const handleCopyInviteLink = async () => {
+        if (!generatedLinkId) return;
+        const link = `${window.location.origin}/invite/accept/${generatedLinkId}`;
+        try {
+            await navigator.clipboard.writeText(link);
+            setLinkCopied(true);
+            toast.success('Link copied to clipboard');
+            setTimeout(() => setLinkCopied(false), 2000);
+        } catch {
+            toast.error('Failed to copy link');
         }
     };
 
@@ -320,7 +379,17 @@ export default function AdminOrgDetailPage() {
                             </p>
                         </div>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-3">
+                        <button
+                            onClick={() => {
+                                startImpersonation(orgId, org.name);
+                                router.push('/home');
+                            }}
+                            className="flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-dashboard-border bg-dashboard-surface text-dashboard-text-muted text-[11px] font-medium transition-colors hover:bg-accent-row-hover cursor-pointer"
+                        >
+                            <Eye className="w-3 h-3" />
+                            View as this Org
+                        </button>
                         <span className="font-sans text-[11px] text-dashboard-text-muted">
                             Active
                         </span>
@@ -673,14 +742,136 @@ export default function AdminOrgDetailPage() {
                                 Users ({users.length})
                             </h2>
                         </div>
-                        <button
-                            onClick={() => setShowAddUser(!showAddUser)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-dashboard-border bg-dashboard-surface text-[11px] font-medium text-dashboard-text-body hover:bg-accent-row-hover transition-colors cursor-pointer"
-                        >
-                            <Plus className="h-3.5 w-3.5" />
-                            Add User
-                        </button>
+                        <div className="flex items-center gap-2">
+                            <button
+                                onClick={() => {
+                                    setShowInviteLink(!showInviteLink);
+                                    if (showAddUser) setShowAddUser(false);
+                                }}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-dashboard-border bg-dashboard-surface text-[11px] font-medium text-dashboard-text-body hover:bg-accent-row-hover transition-colors cursor-pointer"
+                            >
+                                <Link2 className="h-3.5 w-3.5" />
+                                Generate Invite Link
+                            </button>
+                            <button
+                                onClick={() => {
+                                    setShowAddUser(!showAddUser);
+                                    if (showInviteLink)
+                                        setShowInviteLink(false);
+                                }}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-dashboard-border bg-dashboard-surface text-[11px] font-medium text-dashboard-text-body hover:bg-accent-row-hover transition-colors cursor-pointer"
+                            >
+                                <Plus className="h-3.5 w-3.5" />
+                                Add User
+                            </button>
+                        </div>
                     </div>
+
+                    {/* Generate Invite Link Form */}
+                    {showInviteLink && (
+                        <div className="px-4.5 py-4 border-b border-dashboard-border bg-accent-row-hover/30">
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                <div>
+                                    <label className="font-sans text-[10px] font-medium text-dashboard-text-muted block mb-1.5">
+                                        Email *
+                                    </label>
+                                    <input
+                                        type="email"
+                                        placeholder="user@example.com"
+                                        value={inviteLinkEmail}
+                                        onChange={(e) =>
+                                            setInviteLinkEmail(e.target.value)
+                                        }
+                                        className="w-full h-8 px-3 rounded-md border border-dashboard-border bg-dashboard-surface text-[12px] text-dashboard-text-body placeholder:text-dashboard-text-muted focus:outline-none focus:border-(--accent) transition-colors"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="font-sans text-[10px] font-medium text-dashboard-text-muted block mb-1.5">
+                                        First Name
+                                    </label>
+                                    <input
+                                        type="text"
+                                        placeholder="First name"
+                                        value={inviteLinkFirstName}
+                                        onChange={(e) =>
+                                            setInviteLinkFirstName(
+                                                e.target.value,
+                                            )
+                                        }
+                                        className="w-full h-8 px-3 rounded-md border border-dashboard-border bg-dashboard-surface text-[12px] text-dashboard-text-body placeholder:text-dashboard-text-muted focus:outline-none focus:border-(--accent) transition-colors"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="font-sans text-[10px] font-medium text-dashboard-text-muted block mb-1.5">
+                                        Last Name
+                                    </label>
+                                    <input
+                                        type="text"
+                                        placeholder="Last name"
+                                        value={inviteLinkLastName}
+                                        onChange={(e) =>
+                                            setInviteLinkLastName(
+                                                e.target.value,
+                                            )
+                                        }
+                                        className="w-full h-8 px-3 rounded-md border border-dashboard-border bg-dashboard-surface text-[12px] text-dashboard-text-body placeholder:text-dashboard-text-muted focus:outline-none focus:border-(--accent) transition-colors"
+                                    />
+                                </div>
+                            </div>
+
+                            {/* Generated link display */}
+                            {generatedLinkId && (
+                                <div className="mt-3 flex items-center gap-2">
+                                    <input
+                                        readOnly
+                                        value={`${typeof window !== 'undefined' ? window.location.origin : ''}/invite/accept/${generatedLinkId}`}
+                                        className="flex-1 h-8 px-3 rounded-md border border-dashboard-border bg-muted/30 text-[11px] font-mono text-dashboard-text-body focus:outline-none"
+                                    />
+                                    <button
+                                        onClick={handleCopyInviteLink}
+                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-dashboard-border bg-dashboard-surface text-[11px] font-medium text-dashboard-text-body hover:bg-accent-row-hover transition-colors cursor-pointer"
+                                    >
+                                        {linkCopied ? (
+                                            <Check className="h-3.5 w-3.5 text-status-complete" />
+                                        ) : (
+                                            <Copy className="h-3.5 w-3.5" />
+                                        )}
+                                        {linkCopied ? 'Copied' : 'Copy'}
+                                    </button>
+                                </div>
+                            )}
+
+                            <div className="flex items-center gap-2 mt-3">
+                                <button
+                                    onClick={handleGenerateInviteLink}
+                                    disabled={generatingLink}
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-(--accent) text-white text-[11px] font-medium hover:bg-accent-light transition-colors cursor-pointer disabled:opacity-50"
+                                >
+                                    {generatingLink ? (
+                                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    ) : (
+                                        <Link2 className="h-3.5 w-3.5" />
+                                    )}
+                                    {generatingLink
+                                        ? 'Generating...'
+                                        : 'Generate Link'}
+                                </button>
+                                <button
+                                    onClick={() => {
+                                        setShowInviteLink(false);
+                                        setInviteLinkEmail('');
+                                        setInviteLinkFirstName('');
+                                        setInviteLinkLastName('');
+                                        setGeneratedLinkId(null);
+                                        setLinkCopied(false);
+                                    }}
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-dashboard-border bg-dashboard-surface text-[11px] font-medium text-dashboard-text-body hover:bg-accent-row-hover transition-colors cursor-pointer"
+                                >
+                                    Cancel
+                                </button>
+                            </div>
+                        </div>
+                    )}
 
                     {/* Add User Inline Form */}
                     {showAddUser && (

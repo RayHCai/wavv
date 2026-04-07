@@ -21,6 +21,11 @@ import {
     GlobalChatPanel,
 } from '@/components/chat/GlobalChatPanel';
 import { TenantBrandingProvider } from '@/contexts/TenantBrandingContext';
+import {
+    ImpersonationProvider,
+    useImpersonation,
+} from '@/contexts/ImpersonationContext';
+import { ImpersonationBanner } from '@/components/admin/ImpersonationBanner';
 import { ThemeInjector } from '@/components/providers/ThemeInjector';
 import { DocumentViewerPanel } from '@/components/documents/DocumentViewerPanel';
 
@@ -97,6 +102,7 @@ function useResizable(
 function DashboardContent({ children }: { children: React.ReactNode }) {
     const { isOpen: chatOpen } = useChatPanel();
     const { isOpen: docOpen } = useDocumentViewer();
+    const { isImpersonating } = useImpersonation();
 
     const chat = useResizable(
         CHAT_DEFAULT_WIDTH,
@@ -106,7 +112,10 @@ function DashboardContent({ children }: { children: React.ReactNode }) {
     const doc = useResizable(600, 400, 1000);
 
     return (
-        <SidebarInset className="min-w-0 overflow-hidden bg-dashboard-bg h-svh flex flex-col">
+        <SidebarInset
+            className={`min-w-0 overflow-hidden bg-dashboard-bg h-svh flex flex-col ${isImpersonating ? 'pt-8' : ''}`}
+        >
+            <ImpersonationBanner />
             {/* Mobile sidebar trigger */}
             <div className="md:hidden fixed left-3 top-3 z-40">
                 <SidebarTrigger className="h-8 w-8 text-dashboard-text-primary hover:bg-accent-hover rounded-lg" />
@@ -172,18 +181,22 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
     return (
         <KnockClientProvider>
             <ChatPanelProvider>
-                <TenantBrandingProvider>
-                    <ThemeInjector />
-                    <DocumentViewerProvider>
-                        <SidebarProvider>
-                            <SidebarRefreshProvider>
-                                <AppSidebar />
-                                <DashboardContent>{children}</DashboardContent>
-                                <GlobalChatFab />
-                            </SidebarRefreshProvider>
-                        </SidebarProvider>
-                    </DocumentViewerProvider>
-                </TenantBrandingProvider>
+                <ImpersonationProvider>
+                    <TenantBrandingProvider>
+                        <ThemeInjector />
+                        <DocumentViewerProvider>
+                            <SidebarProvider>
+                                <SidebarRefreshProvider>
+                                    <AppSidebar />
+                                    <DashboardContent>
+                                        {children}
+                                    </DashboardContent>
+                                    <GlobalChatFab />
+                                </SidebarRefreshProvider>
+                            </SidebarProvider>
+                        </DocumentViewerProvider>
+                    </TenantBrandingProvider>
+                </ImpersonationProvider>
             </ChatPanelProvider>
         </KnockClientProvider>
     );

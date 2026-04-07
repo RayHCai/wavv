@@ -12,6 +12,7 @@ import {
 } from 'react';
 import { useAuth } from '@clerk/nextjs';
 import { useUser } from '@/contexts/UserContext';
+import { useImpersonation } from '@/contexts/ImpersonationContext';
 import { brandingApi } from '@/lib/api';
 
 export interface TenantBranding {
@@ -28,6 +29,8 @@ const TenantBrandingCtx = createContext<TenantBranding | null>(null);
 export function TenantBrandingProvider({ children }: { children: ReactNode }) {
     const { user, isLoading: isUserLoading } = useUser();
     const { getToken } = useAuth();
+    const { isImpersonating, impersonatedOrgId, impersonatedOrgName } =
+        useImpersonation();
 
     const [logoUrl, setLogoUrl] = useState<string | null>(null);
     const [brandColor, setBrandColor] = useState<string | null>(null);
@@ -38,10 +41,13 @@ export function TenantBrandingProvider({ children }: { children: ReactNode }) {
     const getTokenRef = useRef(getToken);
     getTokenRef.current = getToken;
 
-    const organizationId = user?.organizationId ?? null;
+    // When impersonating, use the impersonated org; otherwise the user's real org
+    const effectiveOrgId = isImpersonating
+        ? impersonatedOrgId
+        : (user?.organizationId ?? null);
 
     const fetchBranding = useCallback(async () => {
-        if (!organizationId) {
+        if (!effectiveOrgId) {
             setIsBrandingLoading(false);
             return;
         }
@@ -56,7 +62,7 @@ export function TenantBrandingProvider({ children }: { children: ReactNode }) {
 
             const response = await brandingApi.getBranding(
                 token,
-                organizationId,
+                effectiveOrgId,
             );
             if (response.data) {
                 setLogoUrl(response.data.logoUrl);
@@ -68,19 +74,24 @@ export function TenantBrandingProvider({ children }: { children: ReactNode }) {
         } finally {
             setIsBrandingLoading(false);
         }
-    }, [organizationId]);
+    }, [effectiveOrgId]);
 
-    // Fetch branding when organizationId becomes available
+    // Fetch branding when the effective org changes
     useEffect(() => {
         fetchBranding();
     }, [fetchBranding]);
+
+    // Determine the org name to display
+    const organizationName = isImpersonating
+        ? (impersonatedOrgName ?? '')
+        : (user?.organization?.name ?? '');
 
     const value = useMemo<TenantBranding>(
         () => ({
             logoUrl,
             brandColor,
             accentColor,
-            organizationName: user?.organization?.name ?? '',
+            organizationName,
             isLoading: isUserLoading || isBrandingLoading,
             refetchBranding: fetchBranding,
         }),
@@ -88,7 +99,7 @@ export function TenantBrandingProvider({ children }: { children: ReactNode }) {
             logoUrl,
             brandColor,
             accentColor,
-            user?.organization?.name,
+            organizationName,
             isUserLoading,
             isBrandingLoading,
             fetchBranding,
