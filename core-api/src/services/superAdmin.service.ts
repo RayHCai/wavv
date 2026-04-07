@@ -189,6 +189,52 @@ export class SuperAdminService {
     }
 
     /**
+     * Create a new organization.
+     */
+    static async createOrganization(data: { name: string; slug?: string }) {
+        try {
+            const slug =
+                data.slug ||
+                `${data.name
+                    .toLowerCase()
+                    .replace(/[^a-z0-9]/g, '-')
+                    .replace(
+                        /-+/g,
+                        '-',
+                    )}-${Math.random().toString(36).slice(2, 8)}`;
+
+            const org = await prisma.organization.create({
+                data: { name: data.name, slug },
+                include: {
+                    _count: {
+                        select: {
+                            users: true,
+                            documents: true,
+                            projects: true,
+                            chatConversations: true,
+                        },
+                    },
+                },
+            });
+
+            logger.info('SuperAdmin: Created organization', {
+                organizationId: org.id,
+                name: data.name,
+                slug,
+            });
+
+            return org;
+        }
+        catch (error) {
+            logger.error('SuperAdmin: Error creating organization', {
+                error,
+                name: data.name,
+            });
+            throw error;
+        }
+    }
+
+    /**
      * Aggregate platform-wide statistics.
      */
     static async getPlatformStats() {

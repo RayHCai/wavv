@@ -102,6 +102,39 @@ export class SuperAdminController {
     }
 
     /**
+     * POST /api/v1/admin/organizations
+     * Create a new organization.
+     */
+    static async createOrganization(req: ServiceAuthRequest, res: Response) {
+        try {
+            const { name } = req.body;
+
+            if (!name || typeof name !== 'string' || !name.trim()) {
+                return ResponseUtil.error(
+                    res,
+                    'Organization name is required',
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
+
+            const organization = await SuperAdminService.createOrganization({
+                name: name.trim(),
+            });
+
+            return ResponseUtil.success(res, organization, 201);
+        }
+        catch (error) {
+            logger.error('SuperAdmin: createOrganization error', { error });
+            return ResponseUtil.error(
+                res,
+                'Failed to create organization',
+                500,
+            );
+        }
+    }
+
+    /**
      * GET /api/v1/admin/stats
      * Platform-wide aggregate statistics.
      */

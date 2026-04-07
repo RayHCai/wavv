@@ -32,6 +32,12 @@ router.get(
     asyncHandler(SuperAdminController.listOrganizations),
 );
 
+router.post(
+    '/organizations',
+    ...superAdminMiddleware,
+    asyncHandler(SuperAdminController.createOrganization),
+);
+
 router.get(
     '/organizations/:organizationId',
     ...superAdminMiddleware,
