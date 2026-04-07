@@ -93,9 +93,11 @@ export interface Project {
     members: User[];
 }
 
-/** Returns the URL segment for a workspace — uses workspace id */
-export function workspaceUrlSegment(workspace: Pick<Workspace, 'id'>): string {
-    return workspace.id;
+/** Returns the URL segment for a workspace — 'my-workspace' for personal, id for others */
+export function workspaceUrlSegment(
+    workspace: Pick<Workspace, 'id' | 'isPersonal'>,
+): string {
+    return workspace.isPersonal ? 'my-workspace' : workspace.id;
 }
 
 export interface Document {

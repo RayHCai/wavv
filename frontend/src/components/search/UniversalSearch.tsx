@@ -26,6 +26,7 @@ import {
     projectApi,
     taskApi,
     chatApi,
+    workspaceUrlSegment,
     type Workspace,
     type Project,
     type Task,
@@ -234,7 +235,9 @@ export function UniversalSearch() {
                                             key={ws.id}
                                             value={`workspace-${ws.id}-${ws.name}`}
                                             onSelect={() =>
-                                                navigate(`/workspaces/${ws.id}`)
+                                                navigate(
+                                                    `/workspaces/${workspaceUrlSegment(ws)}`,
+                                                )
                                             }
                                         >
                                             <Folder className="mr-2 h-4 w-4 text-muted-foreground" />

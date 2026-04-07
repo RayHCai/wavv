@@ -85,6 +85,7 @@ import {
     workspaceApi,
     chatApi,
     projectApi,
+    workspaceUrlSegment,
     type Workspace,
     type Chat,
     type Project,
@@ -210,8 +211,14 @@ export function AppSidebar() {
         const urlSegment = pathname.split('/')[2];
         if (!urlSegment) return null;
 
-        // Match by id
-        return workspaces.find((ws) => ws.id === urlSegment)?.id ?? null;
+        // Match by id or 'my-workspace' for personal workspace
+        return (
+            workspaces.find(
+                (ws) =>
+                    ws.id === urlSegment ||
+                    (urlSegment === 'my-workspace' && ws.isPersonal),
+            )?.id ?? null
+        );
     }, [pathname, workspaces]);
 
     const sensors = useSensors(
@@ -247,7 +254,9 @@ export function AppSidebar() {
 
                 // Auto-expand the workspace that's currently active in the URL
                 const activeWorkspaceId = fetched.find((ws) =>
-                    pathname?.includes(`/workspaces/${ws.id}`),
+                    pathname?.includes(
+                        `/workspaces/${workspaceUrlSegment(ws)}`,
+                    ),
                 )?.id;
                 if (activeWorkspaceId) {
                     setExpandedWorkspaces(new Set([activeWorkspaceId]));
@@ -304,8 +313,8 @@ export function AppSidebar() {
             toast.error('Failed to delete chat');
         }
     };
-    const handleWorkspaceClick = (id: string) =>
-        router.push(`/workspaces/${id}`);
+    const handleWorkspaceClick = (ws: Workspace) =>
+        router.push(`/workspaces/${workspaceUrlSegment(ws)}`);
 
     const handleToggleWorkspace = async (workspaceId: string) => {
         const isExpanded = expandedWorkspaces.has(workspaceId);
@@ -767,7 +776,7 @@ export function AppSidebar() {
                                                                     <SidebarMenuButton
                                                                         onClick={() =>
                                                                             handleWorkspaceClick(
-                                                                                workspace.id,
+                                                                                workspace,
                                                                             )
                                                                         }
                                                                         isActive={
