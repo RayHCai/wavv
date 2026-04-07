@@ -6,6 +6,36 @@ import { ResponseUtil } from '@/utils/response';
 import { ServiceAuthRequest } from '@/types';
 import { logger } from '@/utils/logger';
 
+/**
+ * Format a workspace response: transform nested workspaceProjects so each
+ * project has `owners` and `members` arrays (same shape as project endpoints).
+ */
+function formatWorkspace(workspace: any) {
+    if (!workspace) return workspace;
+    const { workspaceProjects, ...rest } = workspace;
+    if (!workspaceProjects) return workspace;
+    return {
+        ...rest,
+        workspaceProjects: workspaceProjects.map((wp: any) => {
+            const { project, ...wpRest } = wp;
+            if (!project) return wp;
+            const { memberships = [], ...projRest } = project;
+            return {
+                ...wpRest,
+                project: {
+                    ...projRest,
+                    owners: memberships
+                        .filter((m: any) => m.role === 'OWNER')
+                        .map((m: any) => m.user),
+                    members: memberships
+                        .filter((m: any) => m.role !== 'OWNER')
+                        .map((m: any) => m.user),
+                },
+            };
+        }),
+    };
+}
+
 export class WorkspaceController {
     /**
      * Create a new workspace
@@ -70,7 +100,7 @@ export class WorkspaceController {
                 );
             }
 
-            return ResponseUtil.success(res, workspace, 201);
+            return ResponseUtil.success(res, formatWorkspace(workspace), 201);
         }
         catch (error) {
             const errorMessage =
@@ -138,7 +168,7 @@ export class WorkspaceController {
                 );
             }
 
-            return ResponseUtil.success(res, workspace);
+            return ResponseUtil.success(res, formatWorkspace(workspace));
         }
         catch (error) {
             const errorMessage =
@@ -188,7 +218,7 @@ export class WorkspaceController {
                 user.id,
             );
 
-            return ResponseUtil.success(res, workspaces);
+            return ResponseUtil.success(res, workspaces.map(formatWorkspace));
         }
         catch (error) {
             const errorMessage =
@@ -260,7 +290,7 @@ export class WorkspaceController {
                 { userId: user.id, organizationId: user.organizationId },
             );
 
-            return ResponseUtil.success(res, workspace);
+            return ResponseUtil.success(res, formatWorkspace(workspace));
         }
         catch (error) {
             const errorMessage =
@@ -411,7 +441,7 @@ export class WorkspaceController {
                 order,
             );
 
-            return ResponseUtil.success(res, workspace);
+            return ResponseUtil.success(res, formatWorkspace(workspace));
         }
         catch (error) {
             const errorMessage =
