@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { useAuth } from '@clerk/nextjs';
 import { useRouter } from 'next/navigation';
-import { Search, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Search, ChevronLeft, ChevronRight, ArrowLeft } from 'lucide-react';
 import { adminApi, type AdminOrganization } from '@/lib/api';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -100,13 +100,21 @@ export default function AdminOrganizationsPage() {
     return (
         <div className="flex-1 overflow-auto">
             <div className="max-w-6xl mx-auto px-6 py-6 space-y-5">
-                <div>
-                    <h1 className="text-[14px] font-semibold tracking-tight text-dashboard-text-primary">
-                        Organizations
-                    </h1>
-                    <p className="font-sans text-[11px] text-dashboard-text-muted mt-0.5">
-                        Manage all tenant organizations on the platform.
-                    </p>
+                <div className="flex items-center gap-3">
+                    <button
+                        onClick={() => router.push('/admin')}
+                        className="p-1 rounded-md border border-dashboard-border bg-dashboard-surface text-dashboard-text-muted transition-colors hover:bg-accent-row-hover cursor-pointer"
+                    >
+                        <ArrowLeft className="w-3.5 h-3.5" />
+                    </button>
+                    <div>
+                        <h1 className="text-[14px] font-semibold tracking-tight text-dashboard-text-primary">
+                            Organizations
+                        </h1>
+                        <p className="font-sans text-[11px] text-dashboard-text-muted mt-0.5">
+                            Manage all tenant organizations on the platform.
+                        </p>
+                    </div>
                 </div>
 
                 {/* Search */}

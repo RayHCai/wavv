@@ -2,7 +2,8 @@
 
 import { useEffect, useState, useRef } from 'react';
 import { useAuth } from '@clerk/nextjs';
-import { ShieldCheck } from 'lucide-react';
+import { ShieldCheck, ArrowLeft } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import { adminApi, type AdminUser } from '@/lib/api';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
@@ -12,6 +13,7 @@ import { cn } from '@/lib/utils';
 
 export default function AdminAdminsPage() {
     const { getToken } = useAuth();
+    const router = useRouter();
     const getTokenRef = useRef(getToken);
     getTokenRef.current = getToken;
 
@@ -78,7 +80,13 @@ export default function AdminAdminsPage() {
     return (
         <div className="flex-1 overflow-auto">
             <div className="max-w-5xl mx-auto px-6 py-6 space-y-5">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-3">
+                    <button
+                        onClick={() => router.push('/admin')}
+                        className="p-1 rounded-md border border-dashboard-border bg-dashboard-surface text-dashboard-text-muted transition-colors hover:bg-accent-row-hover cursor-pointer"
+                    >
+                        <ArrowLeft className="w-3.5 h-3.5" />
+                    </button>
                     <ShieldCheck className="h-4 w-4 text-(--accent)" />
                     <div>
                         <h1 className="text-[14px] font-semibold tracking-tight text-dashboard-text-primary">
