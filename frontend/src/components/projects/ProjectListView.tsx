@@ -97,8 +97,8 @@ export function ProjectListView({
                         (task) => task.projectId === project.id,
                     );
                     const taskCount = statsTasks.length;
-                    const memberCount = project.members.length;
-                    const owner = project.owners[0];
+                    const memberCount = (project.members ?? []).length;
+                    const owner = (project.owners ?? [])[0];
 
                     return (
                         <div
