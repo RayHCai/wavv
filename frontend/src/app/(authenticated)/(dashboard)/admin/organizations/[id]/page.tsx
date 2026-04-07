@@ -20,6 +20,7 @@ import {
     Palette,
 } from 'lucide-react';
 import { adminApi, brandingApi, type AdminOrganizationDetail } from '@/lib/api';
+import { extractColors } from '@/lib/colorExtractor';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
@@ -50,6 +51,8 @@ export default function AdminOrgDetailPage() {
     const [savingBranding, setSavingBranding] = useState(false);
     const [uploadingLogo, setUploadingLogo] = useState(false);
     const [deletingLogo, setDeletingLogo] = useState(false);
+    const [extractedColors, setExtractedColors] = useState<string[]>([]);
+    const [colorTarget, setColorTarget] = useState<'brand' | 'accent'>('brand');
 
     useEffect(() => {
         const load = async () => {
@@ -111,6 +114,14 @@ export default function AdminOrgDetailPage() {
             if (brandRes.data) {
                 setLogoUrl(brandRes.data.logoUrl ?? null);
             }
+            // Extract dominant colors from the uploaded image
+            try {
+                const colors = await extractColors(file);
+                setExtractedColors(colors);
+                setColorTarget('brand');
+            } catch {
+                // Color extraction is best-effort; don't block upload success
+            }
             toast.success('Logo uploaded');
         } catch {
             toast.error('Failed to upload logo');
@@ -126,6 +137,7 @@ export default function AdminOrgDetailPage() {
             if (!token) return;
             await brandingApi.deleteLogo(token, orgId);
             setLogoUrl(null);
+            setExtractedColors([]);
             toast.success('Logo removed');
         } catch {
             toast.error('Failed to remove logo');
@@ -460,6 +472,80 @@ export default function AdminOrgDetailPage() {
                                     )}
                                 </div>
                             </div>
+                            {/* Extracted colors from uploaded logo */}
+                            {extractedColors.length > 0 && (
+                                <div className="mt-3">
+                                    <p className="font-sans text-[9px] font-medium text-dashboard-text-muted mb-1.5">
+                                        Extracted Colors{' '}
+                                        <span className="text-dashboard-text-faint">
+                                            — Click to set as{' '}
+                                            {colorTarget === 'brand'
+                                                ? 'Brand'
+                                                : 'Accent'}{' '}
+                                            Color
+                                        </span>
+                                    </p>
+                                    <div className="flex items-center gap-2">
+                                        {extractedColors.map((color) => (
+                                            <button
+                                                key={color}
+                                                type="button"
+                                                onClick={() => {
+                                                    if (
+                                                        colorTarget === 'brand'
+                                                    ) {
+                                                        setBrandColor(color);
+                                                        setColorTarget(
+                                                            'accent',
+                                                        );
+                                                    } else {
+                                                        setAccentColor(color);
+                                                        setColorTarget('brand');
+                                                    }
+                                                    toast.success(
+                                                        `Set ${colorTarget} color to ${color}`,
+                                                    );
+                                                }}
+                                                className="h-8 w-8 rounded-lg border border-dashboard-border cursor-pointer transition-transform hover:scale-110"
+                                                style={{
+                                                    backgroundColor: color,
+                                                }}
+                                                title={`${color} — Set as ${colorTarget} color`}
+                                            />
+                                        ))}
+                                    </div>
+                                    <div className="flex items-center gap-2 mt-1.5">
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                setColorTarget('brand')
+                                            }
+                                            className={cn(
+                                                'font-sans text-[9px] font-medium px-2 py-0.5 rounded-md border cursor-pointer transition-colors',
+                                                colorTarget === 'brand'
+                                                    ? 'border-(--accent) text-(--accent) bg-accent-subtle'
+                                                    : 'border-dashboard-border text-dashboard-text-muted hover:bg-accent-row-hover',
+                                            )}
+                                        >
+                                            Brand
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                setColorTarget('accent')
+                                            }
+                                            className={cn(
+                                                'font-sans text-[9px] font-medium px-2 py-0.5 rounded-md border cursor-pointer transition-colors',
+                                                colorTarget === 'accent'
+                                                    ? 'border-(--accent) text-(--accent) bg-accent-subtle'
+                                                    : 'border-dashboard-border text-dashboard-text-muted hover:bg-accent-row-hover',
+                                            )}
+                                        >
+                                            Accent
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
                         </div>
 
                         <Separator className="bg-dashboard-border-light" />
