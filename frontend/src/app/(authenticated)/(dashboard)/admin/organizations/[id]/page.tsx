@@ -21,20 +21,10 @@ import {
 } from 'lucide-react';
 import { adminApi, brandingApi, type AdminOrganizationDetail } from '@/lib/api';
 import { toast } from 'sonner';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Switch } from '@/components/ui/switch';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { Switch } from '@/components/ui/switch';
 import { Separator } from '@/components/ui/separator';
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '@/components/ui/table';
+import { cn } from '@/lib/utils';
 
 export default function AdminOrgDetailPage() {
     const params = useParams();
@@ -78,7 +68,6 @@ export default function AdminOrgDetailPage() {
         load();
     }, [orgId]);
 
-    // Load branding data
     useEffect(() => {
         if (!org) return;
         const loadBranding = async () => {
@@ -93,7 +82,7 @@ export default function AdminOrgDetailPage() {
                         setAccentColor(res.data.accentColor);
                 }
             } catch {
-                // Branding may not exist yet — silently ignore
+                // Branding may not exist yet
             }
         };
         loadBranding();
@@ -118,7 +107,6 @@ export default function AdminOrgDetailPage() {
                 body: file,
                 headers: { 'Content-Type': file.type },
             });
-            // Refetch branding to get the new logo URL
             const brandRes = await brandingApi.getBranding(token, orgId);
             if (brandRes.data) {
                 setLogoUrl(brandRes.data.logoUrl ?? null);
@@ -206,47 +194,73 @@ export default function AdminOrgDetailPage() {
     if (isLoading || !org) {
         return (
             <div className="flex items-center justify-center h-full">
-                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+                <Loader2 className="h-5 w-5 animate-spin text-dashboard-text-muted" />
             </div>
         );
     }
 
+    const users = org.users ?? [];
+    const workspaces = org.workspaces ?? [];
+
+    const counts = [
+        {
+            label: 'Documents',
+            value: org._count?.documents ?? 0,
+            icon: FileText,
+        },
+        {
+            label: 'Chats',
+            value: org._count?.chatConversations ?? 0,
+            icon: MessageSquare,
+        },
+        {
+            label: 'Projects',
+            value: org._count?.projects ?? 0,
+            icon: FolderKanban,
+        },
+        {
+            label: 'Service Jobs',
+            value: org._count?.serviceJobs ?? 0,
+            icon: Briefcase,
+        },
+        { label: 'Agent Tasks', value: org._count?.agentTasks ?? 0, icon: Zap },
+        { label: 'Users', value: users.length, icon: Users },
+    ];
+
     return (
         <div className="flex-1 overflow-auto">
-            <div className="max-w-5xl mx-auto px-6 py-8 space-y-6">
+            <div className="max-w-5xl mx-auto px-6 py-6 space-y-5">
                 {/* Header */}
                 <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-4">
-                        <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => router.push('/admin')}
+                    <div className="flex items-center gap-3">
+                        <button
+                            onClick={() => router.push('/admin/organizations')}
+                            className="p-1 rounded-md border border-dashboard-border bg-dashboard-surface text-dashboard-text-muted transition-colors hover:bg-accent-row-hover cursor-pointer"
                         >
-                            <ArrowLeft className="h-4 w-4" />
-                        </Button>
-                        <div className="flex items-center gap-3">
-                            <div className="h-10 w-10 rounded-lg bg-muted flex items-center justify-center">
-                                <Building2 className="h-5 w-5 text-muted-foreground" />
-                            </div>
-                            <div>
-                                <h1 className="text-lg font-semibold flex items-center gap-2">
-                                    {org.name}
-                                    <Badge
-                                        variant={
-                                            org.active ? 'default' : 'outline'
-                                        }
-                                    >
-                                        {org.active ? 'Active' : 'Inactive'}
-                                    </Badge>
-                                </h1>
-                                <p className="text-xs text-muted-foreground font-mono">
-                                    {org.slug} | {org.id}
-                                </p>
-                            </div>
+                            <ArrowLeft className="w-3.5 h-3.5" />
+                        </button>
+                        <div>
+                            <h1 className="text-[14px] font-semibold tracking-tight text-dashboard-text-primary flex items-center gap-2">
+                                {org.name}
+                                <Badge
+                                    variant="outline"
+                                    className={cn(
+                                        'text-[9px] font-semibold uppercase tracking-wide px-1.5 py-0 border-transparent',
+                                        org.active
+                                            ? 'text-status-complete bg-status-complete-bg'
+                                            : 'text-dashboard-text-muted bg-muted/40',
+                                    )}
+                                >
+                                    {org.active ? 'Active' : 'Inactive'}
+                                </Badge>
+                            </h1>
+                            <p className="font-mono text-[9px] text-dashboard-text-faint mt-0.5">
+                                {org.slug} | {org.id}
+                            </p>
                         </div>
                     </div>
                     <div className="flex items-center gap-2">
-                        <span className="text-sm text-muted-foreground">
+                        <span className="font-sans text-[11px] text-dashboard-text-muted">
                             Active
                         </span>
                         <Switch
@@ -257,177 +271,140 @@ export default function AdminOrgDetailPage() {
                 </div>
 
                 {/* Metadata */}
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
                     {org.industry && (
-                        <Card>
-                            <CardContent className="p-3">
-                                <p className="text-[10px] text-muted-foreground uppercase font-semibold">
-                                    Industry
-                                </p>
-                                <p className="text-sm font-medium">
-                                    {org.industry}
-                                </p>
-                            </CardContent>
-                        </Card>
+                        <div className="bg-dashboard-surface rounded-xl border border-dashboard-border p-3">
+                            <p className="font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                Industry
+                            </p>
+                            <p className="font-sans text-[12px] font-[450] text-dashboard-text-primary mt-0.5">
+                                {org.industry}
+                            </p>
+                        </div>
                     )}
                     {org.size && (
-                        <Card>
-                            <CardContent className="p-3">
-                                <p className="text-[10px] text-muted-foreground uppercase font-semibold">
-                                    Size
-                                </p>
-                                <p className="text-sm font-medium">
-                                    {org.size}
-                                </p>
-                            </CardContent>
-                        </Card>
+                        <div className="bg-dashboard-surface rounded-xl border border-dashboard-border p-3">
+                            <p className="font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                Size
+                            </p>
+                            <p className="font-sans text-[12px] font-[450] text-dashboard-text-primary mt-0.5">
+                                {org.size}
+                            </p>
+                        </div>
                     )}
-                    <Card>
-                        <CardContent className="p-3">
-                            <p className="text-[10px] text-muted-foreground uppercase font-semibold">
-                                Created
-                            </p>
-                            <p className="text-sm font-medium">
-                                {new Date(org.createdAt).toLocaleDateString()}
-                            </p>
-                        </CardContent>
-                    </Card>
-                    <Card>
-                        <CardContent className="p-3">
-                            <p className="text-[10px] text-muted-foreground uppercase font-semibold">
-                                Updated
-                            </p>
-                            <p className="text-sm font-medium">
-                                {new Date(org.updatedAt).toLocaleDateString()}
-                            </p>
-                        </CardContent>
-                    </Card>
+                    <div className="bg-dashboard-surface rounded-xl border border-dashboard-border p-3">
+                        <p className="font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                            Created
+                        </p>
+                        <p className="font-sans text-[12px] font-[450] text-dashboard-text-primary mt-0.5">
+                            {new Date(org.createdAt).toLocaleDateString()}
+                        </p>
+                    </div>
+                    <div className="bg-dashboard-surface rounded-xl border border-dashboard-border p-3">
+                        <p className="font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                            Updated
+                        </p>
+                        <p className="font-sans text-[12px] font-[450] text-dashboard-text-primary mt-0.5">
+                            {new Date(org.updatedAt).toLocaleDateString()}
+                        </p>
+                    </div>
                 </div>
 
                 {/* Counts */}
-                <div className="grid grid-cols-3 md:grid-cols-6 gap-3">
-                    {[
-                        {
-                            label: 'Documents',
-                            value: org._count?.documents,
-                            icon: FileText,
-                        },
-                        {
-                            label: 'Chats',
-                            value: org._count?.chatConversations,
-                            icon: MessageSquare,
-                        },
-                        {
-                            label: 'Projects',
-                            value: org._count?.projects,
-                            icon: FolderKanban,
-                        },
-                        {
-                            label: 'Service Jobs',
-                            value: org._count?.serviceJobs,
-                            icon: Briefcase,
-                        },
-                        {
-                            label: 'Agent Tasks',
-                            value: org._count?.agentTasks,
-                            icon: Zap,
-                        },
-                        {
-                            label: 'Users',
-                            value: (org.users ?? []).length,
-                            icon: Users,
-                        },
-                    ].map((item) => (
-                        <Card key={item.label}>
-                            <CardContent className="p-3 flex items-center gap-2">
-                                <item.icon className="h-4 w-4 text-muted-foreground" />
-                                <div>
-                                    <p className="text-lg font-bold">
-                                        {item.value}
-                                    </p>
-                                    <p className="text-[10px] text-muted-foreground">
-                                        {item.label}
-                                    </p>
-                                </div>
-                            </CardContent>
-                        </Card>
+                <div className="grid grid-cols-3 md:grid-cols-6 gap-2.5">
+                    {counts.map((item) => (
+                        <div
+                            key={item.label}
+                            className="bg-dashboard-surface rounded-xl border border-dashboard-border p-3 flex items-center gap-2.5 transition-shadow duration-200 hover:shadow-[0_2px_16px_rgba(90,127,154,0.05)]"
+                        >
+                            <item.icon className="h-4 w-4 text-(--accent) shrink-0" />
+                            <div>
+                                <p className="text-lg font-semibold tracking-tight text-dashboard-text-primary leading-none">
+                                    {item.value}
+                                </p>
+                                <p className="font-sans text-[9px] text-dashboard-text-muted mt-0.5">
+                                    {item.label}
+                                </p>
+                            </div>
+                        </div>
                     ))}
                 </div>
 
                 {/* Resource Limits */}
-                <Card>
-                    <CardHeader className="pb-3">
-                        <CardTitle className="text-sm">
+                <div className="bg-dashboard-surface rounded-xl border border-dashboard-border overflow-hidden">
+                    <div className="px-4.5 py-3 border-b border-dashboard-border">
+                        <h2 className="text-[14px] font-semibold tracking-tight text-dashboard-text-primary">
                             Resource Limits
-                        </CardTitle>
-                    </CardHeader>
-                    <CardContent>
+                        </h2>
+                    </div>
+                    <div className="p-4.5 space-y-4">
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                             <div>
-                                <label className="text-xs text-muted-foreground block mb-1.5">
+                                <label className="font-sans text-[10px] font-medium text-dashboard-text-muted block mb-1.5">
                                     User Limit
                                 </label>
-                                <Input
+                                <input
                                     type="number"
                                     placeholder="Unlimited"
                                     value={userLimit}
                                     onChange={(e) =>
                                         setUserLimit(e.target.value)
                                     }
+                                    className="w-full h-8 px-3 rounded-md border border-dashboard-border bg-dashboard-surface text-[12px] text-dashboard-text-body placeholder:text-dashboard-text-muted focus:outline-none focus:border-(--accent) transition-colors"
                                 />
                             </div>
                             <div>
-                                <label className="text-xs text-muted-foreground block mb-1.5">
+                                <label className="font-sans text-[10px] font-medium text-dashboard-text-muted block mb-1.5">
                                     Document Limit
                                 </label>
-                                <Input
+                                <input
                                     type="number"
                                     placeholder="Unlimited"
                                     value={documentLimit}
                                     onChange={(e) =>
                                         setDocumentLimit(e.target.value)
                                     }
+                                    className="w-full h-8 px-3 rounded-md border border-dashboard-border bg-dashboard-surface text-[12px] text-dashboard-text-body placeholder:text-dashboard-text-muted focus:outline-none focus:border-(--accent) transition-colors"
                                 />
                             </div>
                             <div>
-                                <label className="text-xs text-muted-foreground block mb-1.5">
+                                <label className="font-sans text-[10px] font-medium text-dashboard-text-muted block mb-1.5">
                                     Chat Limit
                                 </label>
-                                <Input
+                                <input
                                     type="number"
                                     placeholder="Unlimited"
                                     value={chatLimit}
                                     onChange={(e) =>
                                         setChatLimit(e.target.value)
                                     }
+                                    className="w-full h-8 px-3 rounded-md border border-dashboard-border bg-dashboard-surface text-[12px] text-dashboard-text-body placeholder:text-dashboard-text-muted focus:outline-none focus:border-(--accent) transition-colors"
                                 />
                             </div>
                         </div>
-                        <div className="mt-4">
-                            <Button
-                                size="sm"
-                                onClick={handleSaveLimits}
-                                disabled={saving}
-                            >
-                                <Save className="h-3.5 w-3.5 mr-1.5" />
-                                {saving ? 'Saving...' : 'Save Limits'}
-                            </Button>
-                        </div>
-                    </CardContent>
-                </Card>
+                        <button
+                            onClick={handleSaveLimits}
+                            disabled={saving}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-(--accent) text-white text-[11px] font-medium hover:bg-accent-light transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                            <Save className="h-3.5 w-3.5" />
+                            {saving ? 'Saving...' : 'Save Limits'}
+                        </button>
+                    </div>
+                </div>
 
                 {/* Branding */}
-                <Card>
-                    <CardHeader className="pb-3">
-                        <CardTitle className="text-sm flex items-center gap-2">
-                            <Palette className="h-4 w-4" />
+                <div className="bg-dashboard-surface rounded-xl border border-dashboard-border overflow-hidden">
+                    <div className="px-4.5 py-3 border-b border-dashboard-border flex items-center gap-2">
+                        <Palette className="h-4 w-4 text-(--accent)" />
+                        <h2 className="text-[14px] font-semibold tracking-tight text-dashboard-text-primary">
                             Branding
-                        </CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-6">
+                        </h2>
+                    </div>
+                    <div className="p-4.5 space-y-5">
                         {/* Logo */}
                         <div>
-                            <p className="text-[14px] font-semibold tracking-tight text-dashboard-text-primary mb-3">
+                            <p className="font-sans text-[10px] font-semibold uppercase tracking-wider text-dashboard-text-muted mb-2.5">
                                 Logo
                             </p>
                             <div className="flex items-center gap-4">
@@ -435,19 +412,16 @@ export default function AdminOrgDetailPage() {
                                     <img
                                         src={logoUrl}
                                         alt="Organization logo"
-                                        className="h-16 w-16 rounded-lg object-cover border border-dashboard-border"
+                                        className="h-14 w-14 rounded-lg object-cover border border-dashboard-border"
                                     />
                                 ) : (
-                                    <div className="h-16 w-16 rounded-lg border border-dashed border-dashboard-border flex items-center justify-center">
-                                        <Building2 className="h-6 w-6 text-dashboard-text-muted" />
+                                    <div className="h-14 w-14 rounded-lg border border-dashed border-dashboard-border flex items-center justify-center">
+                                        <Building2 className="h-5 w-5 text-dashboard-text-muted" />
                                     </div>
                                 )}
-                                <div className="flex items-center gap-2">
-                                    <Button
-                                        variant="outline"
-                                        size="sm"
+                                <div className="flex items-center gap-1.5">
+                                    <button
                                         disabled={uploadingLogo}
-                                        className="text-[12px] border-dashboard-border"
                                         onClick={() => {
                                             const input =
                                                 document.createElement('input');
@@ -461,44 +435,43 @@ export default function AdminOrgDetailPage() {
                                             };
                                             input.click();
                                         }}
+                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-dashboard-border bg-dashboard-surface text-[11px] font-medium text-dashboard-text-body hover:bg-accent-row-hover transition-colors cursor-pointer disabled:opacity-50"
                                     >
                                         {uploadingLogo ? (
-                                            <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
                                         ) : (
-                                            <Upload className="h-3.5 w-3.5 mr-1.5" />
+                                            <Upload className="h-3.5 w-3.5" />
                                         )}
                                         Upload Logo
-                                    </Button>
+                                    </button>
                                     {logoUrl && (
-                                        <Button
-                                            variant="outline"
-                                            size="sm"
+                                        <button
                                             disabled={deletingLogo}
-                                            className="text-[12px] border-dashboard-border text-status-urgent hover:text-status-urgent"
                                             onClick={handleDeleteLogo}
+                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-dashboard-border bg-dashboard-surface text-[11px] font-medium text-status-urgent hover:bg-accent-row-hover transition-colors cursor-pointer disabled:opacity-50"
                                         >
                                             {deletingLogo ? (
-                                                <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
                                             ) : (
-                                                <Trash2 className="h-3.5 w-3.5 mr-1.5" />
+                                                <Trash2 className="h-3.5 w-3.5" />
                                             )}
-                                            Remove Logo
-                                        </Button>
+                                            Remove
+                                        </button>
                                     )}
                                 </div>
                             </div>
                         </div>
 
-                        <Separator />
+                        <Separator className="bg-dashboard-border-light" />
 
                         {/* Colors */}
                         <div>
-                            <p className="text-[14px] font-semibold tracking-tight text-dashboard-text-primary mb-3">
+                            <p className="font-sans text-[10px] font-semibold uppercase tracking-wider text-dashboard-text-muted mb-2.5">
                                 Colors
                             </p>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                 <div>
-                                    <label className="text-xs text-muted-foreground block mb-1.5">
+                                    <label className="font-sans text-[10px] font-medium text-dashboard-text-muted block mb-1.5">
                                         Brand Color
                                     </label>
                                     <div className="flex items-center gap-2">
@@ -508,20 +481,20 @@ export default function AdminOrgDetailPage() {
                                             onChange={(e) =>
                                                 setBrandColor(e.target.value)
                                             }
-                                            className="h-9 w-9 rounded border border-dashboard-border cursor-pointer p-0.5"
+                                            className="h-8 w-8 rounded border border-dashboard-border cursor-pointer p-0.5"
                                         />
-                                        <Input
+                                        <input
                                             value={brandColor}
                                             onChange={(e) =>
                                                 setBrandColor(e.target.value)
                                             }
                                             placeholder="#000000"
-                                            className="text-[12px] font-mono border-dashboard-border text-dashboard-text-body max-w-30"
+                                            className="w-24 h-8 px-2 rounded-md border border-dashboard-border bg-dashboard-surface text-[11px] font-mono text-dashboard-text-body focus:outline-none focus:border-(--accent) transition-colors"
                                         />
                                     </div>
                                 </div>
                                 <div>
-                                    <label className="text-xs text-muted-foreground block mb-1.5">
+                                    <label className="font-sans text-[10px] font-medium text-dashboard-text-muted block mb-1.5">
                                         Accent Color
                                     </label>
                                     <div className="flex items-center gap-2">
@@ -531,146 +504,160 @@ export default function AdminOrgDetailPage() {
                                             onChange={(e) =>
                                                 setAccentColor(e.target.value)
                                             }
-                                            className="h-9 w-9 rounded border border-dashboard-border cursor-pointer p-0.5"
+                                            className="h-8 w-8 rounded border border-dashboard-border cursor-pointer p-0.5"
                                         />
-                                        <Input
+                                        <input
                                             value={accentColor}
                                             onChange={(e) =>
                                                 setAccentColor(e.target.value)
                                             }
                                             placeholder="#3b82f6"
-                                            className="text-[12px] font-mono border-dashboard-border text-dashboard-text-body max-w-30"
+                                            className="w-24 h-8 px-2 rounded-md border border-dashboard-border bg-dashboard-surface text-[11px] font-mono text-dashboard-text-body focus:outline-none focus:border-(--accent) transition-colors"
                                         />
                                     </div>
                                 </div>
                             </div>
-                            <div className="mt-4">
-                                <Button
-                                    size="sm"
-                                    onClick={handleSaveBranding}
-                                    disabled={savingBranding}
-                                >
-                                    <Save className="h-3.5 w-3.5 mr-1.5" />
-                                    {savingBranding
-                                        ? 'Saving...'
-                                        : 'Save Colors'}
-                                </Button>
-                            </div>
+                            <button
+                                onClick={handleSaveBranding}
+                                disabled={savingBranding}
+                                className="mt-4 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-(--accent) text-white text-[11px] font-medium hover:bg-accent-light transition-colors cursor-pointer disabled:opacity-50"
+                            >
+                                <Save className="h-3.5 w-3.5" />
+                                {savingBranding ? 'Saving...' : 'Save Colors'}
+                            </button>
                         </div>
-                    </CardContent>
-                </Card>
-
-                <Separator />
+                    </div>
+                </div>
 
                 {/* Users */}
-                <Card>
-                    <CardHeader className="pb-3">
-                        <CardTitle className="text-sm flex items-center gap-2">
-                            <Users className="h-4 w-4" />
-                            Users ({(org.users ?? []).length})
-                        </CardTitle>
-                    </CardHeader>
-                    <Table>
-                        <TableHeader>
-                            <TableRow>
-                                <TableHead>Name</TableHead>
-                                <TableHead>Email</TableHead>
-                                <TableHead>Role</TableHead>
-                                <TableHead>Guest Expiry</TableHead>
-                                <TableHead>Joined</TableHead>
-                            </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                            {(org.users ?? []).map((user) => (
-                                <TableRow key={user.id}>
-                                    <TableCell className="font-medium">
-                                        {user.firstName} {user.lastName}
-                                    </TableCell>
-                                    <TableCell className="text-muted-foreground">
-                                        {user.email}
-                                    </TableCell>
-                                    <TableCell>
-                                        <Badge
-                                            variant={
-                                                user.organizationRole ===
-                                                'ADMIN'
-                                                    ? 'default'
-                                                    : user.organizationRole ===
-                                                        'GUEST'
-                                                      ? 'outline'
-                                                      : 'secondary'
-                                            }
-                                            className="text-[10px]"
-                                        >
-                                            {user.organizationRole}
-                                        </Badge>
-                                    </TableCell>
-                                    <TableCell className="text-xs text-muted-foreground">
-                                        {user.guestExpiresAt
-                                            ? new Date(
-                                                  user.guestExpiresAt,
-                                              ).toLocaleDateString()
-                                            : '-'}
-                                    </TableCell>
-                                    <TableCell className="text-xs text-muted-foreground">
-                                        {new Date(
-                                            user.createdAt,
-                                        ).toLocaleDateString()}
-                                    </TableCell>
-                                </TableRow>
-                            ))}
-                        </TableBody>
-                    </Table>
-                </Card>
+                {users.length > 0 && (
+                    <div className="bg-dashboard-surface rounded-xl border border-dashboard-border overflow-hidden">
+                        <div className="px-4.5 py-3 border-b border-dashboard-border flex items-center gap-2">
+                            <Users className="h-4 w-4 text-(--accent)" />
+                            <h2 className="text-[14px] font-semibold tracking-tight text-dashboard-text-primary">
+                                Users ({users.length})
+                            </h2>
+                        </div>
+                        <table className="w-full">
+                            <thead>
+                                <tr className="border-b border-dashboard-border">
+                                    <th className="px-4.5 py-2 text-left font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                        Name
+                                    </th>
+                                    <th className="px-4.5 py-2 text-left font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                        Email
+                                    </th>
+                                    <th className="px-4.5 py-2 text-left font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                        Role
+                                    </th>
+                                    <th className="px-4.5 py-2 text-left font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                        Joined
+                                    </th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {users.map((user) => (
+                                    <tr
+                                        key={user.id}
+                                        className="border-b border-dashboard-border-light last:border-0 hover:bg-accent-row-hover transition-colors"
+                                    >
+                                        <td className="px-4.5 py-2 font-sans text-[12px] font-[450] text-dashboard-text-primary">
+                                            {user.firstName} {user.lastName}
+                                        </td>
+                                        <td className="px-4.5 py-2 font-sans text-[11px] text-dashboard-text-muted">
+                                            {user.email}
+                                        </td>
+                                        <td className="px-4.5 py-2">
+                                            <Badge
+                                                variant="outline"
+                                                className={cn(
+                                                    'text-[9px] font-semibold uppercase tracking-wide px-1.5 py-0 border-transparent',
+                                                    user.organizationRole ===
+                                                        'ADMIN'
+                                                        ? 'text-(--accent) bg-accent-subtle'
+                                                        : 'text-dashboard-text-muted bg-muted/40',
+                                                )}
+                                            >
+                                                {user.organizationRole}
+                                            </Badge>
+                                        </td>
+                                        <td className="px-4.5 py-2 font-sans text-[9px] text-dashboard-text-faint">
+                                            {new Date(
+                                                user.createdAt,
+                                            ).toLocaleDateString()}
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
 
                 {/* Workspaces */}
-                <Card>
-                    <CardHeader className="pb-3">
-                        <CardTitle className="text-sm flex items-center gap-2">
-                            <Layers className="h-4 w-4" />
-                            Workspaces ({(org.workspaces ?? []).length})
-                        </CardTitle>
-                    </CardHeader>
-                    <Table>
-                        <TableHeader>
-                            <TableRow>
-                                <TableHead>Name</TableHead>
-                                <TableHead>Type</TableHead>
-                                <TableHead>Projects</TableHead>
-                                <TableHead>Members</TableHead>
-                                <TableHead>Created</TableHead>
-                            </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                            {(org.workspaces ?? []).map((ws) => (
-                                <TableRow key={ws.id}>
-                                    <TableCell className="font-medium">
-                                        {ws.name}
-                                    </TableCell>
-                                    <TableCell>
-                                        <Badge
-                                            variant="secondary"
-                                            className="text-[10px]"
-                                        >
-                                            {ws.isPersonal
-                                                ? 'Personal'
-                                                : 'Shared'}
-                                        </Badge>
-                                    </TableCell>
-                                    <TableCell>{ws._count.projects}</TableCell>
-                                    <TableCell>
-                                        {ws._count.memberships}
-                                    </TableCell>
-                                    <TableCell className="text-xs text-muted-foreground">
-                                        {new Date(
-                                            ws.createdAt,
-                                        ).toLocaleDateString()}
-                                    </TableCell>
-                                </TableRow>
-                            ))}
-                        </TableBody>
-                    </Table>
-                </Card>
+                {workspaces.length > 0 && (
+                    <div className="bg-dashboard-surface rounded-xl border border-dashboard-border overflow-hidden">
+                        <div className="px-4.5 py-3 border-b border-dashboard-border flex items-center gap-2">
+                            <Layers className="h-4 w-4 text-(--accent)" />
+                            <h2 className="text-[14px] font-semibold tracking-tight text-dashboard-text-primary">
+                                Workspaces ({workspaces.length})
+                            </h2>
+                        </div>
+                        <table className="w-full">
+                            <thead>
+                                <tr className="border-b border-dashboard-border">
+                                    <th className="px-4.5 py-2 text-left font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                        Name
+                                    </th>
+                                    <th className="px-4.5 py-2 text-left font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                        Type
+                                    </th>
+                                    <th className="px-4.5 py-2 text-left font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                        Projects
+                                    </th>
+                                    <th className="px-4.5 py-2 text-left font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                        Members
+                                    </th>
+                                    <th className="px-4.5 py-2 text-left font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted">
+                                        Created
+                                    </th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {workspaces.map((ws) => (
+                                    <tr
+                                        key={ws.id}
+                                        className="border-b border-dashboard-border-light last:border-0 hover:bg-accent-row-hover transition-colors"
+                                    >
+                                        <td className="px-4.5 py-2 font-sans text-[12px] font-[450] text-dashboard-text-primary">
+                                            {ws.name}
+                                        </td>
+                                        <td className="px-4.5 py-2">
+                                            <Badge
+                                                variant="outline"
+                                                className="text-[9px] font-semibold uppercase tracking-wide px-1.5 py-0 border-transparent text-dashboard-text-muted bg-muted/40"
+                                            >
+                                                {ws.isPersonal
+                                                    ? 'Personal'
+                                                    : 'Shared'}
+                                            </Badge>
+                                        </td>
+                                        <td className="px-4.5 py-2 font-sans text-[12px] text-dashboard-text-body">
+                                            {ws._count?.projects ?? 0}
+                                        </td>
+                                        <td className="px-4.5 py-2 font-sans text-[12px] text-dashboard-text-body">
+                                            {ws._count?.memberships ?? 0}
+                                        </td>
+                                        <td className="px-4.5 py-2 font-sans text-[9px] text-dashboard-text-faint">
+                                            {new Date(
+                                                ws.createdAt,
+                                            ).toLocaleDateString()}
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
             </div>
         </div>
     );
