@@ -4,7 +4,10 @@ import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth, useUser } from '@clerk/nextjs';
 import { dashboardApi, type RecentItem, type DashboardTask } from '@/lib/api';
-import { CustomizableDashboard } from '@/components/dashboard/CustomizableDashboard';
+import { DashboardHeader } from '@/components/dashboard/pure-steel/DashboardHeader';
+import { NewsCard } from '@/components/dashboard/cards/NewsCard';
+import { MyAgendaCard } from '@/components/dashboard/cards/MyAgendaCard';
+import { MyTasksDueSoonCard } from '@/components/dashboard/cards/MyTasksDueSoonCard';
 import { getCached, setCached } from '@/lib/pageCache';
 
 type DashboardData = {
@@ -30,7 +33,7 @@ export default function HomePage() {
                 calendar: [],
             },
     );
-    const [isLoading, setIsLoading] = useState(true);
+    const [_isLoading, setIsLoading] = useState(true);
 
     useEffect(() => {
         const fetchAll = async () => {
@@ -66,9 +69,8 @@ export default function HomePage() {
         );
     };
 
-    const handleRecentClick = (item: RecentItem) => {
+    const _handleRecentClick = (item: RecentItem) => {
         if (item.type === 'task' && item.workspaceId && item.parentId) {
-            // parentId is the project ID for tasks
             router.push(
                 `/workspaces/${item.workspaceId}/projects/${item.parentId}?task=${item.id}`,
             );
@@ -80,16 +82,30 @@ export default function HomePage() {
     };
 
     return (
-        <CustomizableDashboard
-            userName={user?.firstName || 'User'}
-            data={{
-                tasks: data.tasks,
-                recents: data.recents,
-                calendar: data.calendar,
-                isLoading,
-                onTaskClick: handleTaskClick,
-                onRecentClick: handleRecentClick,
-            }}
-        />
+        <div className="flex flex-col h-full">
+            <DashboardHeader userName={user?.firstName || 'User'} />
+
+            <div className="flex-1 overflow-y-auto p-6">
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 max-w-350 mx-auto">
+                    {/* Left column */}
+                    <div className="flex flex-col gap-6">
+                        <NewsCard />
+                        <MyTasksDueSoonCard
+                            tasks={data.tasks}
+                            onTaskClick={handleTaskClick}
+                        />
+                    </div>
+
+                    {/* Right column — MyAgenda spans full height */}
+                    <div className="flex flex-col">
+                        <MyAgendaCard
+                            calendarTasks={data.calendar}
+                            onTaskClick={handleTaskClick}
+                            className="flex-1"
+                        />
+                    </div>
+                </div>
+            </div>
+        </div>
     );
 }

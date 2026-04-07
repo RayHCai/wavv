@@ -1,9 +1,13 @@
 'use client';
 
 import React from 'react';
+import { MessageCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
 import { NotificationBell } from '@/components/notifications/NotificationBell';
 import { SearchTrigger } from '@/components/search/UniversalSearch';
+import { useChatPanel } from '@/contexts/ChatPanelContext';
+import { useTenantBranding } from '@/contexts/TenantBrandingContext';
 
 interface DashboardHeaderProps {
     userName: string;
@@ -28,6 +32,27 @@ function getFormattedDate(): string {
     });
 }
 
+function OrgLogo() {
+    const { logoUrl, organizationName } = useTenantBranding();
+    const initial = organizationName.charAt(0).toUpperCase() || '?';
+
+    if (logoUrl) {
+        return (
+            <img
+                src={logoUrl}
+                alt={organizationName}
+                className="h-12 w-12 rounded-xl object-cover"
+            />
+        );
+    }
+
+    return (
+        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-accent-subtle text-(--accent) font-semibold text-lg">
+            {initial}
+        </div>
+    );
+}
+
 export function DashboardHeader({
     userName,
     className,
@@ -35,6 +60,7 @@ export function DashboardHeader({
 }: DashboardHeaderProps) {
     const greeting = getGreeting();
     const formattedDate = getFormattedDate();
+    const { toggleChat } = useChatPanel();
 
     return (
         <header
@@ -46,20 +72,34 @@ export function DashboardHeader({
                 className,
             )}
         >
-            {/* Greeting */}
+            {/* Org logo + Greeting */}
             <div className="flex items-center gap-3">
-                <h1 className="text-[14px] font-semibold text-[#1a1a2e] tracking-tight">
-                    {greeting}, {userName}
-                </h1>
-                <span className="text-[12px] text-[#a1a1aa]">
-                    {formattedDate}
-                </span>
+                <OrgLogo />
+                <div className="flex flex-col">
+                    <h1 className="text-[14px] font-semibold text-[#1a1a2e] tracking-tight">
+                        {greeting}, {userName}
+                    </h1>
+                    <span className="text-[12px] text-[#a1a1aa]">
+                        {formattedDate}
+                    </span>
+                </div>
             </div>
 
             {/* Actions */}
             <div className="flex items-center gap-1.5">
                 <SearchTrigger />
                 {actions}
+                <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-9 w-9 shrink-0 text-dashboard-text-primary hover:bg-accent-hover relative"
+                    title="Chat"
+                    onClick={toggleChat}
+                >
+                    <MessageCircle className="h-5 w-5" />
+                    {/* Unread indicator dot — static for now */}
+                    <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-blue-500 ring-2 ring-background" />
+                </Button>
                 <NotificationBell />
             </div>
         </header>

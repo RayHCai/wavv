@@ -20,6 +20,7 @@ import {
     GlobalChatFab,
     GlobalChatPanel,
 } from '@/components/chat/GlobalChatPanel';
+import { TenantBrandingProvider } from '@/contexts/TenantBrandingContext';
 import { DocumentViewerPanel } from '@/components/documents/DocumentViewerPanel';
 
 interface DashboardLayoutProps {
@@ -170,15 +171,17 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
     return (
         <KnockClientProvider>
             <ChatPanelProvider>
-                <DocumentViewerProvider>
-                    <SidebarProvider>
-                        <SidebarRefreshProvider>
-                            <AppSidebar />
-                            <DashboardContent>{children}</DashboardContent>
-                            <GlobalChatFab />
-                        </SidebarRefreshProvider>
-                    </SidebarProvider>
-                </DocumentViewerProvider>
+                <TenantBrandingProvider>
+                    <DocumentViewerProvider>
+                        <SidebarProvider>
+                            <SidebarRefreshProvider>
+                                <AppSidebar />
+                                <DashboardContent>{children}</DashboardContent>
+                                <GlobalChatFab />
+                            </SidebarRefreshProvider>
+                        </SidebarProvider>
+                    </DocumentViewerProvider>
+                </TenantBrandingProvider>
             </ChatPanelProvider>
         </KnockClientProvider>
     );
