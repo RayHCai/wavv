@@ -17,7 +17,6 @@ import { Search, UserPlus, Check, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
     organizationApi,
-    workspaceApi,
     projectApi,
     type OrganizationMember,
     type User,
@@ -37,7 +36,7 @@ interface MemberPickerDialogProps {
 export function MemberPickerDialog({
     open,
     onOpenChange,
-    type,
+    type: _type,
     targetId,
     targetName,
     existingMembers,
@@ -100,21 +99,7 @@ export function MemberPickerDialog({
         setAddingIds((prev) => new Set(prev).add(member.id));
         setAddedIds((prev) => new Set(prev).add(member.id));
         try {
-            if (type === 'workspace') {
-                await workspaceApi.addMember(
-                    token,
-                    targetId,
-                    member.id,
-                    'MEMBER',
-                );
-            } else {
-                await projectApi.addMember(
-                    token,
-                    targetId,
-                    member.id,
-                    'MEMBER',
-                );
-            }
+            await projectApi.addMember(token, targetId, member.id, 'MEMBER');
             const name = member.firstName
                 ? `${member.firstName} ${member.lastName ?? ''}`.trim()
                 : member.email;

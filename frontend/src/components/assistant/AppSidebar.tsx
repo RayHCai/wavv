@@ -71,7 +71,8 @@ import {
     ChevronRight,
     LayoutList,
     GripVertical,
-    Archive,
+    FolderOpen,
+    Inbox,
     SquarePen,
     Search,
     Trash2,
@@ -84,7 +85,6 @@ import {
     workspaceApi,
     chatApi,
     projectApi,
-    workspaceUrlSegment,
     type Workspace,
     type Chat,
     type Project,
@@ -205,24 +205,13 @@ export function AppSidebar() {
     const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
 
     // Resolve which single workspace ID is active from the current URL.
-    // This prevents multiple personal workspaces (all mapping to 'my-workspace')
-    // from all appearing highlighted when an admin views all org workspaces.
     const activeWorkspaceIdFromUrl = useMemo(() => {
         if (!pathname?.startsWith('/workspaces/')) return null;
         const urlSegment = pathname.split('/')[2];
         if (!urlSegment) return null;
 
-        if (urlSegment === 'my-workspace') {
-            // Only match the first personal workspace (the current user's own)
-            return workspaces.find((ws) => ws.isPersonal)?.id ?? null;
-        }
-
-        // Match by slug or id
-        return (
-            workspaces.find(
-                (ws) => ws.slug === urlSegment || ws.id === urlSegment,
-            )?.id ?? null
-        );
+        // Match by id
+        return workspaces.find((ws) => ws.id === urlSegment)?.id ?? null;
     }, [pathname, workspaces]);
 
     const sensors = useSensors(
@@ -245,27 +234,23 @@ export function AppSidebar() {
                 const fetched = workspacesResponse.data || [];
                 setWorkspaces(fetched);
 
+                // Extract projects from workspaceProjects relation
+                const projectsMap: Record<string, Project[]> = {};
+                for (const ws of fetched) {
+                    if (ws.workspaceProjects?.length) {
+                        projectsMap[ws.id] = ws.workspaceProjects
+                            .sort((a, b) => a.order - b.order)
+                            .map((wp) => wp.project);
+                    }
+                }
+                setWorkspaceProjects(projectsMap);
+
                 // Auto-expand the workspace that's currently active in the URL
                 const activeWorkspaceId = fetched.find((ws) =>
-                    pathname?.includes(
-                        `/workspaces/${workspaceUrlSegment(ws, dbUser?.id)}`,
-                    ),
+                    pathname?.includes(`/workspaces/${ws.id}`),
                 )?.id;
                 if (activeWorkspaceId) {
                     setExpandedWorkspaces(new Set([activeWorkspaceId]));
-                    // Eagerly fetch its projects
-                    try {
-                        const projRes = await projectApi.getProjectsByWorkspace(
-                            token,
-                            activeWorkspaceId,
-                        );
-                        setWorkspaceProjects((prev) => ({
-                            ...prev,
-                            [activeWorkspaceId]: projRes.data || [],
-                        }));
-                    } catch {
-                        // ignore
-                    }
                 }
             } catch (error) {
                 console.error('Failed to fetch workspaces:', error);
@@ -334,20 +319,29 @@ export function AppSidebar() {
             return next;
         });
 
-        // Fetch projects if expanding and not yet loaded
+        // Fetch workspace details if expanding and projects not yet loaded
         if (!isExpanded && !workspaceProjects[workspaceId]) {
             setLoadingProjects((prev) => new Set(prev).add(workspaceId));
             try {
                 const token = await getTokenRef.current();
                 if (!token) return;
-                const res = await projectApi.getProjectsByWorkspace(
-                    token,
-                    workspaceId,
-                );
-                setWorkspaceProjects((prev) => ({
-                    ...prev,
-                    [workspaceId]: res.data || [],
-                }));
+                const res = await workspaceApi.getWorkspace(token, workspaceId);
+                const ws = res.data;
+                if (ws?.workspaceProjects?.length) {
+                    setWorkspaceProjects((prev) => ({
+                        ...prev,
+                        [workspaceId]: ws
+                            .workspaceProjects!.sort(
+                                (a, b) => a.order - b.order,
+                            )
+                            .map((wp) => wp.project),
+                    }));
+                } else {
+                    setWorkspaceProjects((prev) => ({
+                        ...prev,
+                        [workspaceId]: [],
+                    }));
+                }
             } catch {
                 // silently fail — projects just won't show
             } finally {
@@ -481,7 +475,6 @@ export function AppSidebar() {
 
                     const updatedProject = {
                         ...movedProject!,
-                        workspaceId: targetWsId!,
                     };
                     targetProjects = [
                         ...existingTarget.slice(0, insertIdx),
@@ -496,19 +489,19 @@ export function AppSidebar() {
                     };
                 });
 
-                // Persist cross-workspace move + new order
+                // Persist cross-workspace move: remove from source, add to target
                 try {
                     const token = await getTokenRef.current();
                     if (!token || !movedProject) return;
-                    await projectApi.updateProject(token, activeId, {
-                        workspaceId: targetWsId,
-                    });
-                    await Promise.all(
-                        targetProjects.map((p, idx) =>
-                            projectApi.updateProject(token, p.id, {
-                                order: idx,
-                            }),
-                        ),
+                    await workspaceApi.removeProjectFromWorkspace(
+                        token,
+                        sourceWsId,
+                        activeId,
+                    );
+                    await workspaceApi.addProjectToWorkspace(
+                        token,
+                        targetWsId!,
+                        activeId,
                     );
                 } catch {
                     // silent — reverts on next page load
@@ -552,10 +545,16 @@ export function AppSidebar() {
             isActive: pathname === '/home',
         },
         {
-            icon: Archive,
-            label: 'Archive',
-            onClick: () => router.push('/archive'),
-            isActive: pathname === '/archive',
+            icon: Inbox,
+            label: 'Inbox',
+            onClick: () => router.push('/inbox'),
+            isActive: pathname === '/inbox',
+        },
+        {
+            icon: FolderOpen,
+            label: 'All Projects',
+            onClick: () => router.push('/all-projects'),
+            isActive: pathname === '/all-projects',
         },
         {
             icon: Library,
@@ -768,10 +767,7 @@ export function AppSidebar() {
                                                                     <SidebarMenuButton
                                                                         onClick={() =>
                                                                             handleWorkspaceClick(
-                                                                                workspaceUrlSegment(
-                                                                                    workspace,
-                                                                                    dbUser?.id,
-                                                                                ),
+                                                                                workspace.id,
                                                                             )
                                                                         }
                                                                         isActive={
@@ -781,16 +777,9 @@ export function AppSidebar() {
                                                                     >
                                                                         <Folder className="h-3.5 w-3.5 shrink-0 text-sidebar-foreground/40" />
                                                                         <span className="truncate tracking-tight">
-                                                                            {workspace.isPersonal &&
-                                                                            !workspace.owners?.some(
-                                                                                (
-                                                                                    o,
-                                                                                ) =>
-                                                                                    o.id ===
-                                                                                    dbUser?.id,
-                                                                            )
-                                                                                ? `${workspace.owners?.[0]?.firstName ?? 'User'}'s Workspace`
-                                                                                : workspace.name}
+                                                                            {
+                                                                                workspace.name
+                                                                            }
                                                                         </span>
                                                                     </SidebarMenuButton>
                                                                     {!isGuest && (
@@ -830,7 +819,7 @@ export function AppSidebar() {
                                                                                 <DropdownMenuItem
                                                                                     onClick={() =>
                                                                                         router.push(
-                                                                                            '/archive',
+                                                                                            '/all-projects',
                                                                                         )
                                                                                     }
                                                                                 >
@@ -923,7 +912,7 @@ export function AppSidebar() {
                                                                                                         <SidebarMenuButton
                                                                                                             onClick={() =>
                                                                                                                 router.push(
-                                                                                                                    `/workspaces/${workspaceUrlSegment(workspace, dbUser?.id)}/projects/${project.slug ?? project.id}`,
+                                                                                                                    `/projects/${project.slug ?? project.id}`,
                                                                                                                 )
                                                                                                             }
                                                                                                             className="text-[12.5px] font-normal cursor-pointer rounded-md pl-5 flex-1 h-7"
@@ -991,7 +980,7 @@ export function AppSidebar() {
                                                                                     <DropdownMenuItem
                                                                                         onClick={() =>
                                                                                             router.push(
-                                                                                                '/archive',
+                                                                                                '/all-projects',
                                                                                             )
                                                                                         }
                                                                                     >
@@ -1274,14 +1263,21 @@ export function AppSidebar() {
                         try {
                             const token = await getTokenRef.current();
                             if (!token) return;
-                            const res = await projectApi.getProjectsByWorkspace(
+                            const res = await workspaceApi.getWorkspace(
                                 token,
                                 wsId,
                             );
-                            setWorkspaceProjects((prev) => ({
-                                ...prev,
-                                [wsId]: res.data || [],
-                            }));
+                            const ws = res.data;
+                            if (ws?.workspaceProjects?.length) {
+                                setWorkspaceProjects((prev) => ({
+                                    ...prev,
+                                    [wsId]: ws
+                                        .workspaceProjects!.sort(
+                                            (a, b) => a.order - b.order,
+                                        )
+                                        .map((wp) => wp.project),
+                                }));
+                            }
                             // Ensure expanded
                             setExpandedWorkspaces((prev) => {
                                 const next = new Set(prev);

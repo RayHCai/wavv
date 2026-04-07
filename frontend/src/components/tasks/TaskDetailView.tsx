@@ -667,9 +667,9 @@ export function TaskDetailView({
     onBack,
     onUpdate,
     onDelete,
-    workspaceName,
-    workspaceId,
-    workspaceSlug,
+    workspaceName: _workspaceName,
+    workspaceId: _workspaceId,
+    workspaceSlug: _workspaceSlug,
     projectName,
     projectId,
     projectSlug,
@@ -1345,20 +1345,16 @@ export function TaskDetailView({
                     >
                         <ArrowLeft className="h-4 w-4" />
                     </button>
-                    {workspaceId ? (
-                        <Link
-                            href={`/workspaces/${workspaceSlug ?? workspaceId}`}
-                            className="hover:text-[#1a1a2e] transition-colors cursor-pointer shrink-0"
-                        >
-                            {workspaceName || 'Workspace'}
-                        </Link>
-                    ) : (
-                        <span>{workspaceName || 'Workspace'}</span>
-                    )}
+                    <Link
+                        href="/all-projects"
+                        className="hover:text-[#1a1a2e] transition-colors cursor-pointer shrink-0"
+                    >
+                        Projects
+                    </Link>
                     <span className="text-[#d4d4d8]">&gt;</span>
-                    {workspaceId && (projectId || task.projectId) ? (
+                    {projectId || task.projectId ? (
                         <Link
-                            href={`/workspaces/${workspaceSlug ?? workspaceId}/projects/${projectSlug ?? projectId ?? task.projectId}`}
+                            href={`/projects/${projectSlug ?? projectId ?? task.projectId}`}
                             className="hover:text-[#1a1a2e] transition-colors cursor-pointer shrink-0"
                         >
                             {projectName ||

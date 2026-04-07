@@ -58,16 +58,24 @@ export interface MeResponse {
     guestExpiresAt?: string | null;
 }
 
+export interface WorkspaceProject {
+    id: string;
+    order: number;
+    workspaceId: string;
+    projectId: string;
+    project: Project;
+    createdAt: string;
+}
+
 export interface Workspace {
     id: string;
-    slug?: string;
     name: string;
     description?: string;
     isPersonal?: boolean;
+    ownerId: string;
     createdAt: string;
     updatedAt: string;
-    owners: User[];
-    members: User[];
+    workspaceProjects?: WorkspaceProject[];
     progress?: number;
 }
 
@@ -76,39 +84,18 @@ export interface Project {
     slug?: string;
     name: string;
     description?: string;
-    workspaceId: string;
     isArchived: boolean;
     isLocked: boolean;
     lockedAt?: string | null;
     createdAt: string;
     updatedAt: string;
-    workspace: {
-        id: string;
-        slug?: string;
-        name: string;
-        description?: string;
-        isPersonal?: boolean;
-    };
     owners: User[];
     members: User[];
 }
 
-/** Returns the URL segment for a workspace — 'my-workspace' for the current user's personal workspace, slug or id otherwise */
-export function workspaceUrlSegment(
-    workspace: Pick<Workspace, 'id' | 'slug' | 'isPersonal'> & {
-        owners?: User[];
-    },
-    currentUserId?: string,
-): string {
-    if (workspace.isPersonal) {
-        // If we don't have owner info or no currentUserId, assume it's the user's own
-        if (!currentUserId || !workspace.owners?.length) return 'my-workspace';
-        // Only use 'my-workspace' if the current user is an owner
-        if (workspace.owners.some((o) => o.id === currentUserId))
-            return 'my-workspace';
-        return workspace.id;
-    }
-    return workspace.slug ?? workspace.id;
+/** Returns the URL segment for a workspace — uses workspace id */
+export function workspaceUrlSegment(workspace: Pick<Workspace, 'id'>): string {
+    return workspace.id;
 }
 
 export interface Document {
@@ -727,29 +714,28 @@ export const workspaceApi = {
         );
     },
 
-    addMember: async (
+    addProjectToWorkspace: async (
         token: string,
         workspaceId: string,
-        userId: string,
-        role?: MembershipRole,
+        projectId: string,
     ) => {
-        return apiRequest<Workspace>(
-            `/api/v1/workspaces/${workspaceId}/members`,
+        return apiRequest<WorkspaceProject>(
+            `/api/v1/workspaces/${workspaceId}/projects`,
             {
                 method: 'POST',
                 token,
-                body: JSON.stringify({ userId, role }),
+                body: JSON.stringify({ projectId }),
             },
         );
     },
 
-    removeMember: async (
+    removeProjectFromWorkspace: async (
         token: string,
         workspaceId: string,
-        userId: string,
+        projectId: string,
     ) => {
-        return apiRequest<Workspace>(
-            `/api/v1/workspaces/${workspaceId}/members/${userId}`,
+        return apiRequest<{ message: string }>(
+            `/api/v1/workspaces/${workspaceId}/projects/${projectId}`,
             {
                 method: 'DELETE',
                 token,
@@ -787,14 +773,13 @@ export const projectApi = {
 
     createProject: async (
         token: string,
-        workspaceId: string | undefined,
         name: string,
         description?: string,
     ) => {
         return apiRequest<Project>('/api/v1/projects', {
             method: 'POST',
             token,
-            body: JSON.stringify({ workspaceId, name, description }),
+            body: JSON.stringify({ name, description }),
         });
     },
 
@@ -804,7 +789,6 @@ export const projectApi = {
         data: {
             name?: string;
             description?: string;
-            workspaceId?: string;
             order?: number;
         },
     ) => {
@@ -867,12 +851,21 @@ export const projectApi = {
         });
     },
 
-    getArchivedProjects: async (token: string, search?: string) => {
-        const params = search ? `?search=${encodeURIComponent(search)}` : '';
-        return apiRequest<Project[]>(`/api/v1/projects/archived${params}`, {
-            method: 'GET',
-            token,
-        });
+    getAllProjects: async (
+        token: string,
+        options?: { search?: string; archived?: string },
+    ) => {
+        const searchParams = new URLSearchParams();
+        if (options?.search) searchParams.set('search', options.search);
+        if (options?.archived) searchParams.set('archived', options.archived);
+        const query = searchParams.toString();
+        return apiRequest<Project[]>(
+            `/api/v1/projects/all${query ? `?${query}` : ''}`,
+            {
+                method: 'GET',
+                token,
+            },
+        );
     },
 
     lockProject: async (token: string, id: string) => {
@@ -1490,12 +1483,6 @@ export interface DashboardTask extends Task {
         slug?: string;
         name: string;
         description?: string;
-        workspace: {
-            id: string;
-            slug?: string;
-            name: string;
-            isPersonal?: boolean;
-        };
     };
 }
 

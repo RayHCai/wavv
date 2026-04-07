@@ -10,14 +10,7 @@ import {
 import { useAuth } from '@clerk/nextjs';
 import { ProjectListView } from '@/components/projects/ProjectListView';
 import { Button } from '@/components/ui/button';
-import {
-    ArrowLeft,
-    MoreHorizontal,
-    Plus,
-    Users,
-    Edit2,
-    Trash2,
-} from 'lucide-react';
+import { ArrowLeft, MoreHorizontal, Plus, Edit2, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import {
     workspaceApi,
@@ -26,11 +19,8 @@ import {
     type Workspace,
     type Project,
     type Task,
-    type User,
 } from '@/lib/api';
-import { MemberPickerDialog } from '@/components/dialogs/MemberPickerDialog';
 import { getCached, setCached, invalidateCached } from '@/lib/pageCache';
-import { Badge } from '@/components/ui/badge';
 import { CreateProjectDialog } from '@/components/dialogs/CreateProjectDialog';
 import {
     DropdownMenu,
@@ -91,8 +81,6 @@ export default function WorkspaceDetailsPage() {
         workspaceId: workspace?.id,
         label: workspace?.name,
     });
-    const [membersDialogOpen, setMembersDialogOpen] = useState(false);
-    const [memberPickerOpen, setMemberPickerOpen] = useState(false);
     const [editWorkspaceName, setEditWorkspaceName] = useState(
         () => getCached<WorkspacePageData>(cacheKey)?.workspace.name ?? '',
     );
@@ -126,7 +114,6 @@ export default function WorkspaceDetailsPage() {
                 const matched = allWorkspaces.find(
                     (ws) =>
                         ws.id === workspaceId ||
-                        ws.slug === workspaceId ||
                         (workspaceId === 'my-workspace' && ws.isPersonal),
                 );
                 if (!matched) {
@@ -150,12 +137,10 @@ export default function WorkspaceDetailsPage() {
             setEditWorkspaceName(fetchedWorkspace.name);
             setEditWorkspaceDescription(fetchedWorkspace.description || '');
 
-            // Fetch projects for this workspace
-            const projectsResponse = await projectApi.getProjectsByWorkspace(
-                token,
-                resolvedId,
-            );
-            const fetchedProjects = projectsResponse.data || [];
+            // Extract projects from workspace's bookmarked projects
+            const fetchedProjects = (fetchedWorkspace.workspaceProjects ?? [])
+                .sort((a, b) => a.order - b.order)
+                .map((wp) => wp.project);
             setProjects(fetchedProjects);
 
             // Fetch tasks for all projects in parallel
@@ -201,12 +186,10 @@ export default function WorkspaceDetailsPage() {
             id: tempId,
             name,
             description,
-            workspaceId: realWorkspaceId,
             isArchived: false,
             isLocked: false,
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString(),
-            workspace: workspace ?? { id: realWorkspaceId, name: '' },
             owners: [],
             members: [],
         };
@@ -218,10 +201,17 @@ export default function WorkspaceDetailsPage() {
                 if (!token) throw new Error('Not authenticated');
                 const res = await projectApi.createProject(
                     token,
-                    realWorkspaceId,
                     name,
                     description,
                 );
+                // Bookmark the project to this workspace
+                if (res.data?.id) {
+                    await workspaceApi.addProjectToWorkspace(
+                        token,
+                        realWorkspaceId,
+                        res.data.id,
+                    );
+                }
                 if (res.data) {
                     setProjects((prev) =>
                         prev.map((p) => (p.id === tempId ? res.data! : p)),
@@ -385,12 +375,6 @@ export default function WorkspaceDetailsPage() {
                                     <Edit2 className="mr-2 h-4 w-4" />
                                     Edit Name / Description
                                 </DropdownMenuItem>
-                                <DropdownMenuItem
-                                    onClick={() => setMembersDialogOpen(true)}
-                                >
-                                    <Users className="mr-2 h-4 w-4" />
-                                    Manage Members
-                                </DropdownMenuItem>
                                 <DropdownMenuSeparator />
                                 <DropdownMenuItem
                                     onClick={() => setDeleteDialogOpen(true)}
@@ -477,111 +461,7 @@ export default function WorkspaceDetailsPage() {
                 onOptimisticSubmit={handleOptimisticCreateProject}
             />
 
-            {/* Members Dialog (#2) */}
-            <Dialog
-                open={membersDialogOpen}
-                onOpenChange={setMembersDialogOpen}
-            >
-                <DialogContent className="sm:max-w-md">
-                    <DialogHeader>
-                        <DialogTitle className="flex items-center gap-2">
-                            <Users className="h-4 w-4 text-dashboard-text-muted" />
-                            Workspace Members
-                        </DialogTitle>
-                        <DialogDescription>
-                            {workspace.owners.length + workspace.members.length}{' '}
-                            member
-                            {workspace.owners.length +
-                                workspace.members.length !==
-                            1
-                                ? 's'
-                                : ''}{' '}
-                            in <strong>{workspace.name}</strong>
-                        </DialogDescription>
-                    </DialogHeader>
-                    <div className="max-h-90 overflow-y-auto -mx-1 py-2 space-y-1">
-                        {(
-                            [
-                                ...workspace.owners.map((u) => ({
-                                    ...u,
-                                    role: 'Owner' as const,
-                                })),
-                                ...workspace.members.map((u) => ({
-                                    ...u,
-                                    role: 'Member' as const,
-                                })),
-                            ] as (User & { role: 'Owner' | 'Member' })[]
-                        ).map((member) => {
-                            const initials = member.firstName
-                                ? `${member.firstName[0]}${member.lastName?.[0] ?? ''}`.toUpperCase()
-                                : member.email[0].toUpperCase();
-                            const displayName = member.firstName
-                                ? `${member.firstName} ${member.lastName ?? ''}`.trim()
-                                : member.email;
-                            return (
-                                <div
-                                    key={member.id}
-                                    className="flex items-center gap-3 px-2 py-2.5 rounded-md hover:bg-dashboard-surface transition-colors group"
-                                >
-                                    <div className="h-8 w-8 rounded-full bg-accent-subtle border border-dashboard-border flex items-center justify-center text-xs font-semibold text-accent-blue shrink-0">
-                                        {initials}
-                                    </div>
-                                    <div className="flex-1 min-w-0">
-                                        <p className="text-sm font-medium text-dashboard-text-primary truncate">
-                                            {displayName}
-                                        </p>
-                                        <p className="text-xs text-dashboard-text-muted truncate">
-                                            {member.email}
-                                        </p>
-                                    </div>
-                                    <Badge
-                                        variant="secondary"
-                                        className={
-                                            member.role === 'Owner'
-                                                ? 'bg-accent-subtle text-accent-blue border-accent-blue/20 text-xs'
-                                                : 'bg-dashboard-surface text-dashboard-text-muted border-dashboard-border text-xs'
-                                        }
-                                    >
-                                        {member.role}
-                                    </Badge>
-                                </div>
-                            );
-                        })}
-                    </div>
-                    <DialogFooter className="flex-col sm:flex-row gap-2">
-                        <Button
-                            variant="outline"
-                            className="flex-1 gap-2 border-dashboard-border text-dashboard-text-muted hover:text-dashboard-text-primary hover:border-accent-blue/40"
-                            onClick={() => setMemberPickerOpen(true)}
-                        >
-                            <Users className="h-3.5 w-3.5" />
-                            Add Member
-                        </Button>
-                        <Button
-                            variant="outline"
-                            onClick={() => setMembersDialogOpen(false)}
-                        >
-                            Close
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
-
-            {/* Member Picker Dialog */}
-            {workspace && (
-                <MemberPickerDialog
-                    open={memberPickerOpen}
-                    onOpenChange={setMemberPickerOpen}
-                    type="workspace"
-                    targetId={workspace.id}
-                    targetName={workspace.name}
-                    existingMembers={[
-                        ...workspace.owners,
-                        ...workspace.members,
-                    ]}
-                    onSuccess={fetchData}
-                />
-            )}
+            {/* Members Dialog removed — workspaces are now personal */}
 
             {/* Delete Workspace Dialog */}
             <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>

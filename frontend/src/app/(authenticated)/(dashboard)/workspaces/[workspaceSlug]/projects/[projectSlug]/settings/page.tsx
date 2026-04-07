@@ -5,12 +5,7 @@ import { useParams, useRouter, notFound } from 'next/navigation';
 import { useAuth } from '@clerk/nextjs';
 import { ArrowLeft, Loader2, Users, UserPlus, Settings2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import {
-    projectApi,
-    workspaceApi,
-    type Project,
-    workspaceUrlSegment,
-} from '@/lib/api';
+import { projectApi, type Project } from '@/lib/api';
 import { toast } from 'sonner';
 import { useUser as useDbUser } from '@/contexts/UserContext';
 import { ProjectMembersTab } from '@/components/projects/ProjectMembersTab';
@@ -24,9 +19,9 @@ export default function ProjectSettingsPage() {
     const params = useParams();
     const router = useRouter();
     const { getToken } = useAuth();
-    const { user: dbUser } = useDbUser();
+    const { user: _dbUser } = useDbUser();
     const projectSlug = params.projectSlug as string;
-    const workspaceSlug = params.workspaceSlug as string;
+    const _workspaceSlug = params.workspaceSlug as string;
 
     const [project, setProject] = useState<Project | null>(null);
     const [isLoading, setIsLoading] = useState(true);
@@ -53,29 +48,10 @@ export default function ProjectSettingsPage() {
 
                 let resolvedProjectId = projectSlug;
                 if (!CUID_REGEX.test(projectSlug)) {
-                    let resolvedWorkspaceId = workspaceSlug;
-                    if (!CUID_REGEX.test(workspaceSlug)) {
-                        const allWorkspacesRes =
-                            await workspaceApi.getWorkspaces(token);
-                        const allWorkspaces = allWorkspacesRes.data || [];
-                        const matchedWs = allWorkspaces.find(
-                            (ws) =>
-                                ws.id === workspaceSlug ||
-                                ws.slug === workspaceSlug ||
-                                (workspaceSlug === 'my-workspace' &&
-                                    ws.isPersonal),
-                        );
-                        if (!matchedWs) {
-                            notFound();
-                            return;
-                        }
-                        resolvedWorkspaceId = matchedWs.id;
-                    }
-                    const projectsRes = await projectApi.getProjectsByWorkspace(
-                        token,
-                        resolvedWorkspaceId,
-                    );
-                    const matchedProject = (projectsRes.data || []).find(
+                    // Search all projects to find the matching one by slug
+                    const allProjectsRes =
+                        await projectApi.getAllProjects(token);
+                    const matchedProject = (allProjectsRes.data || []).find(
                         (p) => p.id === projectSlug || p.slug === projectSlug,
                     );
                     if (!matchedProject) {
@@ -103,7 +79,7 @@ export default function ProjectSettingsPage() {
         };
 
         fetchProject();
-    }, [projectSlug, workspaceSlug, getToken]);
+    }, [projectSlug, getToken]);
 
     if (isLoading) {
         return (
@@ -118,11 +94,7 @@ export default function ProjectSettingsPage() {
         return null;
     }
 
-    const wsSegment = project.workspace
-        ? workspaceUrlSegment(project.workspace, dbUser?.id)
-        : workspaceSlug;
-
-    const projectBackUrl = `/workspaces/${wsSegment}/projects/${projectSlug}`;
+    const projectBackUrl = `/projects/${projectSlug}`;
 
     const tabs: { key: SettingsTab; label: string; icon: React.ReactNode }[] = [
         {

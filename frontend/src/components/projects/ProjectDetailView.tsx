@@ -45,16 +45,12 @@ import {
     type Task,
     type CustomField,
     type Section,
-    type User,
     projectApi,
     taskApi,
     customFieldApi,
     sectionApi,
-    workspaceApi,
-    workspaceUrlSegment,
 } from '@/lib/api';
 import { useSidebarRefresh } from '@/contexts/SidebarContext';
-import { invalidateCached } from '@/lib/pageCache';
 import { Button } from '@/components/ui/button';
 import { ProjectCalendarView } from '@/components/projects/ProjectCalendarView';
 import { TaskDetailView } from '@/components/tasks/TaskDetailView';
@@ -326,7 +322,7 @@ export function ProjectDetailView({
     // Member picker
     const [memberPickerOpen, setMemberPickerOpen] = useState(false);
     // Workspace members for mentions
-    const [workspaceMembers, setWorkspaceMembers] = useState<User[]>([]);
+    // workspaceMembers is now derived from project.owners + project.members via useMemo below
     // Activity log modal
     const [activityLogOpen, setActivityLogOpen] = useState(false);
     // Notifications modal
@@ -351,25 +347,19 @@ export function ProjectDetailView({
         setLocalProject(project);
     }, [project]);
 
-    // Fetch workspace members for @mention support
-    useEffect(() => {
-        let cancelled = false;
-        const fetch = async () => {
-            const token = await getToken();
-            if (!token || cancelled) return;
-            const res = await workspaceApi.getWorkspace(
-                token,
-                project.workspaceId,
-            );
-            if (!cancelled && res.data) {
-                setWorkspaceMembers([...res.data.owners, ...res.data.members]);
-            }
-        };
-        fetch().catch(() => {});
-        return () => {
-            cancelled = true;
-        };
-    }, [project.workspaceId, getToken]);
+    // Use project members for @mention support
+    const workspaceMembers = useMemo(
+        () =>
+            Array.from(
+                new Map(
+                    [...project.owners, ...project.members].map((m) => [
+                        m.id,
+                        m,
+                    ]),
+                ).values(),
+            ),
+        [project.owners, project.members],
+    );
 
     // Settings modal state
     const [customFields, setCustomFields] = useState<CustomField[]>([]);
@@ -422,10 +412,8 @@ export function ProjectDetailView({
     };
 
     const handleArchiveProject = async () => {
-        const workspaceUrl = `/workspaces/${workspaceUrlSegment(project.workspace, dbUser?.id)}`;
-        invalidateCached(`workspace:${project.workspaceId}`);
         triggerRefresh();
-        router.push(workspaceUrl);
+        router.push('/all-projects');
         try {
             const token = await getToken();
             if (!token) return;
@@ -438,14 +426,10 @@ export function ProjectDetailView({
     };
 
     const handleDeleteProject = async () => {
-        const workspaceUrl = `/workspaces/${workspaceUrlSegment(project.workspace, dbUser?.id)}`;
-        const workspaceCacheKey = `workspace:${project.workspaceId}`;
-
         // Optimistic: close dialog, navigate away, refresh sidebar immediately
         setDeleteDialogOpen(false);
-        invalidateCached(workspaceCacheKey);
         triggerRefresh();
-        router.push(workspaceUrl);
+        router.push('/all-projects');
 
         // Fire backend delete in background
         try {
@@ -577,7 +561,6 @@ export function ProjectDetailView({
             const newProjectName = `Copy of ${project.name}`;
             const newProjectResponse = await projectApi.createProject(
                 token,
-                project.workspaceId,
                 newProjectName,
                 project.description,
             );
@@ -643,14 +626,12 @@ export function ProjectDetailView({
                 );
             }
 
-            const newWorkspaceId = project.workspaceId;
             toast.success(
                 <div className="flex items-center justify-between gap-3 w-full">
-                    <span>Project copied to your workspace.</span>
+                    <span>Project copied successfully.</span>
                     <button
-                        onClick={
-                            () =>
-                                (window.location.href = `/workspaces/${newWorkspaceId}/projects/${newProjectId}`) // IDs used here since new copy has no slug yet until page reloads
+                        onClick={() =>
+                            (window.location.href = `/projects/${newProjectId}`)
                         }
                         className="flex items-center gap-1.5 text-xs font-medium text-[#5a7f9a] hover:underline shrink-0"
                     >
@@ -951,13 +932,9 @@ export function ProjectDetailView({
                     handleTaskClose();
                     handleRefresh();
                 }}
-                workspaceName={project.workspace?.name}
-                workspaceId={project.workspaceId}
-                workspaceSlug={
-                    project.workspace?.isPersonal
-                        ? 'my-workspace'
-                        : project.workspace?.slug
-                }
+                workspaceName={undefined}
+                workspaceId={undefined}
+                workspaceSlug={undefined}
                 projectName={project.name}
                 projectId={project.id}
                 projectSlug={project.slug}
@@ -991,12 +968,12 @@ export function ProjectDetailView({
             <div className="sticky top-0 z-10 bg-white border-b border-[#e4e4e7] px-5 py-2.5 flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-2">
                     <Link
-                        href={`/workspaces/${project.workspace.isPersonal ? 'my-workspace' : (project.workspace.slug ?? project.workspaceId)}`}
+                        href="/all-projects"
                         className="flex items-center gap-2 text-[#a1a1aa] hover:text-[#1a1a2e] transition-colors cursor-pointer"
                     >
                         <ArrowLeft className="h-3.5 w-3.5" />
                         <span className="text-[13px] font-medium">
-                            {project.workspace.name}
+                            Projects
                         </span>
                     </Link>
                     <span className="text-[#d4d4d8] text-[13px]">/</span>
@@ -1082,15 +1059,10 @@ export function ProjectDetailView({
                             )}
                             <DropdownMenuItem
                                 onClick={() => {
-                                    const wsSegment = project.workspace
-                                        ?.isPersonal
-                                        ? 'my-workspace'
-                                        : (project.workspace?.slug ??
-                                          project.workspaceId);
                                     const projSegment =
                                         project.slug ?? project.id;
                                     router.push(
-                                        `/workspaces/${wsSegment}/projects/${projSegment}/settings`,
+                                        `/projects/${projSegment}/settings`,
                                     );
                                 }}
                             >
@@ -1554,7 +1526,7 @@ export function ProjectDetailView({
                                     onTaskCreated={onRefresh}
                                     onTaskAdded={onTaskAdded}
                                     projectId={project.id}
-                                    workspaceId={project.workspaceId}
+                                    workspaceId={project.id}
                                     members={Array.from(
                                         new Map(
                                             [

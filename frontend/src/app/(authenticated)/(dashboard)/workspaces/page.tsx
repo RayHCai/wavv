@@ -2,17 +2,10 @@
 
 import { useState, useEffect } from 'react';
 import { useAuth } from '@clerk/nextjs';
-import {
-    Folder,
-    Plus,
-    MoreVertical,
-    Trash2,
-    Search,
-    Users,
-} from 'lucide-react';
+import { Folder, Plus, MoreVertical, Trash2, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import Link from 'next/link';
-import { workspaceApi, workspaceUrlSegment, type Workspace } from '@/lib/api';
+import { workspaceApi, type Workspace } from '@/lib/api';
 import { getCached, setCached, invalidateCached } from '@/lib/pageCache';
 import { useUser as useDbUser } from '@/contexts/UserContext';
 import { CreateWorkspaceDialog } from '@/components/dialogs/CreateWorkspaceDialog';
@@ -40,7 +33,7 @@ const CACHE_KEY = 'workspaces';
 
 export default function WorkspacesPage() {
     const { getToken } = useAuth();
-    const { user: dbUser } = useDbUser();
+    const { user: _dbUser } = useDbUser();
     const [workspaces, setWorkspaces] = useState<Workspace[]>(
         () => getCached<Workspace[]>(CACHE_KEY) ?? [],
     );
@@ -227,7 +220,7 @@ export default function WorkspacesPage() {
                                     Progress
                                 </div>
                                 <div className="w-24 text-[11px] font-medium text-dashboard-text-muted uppercase tracking-wide shrink-0">
-                                    Members
+                                    Projects
                                 </div>
                                 <div className="w-28 text-[11px] font-medium text-dashboard-text-muted uppercase tracking-wide shrink-0">
                                     Created
@@ -238,7 +231,7 @@ export default function WorkspacesPage() {
                             {filteredWorkspaces.map((workspace) => (
                                 <Link
                                     key={workspace.id}
-                                    href={`/workspaces/${workspaceUrlSegment(workspace, dbUser?.id)}`}
+                                    href={`/workspaces/${workspace.id}`}
                                     className="block"
                                 >
                                     <div className="flex items-center gap-4 px-8 py-3.5 border-b border-dashboard-border hover:bg-accent-subtle/30 transition-colors group cursor-pointer">
@@ -250,12 +243,7 @@ export default function WorkspacesPage() {
                                         {/* Name + description */}
                                         <div className="flex-1 min-w-0">
                                             <p className="text-sm font-medium text-dashboard-text-primary group-hover:underline decoration-dashboard-text-muted/40 underline-offset-2 truncate">
-                                                {workspace.isPersonal &&
-                                                !workspace.owners?.some(
-                                                    (o) => o.id === dbUser?.id,
-                                                )
-                                                    ? `${workspace.owners?.[0]?.firstName ?? 'User'}'s Workspace`
-                                                    : workspace.name}
+                                                {workspace.name}
                                             </p>
                                             <p className="text-xs text-dashboard-text-muted truncate mt-0.5">
                                                 {workspace.description ||
@@ -274,12 +262,12 @@ export default function WorkspacesPage() {
                                             </span>
                                         </div>
 
-                                        {/* Members */}
+                                        {/* Projects */}
                                         <div className="w-24 flex items-center gap-1.5 text-xs text-dashboard-text-muted shrink-0">
-                                            <Users className="h-3.5 w-3.5" />
+                                            <Folder className="h-3.5 w-3.5" />
                                             <span>
-                                                {workspace.members.length +
-                                                    workspace.owners.length}
+                                                {workspace.workspaceProjects
+                                                    ?.length ?? 0}
                                             </span>
                                         </div>
 

@@ -255,7 +255,7 @@ export function UniversalSearch() {
                                                 value={`project-${proj.id}-${proj.name}`}
                                                 onSelect={() =>
                                                     navigate(
-                                                        `/workspaces/${proj.workspaceId}/projects/${proj.id}`,
+                                                        `/projects/${proj.slug ?? proj.id}`,
                                                     )
                                                 }
                                             >

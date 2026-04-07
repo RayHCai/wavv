@@ -1,24 +1,14 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@clerk/nextjs';
-import { ChevronRight, MoreVertical, FolderInput, Trash2 } from 'lucide-react';
-import {
-    type Project,
-    type Task,
-    type Workspace,
-    workspaceApi,
-    projectApi,
-} from '@/lib/api';
+import { ChevronRight, MoreVertical, Trash2 } from 'lucide-react';
+import { type Project, type Task, projectApi } from '@/lib/api';
 import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
-    DropdownMenuSub,
-    DropdownMenuSubContent,
-    DropdownMenuSubTrigger,
-    DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import {
@@ -51,58 +41,10 @@ export function ProjectListView({
     const router = useRouter();
     const { getToken } = useAuth();
     const { triggerRefresh } = useSidebarRefresh();
-    const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
     const [deleteTarget, setDeleteTarget] = useState<{
         id: string;
         name: string;
     } | null>(null);
-
-    // Fetch all workspaces for the move menu
-    useEffect(() => {
-        const fetchWorkspaces = async () => {
-            try {
-                const token = await getToken();
-                if (!token) return;
-
-                const response = await workspaceApi.getWorkspaces(token);
-                setWorkspaces(response.data || []);
-            } catch (error) {
-                console.error('Failed to fetch workspaces:', error);
-            }
-        };
-
-        fetchWorkspaces();
-    }, [getToken]);
-
-    const handleMoveProject = async (
-        projectId: string,
-        targetWorkspaceId: string,
-        currentWorkspaceId: string,
-    ) => {
-        if (targetWorkspaceId === currentWorkspaceId) {
-            toast.info('Project is already in this workspace');
-            return;
-        }
-
-        try {
-            const token = await getToken();
-            if (!token) {
-                toast.error('Authentication required');
-                return;
-            }
-
-            await projectApi.updateProject(token, projectId, {
-                workspaceId: targetWorkspaceId,
-            });
-
-            toast.success('Project moved successfully');
-            triggerRefresh();
-            onRefresh?.();
-        } catch (error) {
-            console.error('Failed to move project:', error);
-            toast.error('Failed to move project');
-        }
-    };
 
     const handleDeleteProject = async () => {
         if (!deleteTarget) return;
@@ -157,9 +99,6 @@ export function ProjectListView({
                     const taskCount = statsTasks.length;
                     const memberCount = project.members.length;
                     const owner = project.owners[0];
-                    const otherWorkspaces = workspaces.filter(
-                        (w) => w.id !== project.workspaceId,
-                    );
 
                     return (
                         <div
@@ -167,7 +106,7 @@ export function ProjectListView({
                             className="grid grid-cols-12 gap-4 px-4 py-3 items-center border-b border-[#f0f0f2] hover:bg-[#f8f9fa] transition-colors group cursor-pointer"
                             onClick={() =>
                                 router.push(
-                                    `/workspaces/${project.workspace?.isPersonal ? 'my-workspace' : (project.workspace?.slug ?? project.workspaceId)}/projects/${project.slug ?? project.id}`,
+                                    `/projects/${project.slug ?? project.id}`,
                                 )
                             }
                         >
@@ -225,43 +164,6 @@ export function ProjectListView({
                                         </Button>
                                     </DropdownMenuTrigger>
                                     <DropdownMenuContent align="end">
-                                        <DropdownMenuSub>
-                                            <DropdownMenuSubTrigger>
-                                                <FolderInput className="h-4 w-4 mr-2" />
-                                                Move to Workspace
-                                            </DropdownMenuSubTrigger>
-                                            <DropdownMenuSubContent>
-                                                {otherWorkspaces.length > 0 ? (
-                                                    otherWorkspaces.map(
-                                                        (workspace) => (
-                                                            <DropdownMenuItem
-                                                                key={
-                                                                    workspace.id
-                                                                }
-                                                                onClick={(
-                                                                    e,
-                                                                ) => {
-                                                                    e.stopPropagation();
-                                                                    handleMoveProject(
-                                                                        project.id,
-                                                                        workspace.id,
-                                                                        project.workspaceId,
-                                                                    );
-                                                                }}
-                                                            >
-                                                                {workspace.name}
-                                                            </DropdownMenuItem>
-                                                        ),
-                                                    )
-                                                ) : (
-                                                    <DropdownMenuItem disabled>
-                                                        No other workspaces
-                                                        available
-                                                    </DropdownMenuItem>
-                                                )}
-                                            </DropdownMenuSubContent>
-                                        </DropdownMenuSub>
-                                        <DropdownMenuSeparator />
                                         <DropdownMenuItem
                                             className="text-red-600 focus:text-red-600 cursor-pointer"
                                             onClick={(e) => {

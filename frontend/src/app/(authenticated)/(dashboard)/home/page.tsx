@@ -65,17 +65,15 @@ export default function HomePage() {
 
     const handleTaskClick = (task: DashboardTask) => {
         router.push(
-            `/workspaces/${task.project.workspace.isPersonal ? 'my-workspace' : (task.project.workspace.slug ?? task.project.workspace.id)}/projects/${task.project.slug ?? task.project.id}?task=${task.slug ?? task.id}`,
+            `/projects/${task.project.slug ?? task.project.id}?task=${task.slug ?? task.id}`,
         );
     };
 
     const _handleRecentClick = (item: RecentItem) => {
-        if (item.type === 'task' && item.workspaceId && item.parentId) {
-            router.push(
-                `/workspaces/${item.workspaceId}/projects/${item.parentId}?task=${item.id}`,
-            );
-        } else if (item.type === 'project' && item.workspaceId) {
-            router.push(`/workspaces/${item.workspaceId}/projects/${item.id}`);
+        if (item.type === 'task' && item.parentId) {
+            router.push(`/projects/${item.parentId}?task=${item.id}`);
+        } else if (item.type === 'project') {
+            router.push(`/projects/${item.id}`);
         } else if (item.type === 'workspace') {
             router.push(`/workspaces/${item.id}`);
         }

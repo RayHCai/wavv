@@ -2,7 +2,7 @@
 
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { projectApi } from '@/lib/api';
+import { projectApi, workspaceApi } from '@/lib/api';
 import { useAuthenticatedMutation } from '@/hooks/useAuthenticatedMutation';
 import { useDialogForm } from '@/hooks/useDialogForm';
 import { FormDialog } from './shared/FormDialog';
@@ -12,7 +12,7 @@ import { FormDialogActions } from './shared/FormDialogActions';
 interface CreateProjectDialogProps {
     open: boolean;
     onOpenChange: (open: boolean) => void;
-    workspaceId: string;
+    workspaceId?: string;
     onSuccess?: () => void;
     /** When provided, called immediately on submit (before API). Dialog closes instantly; caller owns the API call. */
     onOptimisticSubmit?: (name: string, description?: string) => void;
@@ -31,8 +31,22 @@ export function CreateProjectDialog({
     onOptimisticSubmit,
 }: CreateProjectDialogProps) {
     const { mutate, isLoading } = useAuthenticatedMutation({
-        mutationFn: (token, name: string, description?: string) =>
-            projectApi.createProject(token, workspaceId, name, description),
+        mutationFn: async (token, name: string, description?: string) => {
+            const res = await projectApi.createProject(
+                token,
+                name,
+                description,
+            );
+            // If created within a workspace context, bookmark the project to it
+            if (workspaceId && res.data?.id) {
+                await workspaceApi.addProjectToWorkspace(
+                    token,
+                    workspaceId,
+                    res.data.id,
+                );
+            }
+            return res;
+        },
         successMessage: 'Project created successfully',
         requiresSidebarRefresh: true,
         onSuccess: () => {
@@ -71,7 +85,7 @@ export function CreateProjectDialog({
             open={open}
             onOpenChange={onOpenChange}
             title="Create New Project"
-            description="Create a new project within this workspace."
+            description="Create a new project."
         >
             <form onSubmit={form.handleSubmit}>
                 <div className="grid gap-4 py-4">

@@ -4,13 +4,7 @@ import { useState, useEffect } from 'react';
 import { useParams, notFound } from 'next/navigation';
 import { useAuth } from '@clerk/nextjs';
 import { ProjectDetailView } from '@/components/projects/ProjectDetailView';
-import {
-    workspaceApi,
-    projectApi,
-    taskApi,
-    type Project,
-    type Task,
-} from '@/lib/api';
+import { projectApi, taskApi, type Project, type Task } from '@/lib/api';
 import { toast } from 'sonner';
 import { Skeleton } from '@/components/ui/skeleton';
 import { getCached, setCached } from '@/lib/pageCache';
@@ -24,7 +18,7 @@ export default function ProjectPage() {
     const params = useParams();
     const { getToken } = useAuth();
     const projectId = params.projectSlug as string;
-    const workspaceSlug = params.workspaceSlug as string;
+    const _workspaceSlug = params.workspaceSlug as string;
     const cacheKey = `project:${projectId}`;
 
     const [project, setProject] = useState<Project | null>(
@@ -39,7 +33,6 @@ export default function ProjectPage() {
     usePageChatContext({
         type: 'project',
         projectId: project?.id,
-        workspaceId: project?.workspaceId,
         label: project?.name,
     });
 
@@ -54,30 +47,9 @@ export default function ProjectPage() {
             // Resolve project slug → real ID (for backends without slug resolution)
             let resolvedProjectId = projectId;
             if (!CUID_REGEX.test(projectId)) {
-                // Resolve the workspace slug first
-                let resolvedWorkspaceId = workspaceSlug;
-                if (!CUID_REGEX.test(workspaceSlug)) {
-                    const allWorkspacesRes =
-                        await workspaceApi.getWorkspaces(token);
-                    const allWorkspaces = allWorkspacesRes.data || [];
-                    const matchedWs = allWorkspaces.find(
-                        (ws) =>
-                            ws.id === workspaceSlug ||
-                            ws.slug === workspaceSlug ||
-                            (workspaceSlug === 'my-workspace' && ws.isPersonal),
-                    );
-                    if (!matchedWs) {
-                        notFound();
-                        return;
-                    }
-                    resolvedWorkspaceId = matchedWs.id;
-                }
-                // Get projects for the workspace and find the matching one
-                const projectsRes = await projectApi.getProjectsByWorkspace(
-                    token,
-                    resolvedWorkspaceId,
-                );
-                const matchedProject = (projectsRes.data || []).find(
+                // Search all projects to find the matching one by slug
+                const allProjectsRes = await projectApi.getAllProjects(token);
+                const matchedProject = (allProjectsRes.data || []).find(
                     (p) => p.id === projectId || p.slug === projectId,
                 );
                 if (!matchedProject) {
