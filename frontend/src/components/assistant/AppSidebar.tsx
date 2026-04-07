@@ -75,6 +75,7 @@ import {
     SquarePen,
     Search,
     Trash2,
+    Shield,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useSidebarRefresh } from '@/contexts/SidebarContext';
@@ -570,6 +571,17 @@ export function AppSidebar() {
                 pathname?.startsWith('/user/settings') ||
                 pathname?.startsWith('/organization/settings'),
         },
+        // TODO: Replace isAdmin check with isSuperAdmin once the field is available on MeResponse
+        ...(isAdmin
+            ? [
+                  {
+                      icon: Shield,
+                      label: 'Admin',
+                      onClick: () => router.push('/admin'),
+                      isActive: pathname?.startsWith('/admin') ?? false,
+                  },
+              ]
+            : []),
     ];
 
     // Group chats by relative date

@@ -21,6 +21,7 @@ import {
     GlobalChatPanel,
 } from '@/components/chat/GlobalChatPanel';
 import { TenantBrandingProvider } from '@/contexts/TenantBrandingContext';
+import { ThemeInjector } from '@/components/providers/ThemeInjector';
 import { DocumentViewerPanel } from '@/components/documents/DocumentViewerPanel';
 
 interface DashboardLayoutProps {
@@ -172,6 +173,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
         <KnockClientProvider>
             <ChatPanelProvider>
                 <TenantBrandingProvider>
+                    <ThemeInjector />
                     <DocumentViewerProvider>
                         <SidebarProvider>
                             <SidebarRefreshProvider>

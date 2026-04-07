@@ -2430,6 +2430,63 @@ export const adminApi = {
             { method: 'DELETE', token },
         );
     },
+
+    listOrganizations: async (
+        token: string,
+        params?: {
+            page?: number;
+            limit?: number;
+            search?: string;
+            active?: boolean;
+        },
+    ) => {
+        const searchParams = new URLSearchParams();
+        if (params?.page) searchParams.set('page', String(params.page));
+        if (params?.limit) searchParams.set('limit', String(params.limit));
+        if (params?.search) searchParams.set('search', params.search);
+        if (params?.active !== undefined)
+            searchParams.set('active', String(params.active));
+        const qs = searchParams.toString();
+        return apiRequest<{
+            organizations: AdminOrganization[];
+            total: number;
+            page: number;
+            limit: number;
+        }>(`/api/v1/admin/organizations${qs ? `?${qs}` : ''}`, {
+            method: 'GET',
+            token,
+        });
+    },
+
+    updateOrganization: async (
+        token: string,
+        organizationId: string,
+        data: Record<string, unknown>,
+    ) => {
+        return apiRequest<AdminOrganizationDetail>(
+            `/api/v1/admin/organizations/${organizationId}`,
+            { method: 'PATCH', token, body: JSON.stringify(data) },
+        );
+    },
+
+    listAdmins: async (token: string) => {
+        return apiRequest<AdminUser[]>('/api/v1/admin/admins', {
+            method: 'GET',
+            token,
+        });
+    },
+
+    setSuperAdmin: async (
+        token: string,
+        userId: string,
+        isSuperAdmin: boolean,
+    ) => {
+        return apiRequest<AdminUser>(`/api/v1/admin/admins/${userId}`, {
+            method: 'PATCH',
+            token,
+            body: JSON.stringify({ isSuperAdmin }),
+        });
+    },
 };
 
 // Guest Request types and API functions
@@ -2502,5 +2559,59 @@ export const guestRequestApi = {
             method: 'PATCH',
             token,
         });
+    },
+};
+
+export const brandingApi = {
+    getBranding: async (token: string, organizationId: string) => {
+        return apiRequest<{
+            logoUrl: string | null;
+            logoS3Key: string | null;
+            faviconS3Key: string | null;
+            brandColor: string | null;
+            accentColor: string | null;
+        }>(`/api/v1/organizations/${organizationId}/branding`, {
+            token,
+        });
+    },
+
+    updateBranding: async (
+        token: string,
+        organizationId: string,
+        data: { brandColor?: string; accentColor?: string },
+    ) => {
+        return apiRequest<void>(
+            `/api/v1/organizations/${organizationId}/branding`,
+            {
+                method: 'PATCH',
+                token,
+                body: JSON.stringify(data),
+            },
+        );
+    },
+
+    getLogoUploadUrl: async (
+        token: string,
+        organizationId: string,
+        contentType: string,
+    ) => {
+        return apiRequest<{ uploadUrl: string; key: string }>(
+            `/api/v1/organizations/${organizationId}/branding/logo-upload-url`,
+            {
+                method: 'POST',
+                token,
+                body: JSON.stringify({ contentType }),
+            },
+        );
+    },
+
+    deleteLogo: async (token: string, organizationId: string) => {
+        return apiRequest<void>(
+            `/api/v1/organizations/${organizationId}/branding/logo`,
+            {
+                method: 'DELETE',
+                token,
+            },
+        );
     },
 };

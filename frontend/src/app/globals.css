@@ -189,6 +189,9 @@
     --dashboard-text-faint: #d4d4d8; /* Tertiary text, timestamps */
 
     /* Steel Blue Accent System */
+    /* Tenant Theme Overrides — injected at runtime by ThemeInjector.tsx */
+    /* --accent, --accent-hover, --accent-subtle, --accent-light, --accent-row-hover */
+    /* These are overridden dynamically when org brandColor is set */
     --accent: #5a7f9a; /* Primary interactive color */
     --accent-light: #7ba3bf; /* Gradient endpoint, lighter variant */
     --accent-subtle: rgba(90, 127, 154, 0.07); /* Tinted backgrounds */

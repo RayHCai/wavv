@@ -231,15 +231,37 @@ export default function AdminPage() {
         <div className="flex-1 overflow-auto">
             <div className="max-w-6xl mx-auto px-6 py-8 space-y-8">
                 {/* Header */}
-                <div className="flex items-center gap-3">
-                    <div className="h-9 w-9 rounded-lg bg-gradient-to-br from-rose-500 to-pink-600 flex items-center justify-center">
-                        <ShieldCheck className="h-5 w-5 text-white" />
+                <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                        <div className="h-9 w-9 rounded-lg bg-gradient-to-br from-rose-500 to-pink-600 flex items-center justify-center">
+                            <ShieldCheck className="h-5 w-5 text-white" />
+                        </div>
+                        <div>
+                            <h1 className="text-lg font-semibold">
+                                Admin Panel
+                            </h1>
+                            <p className="text-sm text-muted-foreground">
+                                Internal CRM and data management
+                            </p>
+                        </div>
                     </div>
-                    <div>
-                        <h1 className="text-lg font-semibold">Admin Panel</h1>
-                        <p className="text-sm text-muted-foreground">
-                            Internal CRM and data management
-                        </p>
+                    <div className="flex items-center gap-2">
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => router.push('/admin/organizations')}
+                        >
+                            <Building2 className="h-3.5 w-3.5 mr-1.5" />
+                            Organizations
+                        </Button>
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => router.push('/admin/admins')}
+                        >
+                            <ShieldCheck className="h-3.5 w-3.5 mr-1.5" />
+                            Admins
+                        </Button>
                     </div>
                 </div>
 
