@@ -18,6 +18,7 @@ import {
     Upload,
     Trash2,
     Palette,
+    Plus,
 } from 'lucide-react';
 import { adminApi, brandingApi, type AdminOrganizationDetail } from '@/lib/api';
 import { extractColors } from '@/lib/colorExtractor';
@@ -54,16 +55,64 @@ export default function AdminOrgDetailPage() {
     const [extractedColors, setExtractedColors] = useState<string[]>([]);
     const [colorTarget, setColorTarget] = useState<'brand' | 'accent'>('brand');
 
+    // Add user form state
+    const [showAddUser, setShowAddUser] = useState(false);
+    const [addUserEmail, setAddUserEmail] = useState('');
+    const [addUserFirstName, setAddUserFirstName] = useState('');
+    const [addUserLastName, setAddUserLastName] = useState('');
+    const [addUserRole, setAddUserRole] = useState<'ADMIN' | 'MEMBER'>(
+        'MEMBER',
+    );
+    const [addingUser, setAddingUser] = useState(false);
+
+    const fetchOrg = async () => {
+        try {
+            const token = await getTokenRef.current();
+            if (!token) return;
+            const res = await adminApi.getOrganization(token, orgId);
+            if (res.data) setOrg(res.data);
+        } catch {
+            toast.error('Failed to load organization');
+        }
+    };
+
+    const handleAddUser = async () => {
+        if (!addUserEmail.trim()) {
+            toast.error('Email is required');
+            return;
+        }
+        try {
+            setAddingUser(true);
+            const token = await getTokenRef.current();
+            if (!token) return;
+            const res = await adminApi.addUserToOrganization(token, orgId, {
+                email: addUserEmail.trim(),
+                firstName: addUserFirstName.trim() || undefined,
+                lastName: addUserLastName.trim() || undefined,
+                role: addUserRole,
+            });
+            if (res.error) {
+                toast.error(res.error.message || 'Failed to add user');
+                return;
+            }
+            toast.success('User added to organization');
+            setAddUserEmail('');
+            setAddUserFirstName('');
+            setAddUserLastName('');
+            setAddUserRole('MEMBER');
+            setShowAddUser(false);
+            await fetchOrg();
+        } catch {
+            toast.error('Failed to add user');
+        } finally {
+            setAddingUser(false);
+        }
+    };
+
     useEffect(() => {
         const load = async () => {
             try {
-                const token = await getTokenRef.current();
-                if (!token) return;
-                const res = await adminApi.getOrganization(token, orgId);
-                if (res.data) setOrg(res.data);
-                else toast.error('Organization not found');
-            } catch {
-                toast.error('Failed to load organization');
+                await fetchOrg();
             } finally {
                 setIsLoading(false);
             }
@@ -616,14 +665,119 @@ export default function AdminOrgDetailPage() {
                 </div>
 
                 {/* Users */}
-                {users.length > 0 && (
-                    <div className="bg-dashboard-surface rounded-xl border border-dashboard-border overflow-hidden">
-                        <div className="px-4.5 py-3 border-b border-dashboard-border flex items-center gap-2">
+                <div className="bg-dashboard-surface rounded-xl border border-dashboard-border overflow-hidden">
+                    <div className="px-4.5 py-3 border-b border-dashboard-border flex items-center justify-between">
+                        <div className="flex items-center gap-2">
                             <Users className="h-4 w-4 text-(--accent)" />
                             <h2 className="text-[14px] font-semibold tracking-tight text-dashboard-text-primary">
                                 Users ({users.length})
                             </h2>
                         </div>
+                        <button
+                            onClick={() => setShowAddUser(!showAddUser)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-dashboard-border bg-dashboard-surface text-[11px] font-medium text-dashboard-text-body hover:bg-accent-row-hover transition-colors cursor-pointer"
+                        >
+                            <Plus className="h-3.5 w-3.5" />
+                            Add User
+                        </button>
+                    </div>
+
+                    {/* Add User Inline Form */}
+                    {showAddUser && (
+                        <div className="px-4.5 py-4 border-b border-dashboard-border bg-accent-row-hover/30">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                                <div>
+                                    <label className="font-sans text-[10px] font-medium text-dashboard-text-muted block mb-1.5">
+                                        Email *
+                                    </label>
+                                    <input
+                                        type="email"
+                                        placeholder="user@example.com"
+                                        value={addUserEmail}
+                                        onChange={(e) =>
+                                            setAddUserEmail(e.target.value)
+                                        }
+                                        className="w-full h-8 px-3 rounded-md border border-dashboard-border bg-dashboard-surface text-[12px] text-dashboard-text-body placeholder:text-dashboard-text-muted focus:outline-none focus:border-(--accent) transition-colors"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="font-sans text-[10px] font-medium text-dashboard-text-muted block mb-1.5">
+                                        First Name
+                                    </label>
+                                    <input
+                                        type="text"
+                                        placeholder="First name"
+                                        value={addUserFirstName}
+                                        onChange={(e) =>
+                                            setAddUserFirstName(e.target.value)
+                                        }
+                                        className="w-full h-8 px-3 rounded-md border border-dashboard-border bg-dashboard-surface text-[12px] text-dashboard-text-body placeholder:text-dashboard-text-muted focus:outline-none focus:border-(--accent) transition-colors"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="font-sans text-[10px] font-medium text-dashboard-text-muted block mb-1.5">
+                                        Last Name
+                                    </label>
+                                    <input
+                                        type="text"
+                                        placeholder="Last name"
+                                        value={addUserLastName}
+                                        onChange={(e) =>
+                                            setAddUserLastName(e.target.value)
+                                        }
+                                        className="w-full h-8 px-3 rounded-md border border-dashboard-border bg-dashboard-surface text-[12px] text-dashboard-text-body placeholder:text-dashboard-text-muted focus:outline-none focus:border-(--accent) transition-colors"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="font-sans text-[10px] font-medium text-dashboard-text-muted block mb-1.5">
+                                        Role
+                                    </label>
+                                    <select
+                                        value={addUserRole}
+                                        onChange={(e) =>
+                                            setAddUserRole(
+                                                e.target.value as
+                                                    | 'ADMIN'
+                                                    | 'MEMBER',
+                                            )
+                                        }
+                                        className="w-full h-8 px-3 rounded-md border border-dashboard-border bg-dashboard-surface text-[12px] text-dashboard-text-body focus:outline-none focus:border-(--accent) transition-colors"
+                                    >
+                                        <option value="MEMBER">MEMBER</option>
+                                        <option value="ADMIN">ADMIN</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div className="flex items-center gap-2 mt-3">
+                                <button
+                                    onClick={handleAddUser}
+                                    disabled={addingUser}
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-(--accent) text-white text-[11px] font-medium hover:bg-accent-light transition-colors cursor-pointer disabled:opacity-50"
+                                >
+                                    {addingUser ? (
+                                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    ) : (
+                                        <Plus className="h-3.5 w-3.5" />
+                                    )}
+                                    {addingUser ? 'Adding...' : 'Add User'}
+                                </button>
+                                <button
+                                    onClick={() => {
+                                        setShowAddUser(false);
+                                        setAddUserEmail('');
+                                        setAddUserFirstName('');
+                                        setAddUserLastName('');
+                                        setAddUserRole('MEMBER');
+                                    }}
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-dashboard-border bg-dashboard-surface text-[11px] font-medium text-dashboard-text-body hover:bg-accent-row-hover transition-colors cursor-pointer"
+                                >
+                                    Cancel
+                                </button>
+                            </div>
+                        </div>
+                    )}
+
+                    {users.length > 0 ? (
                         <table className="w-full">
                             <thead>
                                 <tr className="border-b border-dashboard-border">
@@ -676,8 +830,14 @@ export default function AdminOrgDetailPage() {
                                 ))}
                             </tbody>
                         </table>
-                    </div>
-                )}
+                    ) : (
+                        <div className="px-4.5 py-6 text-center">
+                            <p className="font-sans text-[12px] text-dashboard-text-muted">
+                                No users in this organization yet.
+                            </p>
+                        </div>
+                    )}
+                </div>
 
                 {/* Workspaces */}
                 {workspaces.length > 0 && (

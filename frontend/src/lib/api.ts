@@ -2495,6 +2495,29 @@ export const adminApi = {
             body: JSON.stringify(data),
         });
     },
+
+    addUserToOrganization: async (
+        token: string,
+        organizationId: string,
+        data: {
+            email: string;
+            firstName?: string;
+            lastName?: string;
+            role?: string;
+        },
+    ) =>
+        apiRequest<{
+            id: string;
+            email: string;
+            firstName: string;
+            lastName: string;
+            organizationRole: string;
+            createdAt: string;
+        }>(`/api/v1/admin/organizations/${organizationId}/users`, {
+            method: 'POST',
+            token,
+            body: JSON.stringify(data),
+        }),
 };
 
 // Guest Request types and API functions
