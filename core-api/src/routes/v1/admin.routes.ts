@@ -26,25 +26,8 @@ router.get(
     asyncHandler(AdminController.checkAccess),
 );
 
-// Dashboard stats
-router.get(
-    '/stats',
-    ...adminMiddleware,
-    asyncHandler(AdminController.getDashboardStats),
-);
-
-// Organization search and detail
-router.get(
-    '/organizations',
-    ...adminMiddleware,
-    asyncHandler(AdminController.searchOrganizations),
-);
-
-router.get(
-    '/organizations/:id',
-    ...adminMiddleware,
-    asyncHandler(AdminController.getOrganizationDetail),
-);
+// NOTE: /stats, /organizations, /organizations/:id are handled by superAdmin.routes.ts
+// which provides more comprehensive responses for the admin dashboard.
 
 // User search
 router.get(
