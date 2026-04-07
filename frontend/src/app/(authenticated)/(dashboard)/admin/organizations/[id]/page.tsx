@@ -309,32 +309,32 @@ export default function AdminOrgDetailPage() {
                     {[
                         {
                             label: 'Documents',
-                            value: org._count.documents,
+                            value: org._count?.documents,
                             icon: FileText,
                         },
                         {
                             label: 'Chats',
-                            value: org._count.chatConversations,
+                            value: org._count?.chatConversations,
                             icon: MessageSquare,
                         },
                         {
                             label: 'Projects',
-                            value: org._count.projects,
+                            value: org._count?.projects,
                             icon: FolderKanban,
                         },
                         {
                             label: 'Service Jobs',
-                            value: org._count.serviceJobs,
+                            value: org._count?.serviceJobs,
                             icon: Briefcase,
                         },
                         {
                             label: 'Agent Tasks',
-                            value: org._count.agentTasks,
+                            value: org._count?.agentTasks,
                             icon: Zap,
                         },
                         {
                             label: 'Users',
-                            value: org.users.length,
+                            value: (org.users ?? []).length,
                             icon: Users,
                         },
                     ].map((item) => (
@@ -567,7 +567,7 @@ export default function AdminOrgDetailPage() {
                     <CardHeader className="pb-3">
                         <CardTitle className="text-sm flex items-center gap-2">
                             <Users className="h-4 w-4" />
-                            Users ({org.users.length})
+                            Users ({(org.users ?? []).length})
                         </CardTitle>
                     </CardHeader>
                     <Table>
@@ -581,7 +581,7 @@ export default function AdminOrgDetailPage() {
                             </TableRow>
                         </TableHeader>
                         <TableBody>
-                            {org.users.map((user) => (
+                            {(org.users ?? []).map((user) => (
                                 <TableRow key={user.id}>
                                     <TableCell className="font-medium">
                                         {user.firstName} {user.lastName}
@@ -628,7 +628,7 @@ export default function AdminOrgDetailPage() {
                     <CardHeader className="pb-3">
                         <CardTitle className="text-sm flex items-center gap-2">
                             <Layers className="h-4 w-4" />
-                            Workspaces ({org.workspaces.length})
+                            Workspaces ({(org.workspaces ?? []).length})
                         </CardTitle>
                     </CardHeader>
                     <Table>
@@ -642,7 +642,7 @@ export default function AdminOrgDetailPage() {
                             </TableRow>
                         </TableHeader>
                         <TableBody>
-                            {org.workspaces.map((ws) => (
+                            {(org.workspaces ?? []).map((ws) => (
                                 <TableRow key={ws.id}>
                                     <TableCell className="font-medium">
                                         {ws.name}
