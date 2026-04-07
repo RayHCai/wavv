@@ -50,6 +50,12 @@ router.patch(
     asyncHandler(SuperAdminController.updateOrganization),
 );
 
+router.post(
+    '/organizations/:organizationId/users',
+    ...superAdminMiddleware,
+    asyncHandler(SuperAdminController.addUserToOrganization),
+);
+
 // Super admin user management
 router.get(
     '/admins',

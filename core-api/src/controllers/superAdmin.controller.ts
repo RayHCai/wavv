@@ -169,6 +169,58 @@ export class SuperAdminController {
     }
 
     /**
+     * POST /api/v1/admin/organizations/:organizationId/users
+     * Add a user to an organization.
+     */
+    static async addUserToOrganization(req: ServiceAuthRequest, res: Response) {
+        try {
+            const { organizationId } = req.params;
+            const { email, firstName, lastName, role } = req.body;
+
+            if (!email || typeof email !== 'string' || !email.trim()) {
+                return ResponseUtil.error(
+                    res,
+                    'Email is required',
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
+
+            if (role && !['ADMIN', 'MEMBER'].includes(role)) {
+                return ResponseUtil.error(
+                    res,
+                    'Role must be ADMIN or MEMBER',
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
+
+            const user = await SuperAdminService.addUserToOrganization(
+                organizationId,
+                {
+                    email: email.trim().toLowerCase(),
+                    firstName: firstName?.trim(),
+                    lastName: lastName?.trim(),
+                    role,
+                },
+            );
+
+            return ResponseUtil.success(res, user, 201);
+        }
+        catch (error: any) {
+            if (error?.statusCode === 409) {
+                return ResponseUtil.error(res, error.message, 409, 'CONFLICT');
+            }
+            logger.error('SuperAdmin: addUserToOrganization error', { error });
+            return ResponseUtil.error(
+                res,
+                'Failed to add user to organization',
+                500,
+            );
+        }
+    }
+
+    /**
      * PATCH /api/v1/admin/admins/:userId
      * Toggle super-admin status for a user.
      */

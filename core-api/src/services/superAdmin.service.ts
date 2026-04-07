@@ -301,6 +301,94 @@ export class SuperAdminService {
     }
 
     /**
+     * Add a user to an organization (create or move).
+     */
+    static async addUserToOrganization(
+        organizationId: string,
+        data: {
+            email: string;
+            firstName?: string;
+            lastName?: string;
+            role?: 'ADMIN' | 'MEMBER';
+        },
+    ) {
+        try {
+            const existingUser = await prisma.user.findFirst({
+                where: { email: data.email, deletedAt: null },
+            });
+
+            if (existingUser) {
+                if (existingUser.organizationId === organizationId) {
+                    throw Object.assign(
+                        new Error('User already belongs to this organization'),
+                        { statusCode: 409 },
+                    );
+                }
+                // Move user to this org
+                const updated = await prisma.user.update({
+                    where: { id: existingUser.id },
+                    data: {
+                        organizationId,
+                        organizationRole: data.role || 'MEMBER',
+                    },
+                    select: {
+                        id: true,
+                        email: true,
+                        firstName: true,
+                        lastName: true,
+                        organizationRole: true,
+                        createdAt: true,
+                    },
+                });
+
+                logger.info('SuperAdmin: Moved user to organization', {
+                    userId: updated.id,
+                    organizationId,
+                });
+
+                return updated;
+            }
+
+            // Create new user record with a placeholder clerkId
+            // The clerkId will be updated when the user signs up via Clerk
+            const placeholderClerkId = `pending_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+            const user = await prisma.user.create({
+                data: {
+                    email: data.email,
+                    clerkId: placeholderClerkId,
+                    firstName: data.firstName || '',
+                    lastName: data.lastName || '',
+                    organizationId,
+                    organizationRole: data.role || 'MEMBER',
+                },
+                select: {
+                    id: true,
+                    email: true,
+                    firstName: true,
+                    lastName: true,
+                    organizationRole: true,
+                    createdAt: true,
+                },
+            });
+
+            logger.info('SuperAdmin: Added user to organization', {
+                userId: user.id,
+                organizationId,
+            });
+
+            return user;
+        }
+        catch (error) {
+            logger.error('SuperAdmin: Error adding user to organization', {
+                error,
+                organizationId,
+                email: data.email,
+            });
+            throw error;
+        }
+    }
+
+    /**
      * Toggle super-admin status for a user.
      */
     static async setSuperAdmin(userId: string, isSuperAdmin: boolean) {
