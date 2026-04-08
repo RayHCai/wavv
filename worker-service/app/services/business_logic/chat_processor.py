@@ -13,6 +13,7 @@ import structlog
 import tiktoken
 import voyageai
 import weaviate
+from weaviate.classes.config import ConsistencyLevel
 
 from app.core.config import settings
 from app.services.business_logic import weaviate_schema as _ws
@@ -3168,9 +3169,16 @@ async def get_chunks_by_ids(
     try:
         collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
 
-        # Get the organization tenant collection
+        # Get the organization tenant collection.
+        # Match the write-side ConsistencyLevel.ONE used in
+        # _batch_insert_chunks — chunks are written with ONE (only 1/3
+        # replicas must ACK), so reads at the default QUORUM may be routed
+        # to replicas that haven't received the write yet, causing
+        # fetch_object_by_id to spuriously return None.
         ensure_tenant_ready(collection, organization_id)
-        tenant_collection = collection.with_tenant(organization_id)
+        tenant_collection = collection.with_tenant(
+            organization_id
+        ).with_consistency_level(ConsistencyLevel.ONE)
 
         # Diagnostic: log collection info and object count
         try:
