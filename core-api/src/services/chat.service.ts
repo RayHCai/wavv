@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/utils/logger';
 
@@ -20,8 +21,19 @@ export interface AddMessageParams {
     response?: string;
 }
 
+export interface CitationInput {
+    citationIndex: number;
+    chunkId: string;
+    documentId: string;
+    documentName: string;
+    pageNumber?: number | null;
+    snippet?: string | null;
+    regions?: Record<string, unknown>[] | null;
+}
+
 export interface UpdateMessageResponseParams {
     response: string;
+    citations?: CitationInput[];
 }
 
 const CONVERSATION_INCLUDE = {
@@ -42,6 +54,9 @@ const CONVERSATION_INCLUDE = {
                     firstName: true,
                     lastName: true,
                 },
+            },
+            citations: {
+                orderBy: { citationIndex: 'asc' as const },
             },
         },
         orderBy: { createdAt: 'asc' as const },
@@ -201,18 +216,60 @@ export class ChatService {
     }
 
     /**
-     * Update a message's response
+     * Update a message's response and optionally persist citations in the same transaction.
      */
     static async updateMessageResponse(
         messageId: string,
         params: UpdateMessageResponseParams,
     ) {
         try {
+            const citations = params.citations;
+
+            if (citations && citations.length > 0) {
+                // Use a transaction to persist response + citations atomically
+                const [message] = await prisma.$transaction([
+                    prisma.chatMessage.update({
+                        where: { id: messageId },
+                        data: { response: params.response },
+                        include: {
+                            createdBy: {
+                                select: {
+                                    id: true,
+                                    email: true,
+                                    firstName: true,
+                                    lastName: true,
+                                },
+                            },
+                            citations: true,
+                        },
+                    }),
+                    prisma.chatCitation.createMany({
+                        data: citations.map((c) => ({
+                            chatMessageId: messageId,
+                            citationIndex: c.citationIndex,
+                            chunkId: c.chunkId,
+                            documentId: c.documentId,
+                            documentName: c.documentName,
+                            pageNumber: c.pageNumber ?? null,
+                            snippet: c.snippet ?? null,
+                            regions:
+                                (c.regions as Prisma.InputJsonValue) ??
+                                Prisma.JsonNull,
+                        })),
+                    }),
+                ]);
+
+                logger.info('Updated message response with citations', {
+                    messageId,
+                    numCitations: citations.length,
+                });
+
+                return message;
+            }
+
             const message = await prisma.chatMessage.update({
                 where: { id: messageId },
-                data: {
-                    response: params.response,
-                },
+                data: { response: params.response },
                 include: {
                     createdBy: {
                         select: {
@@ -233,7 +290,6 @@ export class ChatService {
             logger.error('Error updating message response', {
                 error,
                 messageId,
-                params,
             });
             throw error;
         }

@@ -1,7 +1,6 @@
 import { Response } from 'express';
 import { ServiceAuthRequest } from '../types';
 import { ChatService } from '../services/chat.service';
-import { WorkerService } from '../services/worker.service';
 import { ResponseUtil } from '../utils/response';
 import { logger } from '../utils/logger';
 import { SQSService } from '../services/sqs.service';
@@ -178,58 +177,9 @@ export class ChatController {
                 );
             }
 
-            // Collect all unique citation IDs across every message in the conversation
-            const allCitationIds = new Set<string>();
-            const messages = (conversation as any).messages ?? [];
-            for (const msg of messages) {
-                if (msg.response) {
-                    for (const citationId of WorkerService.parseCitationIds(
-                        msg.response,
-                    )) {
-                        allCitationIds.add(citationId);
-                    }
-                }
-            }
-
-            logger.info('Parsed citation IDs from conversation', {
-                conversationId: id,
-                numCitationIds: allCitationIds.size,
-                citationIds: Array.from(allCitationIds),
-                organizationId,
-            });
-
-            // Fetch all cited chunks individually from the worker service
-            let sources = null;
-            if (allCitationIds.size > 0 && organizationId) {
-                try {
-                    const chunksResponse = await WorkerService.getChunksByIds(
-                        Array.from(allCitationIds),
-                        organizationId,
-                    );
-                    sources = chunksResponse.chunks;
-                    logger.info('Citation enrichment result', {
-                        conversationId: id,
-                        numFound: chunksResponse.chunks.length,
-                        numNotFound: chunksResponse.not_found.length,
-                        notFoundIds: chunksResponse.not_found,
-                    });
-                }
-                catch (enrichError) {
-                    logger.error(
-                        'Failed to enrich conversation with chunk details',
-                        {
-                            error: enrichError,
-                            conversationId: id,
-                            citationIds: Array.from(allCitationIds),
-                        },
-                    );
-                }
-            }
-
-            return ResponseUtil.success(res, {
-                ...conversation,
-                sources,
-            });
+            // Citations are now loaded directly from DB via the CONVERSATION_INCLUDE join.
+            // Each message has a `citations` array — no worker round-trip needed.
+            return ResponseUtil.success(res, conversation);
         }
         catch (error) {
             const errorMessage =
@@ -299,7 +249,7 @@ export class ChatController {
         }
 
         const { id } = req.params;
-        const { response } = req.body;
+        const { response, citations } = req.body;
 
         if (response === undefined || response === null) {
             return ResponseUtil.error(
@@ -322,6 +272,7 @@ export class ChatController {
         try {
             const updatedMessage = await ChatService.updateMessageResponse(id, {
                 response,
+                citations,
             });
 
             return ResponseUtil.success(res, updatedMessage);

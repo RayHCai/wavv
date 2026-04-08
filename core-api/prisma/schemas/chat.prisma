@@ -65,9 +65,46 @@ model ChatMessage {
 
   createdAt DateTime @default(now())
 
+  // Cached citations for this message's AI response
+  citations ChatCitation[]
+
   @@index([conversationId])
   @@index([createdAt])
   @@index([createdById])
   @@index([agentTaskId])
   @@map("chat_messages")
+}
+
+model ChatCitation {
+  id String @id @default(cuid())
+
+  // Parent message
+  chatMessageId String
+  chatMessage   ChatMessage @relation(fields: [chatMessageId], references: [id], onDelete: Cascade)
+
+  // Citation display index (the [1], [2], etc. shown in the response)
+  citationIndex Int
+
+  // Chunk identity
+  chunkId String
+
+  // Source document
+  documentId   String
+  documentName String
+
+  // Page location
+  pageNumber Int?
+
+  // Snippet text shown on hover
+  snippet String?
+
+  // Highlight regions on the page (array of {bbox, type, ...})
+  regions Json?
+
+  createdAt DateTime @default(now())
+
+  @@unique([chatMessageId, citationIndex])
+  @@index([chatMessageId])
+  @@index([documentId])
+  @@map("chat_citations")
 }
