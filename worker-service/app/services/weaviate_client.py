@@ -8,6 +8,7 @@ from weaviate.classes.query import Filter
 from weaviate.classes.tenants import Tenant, TenantActivityStatus
 
 from app.core.config import settings
+from app.services.business_logic import weaviate_schema as _ws
 
 logger = structlog.get_logger()
 
@@ -214,7 +215,7 @@ def _wait_for_shard_ready_no_repair(
     loops.  Returns ``True`` if the shard became ready, ``False`` otherwise.
     """
     tenant_coll = collection.with_tenant(tenant_id)
-    _filter_probe = Filter.by_property('chunk_level').greater_or_equal(0)
+    _filter_probe = Filter.by_property(_ws.PROP_CHUNK_LEVEL).greater_or_equal(0)
     for attempt in range(max_attempts):
         try:
             tenant_coll.query.fetch_objects(
@@ -264,7 +265,7 @@ def wait_for_shard_ready(
     Returns ``True`` if the shard became ready, ``False`` otherwise.
     """
     tenant_coll = collection.with_tenant(tenant_id)
-    _filter_probe = Filter.by_property('chunk_level').greater_or_equal(0)
+    _filter_probe = Filter.by_property(_ws.PROP_CHUNK_LEVEL).greater_or_equal(0)
     for attempt in range(max_attempts):
         try:
             tenant_coll.query.fetch_objects(

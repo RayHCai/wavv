@@ -1045,6 +1045,12 @@ async def extract_document_metadata(
         prompt,
         max_tokens=max(settings.METADATA_EXTRACTION_MAX_TOKENS, 1024),
         model=settings.METADATA_EXTRACTION_MODEL,
+        operation='document_metadata_extraction',
+        metadata={
+            'filename': filename,
+            'is_excel': is_excel,
+            'sample_length': len(text_sample),
+        },
     )
 
     if not response_text:

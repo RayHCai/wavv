@@ -92,6 +92,14 @@ class Settings(BaseSettings):
     VOYAGE_EMBEDDING_MODEL: str = 'voyage-finance-2'
     VOYAGE_EMBEDDING_DIMENSION: int = 1024  # voyage-finance-2 output dim
 
+    # Langfuse Observability
+    LANGFUSE_PUBLIC_KEY: str | None = None
+    LANGFUSE_SECRET_KEY: str | None = None
+    LANGFUSE_BASE_URL: str = 'https://us.cloud.langfuse.com'
+    LANGFUSE_ENABLED: bool = True
+    LANGFUSE_FLUSH_AT_EXIT: bool = True
+    LANGFUSE_DEBUG: bool = False
+
     # Chunking Parameters
     CHUNK_TARGET_TOKENS: int = 512
     CHUNK_OVERLAP_TOKENS: int = 75  # ~15% overlap (was 50/10%)

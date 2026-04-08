@@ -20,6 +20,7 @@ from app.middleware.error_handler import (
     validation_exception_handler,
 )
 from app.middleware.logging import LoggingMiddleware
+from app.services.business_logic.weaviate_schema import validate_schema_consistency
 
 # Configure structured logging
 structlog.configure(
@@ -52,6 +53,11 @@ async def lifespan(_app: FastAPI):
     """
     # Startup
     logger.info('application_starting', environment=settings.ENVIRONMENT)
+
+    # Fail-fast schema/code drift check — verifies every PROP_* constant is
+    # wired through the write path, read path, and Weaviate schema definition.
+    validate_schema_consistency()
+    logger.info('weaviate_schema_consistency_ok')
 
     # Note: Celery workers are started separately via:
     # celery -A app.services.celery_app worker --loglevel=info

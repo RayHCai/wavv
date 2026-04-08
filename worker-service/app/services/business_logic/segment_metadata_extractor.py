@@ -199,6 +199,8 @@ async def extract_segment_metadata_batch(
         prompts,
         max_tokens=settings.SEGMENT_METADATA_MAX_TOKENS,
         model=settings.METADATA_EXTRACTION_MODEL,
+        operation='segment_metadata_extraction',
+        metadata={'segment_count': len(segments)},
     )
 
     # Parse responses and merge with doc-level metadata

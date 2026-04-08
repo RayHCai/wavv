@@ -123,6 +123,12 @@ async def _try_fuzzy_match(
             prompt,
             max_tokens=256,
             model=settings.METADATA_EXTRACTION_MODEL,
+            operation='entity_alias_match',
+            metadata={
+                'document_alias': alias,
+                'candidate_alias': candidate_alias,
+                'alias_type': alias_type,
+            },
         )
         if not haiku_response:
             continue

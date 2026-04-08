@@ -25,6 +25,9 @@ from app.services.business_logic.jurisdiction_utils import (
 )
 from app.services.business_logic.patterns import CHUNK_LEVEL_TEXT
 from app.services.core_api_client import CoreAPIClient
+from app.services.langfuse_client import (
+    langfuse_generation,
+)
 from app.services.weaviate_client import create_weaviate_client, ensure_tenant_ready
 
 logger = structlog.get_logger()
@@ -727,6 +730,8 @@ async def _analyze_query_llm(query: str) -> SearchParameters:
         system=QUERY_ANALYSIS_SYSTEM_PROMPT,
         max_tokens=512,
         model=QUERY_ANALYSIS_MODEL,
+        operation='query_analysis',
+        metadata={'query': query[:200]},
     )
 
     parsed = parse_json_response(response_text)
@@ -974,6 +979,11 @@ async def _compute_dynamic_alpha(
                 prompt,
                 max_tokens=64,
                 model=settings.FORM_DETECTION_MODEL,
+                operation='dynamic_alpha_tuning',
+                metadata={
+                    'query_type': query_type,
+                    'identifier_count': identifier_count,
+                },
             )
             if response:
                 parsed = parse_json_response(response)
@@ -1196,14 +1206,29 @@ async def _get_query_embedding(query: str) -> list[float]:
     # Generate embedding with VoyageAI
     logger.info('generating_query_embedding', query=query[:100])
 
-    client = voyageai.Client(api_key=settings.VOYAGE_AI_API_KEY)
-    result = client.embed(
-        texts=[query],
+    async with langfuse_generation(
+        name='query_embedding',
         model=settings.VOYAGE_EMBEDDING_MODEL,
-        input_type='query',  # Asymmetric search - query side
-    )
+        input_payload={'query': query},
+        model_parameters={'input_type': 'query'},
+        metadata={'query_hash': query_hash},
+    ) as gen:
+        client = voyageai.Client(api_key=settings.VOYAGE_AI_API_KEY)
+        result = client.embed(
+            texts=[query],
+            model=settings.VOYAGE_EMBEDDING_MODEL,
+            input_type='query',  # Asymmetric search - query side
+        )
 
-    embedding = result.embeddings[0]
+        embedding = result.embeddings[0]
+        usage_details = None
+        total_tokens = getattr(result, 'total_tokens', None)
+        if total_tokens is not None:
+            usage_details = {'input': total_tokens}
+        gen.set_output(
+            output={'embedding_dimension': len(embedding)},
+            usage_details=usage_details,
+        )
 
     # Cache the embedding
     if redis_client:
@@ -1513,7 +1538,8 @@ def _extract_matching_items(objects, kv_reference: dict[str, str] | None) -> lis
     target_part = kv_reference.get('part') if kv_reference else None
     results: list[str] = []
     for obj in objects:
-        sd_json = obj.properties.get('structured_data', '')
+        props = _ws.unpack_chunk_properties(obj)
+        sd_json = props[_ws.PROP_STRUCTURED_DATA]
         if not sd_json:
             continue
 
@@ -1530,7 +1556,7 @@ def _extract_matching_items(objects, kv_reference: dict[str, str] | None) -> lis
             if target_part and item.get('part', '') != target_part:
                 continue
 
-            doc_type = item.get('form', obj.properties.get('doc_type', ''))
+            doc_type = item.get('form', props[_ws.PROP_DOC_TYPE])
             part = item.get('part', '')
             line = item.get('line', '')
             desc = item.get('description', '')
@@ -1636,28 +1662,29 @@ def _convert_to_chunk_candidate(obj) -> ChunkCandidate:
     Returns:
         ChunkCandidate object
     """
+    props = _ws.unpack_chunk_properties(obj)
     return ChunkCandidate(
-        chunk_id=obj.properties.get('chunk_id', ''),
-        document_id=obj.properties.get('document_id', ''),
-        content=obj.properties.get('content', ''),
-        parent_id=obj.properties.get('parent_id') or None,
-        section_header=obj.properties.get('section_header') or None,
-        page_number=obj.properties.get('page_number') or None,
-        doc_type=obj.properties.get('doc_type', ''),
-        tax_year=obj.properties.get('tax_year', 0),
+        chunk_id=props[_ws.PROP_CHUNK_ID],
+        document_id=props[_ws.PROP_DOCUMENT_ID],
+        content=props[_ws.PROP_CONTENT],
+        parent_id=props[_ws.PROP_PARENT_ID] or None,
+        section_header=props[_ws.PROP_SECTION_HEADER] or None,
+        page_number=props[_ws.PROP_PAGE_NUMBER] or None,
+        doc_type=props[_ws.PROP_DOC_TYPE],
+        tax_year=props[_ws.PROP_TAX_YEAR],
         score=(
             obj.metadata.score
             if obj.metadata and obj.metadata.score is not None
             else 0.0
         ),
-        entity_name=obj.properties.get('entity_name', ''),
-        jurisdiction=obj.properties.get('jurisdiction', ''),
-        original_filename=obj.properties.get('original_filename', ''),
-        is_table=obj.properties.get('is_table', False),
-        filer_code=obj.properties.get('filer_code', ''),
-        binder_code=obj.properties.get('binder_code', ''),
-        document_number=obj.properties.get('document_number', ''),
-        document_category=obj.properties.get('document_category', ''),
+        entity_name=props[_ws.PROP_ENTITY_NAME],
+        jurisdiction=props[_ws.PROP_JURISDICTION],
+        original_filename=props[_ws.PROP_ORIGINAL_FILENAME],
+        is_table=props[_ws.PROP_IS_TABLE],
+        filer_code=props[_ws.PROP_FILER_CODE],
+        binder_code=props[_ws.PROP_BINDER_CODE],
+        document_number=props[_ws.PROP_DOCUMENT_NUMBER],
+        document_category=props[_ws.PROP_DOCUMENT_CATEGORY],
     )
 
 
@@ -1831,13 +1858,36 @@ async def _rerank_candidates(
     documents = [c.content for c in candidates]
 
     # Use VoyageAI rerank
-    client = voyageai.Client(api_key=settings.VOYAGE_AI_API_KEY)
-    rerank_result = client.rerank(
-        query=query,
-        documents=documents,
+    async with langfuse_generation(
+        name='semantic_reranking',
         model='rerank-2',
-        top_k=top_k,
-    )
+        input_payload={
+            'query': query,
+            'num_documents': len(documents),
+            'top_k': top_k,
+        },
+        model_parameters={'top_k': top_k},
+    ) as gen:
+        client = voyageai.Client(api_key=settings.VOYAGE_AI_API_KEY)
+        rerank_result = client.rerank(
+            query=query,
+            documents=documents,
+            model='rerank-2',
+            top_k=top_k,
+        )
+        usage_details = None
+        total_tokens = getattr(rerank_result, 'total_tokens', None)
+        if total_tokens is not None:
+            usage_details = {'input': total_tokens}
+        gen.set_output(
+            output={
+                'num_results': len(rerank_result.results),
+                'top_scores': [
+                    round(r.relevance_score, 4) for r in rerank_result.results[:5]
+                ],
+            },
+            usage_details=usage_details,
+        )
 
     # Map reranked results back to candidates
     reranked_candidates = []
@@ -2397,15 +2447,16 @@ def _fetch_parent_chunk(
         )
         return None
 
-    parent_content = parent_obj.properties.get('content', '')
-    section_header = parent_obj.properties.get('section_header')
+    parent_props = _ws.unpack_chunk_properties(parent_obj)
+    parent_content = parent_props[_ws.PROP_CONTENT]
+    section_header = parent_props[_ws.PROP_SECTION_HEADER] or None
 
     logger.info(
         'parent_chunk_fetched',
         parent_id=parent_id,
-        returned_chunk_id=parent_obj.properties.get('chunk_id', ''),
-        chunk_level=parent_obj.properties.get('chunk_level'),
-        doc_type=parent_obj.properties.get('doc_type', ''),
+        returned_chunk_id=parent_props[_ws.PROP_CHUNK_ID],
+        chunk_level=parent_props[_ws.PROP_CHUNK_LEVEL],
+        doc_type=parent_props[_ws.PROP_DOC_TYPE],
         content_length=len(parent_content),
     )
 
@@ -2881,15 +2932,37 @@ async def _generate_claude_sonnet_response(
         num_turns=len(messages),
     )
 
-    async with anthropic.AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY) as client:
-        response = await client.messages.create(
-            model='claude-sonnet-4-20250514',
-            max_tokens=settings.LLM_MAX_RESPONSE_TOKENS,
-            system=system_prompt,
-            messages=messages,
-        )
+    model_name = 'claude-sonnet-4-20250514'
 
-    return response.content[0].text if response.content else ''
+    async with langfuse_generation(
+        name='chat_response_generation',
+        model=model_name,
+        input_payload={'system': system_prompt, 'messages': messages},
+        model_parameters={
+            'max_tokens': settings.LLM_MAX_RESPONSE_TOKENS,
+        },
+        metadata={'num_turns': len(messages)},
+    ) as gen:
+        async with anthropic.AsyncAnthropic(
+            api_key=settings.ANTHROPIC_API_KEY
+        ) as client:
+            response = await client.messages.create(
+                model=model_name,
+                max_tokens=settings.LLM_MAX_RESPONSE_TOKENS,
+                system=system_prompt,
+                messages=messages,
+            )
+
+        output_text = response.content[0].text if response.content else ''
+        usage = getattr(response, 'usage', None)
+        usage_details = None
+        if usage is not None:
+            usage_details = {
+                'input': getattr(usage, 'input_tokens', 0),
+                'output': getattr(usage, 'output_tokens', 0),
+            }
+        gen.set_output(output_text, usage_details=usage_details)
+        return output_text
 
 
 async def _generate_llm_response(
@@ -3308,12 +3381,12 @@ async def get_chunks_by_ids(
 
                 if obj is None:
                     continue
-                props = obj.properties
+                props = _ws.unpack_chunk_properties(obj)
 
                 # Get sibling information if parent_id exists
                 sibling_index = None
                 total_siblings = None
-                parent_id = props.get('parent_id')
+                parent_id = props[_ws.PROP_PARENT_ID] or None
 
                 if parent_id:
                     # Fetch all siblings with same parent_id
@@ -3327,36 +3400,39 @@ async def get_chunks_by_ids(
                     )
 
                     if sibling_response.objects:
-                        # Sort siblings by page_number to determine position
-                        siblings = sorted(
-                            sibling_response.objects,
-                            key=lambda s: (
-                                s.properties.get('page_number') or 0,
-                                s.properties.get('chunk_id', ''),
-                            ),
+                        # Pre-unpack siblings once, then sort by page_number/chunk_id
+                        unpacked_siblings = [
+                            _ws.unpack_chunk_properties(s)
+                            for s in sibling_response.objects
+                        ]
+                        unpacked_siblings.sort(
+                            key=lambda p: (
+                                p[_ws.PROP_PAGE_NUMBER],
+                                p[_ws.PROP_CHUNK_ID],
+                            )
                         )
-                        total_siblings = len(siblings)
+                        total_siblings = len(unpacked_siblings)
 
                         # Find index of current chunk
-                        for idx, sibling in enumerate(siblings):
-                            if sibling.properties.get('chunk_id') == chunk_id:
+                        for idx, sibling_props in enumerate(unpacked_siblings):
+                            if sibling_props[_ws.PROP_CHUNK_ID] == chunk_id:
                                 sibling_index = idx
                                 break
 
                 chunk_detail = {
-                    'chunk_id': props.get('chunk_id', ''),
-                    'document_id': props.get('document_id', ''),
-                    'content': props.get('content', ''),
-                    'page_number': props.get('page_number'),
-                    'section_header': props.get('section_header'),
-                    'doc_type': props.get('doc_type', ''),
-                    'tax_year': props.get('tax_year', 0),
-                    'entity_name': props.get('entity_name', ''),
-                    'original_filename': props.get('original_filename', ''),
-                    'filer_code': props.get('filer_code', ''),
-                    'binder_code': props.get('binder_code', ''),
-                    'document_number': props.get('document_number', ''),
-                    'is_table': props.get('is_table', False),
+                    'chunk_id': props[_ws.PROP_CHUNK_ID],
+                    'document_id': props[_ws.PROP_DOCUMENT_ID],
+                    'content': props[_ws.PROP_CONTENT],
+                    'page_number': props[_ws.PROP_PAGE_NUMBER] or None,
+                    'section_header': props[_ws.PROP_SECTION_HEADER] or None,
+                    'doc_type': props[_ws.PROP_DOC_TYPE],
+                    'tax_year': props[_ws.PROP_TAX_YEAR],
+                    'entity_name': props[_ws.PROP_ENTITY_NAME],
+                    'original_filename': props[_ws.PROP_ORIGINAL_FILENAME],
+                    'filer_code': props[_ws.PROP_FILER_CODE],
+                    'binder_code': props[_ws.PROP_BINDER_CODE],
+                    'document_number': props[_ws.PROP_DOCUMENT_NUMBER],
+                    'is_table': props[_ws.PROP_IS_TABLE],
                     'parent_id': parent_id,
                     'sibling_index': sibling_index,
                     'total_siblings': total_siblings,

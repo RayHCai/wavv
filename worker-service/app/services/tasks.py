@@ -29,6 +29,14 @@ from app.services.business_logic.document_utils import (
 )
 from app.services.celery_app import celery_app
 from app.services.core_api_client import CoreAPIClient
+from app.services.langfuse_client import (
+    chat_trace,
+    document_embedding_trace,
+    document_processing_trace,
+)
+from app.services.langfuse_client import (
+    flush as langfuse_flush,
+)
 
 logger = structlog.get_logger()
 
@@ -1467,116 +1475,126 @@ def process_document_task(
         idempotency_token=idempotency_token,
     )
 
-    # Distributed lock: prevent duplicate processing from SQS redelivery.
-    # SQS standard queues guarantee at-least-once delivery, so the same message
-    # can arrive multiple times. Only the first task to acquire the lock proceeds.
-    if not _acquire_processing_lock(child_job_id, self.request.id):
-        return {
-            'success': True,
-            'document_key': document_key,
-            'message': 'Duplicate task skipped - already being processed by another worker',
-            'deduplicated': True,
-        }
+    with document_processing_trace(
+        document_id=document_id,
+        document_key=document_key,
+        organization_id=organization_id,
+        filename=filename,
+        parent_job_id=parent_job_id,
+        child_job_id=child_job_id,
+        stage='orchestrator',
+    ):
+        # Distributed lock: prevent duplicate processing from SQS redelivery.
+        # SQS standard queues guarantee at-least-once delivery, so the same message
+        # can arrive multiple times. Only the first task to acquire the lock proceeds.
+        if not _acquire_processing_lock(child_job_id, self.request.id):
+            return {
+                'success': True,
+                'document_key': document_key,
+                'message': 'Duplicate task skipped - already being processed by another worker',
+                'deduplicated': True,
+            }
 
-    # Check if this operation was already completed
-    existing_result = run_async(_check_idempotency_token(idempotency_token))
-    if existing_result:
-        logger.info(
-            'document_processing_already_completed',
-            document_key=document_key,
-            idempotency_token=idempotency_token,
-        )
-        return existing_result
-
-    # Update child job to IN_PROGRESS (idempotent)
-    _update_child_job_status_sync(child_job_id, 'IN_PROGRESS')
-
-    temp_file_path = None
-
-    try:
-        # Step 1: Download the document via fresh signed URL (avoids pre-signed URL expiry/issues)
-        temp_file_path = run_async(_download_via_signed_url(document_key))
-        logger.info('document_downloaded', document_key=document_key)
-        _heartbeat_job(child_job_id)
-
-        # Step 2: Check if large PDF → dispatch chord for parallel processing
-        large_pdf_pages = _check_large_pdf_for_chord(temp_file_path)
-        if large_pdf_pages:
-            return _dispatch_large_pdf_chord(
-                temp_file_path=temp_file_path,
-                page_count=large_pdf_pages,
+        # Check if this operation was already completed
+        existing_result = run_async(_check_idempotency_token(idempotency_token))
+        if existing_result:
+            logger.info(
+                'document_processing_already_completed',
                 document_key=document_key,
-                parent_job_id=parent_job_id,
-                child_job_id=child_job_id,
-                document_id=document_id,
-                organization_id=organization_id,
-                filename=filename,
                 idempotency_token=idempotency_token,
             )
+            return existing_result
 
-        # Step 3: Small document → dispatch to GPU queue
-        gpu_result = process_document_gpu_task.apply_async(
-            kwargs={
+        # Update child job to IN_PROGRESS (idempotent)
+        _update_child_job_status_sync(child_job_id, 'IN_PROGRESS')
+
+        temp_file_path = None
+
+        try:
+            # Step 1: Download the document via fresh signed URL (avoids pre-signed URL expiry/issues)
+            temp_file_path = run_async(_download_via_signed_url(document_key))
+            logger.info('document_downloaded', document_key=document_key)
+            _heartbeat_job(child_job_id)
+
+            # Step 2: Check if large PDF → dispatch chord for parallel processing
+            large_pdf_pages = _check_large_pdf_for_chord(temp_file_path)
+            if large_pdf_pages:
+                return _dispatch_large_pdf_chord(
+                    temp_file_path=temp_file_path,
+                    page_count=large_pdf_pages,
+                    document_key=document_key,
+                    parent_job_id=parent_job_id,
+                    child_job_id=child_job_id,
+                    document_id=document_id,
+                    organization_id=organization_id,
+                    filename=filename,
+                    idempotency_token=idempotency_token,
+                )
+
+            # Step 3: Small document → dispatch to GPU queue
+            gpu_result = process_document_gpu_task.apply_async(
+                kwargs={
+                    'document_key': document_key,
+                    'parent_job_id': parent_job_id,
+                    'child_job_id': child_job_id,
+                    'document_id': document_id,
+                    'organization_id': organization_id,
+                    'filename': filename,
+                    'idempotency_token': idempotency_token,
+                },
+            )
+
+            logger.info(
+                'document_dispatched_to_gpu_queue',
+                document_key=document_key,
+                gpu_task_id=gpu_result.id,
+            )
+
+            return {  # noqa: TRY300
+                'success': True,
                 'document_key': document_key,
-                'parent_job_id': parent_job_id,
-                'child_job_id': child_job_id,
-                'document_id': document_id,
-                'organization_id': organization_id,
-                'filename': filename,
-                'idempotency_token': idempotency_token,
-            },
-        )
+                'message': 'Document dispatched to GPU queue for processing',
+                'gpu_task_id': gpu_result.id,
+            }
 
-        logger.info(
-            'document_dispatched_to_gpu_queue',
-            document_key=document_key,
-            gpu_task_id=gpu_result.id,
-        )
+        except httpx.HTTPStatusError as e:
+            error_response = _handle_http_error(
+                e, document_key, document_id, self.request.id, child_job_id
+            )
+            if error_response:
+                return error_response
+            _release_processing_lock(child_job_id, self.request.id)
+            raise self.retry(exc=e) from e
 
-        return {  # noqa: TRY300
-            'success': True,
-            'document_key': document_key,
-            'message': 'Document dispatched to GPU queue for processing',
-            'gpu_task_id': gpu_result.id,
-        }
+        except RuntimeError as e:
+            error_response = _handle_runtime_error(
+                e, document_key, document_id, self.request.id, child_job_id
+            )
+            if error_response:
+                return error_response
+            _release_processing_lock(child_job_id, self.request.id)
+            raise self.retry(exc=e) from e
 
-    except httpx.HTTPStatusError as e:
-        error_response = _handle_http_error(
-            e, document_key, document_id, self.request.id, child_job_id
-        )
-        if error_response:
-            return error_response
-        _release_processing_lock(child_job_id, self.request.id)
-        raise self.retry(exc=e) from e
+        except CoreAPIError as e:
+            error_response = _handle_core_api_error(
+                e, document_key, document_id, self.request.id, child_job_id
+            )
+            if error_response:
+                return error_response
+            _release_processing_lock(child_job_id, self.request.id)
+            raise self.retry(exc=e) from e
 
-    except RuntimeError as e:
-        error_response = _handle_runtime_error(
-            e, document_key, document_id, self.request.id, child_job_id
-        )
-        if error_response:
-            return error_response
-        _release_processing_lock(child_job_id, self.request.id)
-        raise self.retry(exc=e) from e
+        except Exception as e:
+            _handle_generic_processing_error(
+                e, document_key, document_id, self.request.id, child_job_id
+            )
+            raise
 
-    except CoreAPIError as e:
-        error_response = _handle_core_api_error(
-            e, document_key, document_id, self.request.id, child_job_id
-        )
-        if error_response:
-            return error_response
-        _release_processing_lock(child_job_id, self.request.id)
-        raise self.retry(exc=e) from e
-
-    except Exception as e:
-        _handle_generic_processing_error(
-            e, document_key, document_id, self.request.id, child_job_id
-        )
-        raise
-
-    finally:
-        # Always clean up temp file — GPU worker will re-download via signed URL.
-        # Chord batch files are uploaded to S3 before this point.
-        cleanup_temp_file(temp_file_path, 'temp_document')
+        finally:
+            # Always clean up temp file — GPU worker will re-download via signed URL.
+            # Chord batch files are uploaded to S3 before this point.
+            cleanup_temp_file(temp_file_path, 'temp_document')
+            langfuse_flush()
 
 
 @celery_app.task(
@@ -1624,112 +1642,122 @@ def process_document_gpu_task(
         child_job_id=child_job_id,
     )
 
-    temp_file_path = None
-    try:
-        # Download the document via fresh signed URL
-        temp_file_path = run_async(_download_via_signed_url(document_key))
-        _heartbeat_job(child_job_id)
+    with document_processing_trace(
+        document_id=document_id,
+        document_key=document_key,
+        organization_id=organization_id,
+        filename=filename,
+        parent_job_id=parent_job_id,
+        child_job_id=child_job_id,
+        stage='gpu_worker',
+    ):
+        temp_file_path = None
+        try:
+            # Download the document via fresh signed URL
+            temp_file_path = run_async(_download_via_signed_url(document_key))
+            _heartbeat_job(child_job_id)
 
-        # Process with Docling (GPU-accelerated)
-        docling_result = process_with_docling(temp_file_path)
+            # Process with Docling (GPU-accelerated)
+            docling_result = process_with_docling(temp_file_path)
 
-        # Upload result to S3 via Core API
-        result = run_async(
-            complete_and_upload_document(
-                document_key=document_key,
-                docling_result=docling_result,
-                parent_job_id=parent_job_id,
-                document_id=document_id,
-                organization_id=organization_id,
-                filename=filename,
-            )
-        )
-        validate_result(result)
-
-    except httpx.HTTPStatusError as e:
-        error_response = _handle_http_error(
-            e, document_key, document_id, self.request.id, child_job_id
-        )
-        if error_response:
-            _safe_update_job_status(
-                parent_job_id,
-                'FAILED',
-                context='gpu_http_error',
-                raise_on_error=False,
-                document_key=document_key,
-            )
-            return error_response
-        raise self.retry(exc=e) from e
-
-    except RuntimeError as e:
-        error_response = _handle_runtime_error(
-            e, document_key, document_id, self.request.id, child_job_id
-        )
-        if error_response:
-            _safe_update_job_status(
-                parent_job_id,
-                'FAILED',
-                context='gpu_runtime_error',
-                raise_on_error=False,
-                document_key=document_key,
-            )
-            return error_response
-        raise self.retry(exc=e) from e
-
-    except CoreAPIError as e:
-        error_response = _handle_core_api_error(
-            e, document_key, document_id, self.request.id, child_job_id
-        )
-        if error_response:
-            _safe_update_job_status(
-                parent_job_id,
-                'FAILED',
-                context='gpu_core_api_error',
-                raise_on_error=False,
-                document_key=document_key,
-            )
-            return error_response
-        raise self.retry(exc=e) from e
-
-    except Exception as e:
-        _handle_generic_processing_error(
-            e, document_key, document_id, self.request.id, child_job_id
-        )
-        _safe_update_job_status(
-            parent_job_id,
-            'FAILED',
-            context='gpu_generic_error',
-            raise_on_error=False,
-            document_key=document_key,
-        )
-        raise
-
-    else:
-        _update_child_job_status_sync(child_job_id, 'COMPLETED')
-        _update_child_job_status_sync(parent_job_id, 'COMPLETED')
-
-        success_response = {
-            'success': True,
-            'document_key': document_key,
-            'message': 'Document processed successfully on GPU',
-            'core_api_response': result,
-        }
-
-        if idempotency_token:
-            run_async(
-                _store_idempotency_token(
-                    idempotency_token,
-                    success_response,
-                    operation_type='process_document',
-                    resource_id=document_id or document_key,
+            # Upload result to S3 via Core API
+            result = run_async(
+                complete_and_upload_document(
+                    document_key=document_key,
+                    docling_result=docling_result,
+                    parent_job_id=parent_job_id,
+                    document_id=document_id,
+                    organization_id=organization_id,
+                    filename=filename,
                 )
             )
+            validate_result(result)
 
-        return success_response
+        except httpx.HTTPStatusError as e:
+            error_response = _handle_http_error(
+                e, document_key, document_id, self.request.id, child_job_id
+            )
+            if error_response:
+                _safe_update_job_status(
+                    parent_job_id,
+                    'FAILED',
+                    context='gpu_http_error',
+                    raise_on_error=False,
+                    document_key=document_key,
+                )
+                return error_response
+            raise self.retry(exc=e) from e
 
-    finally:
-        _force_release_processing_lock(child_job_id)
-        cleanup_temp_file(temp_file_path, 'gpu_temp_document')
+        except RuntimeError as e:
+            error_response = _handle_runtime_error(
+                e, document_key, document_id, self.request.id, child_job_id
+            )
+            if error_response:
+                _safe_update_job_status(
+                    parent_job_id,
+                    'FAILED',
+                    context='gpu_runtime_error',
+                    raise_on_error=False,
+                    document_key=document_key,
+                )
+                return error_response
+            raise self.retry(exc=e) from e
+
+        except CoreAPIError as e:
+            error_response = _handle_core_api_error(
+                e, document_key, document_id, self.request.id, child_job_id
+            )
+            if error_response:
+                _safe_update_job_status(
+                    parent_job_id,
+                    'FAILED',
+                    context='gpu_core_api_error',
+                    raise_on_error=False,
+                    document_key=document_key,
+                )
+                return error_response
+            raise self.retry(exc=e) from e
+
+        except Exception as e:
+            _handle_generic_processing_error(
+                e, document_key, document_id, self.request.id, child_job_id
+            )
+            _safe_update_job_status(
+                parent_job_id,
+                'FAILED',
+                context='gpu_generic_error',
+                raise_on_error=False,
+                document_key=document_key,
+            )
+            raise
+
+        else:
+            _update_child_job_status_sync(child_job_id, 'COMPLETED')
+            _update_child_job_status_sync(parent_job_id, 'COMPLETED')
+
+            success_response = {
+                'success': True,
+                'document_key': document_key,
+                'message': 'Document processed successfully on GPU',
+                'core_api_response': result,
+            }
+
+            if idempotency_token:
+                run_async(
+                    _store_idempotency_token(
+                        idempotency_token,
+                        success_response,
+                        operation_type='process_document',
+                        resource_id=document_id or document_key,
+                    )
+                )
+
+            return success_response
+
+        finally:
+            _force_release_processing_lock(child_job_id)
+            cleanup_temp_file(temp_file_path, 'gpu_temp_document')
+            langfuse_flush()
 
 
 def _resolve_existing_chunks(
@@ -1958,198 +1986,223 @@ def embed_document_task(
         resume=resume,
     )
 
-    # Distributed lock: prevent duplicate processing from SQS redelivery
-    if not _acquire_processing_lock(child_job_id, self.request.id):
-        return {
-            'success': True,
-            'document_key': document_key,
-            'message': 'Duplicate task skipped - already being processed by another worker',
-            'deduplicated': True,
-        }
-
-    # Update child job to IN_PROGRESS (non-critical, continue on failure)
-    _safe_update_job_status(
-        child_job_id, 'IN_PROGRESS', context='to_in_progress', log_level='exception'
-    )
-
-    try:
-        # Step 1: Handle existing chunks based on resume flag
-        existing_chunk_ids = _resolve_existing_chunks(
-            document_id, organization_id, resume
-        )
-        _heartbeat_job(child_job_id)
-
-        # Step 2: Download document via fresh signed URL (avoids pre-signed URL expiry/issues)
-        file_path = run_async(_download_via_signed_url(document_key))
-        _heartbeat_job(child_job_id)
-
-        try:
-            # Steps 3-6: Load, chunk, split, and filter
-            embeddable_chunks, non_embeddable_chunks = _load_and_split_chunks(
-                file_path,
-                document_id,
-                embedding_options,
-                existing_chunk_ids,
-                resume,
-                filename=filename,
-                original_filename=original_filename,
-                organization_id=organization_id,
-            )
-
-            # Step 6.5: Ensure Weaviate tenant exists and shard is warm
-            # before ANY inserts (non-embeddable) or chord dispatch.
-            # This is the sole serialized gate — chord workers and the
-            # non-embeddable insert path skip tenant creation entirely.
-            wv_client = create_weaviate_client()
-            try:
-                _collection = wv_client.collections.get(
-                    settings.WEAVIATE_COLLECTION_NAME
-                )
-                ensure_tenant_exists(_collection, organization_id)
-
-                # Block until shard is queryable; if it never warms up,
-                # retrying the whole task is the only sane option.
-                if not wait_for_shard_ready(_collection, organization_id):
-                    msg = f'Weaviate shard for tenant {organization_id} never became ready after warmup retries'
-                    raise RuntimeError(msg)
-            finally:
-                wv_client.close()
-            _heartbeat_job(child_job_id)
-
-            # Step 7: Insert non-embeddable chunks directly into Weaviate
-            # Non-fatal: L0/L1 are context-only; failure must not abort L2 dispatch.
-            if non_embeddable_chunks:
-                try:
-                    run_async(
-                        insert_chunks_to_vector_db(
-                            non_embeddable_chunks, organization_id
-                        )
-                    )
-                except Exception as _non_embed_err:
-                    logger.exception(
-                        'non_embeddable_chunk_insert_failed_continuing',
-                        error=str(_non_embed_err),
-                        document_id=document_id,
-                        non_embeddable_count=len(non_embeddable_chunks),
-                    )
-                _heartbeat_job(child_job_id)
-
-            # Step 8: If no embeddable chunks remain, mark job COMPLETED and return
-            if not embeddable_chunks:
-                logger.info(
-                    'no_embeddable_chunks_remaining',
-                    document_id=document_id,
-                    resume=resume,
-                )
-                _safe_update_job_status(
-                    child_job_id,
-                    'COMPLETED',
-                    context='no_embeddable_chunks',
-                    log_level='critical',
-                    raise_on_error=True,
-                    document_id=document_id,
-                )
-                _safe_update_job_status(
-                    parent_job_id,
-                    'COMPLETED',
-                    context='no_embeddable_chunks',
-                    log_level='critical',
-                    raise_on_error=False,
-                    document_id=document_id,
-                )
-                _release_processing_lock(child_job_id, self.request.id)
-                return {
-                    'success': True,
-                    'document_key': document_key,
-                    'message': 'No embeddable chunks to process (all already embedded)',
-                }
-
-            # Step 9: Serialize and batch embeddable chunks
-            batch_size = settings.EMBEDDING_BATCH_SIZE
-            if embeddable_chunks:
-                sample = embeddable_chunks[0]
-                logger.info(
-                    'pre_serialize_debug',
-                    jurisdictions=sample.jurisdictions,
-                    resolved_entity_id=sample.resolved_entity_id,
-                    document_category=sample.document_category,
-                )
-            serialized_chunks = [serialize_chunk(c) for c in embeddable_chunks]
-            batches = [
-                serialized_chunks[i : i + batch_size]
-                for i in range(0, len(serialized_chunks), batch_size)
-            ]
-
-            logger.info(
-                'dispatching_embedding_chord',
-                document_id=document_id,
-                total_embeddable=len(embeddable_chunks),
-                num_batches=len(batches),
-                batch_size=batch_size,
-            )
-
-            # Step 10: Dispatch Celery chord
-            batch_tasks = group(
-                embed_chunk_batch_task.s(
-                    chunk_dicts=batch,
-                    organization_id=organization_id,
-                    child_job_id=child_job_id,
-                )
-                for batch in batches
-            )
-
-            callback = embedding_complete_callback.s(
-                document_id=document_id,
-                document_key=document_key,
-                child_job_id=child_job_id,
-                organization_id=organization_id,
-                parent_job_id=parent_job_id,
-            )
-
-            error_callback = embedding_chord_error_handler.s(
-                document_id=document_id,
-                document_key=document_key,
-                child_job_id=child_job_id,
-                parent_job_id=parent_job_id,
-            )
-
-            # link_error must be set on individual tasks, not on the chord callback
-            batch_tasks = group(
-                task.set(link_error=[error_callback]) for task in batch_tasks.tasks
-            )
-
-            result = chord(batch_tasks)(callback)
-
+    with document_embedding_trace(
+        document_id=document_id,
+        organization_id=organization_id,
+        document_key=document_key,
+        filename=filename,
+        original_filename=original_filename,
+        parent_job_id=parent_job_id,
+        child_job_id=child_job_id,
+        resume=resume,
+        stage='orchestrator',
+    ):
+        # Distributed lock: prevent duplicate processing from SQS redelivery
+        if not _acquire_processing_lock(child_job_id, self.request.id):
             return {
                 'success': True,
                 'document_key': document_key,
-                'message': 'Embedding chord dispatched',
-                'chord_id': result.id,
-                'num_batches': len(batches),
-                'total_embeddable_chunks': len(embeddable_chunks),
+                'message': 'Duplicate task skipped - already being processed by another worker',
+                'deduplicated': True,
             }
 
+        # Update child job to IN_PROGRESS (non-critical, continue on failure)
+        _safe_update_job_status(
+            child_job_id, 'IN_PROGRESS', context='to_in_progress', log_level='exception'
+        )
+
+        try:
+            # Step 1: Handle existing chunks based on resume flag
+            existing_chunk_ids = _resolve_existing_chunks(
+                document_id, organization_id, resume
+            )
+            _heartbeat_job(child_job_id)
+
+            # Step 2: Download document via fresh signed URL (avoids pre-signed URL expiry/issues)
+            file_path = run_async(_download_via_signed_url(document_key))
+            _heartbeat_job(child_job_id)
+
+            try:
+                # Steps 3-6: Load, chunk, split, and filter
+                embeddable_chunks, non_embeddable_chunks = _load_and_split_chunks(
+                    file_path,
+                    document_id,
+                    embedding_options,
+                    existing_chunk_ids,
+                    resume,
+                    filename=filename,
+                    original_filename=original_filename,
+                    organization_id=organization_id,
+                )
+
+                # Step 6.5: Ensure Weaviate tenant exists and shard is warm
+                # before ANY inserts (non-embeddable) or chord dispatch.
+                # This is the sole serialized gate — chord workers and the
+                # non-embeddable insert path skip tenant creation entirely.
+                wv_client = create_weaviate_client()
+                try:
+                    _collection = wv_client.collections.get(
+                        settings.WEAVIATE_COLLECTION_NAME
+                    )
+                    ensure_tenant_exists(_collection, organization_id)
+
+                    # Block until shard is queryable; if it never warms up,
+                    # retrying the whole task is the only sane option.
+                    if not wait_for_shard_ready(_collection, organization_id):
+                        msg = f'Weaviate shard for tenant {organization_id} never became ready after warmup retries'
+                        raise RuntimeError(msg)
+                finally:
+                    wv_client.close()
+                _heartbeat_job(child_job_id)
+
+                # Step 7: Insert non-embeddable chunks directly into Weaviate
+                # Non-fatal: L0/L1 are context-only; failure must not abort L2 dispatch.
+                if non_embeddable_chunks:
+                    try:
+                        run_async(
+                            insert_chunks_to_vector_db(
+                                non_embeddable_chunks, organization_id
+                            )
+                        )
+                    except Exception as _non_embed_err:
+                        logger.exception(
+                            'non_embeddable_chunk_insert_failed_continuing',
+                            error=str(_non_embed_err),
+                            document_id=document_id,
+                            non_embeddable_count=len(non_embeddable_chunks),
+                        )
+                    _heartbeat_job(child_job_id)
+
+                # Step 8: If no embeddable chunks remain, mark job COMPLETED and return
+                if not embeddable_chunks:
+                    logger.info(
+                        'no_embeddable_chunks_remaining',
+                        document_id=document_id,
+                        resume=resume,
+                    )
+                    _safe_update_job_status(
+                        child_job_id,
+                        'COMPLETED',
+                        context='no_embeddable_chunks',
+                        log_level='critical',
+                        raise_on_error=True,
+                        document_id=document_id,
+                    )
+                    _safe_update_job_status(
+                        parent_job_id,
+                        'COMPLETED',
+                        context='no_embeddable_chunks',
+                        log_level='critical',
+                        raise_on_error=False,
+                        document_id=document_id,
+                    )
+                    _release_processing_lock(child_job_id, self.request.id)
+                    return {
+                        'success': True,
+                        'document_key': document_key,
+                        'message': 'No embeddable chunks to process (all already embedded)',
+                    }
+
+                # Step 9: Serialize and batch embeddable chunks
+                batch_size = settings.EMBEDDING_BATCH_SIZE
+                if embeddable_chunks:
+                    sample = embeddable_chunks[0]
+                    logger.info(
+                        'pre_serialize_debug',
+                        jurisdictions=sample.jurisdictions,
+                        resolved_entity_id=sample.resolved_entity_id,
+                        document_category=sample.document_category,
+                    )
+                serialized_chunks = [serialize_chunk(c) for c in embeddable_chunks]
+                batches = [
+                    serialized_chunks[i : i + batch_size]
+                    for i in range(0, len(serialized_chunks), batch_size)
+                ]
+
+                logger.info(
+                    'dispatching_embedding_chord',
+                    document_id=document_id,
+                    total_embeddable=len(embeddable_chunks),
+                    num_batches=len(batches),
+                    batch_size=batch_size,
+                )
+
+                # Step 10: Dispatch Celery chord
+                batch_tasks = group(
+                    embed_chunk_batch_task.s(
+                        chunk_dicts=batch,
+                        organization_id=organization_id,
+                        child_job_id=child_job_id,
+                        document_id=document_id,
+                    )
+                    for batch in batches
+                )
+
+                callback = embedding_complete_callback.s(
+                    document_id=document_id,
+                    document_key=document_key,
+                    child_job_id=child_job_id,
+                    organization_id=organization_id,
+                    parent_job_id=parent_job_id,
+                )
+
+                error_callback = embedding_chord_error_handler.s(
+                    document_id=document_id,
+                    document_key=document_key,
+                    child_job_id=child_job_id,
+                    parent_job_id=parent_job_id,
+                )
+
+                # link_error must be set on individual tasks, not on the chord callback
+                batch_tasks = group(
+                    task.set(link_error=[error_callback]) for task in batch_tasks.tasks
+                )
+
+                result = chord(batch_tasks)(callback)
+
+                return {
+                    'success': True,
+                    'document_key': document_key,
+                    'message': 'Embedding chord dispatched',
+                    'chord_id': result.id,
+                    'num_batches': len(batches),
+                    'total_embeddable_chunks': len(embeddable_chunks),
+                }
+
+            finally:
+                # Clean up the temporary file
+                cleanup_temp_file(file_path, 'docling_json')
+
+        except ValueError as e:
+            error_response = _handle_embedding_value_error(
+                e,
+                document_key,
+                document_id,
+                self.request.id,
+                child_job_id,
+                parent_job_id,
+            )
+            _release_processing_lock(child_job_id, self.request.id)
+            if error_response:
+                return error_response
+            raise
+
+        except Exception as e:
+            error_response = _handle_embedding_generic_error(
+                e,
+                document_key,
+                document_id,
+                self.request.id,
+                child_job_id,
+                parent_job_id,
+            )
+            _release_processing_lock(child_job_id, self.request.id)
+            if error_response:
+                return error_response
+            raise
+
         finally:
-            # Clean up the temporary file
-            cleanup_temp_file(file_path, 'docling_json')
-
-    except ValueError as e:
-        error_response = _handle_embedding_value_error(
-            e, document_key, document_id, self.request.id, child_job_id, parent_job_id
-        )
-        _release_processing_lock(child_job_id, self.request.id)
-        if error_response:
-            return error_response
-        raise
-
-    except Exception as e:
-        error_response = _handle_embedding_generic_error(
-            e, document_key, document_id, self.request.id, child_job_id, parent_job_id
-        )
-        _release_processing_lock(child_job_id, self.request.id)
-        if error_response:
-            return error_response
-        raise
+            langfuse_flush()
 
 
 @celery_app.task(
@@ -2165,6 +2218,7 @@ def embed_chunk_batch_task(
     chunk_dicts: list[dict[str, Any]],
     organization_id: str,
     child_job_id: str | None = None,
+    document_id: str | None = None,
 ) -> dict[str, Any]:
     """
     Embed and insert a batch of chunks (~20) into Weaviate.
@@ -2182,53 +2236,70 @@ def embed_chunk_batch_task(
         chunk_dicts: List of serialized chunk dictionaries
         organization_id: Organization ID (used as tenant)
         child_job_id: Optional embed child job ID for heartbeat
+        document_id: Optional document ID (used to join the parent document
+            embedding Langfuse trace via deterministic trace_id)
 
     Returns:
         Result dictionary with success/failure status
     """
     from app.services.business_logic.document_embedder import embed_chunks_batch
 
+    # Derive document_id from chunk dicts if it wasn't passed explicitly
+    # so chord workers can join the parent document embedding trace.
+    if not document_id and chunk_dicts:
+        document_id = chunk_dicts[0].get('document_id')
+
     logger.info(
         'embed_chunk_batch_starting',
         batch_size=len(chunk_dicts),
         organization_id=organization_id,
+        document_id=document_id,
         task_id=self.request.id,
     )
 
-    try:
-        result = run_async(embed_chunks_batch(chunk_dicts, organization_id))
+    with document_embedding_trace(
+        document_id=document_id,
+        organization_id=organization_id,
+        child_job_id=child_job_id,
+        stage='chunk_batch_worker',
+        batch_size=len(chunk_dicts),
+    ):
+        try:
+            result = run_async(embed_chunks_batch(chunk_dicts, organization_id))
 
-        logger.info(
-            'embed_chunk_batch_completed',
-            batch_size=len(chunk_dicts),
-            task_id=self.request.id,
-            result=result,
-        )
+            logger.info(
+                'embed_chunk_batch_completed',
+                batch_size=len(chunk_dicts),
+                task_id=self.request.id,
+                result=result,
+            )
 
-    except Exception as e:
-        logger.exception(
-            'embed_chunk_batch_failed',
-            batch_size=len(chunk_dicts),
-            task_id=self.request.id,
-            error=str(e),
-            retry_count=self.request.retries,
-        )
+        except Exception as e:
+            logger.exception(
+                'embed_chunk_batch_failed',
+                batch_size=len(chunk_dicts),
+                task_id=self.request.id,
+                error=str(e),
+                retry_count=self.request.retries,
+            )
 
-        # Retry on transient failures
-        if self.request.retries < self.max_retries:
-            raise self.retry(exc=e) from e
+            # Retry on transient failures
+            if self.request.retries < self.max_retries:
+                raise self.retry(exc=e) from e
 
-        # After max retries, return failure dict instead of raising
-        return {
-            'success': False,
-            'error': str(e),
-            'error_type': type(e).__name__,
-            'batch_size': len(chunk_dicts),
-        }
-    else:
-        # Heartbeat the embed job to signal progress
-        _heartbeat_job(child_job_id)
-        return result
+            # After max retries, return failure dict instead of raising
+            return {
+                'success': False,
+                'error': str(e),
+                'error_type': type(e).__name__,
+                'batch_size': len(chunk_dicts),
+            }
+        else:
+            # Heartbeat the embed job to signal progress
+            _heartbeat_job(child_job_id)
+            return result
+        finally:
+            langfuse_flush()
 
 
 @celery_app.task(
@@ -3140,43 +3211,54 @@ def process_chat_task(
         task_id=self.request.id,
     )
 
-    try:
-        result = run_async(
-            process_chat(
+    with chat_trace(
+        message_id=message_id,
+        conversation_id=conversation_id,
+        user_id=user_id,
+        organization_id=organization_id,
+        agent_task_id=agent_task_id,
+        external_search_enabled=external_search_enabled,
+        message_preview=message[:200] if message else '',
+    ):
+        try:
+            result = run_async(
+                process_chat(
+                    message_id=message_id,
+                    conversation_id=conversation_id,
+                    user_id=user_id,
+                    agent_task_id=agent_task_id,
+                    message=message,
+                    organization_id=organization_id,
+                    created_at=created_at,
+                    external_search_enabled=external_search_enabled,
+                )
+            )
+
+        except Exception as e:
+            logger.exception(
+                'chat_processing_error',
                 message_id=message_id,
                 conversation_id=conversation_id,
-                user_id=user_id,
-                agent_task_id=agent_task_id,
-                message=message,
-                organization_id=organization_id,
-                created_at=created_at,
-                external_search_enabled=external_search_enabled,
+                error=str(e),
+                task_id=self.request.id,
             )
-        )
+            raise
+        else:
+            logger.info(
+                'chat_processed_successfully',
+                message_id=message_id,
+                conversation_id=conversation_id,
+                task_id=self.request.id,
+            )
 
-    except Exception as e:
-        logger.exception(
-            'chat_processing_error',
-            message_id=message_id,
-            conversation_id=conversation_id,
-            error=str(e),
-            task_id=self.request.id,
-        )
-        raise
-    else:
-        logger.info(
-            'chat_processed_successfully',
-            message_id=message_id,
-            conversation_id=conversation_id,
-            task_id=self.request.id,
-        )
-
-        return {
-            'success': True,
-            'message_id': message_id,
-            'conversation_id': conversation_id,
-            'user_id': user_id,
-            'agent_task_id': agent_task_id,
-            'message': 'Chat processed successfully',
-            'result': result,
-        }
+            return {
+                'success': True,
+                'message_id': message_id,
+                'conversation_id': conversation_id,
+                'user_id': user_id,
+                'agent_task_id': agent_task_id,
+                'message': 'Chat processed successfully',
+                'result': result,
+            }
+        finally:
+            langfuse_flush()

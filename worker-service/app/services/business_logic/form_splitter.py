@@ -201,6 +201,8 @@ async def _detect_form_boundaries_haiku(
         prompts,
         max_tokens=settings.FORM_DETECTION_MAX_TOKENS,
         model=settings.FORM_DETECTION_MODEL,
+        operation='form_boundary_detection',
+        metadata={'candidate_count': len(texts_with_indices)},
     )
 
     results: dict[int, str] = {}

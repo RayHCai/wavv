@@ -32,6 +32,7 @@ from app.services.business_logic.patterns import (
     extract_page_number,
     strip_boilerplate,
 )
+from app.services.langfuse_client import langfuse_generation
 from app.services.weaviate_client import (
     create_weaviate_client,
     ensure_tenant_ready,
@@ -1971,12 +1972,35 @@ async def embed_chunk(chunk: DocumentChunk) -> list[float]:
             chunk.content, chunk.chunk_description or ''
         )
 
-        # Generate embedding with exponential backoff retry.
-        # Retries up to 4 times over max 120s, well within Celery's 270s soft limit.
-        result = _embed_with_retry(client, embeddable_text)
+        async with langfuse_generation(
+            name='chunk_embedding',
+            model=settings.VOYAGE_EMBEDDING_MODEL,
+            input_payload={'text_length': len(embeddable_text)},
+            model_parameters={
+                'input_type': settings.VOYAGE_EMBEDDING_INPUT_TYPE,
+            },
+            metadata={
+                'chunk_id': chunk.chunk_id,
+                'document_id': chunk.document_id,
+                'is_table': chunk.is_table,
+                'chunk_level': chunk.chunk_level,
+            },
+        ) as gen:
+            # Generate embedding with exponential backoff retry.
+            # Retries up to 4 times over max 120s, well within Celery's 270s soft limit.
+            result = _embed_with_retry(client, embeddable_text)
 
-        # Extract embedding vector from result
-        embedding = result.embeddings[0]
+            # Extract embedding vector from result
+            embedding = result.embeddings[0]
+
+            usage_details = None
+            total_tokens = getattr(result, 'total_tokens', None)
+            if total_tokens is not None:
+                usage_details = {'input': total_tokens}
+            gen.set_output(
+                output={'embedding_dimension': len(embedding)},
+                usage_details=usage_details,
+            )
 
         logger.info(
             'chunk_embedded_successfully',
@@ -2130,14 +2154,15 @@ def _aggregate_workpaper_totals(
     doc_totals: dict[str, float] = {}
     doc_chunk_ids: dict[str, list[str]] = {}
     for obj in results.objects:
-        wp_doc_type = obj.properties.get('doc_type', '')
+        props = _ws.unpack_chunk_properties(obj)
+        wp_doc_type = props[_ws.PROP_DOC_TYPE]
         if re.match(r'Form\s+', wp_doc_type, re.IGNORECASE):
             continue  # Skip returns
-        sd_json = obj.properties.get('structured_data', '')
+        sd_json = props[_ws.PROP_STRUCTURED_DATA]
         if not sd_json:
             continue
-        doc_id = obj.properties.get('document_id', '')
-        chunk_id = obj.properties.get('chunk_id', '')
+        doc_id = props[_ws.PROP_DOCUMENT_ID]
+        chunk_id = props[_ws.PROP_CHUNK_ID]
         try:
             items = json.loads(sd_json)
             for item in items:
@@ -2269,10 +2294,11 @@ def _cross_ref_workpaper_to_returns(
     )
 
     for obj in results.objects:
-        ret_doc_type = obj.properties.get('doc_type', '')
+        props = _ws.unpack_chunk_properties(obj)
+        ret_doc_type = props[_ws.PROP_DOC_TYPE]
         if not re.match(r'Form\s+', ret_doc_type, re.IGNORECASE):
             continue
-        sd_json = obj.properties.get('structured_data', '')
+        sd_json = props[_ws.PROP_STRUCTURED_DATA]
         if not sd_json:
             continue
         try:
@@ -2412,10 +2438,10 @@ async def get_existing_chunk_ids_from_weaviate(
         while True:
             fetch_kwargs: dict[str, Any] = {
                 'filters': weaviate.classes.query.Filter.by_property(
-                    'document_id'
+                    _ws.PROP_DOCUMENT_ID
                 ).equal(document_id),
                 'limit': 100,
-                'return_properties': ['chunk_id'],
+                'return_properties': [_ws.PROP_CHUNK_ID],
             }
             if cursor is not None:
                 fetch_kwargs['after'] = cursor
@@ -2426,7 +2452,7 @@ async def get_existing_chunk_ids_from_weaviate(
                 break
 
             for obj in response.objects:
-                chunk_id = obj.properties.get('chunk_id')
+                chunk_id = _ws.unpack_chunk_properties(obj)[_ws.PROP_CHUNK_ID]
                 if chunk_id:
                     chunk_ids.add(chunk_id)
                 cursor = obj.uuid

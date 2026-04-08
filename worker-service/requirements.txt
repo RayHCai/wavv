@@ -36,3 +36,6 @@ openpyxl
 
 # Vector Database
 weaviate-client==4.20.4
+
+# Observability — LLM tracing
+langfuse==3.5.0

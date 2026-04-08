@@ -7,6 +7,7 @@ import weaviate
 from fastapi import APIRouter, HTTPException, status
 
 from app.core.config import settings
+from app.services.business_logic import weaviate_schema as _ws
 from app.services.weaviate_client import create_weaviate_client, ensure_tenant_ready
 
 logger = structlog.get_logger()
@@ -30,7 +31,7 @@ def _delete_chunks_from_tenant(tenant_collection, tenant: str, document_id: str)
 
     # Query for all chunks with this document_id
     response = tenant_collection.query.fetch_objects(
-        filters=weaviate.classes.query.Filter.by_property('document_id').equal(
+        filters=weaviate.classes.query.Filter.by_property(_ws.PROP_DOCUMENT_ID).equal(
             document_id
         ),
         limit=10000,  # Large limit to get all chunks

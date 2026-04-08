@@ -244,6 +244,8 @@ async def _classify_document_llm(
         prompt,
         max_tokens=256,
         model=settings.FORM_DETECTION_MODEL,
+        operation='document_type_classification',
+        metadata={'filename': filename},
     )
 
     if not response:

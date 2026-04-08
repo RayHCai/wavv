@@ -4,9 +4,14 @@ Celery application configuration.
 
 import warnings
 
+import structlog
 from celery import Celery
+from celery.signals import worker_init
 
 from app.core.config import settings
+from app.services.business_logic.weaviate_schema import validate_schema_consistency
+
+logger = structlog.get_logger()
 
 # Suppress torch.ao.quantization DeprecationWarnings emitted by EasyOCR internals.
 # These come from easyocr/detection.py and easyocr/recognition.py calling
@@ -76,3 +81,17 @@ celery_app.conf.update(
 
 # Auto-discover tasks from the services module
 celery_app.autodiscover_tasks(['app.services'])
+
+
+@worker_init.connect
+def _validate_weaviate_schema_on_worker_init(**_kwargs) -> None:
+    """Fail-fast schema/code drift check at Celery worker boot.
+
+    Verifies every PROP_* constant in weaviate_schema is wired through the
+    write path (chunk_to_properties), read path (unpack_chunk_properties), and
+    the Weaviate collection schema (_desired_properties in setup_weaviate.py).
+    Raises RuntimeError on drift so a misconfigured worker never starts
+    silently dropping properties.
+    """
+    validate_schema_consistency()
+    logger.info('weaviate_schema_consistency_ok')

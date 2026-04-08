@@ -12,6 +12,7 @@ from dataclasses import asdict, dataclass, field
 import structlog
 
 from app.core.config import settings
+from app.services.langfuse_client import langfuse_generation
 
 logger = structlog.get_logger()
 
@@ -114,18 +115,41 @@ async def extract_structured_kv(
         content_length=len(chunk_content),
     )
 
-    try:
-        async with anthropic.AsyncAnthropic(
-            api_key=settings.ANTHROPIC_API_KEY
-        ) as client:
-            response = await client.messages.create(
-                model=settings.KV_EXTRACTION_MODEL,
-                max_tokens=settings.KV_EXTRACTION_MAX_TOKENS,
-                messages=[{'role': 'user', 'content': prompt}],
-            )
+    messages = [{'role': 'user', 'content': prompt}]
 
-        response_text = response.content[0].text
-        return _parse_kv_response(response_text, doc_type, tax_year)
+    try:
+        async with langfuse_generation(
+            name='structured_kv_extraction',
+            model=settings.KV_EXTRACTION_MODEL,
+            input_payload={'messages': messages},
+            model_parameters={
+                'max_tokens': settings.KV_EXTRACTION_MAX_TOKENS,
+            },
+            metadata={
+                'doc_type': doc_type,
+                'tax_year': tax_year,
+                'content_length': len(chunk_content),
+            },
+        ) as gen:
+            async with anthropic.AsyncAnthropic(
+                api_key=settings.ANTHROPIC_API_KEY
+            ) as client:
+                response = await client.messages.create(
+                    model=settings.KV_EXTRACTION_MODEL,
+                    max_tokens=settings.KV_EXTRACTION_MAX_TOKENS,
+                    messages=messages,
+                )
+
+            response_text = response.content[0].text
+            usage = getattr(response, 'usage', None)
+            usage_details = None
+            if usage is not None:
+                usage_details = {
+                    'input': getattr(usage, 'input_tokens', 0),
+                    'output': getattr(usage, 'output_tokens', 0),
+                }
+            gen.set_output(response_text, usage_details=usage_details)
+            return _parse_kv_response(response_text, doc_type, tax_year)
 
     except Exception as e:
         logger.warning(
