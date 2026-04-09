@@ -23,53 +23,18 @@ export function ChatStreamingResponseCard({
     onStreamComplete,
     className,
 }: ChatStreamingResponseCardProps) {
-    const [displayedText, setDisplayedText] = useState('');
-    const [isComplete, setIsComplete] = useState(false);
-    const streamingRef = useRef<NodeJS.Timeout | null>(null);
-    const indexRef = useRef(0);
+    const [wasStreaming, setWasStreaming] = useState(isStreaming);
+    const onStreamCompleteRef = useRef(onStreamComplete);
+    onStreamCompleteRef.current = onStreamComplete;
+
+    const isComplete = !isStreaming;
 
     useEffect(() => {
-        if (!isStreaming) {
-            setDisplayedText(response);
-            setIsComplete(true);
-            return;
+        if (wasStreaming && !isStreaming) {
+            onStreamCompleteRef.current?.();
         }
-
-        // Reset state for streaming
-        indexRef.current = 0;
-        setDisplayedText('');
-        setIsComplete(false);
-
-        const charsPerInterval = 3;
-        const intervalMs = 16;
-
-        const stream = () => {
-            if (indexRef.current < response.length) {
-                const nextIndex = Math.min(
-                    indexRef.current + charsPerInterval,
-                    response.length,
-                );
-                setDisplayedText(response.slice(0, nextIndex));
-                indexRef.current = nextIndex;
-
-                streamingRef.current = setTimeout(stream, intervalMs);
-            } else {
-                setIsComplete(true);
-                if (onStreamComplete) {
-                    onStreamComplete();
-                }
-            }
-        };
-
-        stream();
-
-        return () => {
-            if (streamingRef.current) {
-                clearTimeout(streamingRef.current);
-                streamingRef.current = null;
-            }
-        };
-    }, [response, isStreaming]); // Removed onStreamComplete from deps to prevent restarts
+        setWasStreaming(isStreaming);
+    }, [isStreaming]); // intentionally minimal deps — wasStreaming is derived from isStreaming
 
     return (
         <div
@@ -107,9 +72,9 @@ export function ChatStreamingResponseCard({
                     remarkPlugins={[remarkGfm]}
                     rehypePlugins={[rehypeSanitize]}
                 >
-                    {displayedText}
+                    {response}
                 </ReactMarkdown>
-                {isStreaming && !isComplete && (
+                {isStreaming && (
                     <span className="inline-block w-2 h-4 ml-1 bg-primary/60 animate-pulse" />
                 )}
             </div>
