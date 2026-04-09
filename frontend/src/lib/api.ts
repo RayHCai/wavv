@@ -1,3 +1,5 @@
+import { parseSSEStream } from './sse-parser';
+
 // Use relative URLs so Next.js rewrites can proxy to backend
 const API_BASE_URL =
     typeof window !== 'undefined'
@@ -2024,6 +2026,62 @@ export const chatApi = {
             },
         );
     },
+
+    /**
+     * Connect to an SSE stream for a chat message response.
+     * Returns a cleanup function to abort the connection.
+     */
+    connectMessageStream: (
+        token: string,
+        conversationId: string,
+        messageId: string,
+        onEvent: (event: string, data: unknown) => void,
+        onError: (error: Error) => void,
+        onClose: () => void,
+    ): (() => void) => {
+        const controller = new AbortController();
+        const url = `${API_BASE_URL}/api/v1/chats/${conversationId}/messages/${messageId}/stream`;
+
+        fetch(url, {
+            headers: {
+                Authorization: `Bearer ${token}`,
+                Accept: 'text/event-stream',
+            },
+            signal: controller.signal,
+        })
+            .then((response) => {
+                if (!response.ok) {
+                    throw new Error(
+                        `SSE connection failed: ${response.status}`,
+                    );
+                }
+                if (!response.body) {
+                    throw new Error('No response body for SSE stream');
+                }
+
+                const reader = response.body.getReader();
+                parseSSEStream(
+                    reader,
+                    (event, rawData) => {
+                        try {
+                            const data = JSON.parse(rawData);
+                            onEvent(event, data);
+                        } catch {
+                            onEvent(event, rawData);
+                        }
+                    },
+                    onError,
+                    onClose,
+                );
+            })
+            .catch((err) => {
+                if (err.name !== 'AbortError') {
+                    onError(err);
+                }
+            });
+
+        return () => controller.abort();
+    },
 };
 
 // Tax Library Document types
@@ -2280,6 +2338,61 @@ export const agentTaskApi = {
             method: 'GET',
             token,
         });
+    },
+
+    /**
+     * Connect to an SSE stream for an agent task.
+     * Returns a cleanup function to abort the connection.
+     */
+    connectTaskStream: (
+        token: string,
+        taskId: string,
+        onEvent: (event: string, data: unknown) => void,
+        onError: (error: Error) => void,
+        onClose: () => void,
+    ): (() => void) => {
+        const controller = new AbortController();
+        const url = `${API_BASE_URL}/api/v1/agent-tasks/${taskId}/stream`;
+
+        fetch(url, {
+            headers: {
+                Authorization: `Bearer ${token}`,
+                Accept: 'text/event-stream',
+            },
+            signal: controller.signal,
+        })
+            .then((response) => {
+                if (!response.ok) {
+                    throw new Error(
+                        `SSE connection failed: ${response.status}`,
+                    );
+                }
+                if (!response.body) {
+                    throw new Error('No response body for SSE stream');
+                }
+
+                const reader = response.body.getReader();
+                parseSSEStream(
+                    reader,
+                    (event, rawData) => {
+                        try {
+                            const data = JSON.parse(rawData);
+                            onEvent(event, data);
+                        } catch {
+                            onEvent(event, rawData);
+                        }
+                    },
+                    onError,
+                    onClose,
+                );
+            })
+            .catch((err) => {
+                if (err.name !== 'AbortError') {
+                    onError(err);
+                }
+            });
+
+        return () => controller.abort();
     },
 };
 
