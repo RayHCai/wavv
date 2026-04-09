@@ -154,15 +154,13 @@ export class AgentTaskController {
     /**
      * Get an agent task by ID
      * GET /api/v1/agent-tasks/:id
-     * Auth: requireUserAuth
+     * Auth: requireAuth('user', 'service')
+     *
+     * Service auth: full access (worker polling for result).
+     * User auth: restricted to same organization.
      */
     static async getAgentTaskById(req: ServiceAuthRequest, res: Response) {
         const { id } = req.params;
-
-        const user = await UserService.findUserByClerkId(req.clerkUserId!);
-        if (!user) {
-            return ResponseUtil.error(res, 'User not found', 404, 'NOT_FOUND');
-        }
 
         const agentTask = await AgentTaskService.getAgentTaskById(id);
         if (!agentTask) {
@@ -174,13 +172,26 @@ export class AgentTaskController {
             );
         }
 
-        if (agentTask.organizationId !== user.organizationId) {
-            return ResponseUtil.error(
-                res,
-                'You do not have permission to view this agent task',
-                403,
-                'FORBIDDEN',
-            );
+        // User auth: verify same organization
+        if (!req.isServiceAuth) {
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
+            if (!user) {
+                return ResponseUtil.error(
+                    res,
+                    'User not found',
+                    404,
+                    'NOT_FOUND',
+                );
+            }
+
+            if (agentTask.organizationId !== user.organizationId) {
+                return ResponseUtil.error(
+                    res,
+                    'You do not have permission to view this agent task',
+                    403,
+                    'FORBIDDEN',
+                );
+            }
         }
 
         return ResponseUtil.success(res, agentTask);

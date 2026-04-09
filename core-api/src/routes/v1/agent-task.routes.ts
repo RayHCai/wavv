@@ -29,10 +29,11 @@ router.get(
     asyncHandler(AgentTaskController.streamTaskProgress),
 );
 
+// Get agent task by ID (user polls for UI, service/worker polls for result)
 router.get(
     '/:id',
     authenticate,
-    requireAuth('user'),
+    requireAuth('user', 'service'),
     asyncHandler(AgentTaskController.getAgentTaskById),
 );
 
