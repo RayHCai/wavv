@@ -5,6 +5,7 @@ import { ResponseUtil } from '../utils/response';
 import { logger } from '../utils/logger';
 import { SQSService } from '../services/sqs.service';
 import { config } from '../config/env';
+import { sseManager } from '@/lib/sse-manager';
 
 export class ChatController {
     /**
@@ -273,6 +274,12 @@ export class ChatController {
             const updatedMessage = await ChatService.updateMessageResponse(id, {
                 response,
                 citations,
+            });
+
+            // Broadcast done event to any connected SSE clients
+            sseManager.broadcast(id, 'done', {
+                messageId: id,
+                fullResponse: response,
             });
 
             return ResponseUtil.success(res, updatedMessage);
@@ -609,6 +616,159 @@ export class ChatController {
             return ResponseUtil.error(
                 res,
                 `Failed to delete conversation: ${errorMessage}`,
+                500,
+                'INTERNAL_SERVER_ERROR',
+            );
+        }
+    }
+
+    /**
+     * SSE stream for real-time chat message responses
+     * GET /api/v1/chats/:conversationId/messages/:messageId/stream
+     */
+    static async streamMessageResponse(
+        req: ServiceAuthRequest,
+        res: Response,
+    ): Promise<Response | void> {
+        const { conversationId, messageId } = req.params;
+
+        if (!req.authContext) {
+            return ResponseUtil.error(
+                res,
+                'Auth context required',
+                401,
+                'UNAUTHORIZED',
+            );
+        }
+
+        const { organizationId, userId } = req.authContext;
+
+        try {
+            // Verify user owns the conversation
+            const conversation = await ChatService.getConversationById(
+                conversationId,
+                organizationId,
+            );
+            if (!conversation) {
+                return ResponseUtil.error(
+                    res,
+                    'Conversation not found',
+                    404,
+                    'NOT_FOUND',
+                );
+            }
+
+            if (conversation.createdById !== userId) {
+                return ResponseUtil.error(
+                    res,
+                    'You do not have permission to stream this conversation',
+                    403,
+                    'FORBIDDEN',
+                );
+            }
+
+            // Set SSE headers
+            res.setHeader('Content-Type', 'text/event-stream');
+            res.setHeader('Cache-Control', 'no-cache');
+            res.setHeader('Connection', 'keep-alive');
+            res.setHeader('X-Accel-Buffering', 'no');
+            res.flushHeaders();
+
+            // Check if message already has a response (late join)
+            const message = await ChatService.getMessageById(messageId);
+            if (message?.response) {
+                res.write(
+                    `event: done\ndata: ${JSON.stringify({ messageId, response: message.response })}\n\n`,
+                );
+                return res.end();
+            }
+
+            // Send connected event
+            res.write(
+                `event: connected\ndata: ${JSON.stringify({ messageId })}\n\n`,
+            );
+
+            // Register with SSE manager
+            const client = { res, userId, connectedAt: new Date() };
+            sseManager.addClient(messageId, client);
+
+            // Cleanup on disconnect
+            req.on('close', () => {
+                sseManager.removeClient(messageId, client);
+            });
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            logger.error('Failed to establish SSE stream for message', {
+                error: errorMessage,
+                conversationId,
+                messageId,
+            });
+
+            // Only send error response if headers haven't been sent
+            if (!res.headersSent) {
+                return ResponseUtil.error(
+                    res,
+                    `Failed to establish stream: ${errorMessage}`,
+                    500,
+                    'INTERNAL_SERVER_ERROR',
+                );
+            }
+        }
+    }
+
+    /**
+     * Worker pushes stream events for a chat message
+     * POST /api/v1/chats/:conversationId/messages/:messageId/stream-events
+     */
+    static async pushStreamEvent(req: ServiceAuthRequest, res: Response) {
+        const { messageId } = req.params;
+        const { event, data } = req.body;
+
+        const validEvents = [
+            'thinking',
+            'content_delta',
+            'citations',
+            'done',
+            'error',
+        ];
+
+        if (!event || !validEvents.includes(event)) {
+            return ResponseUtil.error(
+                res,
+                `Invalid event. Must be one of: ${validEvents.join(', ')}`,
+                400,
+                'VALIDATION_ERROR',
+            );
+        }
+
+        try {
+            sseManager.broadcast(messageId, event, data);
+
+            // If done with a full response, persist to DB
+            if (event === 'done' && data?.fullResponse) {
+                await ChatService.updateMessageResponse(messageId, {
+                    response: data.fullResponse,
+                    citations: data.citations,
+                });
+            }
+
+            return ResponseUtil.success(res, {
+                delivered: sseManager.getClientCount(messageId),
+            });
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            logger.error('Failed to push stream event', {
+                error: errorMessage,
+                messageId,
+                event,
+            });
+            return ResponseUtil.error(
+                res,
+                `Failed to push stream event: ${errorMessage}`,
                 500,
                 'INTERNAL_SERVER_ERROR',
             );

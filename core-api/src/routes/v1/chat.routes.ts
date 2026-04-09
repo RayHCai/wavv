@@ -5,6 +5,23 @@ import { asyncHandler } from '@/utils/asyncHandler';
 
 const router = Router();
 
+// SSE stream for real-time chat responses (frontend subscribes)
+router.get(
+    '/:conversationId/messages/:messageId/stream',
+    authenticate,
+    requireAuth('user'),
+    loadAuthContext,
+    asyncHandler(ChatController.streamMessageResponse),
+);
+
+// Worker pushes stream events (thinking, content deltas, citations, done)
+router.post(
+    '/:conversationId/messages/:messageId/stream-events',
+    authenticate,
+    requireAuth('service'),
+    asyncHandler(ChatController.pushStreamEvent),
+);
+
 // Conversation CRUD operations
 router.get(
     '/',

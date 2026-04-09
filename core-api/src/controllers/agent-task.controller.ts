@@ -5,49 +5,27 @@ import { AgentOrchestratorService } from '@/services/agent-orchestrator.service'
 import { UserService } from '@/services/user.service';
 import { ResponseUtil } from '@/utils/response';
 import { logger } from '@/utils/logger';
+import { sseManager } from '@/lib/sse-manager';
 
 export class AgentTaskController {
     /**
-     * Create a new agent task
-     * POST /api/v1/agent-tasks
-     * Auth: requireUserAuth
+     * Dispatch an agent task to the orchestrator service.
+     * Shared by both user-auth and service-auth creation flows.
      */
-    static async createAgentTask(req: ServiceAuthRequest, res: Response) {
-        const { prompt, context } = req.body;
-
-        if (!prompt || typeof prompt !== 'string') {
-            return ResponseUtil.error(
-                res,
-                'Missing required field: prompt',
-                400,
-                'VALIDATION_ERROR',
-            );
-        }
-
-        const user = await UserService.findUserByClerkId(req.clerkUserId!);
-        if (!user) {
-            return ResponseUtil.error(res, 'User not found', 404, 'NOT_FOUND');
-        }
-
-        const createdById = user.id;
-        const orgId = user.organizationId;
-
-        // Create the agent task (includes scoped token generation)
-        const agentTask = await AgentTaskService.createAgentTask({
-            prompt,
-            context: context ?? {},
-            createdById,
-            organizationId: orgId,
-        });
-
-        // Send task to agent-orchestrator-service
+    private static async dispatchToOrchestrator(
+        agentTask: { id: string; scopedToken: string },
+        prompt: string,
+        context: Record<string, any>,
+        res: Response,
+    ): Promise<Response | null> {
         try {
             await AgentOrchestratorService.createTask({
                 agentTaskId: agentTask.id,
                 authToken: agentTask.scopedToken,
                 task: prompt,
-                context: context ?? {},
+                context,
             });
+            return null; // success
         }
         catch (orchestratorError) {
             logger.error('Failed to send task to agent orchestrator', {
@@ -70,6 +48,87 @@ export class AgentTaskController {
                 'ORCHESTRATOR_ERROR',
             );
         }
+    }
+
+    /**
+     * Create a new agent task
+     * POST /api/v1/agent-tasks
+     * Auth: requireAuth('user', 'service')
+     *
+     * User auth: derives createdById/organizationId from Clerk JWT.
+     * Service auth: requires createdById/organizationId in request body.
+     */
+    static async createAgentTask(req: ServiceAuthRequest, res: Response) {
+        const { prompt, context } = req.body;
+
+        if (!prompt || typeof prompt !== 'string') {
+            return ResponseUtil.error(
+                res,
+                'Missing required field: prompt',
+                400,
+                'VALIDATION_ERROR',
+            );
+        }
+
+        let createdById: string;
+        let organizationId: string;
+
+        if (req.isServiceAuth) {
+            // Service auth: caller must provide identity fields
+            const { createdById: bodyCreatedById, organizationId: bodyOrgId } =
+                req.body;
+
+            if (!bodyCreatedById || typeof bodyCreatedById !== 'string') {
+                return ResponseUtil.error(
+                    res,
+                    'Missing required field: createdById',
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
+
+            if (!bodyOrgId || typeof bodyOrgId !== 'string') {
+                return ResponseUtil.error(
+                    res,
+                    'Missing required field: organizationId',
+                    400,
+                    'VALIDATION_ERROR',
+                );
+            }
+
+            createdById = bodyCreatedById;
+            organizationId = bodyOrgId;
+        }
+        else {
+            // User auth: derive from Clerk JWT
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
+            if (!user) {
+                return ResponseUtil.error(
+                    res,
+                    'User not found',
+                    404,
+                    'NOT_FOUND',
+                );
+            }
+
+            createdById = user.id;
+            organizationId = user.organizationId;
+        }
+
+        const agentTask = await AgentTaskService.createAgentTask({
+            prompt,
+            context: context ?? {},
+            createdById,
+            organizationId,
+        });
+
+        const errorResponse = await AgentTaskController.dispatchToOrchestrator(
+            agentTask,
+            prompt,
+            context ?? {},
+            res,
+        );
+        if (errorResponse) return errorResponse;
 
         return ResponseUtil.success(res, agentTask, 201);
     }
@@ -202,7 +261,9 @@ export class AgentTaskController {
             );
         }
 
-        const validStatuses = ['PENDING', 'IN_PROGRESS', 'COMPLETED', 'FAILED'];
+        // COMPLETED is only reachable via POST /:id/response (atomic with response creation).
+        // PENDING is the initial state and should only move forward.
+        const validStatuses = ['IN_PROGRESS', 'FAILED'];
 
         if (!status || !validStatuses.includes(status)) {
             return ResponseUtil.error(
@@ -219,5 +280,152 @@ export class AgentTaskController {
         );
 
         return ResponseUtil.success(res, agentTask);
+    }
+
+    /**
+     * SSE stream for agent task progress
+     * GET /api/v1/agent-tasks/:id/stream
+     */
+    static async streamTaskProgress(
+        req: ServiceAuthRequest,
+        res: Response,
+    ): Promise<Response | void> {
+        const { id } = req.params;
+
+        const user = await UserService.findUserByClerkId(req.clerkUserId!);
+        if (!user) {
+            return ResponseUtil.error(res, 'User not found', 404, 'NOT_FOUND');
+        }
+
+        try {
+            const agentTask = await AgentTaskService.getAgentTaskById(id);
+            if (!agentTask) {
+                return ResponseUtil.error(
+                    res,
+                    'Agent task not found',
+                    404,
+                    'NOT_FOUND',
+                );
+            }
+
+            // Verify same organization
+            if (agentTask.organizationId !== user.organizationId) {
+                return ResponseUtil.error(
+                    res,
+                    'You do not have permission to stream this agent task',
+                    403,
+                    'FORBIDDEN',
+                );
+            }
+
+            // Set SSE headers
+            res.setHeader('Content-Type', 'text/event-stream');
+            res.setHeader('Cache-Control', 'no-cache');
+            res.setHeader('Connection', 'keep-alive');
+            res.setHeader('X-Accel-Buffering', 'no');
+            res.flushHeaders();
+
+            // Check if task already completed (late join)
+            if (agentTask.status === 'COMPLETED') {
+                res.write(
+                    `event: done\ndata: ${JSON.stringify({ agentTaskId: id, response: agentTask.response })}\n\n`,
+                );
+                return res.end();
+            }
+
+            // Send connected event
+            res.write(
+                `event: connected\ndata: ${JSON.stringify({ agentTaskId: id })}\n\n`,
+            );
+
+            // Register with SSE manager
+            const client = {
+                res,
+                userId: user.id,
+                connectedAt: new Date(),
+            };
+            sseManager.addClient(id, client);
+
+            // Cleanup on disconnect
+            req.on('close', () => {
+                sseManager.removeClient(id, client);
+            });
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            logger.error('Failed to establish SSE stream for agent task', {
+                error: errorMessage,
+                agentTaskId: id,
+            });
+
+            if (!res.headersSent) {
+                return ResponseUtil.error(
+                    res,
+                    `Failed to establish stream: ${errorMessage}`,
+                    500,
+                    'INTERNAL_SERVER_ERROR',
+                );
+            }
+        }
+    }
+
+    /**
+     * Agent pushes stream events for a task
+     * POST /api/v1/agent-tasks/:id/stream-events
+     */
+    static async pushStreamEvent(req: ServiceAuthRequest, res: Response) {
+        const { id } = req.params;
+        const { event, data } = req.body;
+
+        // Verify the agent can only push events for its own task
+        if (!req.agentTask || req.agentTask.id !== id) {
+            return ResponseUtil.error(
+                res,
+                'Agent can only push events for its own task',
+                403,
+                'FORBIDDEN',
+            );
+        }
+
+        const validEvents = [
+            'thinking',
+            'tool_use',
+            'content_delta',
+            'done',
+            'error',
+        ];
+
+        if (!event || !validEvents.includes(event)) {
+            return ResponseUtil.error(
+                res,
+                `Invalid event. Must be one of: ${validEvents.join(', ')}`,
+                400,
+                'VALIDATION_ERROR',
+            );
+        }
+
+        try {
+            sseManager.broadcast(id, event, data);
+
+            return ResponseUtil.success(res, {
+                delivered: sseManager.getClientCount(id),
+            });
+        }
+        catch (error) {
+            const errorMessage =
+                error instanceof Error ? error.message : 'Unknown error';
+            logger.error('Failed to push agent task stream event', {
+                error: errorMessage,
+                agentTaskId: id,
+                event,
+            });
+            return ResponseUtil.error(
+                res,
+                `Failed to push stream event: ${errorMessage}`,
+                500,
+                'INTERNAL_SERVER_ERROR',
+            );
+        }
     }
 }

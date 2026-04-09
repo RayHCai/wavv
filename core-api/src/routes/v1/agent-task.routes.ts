@@ -13,11 +13,20 @@ router.get(
     asyncHandler(AgentTaskController.getAgentTasks),
 );
 
+// Create agent task (user auth derives identity from JWT, service auth requires body fields)
 router.post(
     '/',
     authenticate,
-    requireAuth('user'),
+    requireAuth('user', 'service'),
     asyncHandler(AgentTaskController.createAgentTask),
+);
+
+// SSE stream for agent task progress (user auth)
+router.get(
+    '/:id/stream',
+    authenticate,
+    requireAuth('user'),
+    asyncHandler(AgentTaskController.streamTaskProgress),
 );
 
 router.get(
@@ -25,6 +34,14 @@ router.get(
     authenticate,
     requireAuth('user'),
     asyncHandler(AgentTaskController.getAgentTaskById),
+);
+
+// Agent pushes stream events (scoped token auth)
+router.post(
+    '/:id/stream-events',
+    authenticate,
+    requireAuth('agent'),
+    asyncHandler(AgentTaskController.pushStreamEvent),
 );
 
 // Agent-orchestrator callback endpoints (scoped token auth)
