@@ -1498,6 +1498,56 @@ export interface DashboardStats {
     overdueTasks: number;
 }
 
+// ─── Chat persistence types ──────────────────────────────────────────────────
+
+/**
+ * One citation row. Stable fields are columns in the DB; `metadata` is a
+ * JSONB bucket for render-only extras the agent wants to attach (bbox for
+ * PDF highlights, section headers, jurisdictions, etc.). The agent runtime
+ * owns the metadata shape.
+ */
+export interface Citation {
+    id: string;
+    agentTaskId: string;
+    conversationId: string;
+    chunkId: string;
+    documentId: string | null;
+    documentName: string | null;
+    pageNumber: number | null;
+    snippet: string | null;
+    score: number | null;
+    metadata: Record<string, unknown> | null;
+    createdAt: string;
+}
+
+/**
+ * A chat turn = an AgentTask that belongs to a conversation. The user's
+ * prompt lives on `AgentTask.prompt`, the assistant's response on
+ * `response.output`, and its citations on `citations[]`. There is no
+ * separate ChatMessage model.
+ *
+ * This type extends the core AgentTask shape with the chat-relevant
+ * includes that the server eager-loads (response + citations).
+ */
+export interface ChatAgentTask extends AgentTask {
+    conversationId: string | null;
+    citations: Citation[];
+}
+
+export interface ChatConversation {
+    id: string;
+    title: string | null;
+    createdById: string;
+    organizationId: string;
+    /**
+     * Turns in the thread, oldest first. Each is an AgentTask with its
+     * response + citations already included.
+     */
+    agentTasks: ChatAgentTask[];
+    createdAt: string;
+    updatedAt: string;
+}
+
 // Chunk types (returned by /api/v1/retrieve and worker service lookups)
 export interface ChunkDetail {
     chunk_id: string;
@@ -1998,6 +2048,8 @@ export interface AgentTask {
     scopedToken: string;
     createdById: string;
     organizationId: string;
+    /** Parent chat conversation id, or null for non-chat tasks (MCP, etc.). */
+    conversationId: string | null;
     createdAt: string;
     updatedAt: string;
     createdBy: {
@@ -2007,7 +2059,111 @@ export interface AgentTask {
         lastName: string | null;
     };
     response: AgentTaskResponse | null;
+    /** Populated when loaded via chat endpoints. */
+    citations?: Citation[];
 }
+
+// ─── Chat API ────────────────────────────────────────────────────────────────
+
+/**
+ * Response from `chatApi.createConversation` — returns both the new
+ * conversation and the first agent task so the frontend can start
+ * streaming immediately.
+ */
+export interface CreateChatConversationResult {
+    conversation: ChatConversation;
+    agentTask: ChatAgentTask;
+}
+
+/**
+ * Response from `chatApi.sendMessage` — just the new agent task. The
+ * caller already has the conversation context locally.
+ */
+export interface SendChatMessageResult {
+    agentTask: ChatAgentTask;
+}
+
+/**
+ * Optional context forwarded to the agent runtime. Stored on
+ * `AgentTask.context` jsonb. Frontend uses this to pass the current page's
+ * workspace/project/task ids and any feature flags.
+ */
+export type ChatTurnContext = Record<string, unknown>;
+
+export const chatApi = {
+    /**
+     * GET /api/v1/chats
+     * List the authenticated user's conversations, newest activity first.
+     */
+    listConversations: async (token: string) => {
+        return apiRequest<ChatConversation[]>('/api/v1/chats', {
+            method: 'GET',
+            token,
+        });
+    },
+
+    /**
+     * GET /api/v1/chats/:id
+     * Full conversation including all messages.
+     */
+    getConversation: async (token: string, id: string) => {
+        return apiRequest<ChatConversation>(`/api/v1/chats/${id}`, {
+            method: 'GET',
+            token,
+        });
+    },
+
+    /**
+     * POST /api/v1/chats
+     * Create a new conversation, persist the first user message, and
+     * dispatch the agent task in one shot.
+     */
+    createConversation: async (
+        token: string,
+        params: {
+            message: string;
+            title?: string | null;
+            context?: ChatTurnContext;
+        },
+    ) => {
+        return apiRequest<CreateChatConversationResult>('/api/v1/chats', {
+            method: 'POST',
+            token,
+            body: JSON.stringify(params),
+        });
+    },
+
+    /**
+     * POST /api/v1/chats/:id/messages
+     * Append a message to an existing conversation. Returns the persisted
+     * message + the agent task that will produce its response — subscribe
+     * to `agentTask.id` for streaming.
+     */
+    sendMessage: async (
+        token: string,
+        conversationId: string,
+        params: { message: string; context?: ChatTurnContext },
+    ) => {
+        return apiRequest<SendChatMessageResult>(
+            `/api/v1/chats/${conversationId}/messages`,
+            {
+                method: 'POST',
+                token,
+                body: JSON.stringify(params),
+            },
+        );
+    },
+
+    /**
+     * DELETE /api/v1/chats/:id
+     */
+    deleteConversation: async (token: string, id: string) => {
+        return apiRequest<{ message: string }>(`/api/v1/chats/${id}`, {
+            method: 'DELETE',
+            token,
+        });
+    },
+};
 
 // ─── Agent Task API ──────────────────────────────────────────────────────────
 

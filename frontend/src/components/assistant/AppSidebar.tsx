@@ -75,15 +75,20 @@ import {
     SquarePen,
     Search,
     Shield,
+    MessageSquare,
+    Trash2,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { useSidebarRefresh } from '@/contexts/SidebarContext';
 import { useChatPanel } from '@/contexts/ChatPanelContext';
 import {
     workspaceApi,
     projectApi,
+    chatApi,
     workspaceUrlSegment,
     type Workspace,
     type Project,
+    type ChatConversation,
 } from '@/lib/api';
 
 function SortableWorkspaceItem({
@@ -196,6 +201,8 @@ export function AppSidebar() {
         string | null
     >(null);
     const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
+    const [conversations, setConversations] = useState<ChatConversation[]>([]);
+    const [conversationsLoading, setConversationsLoading] = useState(true);
 
     // Resolve which single workspace ID is active from the current URL.
     const activeWorkspaceIdFromUrl = useMemo(() => {
@@ -263,8 +270,60 @@ export function AppSidebar() {
         fetchData();
     }, [refreshTrigger]);
 
-    const { openChat } = useChatPanel();
+    const {
+        openChat,
+        isOpen: isChatOpen,
+        activeConversationId,
+    } = useChatPanel();
     const handleNewChat = () => openChat();
+    const handleOpenConversation = (id: string) => openChat(id);
+
+    // Fetch conversations on mount and refresh whenever the sidebar
+    // refreshTrigger fires (e.g. after creating a new conversation).
+    useEffect(() => {
+        const fetchConversations = async () => {
+            try {
+                const token = await getTokenRef.current();
+                if (!token) return;
+                const response = await chatApi.listConversations(token);
+                setConversations(response.data ?? []);
+            } catch (error) {
+                console.error('Failed to fetch conversations:', error);
+            } finally {
+                setConversationsLoading(false);
+            }
+        };
+        fetchConversations();
+    }, [refreshTrigger]);
+
+    const handleDeleteConversation = async (
+        e: React.MouseEvent | React.KeyboardEvent,
+        id: string,
+    ) => {
+        e.stopPropagation();
+        try {
+            const token = await getTokenRef.current();
+            if (!token) return;
+            await chatApi.deleteConversation(token, id);
+            setConversations((prev) => prev.filter((c) => c.id !== id));
+            // If the deleted conversation was the active one, reset the panel
+            // to the empty state.
+            if (activeConversationId === id) {
+                openChat();
+            }
+            toast.success('Conversation deleted');
+        } catch {
+            toast.error('Failed to delete conversation');
+        }
+    };
+
+    /** Best-effort label: explicit title falls back to first user prompt. */
+    const conversationLabel = (conv: ChatConversation): string => {
+        if (conv.title) return conv.title;
+        // Each turn is an AgentTask; the user's prompt lives on `prompt`.
+        const firstPrompt = conv.agentTasks?.[0]?.prompt;
+        return firstPrompt ?? 'Untitled conversation';
+    };
     const handleWorkspaceClick = (ws: Workspace) =>
         router.push(`/workspaces/${workspaceUrlSegment(ws)}`);
 
@@ -956,11 +1015,100 @@ export function AppSidebar() {
                 </SidebarGroup>
 
                 {/*
-                 * Conversation history was removed when the chat surface
-                 * moved to agent-tasks — previous prompts are no longer
-                 * persisted as ChatConversation rows. The "New chat" button
-                 * in the header still opens a fresh side panel.
+                 * Conversation history — backed by ChatConversation rows
+                 * persisted server-side. Each row loads the full
+                 * conversation in the side panel via openChat(id).
                  */}
+                <SidebarGroup className="group-data-[collapsible=icon]:hidden flex-1 px-2">
+                    <SidebarGroupLabel className="h-auto py-1.5 px-1">
+                        <div className="flex items-center justify-between w-full">
+                            <span className="text-[11px] font-semibold text-sidebar-foreground/50">
+                                Conversations
+                            </span>
+                            <button
+                                onClick={handleNewChat}
+                                title="New chat"
+                                className="h-5 w-5 flex items-center justify-center rounded-md hover:bg-sidebar-accent/60 text-sidebar-foreground/30 hover:text-sidebar-foreground transition-colors cursor-pointer"
+                            >
+                                <Plus className="h-3 w-3" />
+                            </button>
+                        </div>
+                    </SidebarGroupLabel>
+                    <SidebarGroupContent>
+                        {conversationsLoading ? (
+                            <SidebarMenu>
+                                {[1, 2, 3].map((i) => (
+                                    <SidebarMenuItem key={i}>
+                                        <div className="flex items-center gap-2 px-2 py-1.5">
+                                            <Skeleton className="h-3 flex-1 rounded-sm" />
+                                        </div>
+                                    </SidebarMenuItem>
+                                ))}
+                            </SidebarMenu>
+                        ) : conversations.length === 0 ? (
+                            <div className="px-2 py-2 text-[11.5px] text-sidebar-foreground/35 italic">
+                                No conversations yet
+                            </div>
+                        ) : (
+                            <SidebarMenu>
+                                {conversations.map((conv) => {
+                                    const label = conversationLabel(conv);
+                                    return (
+                                        <SidebarMenuItem key={conv.id}>
+                                            <SidebarMenuButton
+                                                onClick={() =>
+                                                    handleOpenConversation(
+                                                        conv.id,
+                                                    )
+                                                }
+                                                isActive={
+                                                    isChatOpen &&
+                                                    activeConversationId ===
+                                                        conv.id
+                                                }
+                                                tooltip={label.slice(0, 60)}
+                                                className="text-[12.5px] font-normal cursor-pointer rounded-md h-7 group/conv"
+                                            >
+                                                <MessageSquare className="h-3.5 w-3.5 shrink-0 text-sidebar-foreground/30" />
+                                                <span className="truncate tracking-tight">
+                                                    {label.length > 32
+                                                        ? label.slice(0, 32) +
+                                                          '…'
+                                                        : label}
+                                                </span>
+                                                <div
+                                                    role="button"
+                                                    tabIndex={0}
+                                                    onClick={(e) =>
+                                                        handleDeleteConversation(
+                                                            e,
+                                                            conv.id,
+                                                        )
+                                                    }
+                                                    onKeyDown={(e) => {
+                                                        if (
+                                                            e.key === 'Enter' ||
+                                                            e.key === ' '
+                                                        ) {
+                                                            handleDeleteConversation(
+                                                                e,
+                                                                conv.id,
+                                                            );
+                                                        }
+                                                    }}
+                                                    className="ml-auto opacity-0 group-hover/conv:opacity-100 hover:text-destructive transition-opacity shrink-0 cursor-pointer"
+                                                    aria-label="Delete conversation"
+                                                >
+                                                    <Trash2 className="h-3 w-3" />
+                                                </div>
+                                            </SidebarMenuButton>
+                                        </SidebarMenuItem>
+                                    );
+                                })}
+                            </SidebarMenu>
+                        )}
+                    </SidebarGroupContent>
+                </SidebarGroup>
             </SidebarContent>
 
             {/* Footer — user profile dropdown */}

@@ -17,11 +17,11 @@ export type ChatContextType =
 
 export interface PageChatContext {
     type: ChatContextType;
-    /** IDs passed to the backend when creating a conversation */
+    /** IDs forwarded to the agent runtime via AgentTask.context jsonb */
     workspaceId?: string;
     projectId?: string;
     taskId?: string;
-    /** Human-readable label shown in the chat panel */
+    /** Human-readable label shown in the chat panel header */
     label?: string;
 }
 
@@ -30,13 +30,19 @@ interface ChatPanelState {
     isOpen: boolean;
     /** The smart context derived from the current page */
     pageContext: PageChatContext;
-    /** Open the chat panel */
-    openChat: () => void;
-    /** Close the chat panel */
+    /**
+     * Conversation id to load when the panel opens. Set by the sidebar
+     * (or anywhere else that wants to deep-link to a conversation). The
+     * panel watches this and lazily fetches the full conversation.
+     */
+    activeConversationId: string | null;
+    /** Open the panel, optionally with a specific conversation pre-selected. */
+    openChat: (conversationId?: string) => void;
+    /** Close the panel. Does not clear the active conversation id. */
     closeChat: () => void;
-    /** Toggle open/close */
+    /** Toggle open/close. */
     toggleChat: () => void;
-    /** Set the page context (called by each page on mount) */
+    /** Set the page context (called by each page on mount). */
     setPageContext: (ctx: PageChatContext) => void;
 }
 
@@ -47,8 +53,16 @@ export function ChatPanelProvider({ children }: { children: ReactNode }) {
     const [pageContext, setPageContextState] = useState<PageChatContext>({
         type: 'general',
     });
+    const [activeConversationId, setActiveConversationId] = useState<
+        string | null
+    >(null);
 
-    const openChat = useCallback(() => setIsOpen(true), []);
+    const openChat = useCallback((conversationId?: string) => {
+        // Passing `undefined` (no arg) means "open in fresh state" — clear
+        // the active conversation so the panel renders the empty state.
+        setActiveConversationId(conversationId ?? null);
+        setIsOpen(true);
+    }, []);
 
     const closeChat = useCallback(() => setIsOpen(false), []);
 
@@ -64,6 +78,7 @@ export function ChatPanelProvider({ children }: { children: ReactNode }) {
             value={{
                 isOpen,
                 pageContext,
+                activeConversationId,
                 openChat,
                 closeChat,
                 toggleChat,
