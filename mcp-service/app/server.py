@@ -159,3 +159,41 @@ async def get_task(project_id: str, task_id: str) -> str:
     assignee, due date, and linked documents."""
     result = await core_api.get_task(project_id, task_id)
     return _fmt(result)
+
+
+# ── RAG Retrieval ───────────────────────────────────────────────────────
+
+
+@mcp.tool()
+async def retrieve(query: str, organization_id: str, top_k: int | None = None) -> str:
+    """Run a RAG hybrid-search query over the organization's document corpus.
+
+    This is the primary way to answer questions that require looking up
+    content inside uploaded documents (tax returns, workpapers, filings,
+    SOPs, etc.). Prefer this over get_document_ocr_download_url when you
+    don't already know which document holds the answer — retrieval handles
+    entity resolution, reranking, and filter relaxation for you.
+
+    Returns the worker's full response shape: { query, chunks, metadata }.
+    Each chunk includes chunk_id, document_id, content, score,
+    page_number, section_header, doc_type, tax_year, entity_name,
+    jurisdiction, original_filename, and other indexing metadata.
+
+    The metadata field includes useful signals for the agent: query_type
+    (exact_lookup, document_discovery, etc.), num_candidates, num_reranked,
+    relaxation_level_used (> 0 means the original filters matched nothing
+    and constraints were dropped), broadening_triggered, and
+    entity_resolved. Use these to decide how confident to be in the
+    result.
+
+    Args:
+        query: Natural-language question to search for.
+        organization_id: The org whose corpus should be searched. The
+            agent must pass its own org id — retrieval is service-auth
+            and there is no implicit org from the auth context.
+        top_k: Number of chunks to return (optional). Omit to use the
+            worker's per-query-type default (50 for document_discovery,
+            20 for exact_lookup, HYBRID_SEARCH_TOP_K otherwise).
+    """
+    result = await core_api.retrieve(query, organization_id, top_k)
+    return _fmt(result)

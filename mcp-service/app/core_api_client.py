@@ -15,6 +15,7 @@ class CoreAPIClient:
         self._base_url = settings.CORE_API_BASE_URL.rstrip('/')
 
     def _client(self) -> httpx.AsyncClient:
+        """HTTP client authenticated as the current agent (scoped token)."""
         token = agent_auth_token.get()
         return httpx.AsyncClient(
             base_url=self._base_url,
@@ -23,6 +24,26 @@ class CoreAPIClient:
                 'Content-Type': 'application/json',
             },
             timeout=30.0,
+        )
+
+    def _service_client(self) -> httpx.AsyncClient:
+        """HTTP client authenticated as a trusted service (core-api service
+        secret). Used for routes that `requireAuth('service')` — e.g. the
+        RAG retrieval endpoint which explicitly disallows user/agent auth.
+        """
+        secret = settings.CORE_API_SERVICE_SECRET
+        if not secret:
+            raise RuntimeError(
+                'CORE_API_SERVICE_SECRET is not configured — cannot call '
+                'service-auth-only core-api routes.',
+            )
+        return httpx.AsyncClient(
+            base_url=self._base_url,
+            headers={
+                'Authorization': f'Bearer {secret}',
+                'Content-Type': 'application/json',
+            },
+            timeout=60.0,
         )
 
     # ── Documents ───────────────────────────────────────────────────────
@@ -92,6 +113,37 @@ class CoreAPIClient:
                 f'/chunks/{chunk_id}',
                 params={'organization_id': organization_id},
             )
+            return r.json()
+
+    # ── RAG Retrieval ────────────────────────────────────────────────────
+
+    async def retrieve(
+        self,
+        query: str,
+        organization_id: str,
+        top_k: int | None = None,
+    ) -> dict[str, Any]:
+        """POST /api/v1/retrieve — RAG hybrid search over the org's corpus.
+
+        This route is service-auth only, so it does NOT use the per-request
+        agent token; it uses the core-api service secret. The caller
+        (agent/LLM) is still responsible for passing the correct
+        organization_id — there is no cross-org isolation at the HTTP layer
+        because service auth trusts the caller.
+
+        Returns the worker's full response shape (query, chunks, metadata)
+        verbatim, so the agent sees relaxation/broadening metadata as well.
+        """
+        body: dict[str, Any] = {
+            'query': query,
+            'organization_id': organization_id,
+        }
+        if top_k is not None:
+            body['top_k'] = top_k
+
+        async with self._service_client() as c:
+            r = await c.post('/retrieve', json=body)
+            r.raise_for_status()
             return r.json()
 
 
