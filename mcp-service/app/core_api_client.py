@@ -33,10 +33,11 @@ class CoreAPIClient:
         """
         secret = settings.CORE_API_SERVICE_SECRET
         if not secret:
-            raise RuntimeError(
+            msg = (
                 'CORE_API_SERVICE_SECRET is not configured — cannot call '
-                'service-auth-only core-api routes.',
+                'service-auth-only core-api routes.'
             )
+            raise RuntimeError(msg)
         return httpx.AsyncClient(
             base_url=self._base_url,
             headers={
