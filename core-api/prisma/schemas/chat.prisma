@@ -1,110 +1,77 @@
+// Chat persistence — minimal shape wrapping AgentTask.
+//
+// A ChatConversation is the parent thread. Each turn in the thread IS an
+// AgentTask — the user's prompt lives on AgentTask.prompt, the assistant
+// response lives on AgentTaskResponse.output, and citations are their own
+// relational rows keyed by agentTaskId + conversationId (so "give me all
+// citations in conversation X" and "which messages cite document Y" are
+// both cheap indexed queries).
+//
+// There is no separate ChatMessage model — AgentTask plays that role.
+
 model ChatConversation {
   id    String  @id @default(cuid())
   title String?
 
-  // Creator (optional — null when created by an agent)
-  createdById String?
-  createdBy   User?  @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  createdById String
+  createdBy   User   @relation(fields: [createdById], references: [id], onDelete: Cascade)
 
-  // Agent task (optional — set when created by an agent)
-  agentTaskId String?
-  agentTask   AgentTask? @relation("AgentTaskConversations", fields: [agentTaskId], references: [id], onDelete: SetNull)
-
-  // Organization
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  // Optional context scope
-  taskId      String?
-  task        Task?      @relation(fields: [taskId], references: [id], onDelete: SetNull)
-  projectId   String?
-  project     Project?   @relation(fields: [projectId], references: [id], onDelete: SetNull)
-  workspaceId String?
-  workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  // Each turn in the conversation is an AgentTask.
+  agentTasks AgentTask[]
 
-  // Linked documents (conversation-level)
-  linkedDocuments Document[] @relation("ChatLinkedDocuments")
-
-  // Messages
-  messages ChatMessage[]
+  // Citations across all turns in this conversation. Denormalized from
+  // Citation.agentTask.conversationId so the "all citations in
+  // conversation X" query is a single indexed lookup.
+  citations Citation[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([createdById])
-  @@index([agentTaskId])
   @@index([organizationId])
-  @@index([taskId])
-  @@index([projectId])
-  @@index([workspaceId])
   @@map("chat_conversations")
 }
 
-model ChatMessage {
-  id      String @id @default(cuid())
-  message String
+model Citation {
+  id String @id @default(cuid())
 
-  // Who sent this message (optional — null when sent by an agent)
-  createdById String?
-  createdBy   User?  @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  // The agent task that produced this citation (i.e. the turn whose
+  // response cites this chunk). Cascade delete keeps the table clean.
+  agentTaskId String
+  agentTask   AgentTask @relation(fields: [agentTaskId], references: [id], onDelete: Cascade)
 
-  // Agent task (optional — set when sent by an agent)
-  agentTaskId String?
-  agentTask   AgentTask? @relation("AgentTaskMessages", fields: [agentTaskId], references: [id], onDelete: SetNull)
-
-  // AI response (null until AI responds)
-  response              String?
-  externalSearchEnabled Boolean @default(false)
-
-  // User feedback on AI response (POSITIVE or NEGATIVE, null if no feedback)
-  feedback String?
-
-  // Parent conversation
+  // Denormalized conversation FK. Mirrors agentTask.conversationId so we
+  // can filter citations by conversation without a join. Kept in sync at
+  // write time (agent callback).
   conversationId String
   conversation   ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 
-  createdAt DateTime @default(now())
+  // The retrieved chunk identity. chunkId is the primary key from the
+  // worker's RAG store; documentId / documentName / pageNumber are
+  // denormalized snapshots so a citation renders without a join.
+  chunkId      String
+  documentId   String?
+  documentName String?
+  pageNumber   Int?
 
-  // Cached citations for this message's AI response
-  citations ChatCitation[]
-
-  @@index([conversationId])
-  @@index([createdAt])
-  @@index([createdById])
-  @@index([agentTaskId])
-  @@map("chat_messages")
-}
-
-model ChatCitation {
-  id String @id @default(cuid())
-
-  // Parent message
-  chatMessageId String
-  chatMessage   ChatMessage @relation(fields: [chatMessageId], references: [id], onDelete: Cascade)
-
-  // Citation display index (the [1], [2], etc. shown in the response)
-  citationIndex Int
-
-  // Chunk identity
-  chunkId String
-
-  // Source document
-  documentId   String
-  documentName String
-
-  // Page location
-  pageNumber Int?
-
-  // Snippet text shown on hover
+  // Snippet shown on hover + relevance score from the reranker.
   snippet String?
+  score   Float?
 
-  // Highlight regions on the page (array of {bbox, type, ...})
-  regions Json?
+  // Flexible bucket for render-only fields the agent emits that don't
+  // warrant a column of their own — bounding boxes for PDF highlights,
+  // section headers, jurisdictions, etc. The agent runtime owns the
+  // shape; we just round-trip it.
+  metadata Json?
 
   createdAt DateTime @default(now())
 
-  @@unique([chatMessageId, citationIndex])
-  @@index([chatMessageId])
+  @@index([agentTaskId])
+  @@index([conversationId])
   @@index([documentId])
-  @@map("chat_citations")
+  @@index([chunkId])
+  @@map("citations")
 }

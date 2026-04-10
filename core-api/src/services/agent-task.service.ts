@@ -8,6 +8,12 @@ export interface CreateAgentTaskParams {
     context?: Record<string, any>;
     createdById: string;
     organizationId: string;
+    /**
+     * Parent chat conversation this task belongs to. Set when the task
+     * was created from the chat panel; null for ad-hoc tasks (MCP,
+     * internal scripts, etc.).
+     */
+    conversationId?: string | null;
 }
 
 export interface CreateAgentTaskResponseParams {
@@ -26,6 +32,9 @@ const AGENT_TASK_INCLUDE = {
         },
     },
     response: true,
+    citations: {
+        orderBy: { createdAt: 'asc' as const },
+    },
 };
 
 export class AgentTaskService {
@@ -51,6 +60,7 @@ export class AgentTaskService {
                     scopedToken,
                     createdById: params.createdById,
                     organizationId: params.organizationId,
+                    conversationId: params.conversationId ?? null,
                 },
                 include: AGENT_TASK_INCLUDE,
             });

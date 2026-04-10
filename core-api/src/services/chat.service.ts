@@ -2,384 +2,143 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/utils/logger';
 
-export interface CreateConversationParams {
-    title?: string;
-    createdById?: string;
-    agentTaskId?: string;
-    organizationId: string;
-    taskId?: string;
-    projectId?: string;
-    workspaceId?: string;
-    linkedDocumentIds?: string[];
-}
+/**
+ * Eager-load shape used by conversation read endpoints. Each conversation
+ * includes its agent tasks (oldest first) with response + citations
+ * populated — one round-trip renders the full thread.
+ */
+const CONVERSATION_INCLUDE = {
+    agentTasks: {
+        orderBy: { createdAt: 'asc' as const },
+        include: {
+            response: true,
+            citations: {
+                orderBy: { createdAt: 'asc' as const },
+            },
+        },
+    },
+} as const;
 
-export interface AddMessageParams {
-    conversationId: string;
-    message: string;
-    createdById?: string;
-    agentTaskId?: string;
-    response?: string;
-}
-
-export interface CitationInput {
-    citationIndex: number;
+/**
+ * Citation payload accepted from the agent callback. Stable fields are
+ * persisted as columns; anything extra (bbox, section headers, etc.)
+ * lands in `metadata`.
+ */
+export interface CitationPayload {
     chunkId: string;
-    documentId: string;
-    documentName: string;
+    documentId?: string | null;
+    documentName?: string | null;
     pageNumber?: number | null;
     snippet?: string | null;
-    regions?: Record<string, unknown>[] | null;
+    score?: number | null;
+    metadata?: Record<string, unknown> | null;
 }
-
-export interface UpdateMessageResponseParams {
-    response: string;
-    citations?: CitationInput[];
-}
-
-const CONVERSATION_INCLUDE = {
-    createdBy: {
-        select: {
-            id: true,
-            email: true,
-            firstName: true,
-            lastName: true,
-        },
-    },
-    messages: {
-        include: {
-            createdBy: {
-                select: {
-                    id: true,
-                    email: true,
-                    firstName: true,
-                    lastName: true,
-                },
-            },
-            citations: {
-                orderBy: { citationIndex: 'asc' as const },
-            },
-        },
-        orderBy: { createdAt: 'asc' as const },
-    },
-    linkedDocuments: {
-        select: {
-            id: true,
-            filename: true,
-            originalName: true,
-            filesize: true,
-            mimeType: true,
-            sharepointSiteId: true,
-        },
-    },
-};
 
 export class ChatService {
     /**
-     * Create a new conversation
+     * Create a new empty conversation owned by the given user.
      */
-    static async createConversation(params: CreateConversationParams) {
-        try {
-            const conversation = await prisma.chatConversation.create({
-                data: {
-                    title: params.title,
-                    createdById: params.createdById,
-                    agentTaskId: params.agentTaskId,
-                    organizationId: params.organizationId,
-                    taskId: params.taskId,
-                    projectId: params.projectId,
-                    workspaceId: params.workspaceId,
-                    ...(params.linkedDocumentIds &&
-                        params.linkedDocumentIds.length > 0 && {
-                        linkedDocuments: {
-                            connect: params.linkedDocumentIds.map((id) => ({
-                                id,
-                            })),
-                        },
-                    }),
-                },
-                include: CONVERSATION_INCLUDE,
-            });
-
-            logger.info('Created new conversation', {
-                conversationId: conversation.id,
+    static async createConversation(params: {
+        createdById: string;
+        organizationId: string;
+        title?: string | null;
+    }) {
+        const conversation = await prisma.chatConversation.create({
+            data: {
+                title: params.title ?? null,
                 createdById: params.createdById,
-                agentTaskId: params.agentTaskId,
                 organizationId: params.organizationId,
-            });
-
-            return conversation;
-        }
-        catch (error) {
-            logger.error('Error creating conversation', {
-                error,
-                params,
-            });
-            throw error;
-        }
-    }
-
-    /**
-     * Add a message to a conversation
-     */
-    static async addMessage(params: AddMessageParams) {
-        try {
-            const message = await prisma.chatMessage.create({
-                data: {
-                    message: params.message,
-                    response: params.response,
-                    createdById: params.createdById,
-                    agentTaskId: params.agentTaskId,
-                    conversationId: params.conversationId,
-                },
-                include: {
-                    createdBy: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                },
-            });
-
-            logger.info('Added message to conversation', {
-                messageId: message.id,
-                conversationId: params.conversationId,
-                createdById: params.createdById,
-            });
-
-            return message;
-        }
-        catch (error) {
-            logger.error('Error adding message', {
-                error,
-                params,
-            });
-            throw error;
-        }
-    }
-
-    /**
-     * Get a conversation by ID (with messages), optionally scoped to an organization.
-     * When organizationId is provided, only returns the conversation if it belongs
-     * to that organization — preventing cross-org data access.
-     */
-    static async getConversationById(
-        conversationId: string,
-        organizationId?: string,
-    ) {
-        try {
-            const conversation = await prisma.chatConversation.findFirst({
-                where: {
-                    id: conversationId,
-                    ...(organizationId && { organizationId }),
-                },
-                include: CONVERSATION_INCLUDE,
-            });
-
-            return conversation;
-        }
-        catch (error) {
-            logger.error('Error fetching conversation', {
-                error,
-                conversationId,
-            });
-            throw error;
-        }
-    }
-
-    /**
-     * Get all conversations for a specific user
-     */
-    static async getConversationsByUser(userId: string) {
-        try {
-            const conversations = await prisma.chatConversation.findMany({
-                where: {
-                    createdById: userId,
-                },
-                include: CONVERSATION_INCLUDE,
-                orderBy: {
-                    createdAt: 'desc',
-                },
-            });
-
-            return conversations;
-        }
-        catch (error) {
-            logger.error('Error fetching user conversations', {
-                error,
-                userId,
-            });
-            throw error;
-        }
-    }
-
-    /**
-     * Update a message's response and optionally persist citations in the same transaction.
-     */
-    static async updateMessageResponse(
-        messageId: string,
-        params: UpdateMessageResponseParams,
-    ) {
-        try {
-            const citations = params.citations;
-
-            if (citations && citations.length > 0) {
-                // Use a transaction to persist response + citations atomically
-                const [message] = await prisma.$transaction([
-                    prisma.chatMessage.update({
-                        where: { id: messageId },
-                        data: { response: params.response },
-                        include: {
-                            createdBy: {
-                                select: {
-                                    id: true,
-                                    email: true,
-                                    firstName: true,
-                                    lastName: true,
-                                },
-                            },
-                            citations: true,
-                        },
-                    }),
-                    prisma.chatCitation.createMany({
-                        data: citations.map((c) => ({
-                            chatMessageId: messageId,
-                            citationIndex: c.citationIndex,
-                            chunkId: c.chunkId,
-                            documentId: c.documentId,
-                            documentName: c.documentName,
-                            pageNumber: c.pageNumber ?? null,
-                            snippet: c.snippet ?? null,
-                            regions:
-                                (c.regions as Prisma.InputJsonValue) ??
-                                Prisma.JsonNull,
-                        })),
-                    }),
-                ]);
-
-                logger.info('Updated message response with citations', {
-                    messageId,
-                    numCitations: citations.length,
-                });
-
-                return message;
-            }
-
-            const message = await prisma.chatMessage.update({
-                where: { id: messageId },
-                data: { response: params.response },
-                include: {
-                    createdBy: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    },
-                },
-            });
-
-            logger.info('Updated message response', { messageId });
-
-            return message;
-        }
-        catch (error) {
-            logger.error('Error updating message response', {
-                error,
-                messageId,
-            });
-            throw error;
-        }
-    }
-
-    /**
-     * Get ordered messages for a conversation (for service-to-service history fetch)
-     */
-    static async getConversationMessages(conversationId: string) {
-        try {
-            return await prisma.chatMessage.findMany({
-                where: { conversationId },
-                orderBy: { createdAt: 'asc' },
-                select: {
-                    id: true,
-                    message: true,
-                    response: true,
-                    createdAt: true,
-                },
-            });
-        }
-        catch (error) {
-            logger.error('Error fetching conversation messages', {
-                error,
-                conversationId,
-            });
-            throw error;
-        }
-    }
-
-    /**
-     * Update a message's feedback (POSITIVE, NEGATIVE, or null to clear)
-     */
-    static async updateMessageFeedback(
-        messageId: string,
-        feedback: 'POSITIVE' | 'NEGATIVE' | null,
-    ) {
-        try {
-            const message = await prisma.chatMessage.update({
-                where: { id: messageId },
-                data: { feedback },
-            });
-
-            logger.info('Updated message feedback', {
-                messageId,
-                feedback,
-            });
-
-            return message;
-        }
-        catch (error) {
-            logger.error('Error updating message feedback', {
-                error,
-                messageId,
-            });
-            throw error;
-        }
-    }
-
-    /**
-     * Get a single message by ID
-     */
-    static async getMessageById(messageId: string) {
-        return prisma.chatMessage.findUnique({
-            where: { id: messageId },
-            include: {
-                conversation: {
-                    select: { createdById: true, organizationId: true },
-                },
             },
+            include: CONVERSATION_INCLUDE,
+        });
+
+        logger.info('Created chat conversation', {
+            conversationId: conversation.id,
+            createdById: params.createdById,
+        });
+
+        return conversation;
+    }
+
+    /**
+     * Bump the parent conversation's updatedAt. Called after each new
+     * agent task is attached so list-by-recency stays correct.
+     */
+    static async touchConversation(conversationId: string) {
+        await prisma.chatConversation.update({
+            where: { id: conversationId },
+            data: { updatedAt: new Date() },
         });
     }
 
     /**
-     * Delete a conversation and all its messages
+     * Persist citations for a completed agent task. Called from the
+     * agent-task submitResponse callback. The conversationId is derived
+     * from the agent task itself so callers don't have to pass it.
+     *
+     * No-op for agent tasks that aren't part of a conversation (e.g. MCP,
+     * internal scripts) — citations only make sense in chat context.
      */
-    static async deleteConversation(conversationId: string) {
-        try {
-            await prisma.chatConversation.delete({
-                where: { id: conversationId },
-            });
+    static async persistCitations(
+        agentTaskId: string,
+        citations: CitationPayload[],
+    ) {
+        if (citations.length === 0) return { count: 0 };
 
-            logger.info('Deleted conversation', { conversationId });
-        }
-        catch (error) {
-            logger.error('Error deleting conversation', {
-                error,
-                conversationId,
+        const task = await prisma.agentTask.findUnique({
+            where: { id: agentTaskId },
+            select: { conversationId: true },
+        });
+        if (!task?.conversationId) {
+            logger.debug('Skipping citation persistence — non-chat task', {
+                agentTaskId,
             });
-            throw error;
+            return { count: 0 };
         }
+
+        const result = await prisma.citation.createMany({
+            data: citations.map((c) => ({
+                agentTaskId,
+                conversationId: task.conversationId!,
+                chunkId: c.chunkId,
+                documentId: c.documentId ?? null,
+                documentName: c.documentName ?? null,
+                pageNumber: c.pageNumber ?? null,
+                snippet: c.snippet ?? null,
+                score: c.score ?? null,
+                metadata:
+                    c.metadata === null || c.metadata === undefined
+                        ? Prisma.JsonNull
+                        : (c.metadata as Prisma.InputJsonValue),
+            })),
+        });
+
+        logger.info('Persisted citations', {
+            agentTaskId,
+            conversationId: task.conversationId,
+            count: result.count,
+        });
+
+        return result;
+    }
+
+    static async getConversationById(id: string, organizationId: string) {
+        return prisma.chatConversation.findFirst({
+            where: { id, organizationId },
+            include: CONVERSATION_INCLUDE,
+        });
+    }
+
+    static async listConversationsByUser(userId: string) {
+        return prisma.chatConversation.findMany({
+            where: { createdById: userId },
+            include: CONVERSATION_INCLUDE,
+            orderBy: { updatedAt: 'desc' },
+        });
+    }
+
+    static async deleteConversation(id: string) {
+        await prisma.chatConversation.delete({ where: { id } });
+        logger.info('Deleted chat conversation', { conversationId: id });
     }
 }

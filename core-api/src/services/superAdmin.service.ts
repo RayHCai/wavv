@@ -13,7 +13,6 @@ export interface UpdateOrganizationParams {
     active?: boolean;
     userLimit?: number | null;
     documentLimit?: number | null;
-    chatLimit?: number | null;
     name?: string;
 }
 
@@ -60,7 +59,6 @@ export class SuperAdminService {
                         updatedAt: true,
                         userLimit: true,
                         documentLimit: true,
-                        chatLimit: true,
                         _count: {
                             select: {
                                 users: { where: { deletedAt: null } },
@@ -121,7 +119,6 @@ export class SuperAdminService {
                             documents: { where: { deletedAt: null } },
                             projects: true,
                             workspaces: true,
-                            chatConversations: true,
                             serviceJobs: true,
                             agentTasks: true,
                         },
@@ -156,8 +153,6 @@ export class SuperAdminService {
                 updateData.userLimit = data.userLimit;
             if (data.documentLimit !== undefined)
                 updateData.documentLimit = data.documentLimit;
-            if (data.chatLimit !== undefined)
-                updateData.chatLimit = data.chatLimit;
 
             const organization = await prisma.organization.update({
                 where: { id: organizationId },
@@ -212,7 +207,7 @@ export class SuperAdminService {
                             users: true,
                             documents: true,
                             projects: true,
-                            chatConversations: true,
+                            agentTasks: true,
                         },
                     },
                 },

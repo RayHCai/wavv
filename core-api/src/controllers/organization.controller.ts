@@ -412,7 +412,7 @@ export class OrganizationController {
             }
 
             const { id } = req.params;
-            const { userLimit, documentLimit, chatLimit } = req.body;
+            const { userLimit, documentLimit } = req.body;
 
             if (!id) {
                 return ResponseUtil.error(
@@ -432,10 +432,6 @@ export class OrganizationController {
                     documentLimit === '' || documentLimit === undefined
                         ? null
                         : Number(documentLimit),
-                chatLimit:
-                    chatLimit === '' || chatLimit === undefined
-                        ? null
-                        : Number(chatLimit),
             });
 
             return ResponseUtil.success(res, organization);

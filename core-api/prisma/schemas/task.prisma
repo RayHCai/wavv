@@ -38,9 +38,6 @@ model Task {
   // Approval actions audit trail
   approvalActions ApprovalAction[]
 
-  // Chat conversations
-  chatConversations ChatConversation[]
-
   // Watchers
   watchers TaskWatcher[]
 

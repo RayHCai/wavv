@@ -107,7 +107,7 @@ export class OrganizationService {
                             users: {
                                 where: { deletedAt: null },
                             },
-                            chatConversations: true,
+                            agentTasks: true,
                         },
                     },
                 },
@@ -230,7 +230,7 @@ export class OrganizationService {
                                     users: {
                                         where: { deletedAt: null },
                                     },
-                                    chatConversations: true,
+                                    agentTasks: true,
                                 },
                             },
                         },
@@ -504,21 +504,16 @@ export class OrganizationService {
      * Check if an organization is within its shell limits for a given resource type.
      * Throws if the limit is exceeded.
      */
-    static async checkLimit(
-        organizationId: string,
-        type: 'user' | 'document' | 'chat',
-    ) {
+    static async checkLimit(organizationId: string, type: 'user' | 'document') {
         const org = await prisma.organization.findUnique({
             where: { id: organizationId },
             select: {
                 userLimit: true,
                 documentLimit: true,
-                chatLimit: true,
                 _count: {
                     select: {
                         users: { where: { deletedAt: null } },
                         documents: true,
-                        chatConversations: true,
                     },
                 },
             },
@@ -546,18 +541,6 @@ export class OrganizationService {
             if (org._count.documents >= org.documentLimit) {
                 throw new Error(
                     `Document limit reached. Your plan allows up to ${org.documentLimit} documents.`,
-                );
-            }
-        }
-
-        if (
-            type === 'chat' &&
-            org.chatLimit !== null &&
-            org.chatLimit !== undefined
-        ) {
-            if (org._count.chatConversations >= org.chatLimit) {
-                throw new Error(
-                    `Chat limit reached. Your plan allows up to ${org.chatLimit} conversations.`,
                 );
             }
         }
@@ -801,7 +784,6 @@ export class OrganizationService {
         params: {
             userLimit?: number | null;
             documentLimit?: number | null;
-            chatLimit?: number | null;
         },
     ) {
         try {
@@ -810,7 +792,6 @@ export class OrganizationService {
                 data: {
                     userLimit: params.userLimit,
                     documentLimit: params.documentLimit,
-                    chatLimit: params.chatLimit,
                 },
             });
 

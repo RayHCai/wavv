@@ -29,7 +29,6 @@ model Organization {
   // Shell limits (null = unlimited)
   userLimit     Int?
   documentLimit Int?
-  chatLimit     Int?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -97,7 +96,6 @@ model User {
   commentReactions       TaskCommentReaction[]
   resolvedComments       TaskComment[]          @relation("CommentResolvedBy")
   chatConversations      ChatConversation[]
-  chatMessages           ChatMessage[]
   customFields           CustomField[]
   createdAccessLinks     AccessLink[]           @relation("AccessLinkCreatedBy")
   usedAccessLinks        AccessLink[]           @relation("AccessLinkUsedBy")

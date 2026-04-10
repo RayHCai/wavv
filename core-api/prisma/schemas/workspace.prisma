@@ -15,7 +15,6 @@ model Workspace {
 
   // Relations
   workspaceProjects WorkspaceProject[]
-  chatConversations ChatConversation[]
 
   // Timestamps
   createdAt DateTime @default(now())
@@ -53,7 +52,6 @@ model Project {
   customFields          CustomField[]
   accessLinks           AccessLink[]
   approvalWorkflowSteps ApprovalWorkflowStep[]
-  chatConversations     ChatConversation[]
   guestRequests         GuestRequest[]
 
   // Timestamps

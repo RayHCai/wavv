@@ -58,9 +58,6 @@ model Document {
   // TaskComment relations
   linkedToComments TaskComment[] @relation("TaskCommentLinkedFiles")
 
-  // Chat relations
-  linkedToChats ChatConversation[] @relation("ChatLinkedDocuments")
-
   // ServiceJob relations
   serviceJobs ServiceJob[]
 

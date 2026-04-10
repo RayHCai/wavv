@@ -31,9 +31,16 @@ model AgentTask {
   // Response (one-to-one optional)
   response AgentTaskResponse?
 
-  // Chat conversations and messages created by this agent task
-  conversations ChatConversation[] @relation("AgentTaskConversations")
-  messages      ChatMessage[]      @relation("AgentTaskMessages")
+  // Optional parent conversation. Agent tasks created from the chat panel
+  // belong to a conversation; ad-hoc agent tasks (MCP, internal scripts)
+  // leave this null. The AgentTask row itself plays the role of a chat
+  // message — prompt + response + citations all live on/under it.
+  conversationId String?
+  conversation   ChatConversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+
+  // Citations produced while answering this turn. Empty for non-RAG or
+  // non-chat tasks.
+  citations Citation[]
 
   // Timestamps
   createdAt DateTime @default(now())
@@ -42,6 +49,7 @@ model AgentTask {
   @@index([organizationId])
   @@index([createdById])
   @@index([status])
+  @@index([conversationId])
   @@map("agent_tasks")
 }
 

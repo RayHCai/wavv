@@ -2,6 +2,7 @@ import { Response } from 'express';
 import { ServiceAuthRequest } from '@/types';
 import { AgentTaskService } from '@/services/agent-task.service';
 import { AgentOrchestratorService } from '@/services/agent-orchestrator.service';
+import { ChatService } from '@/services/chat.service';
 import { UserService } from '@/services/user.service';
 import { ResponseUtil } from '@/utils/response';
 import { logger } from '@/utils/logger';
@@ -201,10 +202,18 @@ export class AgentTaskController {
      * Callback: agent-orchestrator submits a response
      * POST /api/v1/agent-tasks/:id/response
      * Auth: requireAgentTokenAuth
+     *
+     * Body: { output: string, reasoning_steps?: object, citations?: Citation[] }
+     *
+     * If the agent task belongs to a chat conversation and citations are
+     * provided, we persist them as Citation rows tied to the task +
+     * conversation. Non-chat agent tasks (MCP, internal scripts) silently
+     * skip citation persistence — citations only make sense in a
+     * conversation context.
      */
     static async submitResponse(req: ServiceAuthRequest, res: Response) {
         const { id } = req.params;
-        const { reasoning_steps, output } = req.body;
+        const { reasoning_steps, output, citations } = req.body;
 
         // Verify the agent can only operate on its own task
         if (!req.agentTask || req.agentTask.id !== id) {
@@ -220,6 +229,15 @@ export class AgentTaskController {
             return ResponseUtil.error(
                 res,
                 'Missing required field: output',
+                400,
+                'VALIDATION_ERROR',
+            );
+        }
+
+        if (citations !== undefined && !Array.isArray(citations)) {
+            return ResponseUtil.error(
+                res,
+                'citations must be an array when provided',
                 400,
                 'VALIDATION_ERROR',
             );
@@ -249,6 +267,12 @@ export class AgentTaskController {
             reasoningSteps: reasoning_steps,
             output,
         });
+
+        // Persist citations as their own rows. No-op for non-chat tasks
+        // (ChatService checks the task's conversationId internally).
+        if (citations && citations.length > 0) {
+            await ChatService.persistCitations(id, citations);
+        }
 
         return ResponseUtil.success(res, result.agentTask);
     }

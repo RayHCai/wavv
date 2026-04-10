@@ -76,8 +76,7 @@ export class SuperAdminController {
     static async updateOrganization(req: ServiceAuthRequest, res: Response) {
         try {
             const { organizationId } = req.params;
-            const { active, userLimit, documentLimit, chatLimit, name } =
-                req.body;
+            const { active, userLimit, documentLimit, name } = req.body;
 
             const organization = await SuperAdminService.updateOrganization(
                 organizationId,
@@ -85,7 +84,6 @@ export class SuperAdminController {
                     active,
                     userLimit,
                     documentLimit,
-                    chatLimit,
                     name,
                 },
             );
