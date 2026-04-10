@@ -30,18 +30,14 @@ interface ChatPanelState {
     isOpen: boolean;
     /** The smart context derived from the current page */
     pageContext: PageChatContext;
-    /** Optional conversation ID to load in the panel */
-    activeConversationId: string | null;
-    /** Open the chat panel, optionally with a specific conversation */
-    openChat: (conversationId?: string) => void;
+    /** Open the chat panel */
+    openChat: () => void;
     /** Close the chat panel */
     closeChat: () => void;
     /** Toggle open/close */
     toggleChat: () => void;
     /** Set the page context (called by each page on mount) */
     setPageContext: (ctx: PageChatContext) => void;
-    /** Start a new conversation in the panel */
-    startNewChat: () => void;
 }
 
 const ChatPanelCtx = createContext<ChatPanelState | null>(null);
@@ -51,16 +47,8 @@ export function ChatPanelProvider({ children }: { children: ReactNode }) {
     const [pageContext, setPageContextState] = useState<PageChatContext>({
         type: 'general',
     });
-    const [activeConversationId, setActiveConversationId] = useState<
-        string | null
-    >(null);
 
-    const openChat = useCallback((conversationId?: string) => {
-        if (conversationId) {
-            setActiveConversationId(conversationId);
-        }
-        setIsOpen(true);
-    }, []);
+    const openChat = useCallback(() => setIsOpen(true), []);
 
     const closeChat = useCallback(() => setIsOpen(false), []);
 
@@ -71,22 +59,15 @@ export function ChatPanelProvider({ children }: { children: ReactNode }) {
         [],
     );
 
-    const startNewChat = useCallback(() => {
-        setActiveConversationId(null);
-        setIsOpen(true);
-    }, []);
-
     return (
         <ChatPanelCtx.Provider
             value={{
                 isOpen,
                 pageContext,
-                activeConversationId,
                 openChat,
                 closeChat,
                 toggleChat,
                 setPageContext,
-                startNewChat,
             }}
         >
             {children}

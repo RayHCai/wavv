@@ -1,7 +1,6 @@
 'use client';
 
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
 import { useAuth } from '@clerk/nextjs';
 import {
     MessageSquare,
@@ -10,25 +9,17 @@ import {
     Globe,
     Bot,
     Loader2,
-    Maximize2,
     MapPin,
     SquarePen,
-    Trash2,
-    ThumbsUp,
-    ThumbsDown,
     Paperclip,
     Building2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import {
-    chatApi,
-    type ChatConversation,
-    type ChatMessage,
-    type ChatMessageFeedback,
-} from '@/lib/api';
+import { agentTaskApi } from '@/lib/api';
 import { useChatPanel } from '@/contexts/ChatPanelContext';
+import { useAgentTaskSSE } from '@/hooks/useAgentTaskSSE';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -55,12 +46,23 @@ function contextLabel(type: string): string {
     }
 }
 
-interface MessageEntry {
-    id: string;
-    message: string;
+/**
+ * One turn in the panel's local history.
+ *
+ * Each turn is backed by a single AgentTask on the server (one prompt → one
+ * response). Multi-turn "conversation" state lives only in the browser —
+ * after the new architecture, core-api no longer persists chat conversations.
+ */
+interface Turn {
+    /** Local UUID so the row can render before the agent task id is known */
+    localId: string;
+    /** Agent task id, once createAgentTask resolves */
+    agentTaskId: string | null;
+    prompt: string;
+    /** Final response text once streaming finishes */
     response: string | null;
-    feedback?: ChatMessageFeedback;
     createdAt: string;
+    error?: string;
 }
 
 /** Floating action button to toggle the chat side panel */
@@ -91,37 +93,27 @@ export function GlobalChatFab() {
 }
 
 /**
- * Chat panel content. Renders the chat UI filling its parent container.
- * On desktop, the parent is a ResizablePanel. On mobile, the parent is a
- * full-screen overlay wrapper.
+ * Agent-task-driven chat side panel.
+ *
+ * Architecture (post chat → agent-task migration):
+ *   - Each user prompt calls `agentTaskApi.createAgentTask`, returning an id.
+ *   - The response streams back via `useAgentTaskSSE` on that id.
+ *   - The panel maintains a local array of Turn objects for UI history; there
+ *     is no server-side conversation concept anymore.
  */
 export function GlobalChatPanel() {
-    const router = useRouter();
     const { getToken } = useAuth();
-    const {
-        isOpen,
-        closeChat,
-        pageContext,
-        activeConversationId,
-        startNewChat,
-    } = useChatPanel();
+    const { isOpen, closeChat, pageContext } = useChatPanel();
 
-    const [messages, setMessages] = useState<MessageEntry[]>([]);
-    const [conversationId, setConversationId] = useState<string | null>(null);
-    const [conversationContext, setConversationContext] = useState<{
-        type: string;
-        label?: string;
-    } | null>(null);
+    const [turns, setTurns] = useState<Turn[]>([]);
+    const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
     const [input, setInput] = useState('');
-    const [isSending, setIsSending] = useState(false);
-    const [isPending, setIsPending] = useState(false);
-    const [isLoadingConversation, setIsLoadingConversation] = useState(false);
+    const [isSubmitting, setIsSubmitting] = useState(false);
     const [externalSearch, setExternalSearch] = useState(false);
     const [firmKnowledge, setFirmKnowledge] = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const scrollRef = useRef<HTMLDivElement>(null);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
-    const cancelPollRef = useRef<(() => void) | null>(null);
 
     // Auto-resize textarea
     useEffect(() => {
@@ -141,271 +133,110 @@ export function GlobalChatPanel() {
                 viewport.scrollTop = viewport.scrollHeight;
             }
         }
-    }, [messages]);
+    }, [turns]);
 
-    // Cleanup polling when panel closes
-    useEffect(() => {
-        if (!isOpen) {
-            cancelPollRef.current?.();
-        }
-    }, [isOpen]);
-
-    // Load conversation when activeConversationId changes
-    useEffect(() => {
-        if (!activeConversationId) return;
-        if (conversationId === activeConversationId) return;
-
-        let cancelled = false;
-
-        const loadConversation = async () => {
-            setIsLoadingConversation(true);
-            try {
-                const token = await getToken();
-                if (!token || cancelled) return;
-
-                const response = await chatApi.getChat(
-                    token,
-                    activeConversationId,
+    // Stream the active agent task. When it finishes, write the output back
+    // into the matching Turn and clear `activeTaskId` so the next prompt can
+    // start a new task.
+    const { streamedText, isThinking, isStreaming, isDone, error } =
+        useAgentTaskSSE({
+            taskId: activeTaskId ?? '',
+            enabled: Boolean(activeTaskId),
+            onDone: (output) => {
+                setTurns((prev) =>
+                    prev.map((t) =>
+                        t.agentTaskId === activeTaskId
+                            ? { ...t, response: output }
+                            : t,
+                    ),
                 );
-                if (cancelled) return;
-
-                if (response.data) {
-                    setConversationId(activeConversationId);
-                    setMessages(
-                        response.data.messages.map((m: ChatMessage) => ({
-                            id: m.id,
-                            message: m.message,
-                            response: m.response,
-                            feedback: m.feedback,
-                            createdAt: m.createdAt,
-                        })),
-                    );
-                    // Derive context from loaded conversation
-                    if (response.data.taskId) {
-                        setConversationContext({ type: 'task' });
-                    } else if (response.data.projectId) {
-                        setConversationContext({ type: 'project' });
-                    } else if (response.data.workspaceId) {
-                        setConversationContext({ type: 'workspace' });
-                    } else {
-                        setConversationContext(null);
-                    }
-                }
-            } catch {
-                toast.error('Failed to load conversation');
-            } finally {
-                if (!cancelled) {
-                    setIsLoadingConversation(false);
-                }
-            }
-        };
-
-        loadConversation();
-        return () => {
-            cancelled = true;
-        };
-    }, [activeConversationId, conversationId, getToken]);
+                setActiveTaskId(null);
+            },
+            onError: (err) => {
+                setTurns((prev) =>
+                    prev.map((t) =>
+                        t.agentTaskId === activeTaskId
+                            ? { ...t, error: err }
+                            : t,
+                    ),
+                );
+                setActiveTaskId(null);
+                toast.error('Agent task failed');
+            },
+        });
 
     const handleSend = useCallback(async () => {
-        if (!input.trim() || isSending || isPending) return;
-        const text = input.trim();
+        if (!input.trim() || isSubmitting || activeTaskId) return;
+        const prompt = input.trim();
         setInput('');
 
+        const localId = `local-${Date.now()}`;
+        const optimisticTurn: Turn = {
+            localId,
+            agentTaskId: null,
+            prompt,
+            response: null,
+            createdAt: new Date().toISOString(),
+        };
+        setTurns((prev) => [...prev, optimisticTurn]);
+
         try {
-            setIsSending(true);
+            setIsSubmitting(true);
             const token = await getToken();
             if (!token) {
                 toast.error('Authentication required');
                 return;
             }
 
-            if (!conversationId) {
-                // Create new conversation with context
-                const response = await chatApi.createChat(
-                    token,
-                    text,
-                    externalSearch,
-                    {
-                        taskId: pageContext.taskId,
-                        projectId: pageContext.projectId,
-                        workspaceId: pageContext.workspaceId,
-                    },
-                );
+            // Per-turn context derived from the current page — the agent
+            // runtime decides how to use these ids. We also forward the
+            // feature flags the old chat UI exposed so UX stays equivalent.
+            const context: Record<string, unknown> = {
+                externalSearchEnabled: externalSearch,
+                firmKnowledge,
+            };
+            if (pageContext.workspaceId)
+                context.workspaceId = pageContext.workspaceId;
+            if (pageContext.projectId)
+                context.projectId = pageContext.projectId;
+            if (pageContext.taskId) context.taskId = pageContext.taskId;
 
-                if (!response.data) {
-                    toast.error('Failed to send message');
-                    setInput(text);
-                    return;
-                }
+            const response = await agentTaskApi.createAgentTask(token, {
+                prompt,
+                context,
+            });
 
-                setConversationId(response.data.id);
-                const entry: MessageEntry = {
-                    id: response.data.id + '-msg',
-                    message: text,
-                    response: response.data.response,
-                    createdAt: response.data.createdAt,
-                };
-                setMessages([entry]);
-
-                if (!response.data.response) {
-                    setIsPending(true);
-                    const fullConv = await chatApi.getChat(
-                        token,
-                        response.data.id,
-                    );
-                    const lastMsg =
-                        fullConv.data?.messages?.[
-                            fullConv.data.messages.length - 1
-                        ];
-                    if (lastMsg) {
-                        cancelPollRef.current = await chatApi.pollChatStatus(
-                            token,
-                            response.data.id,
-                            lastMsg.id,
-                            (updatedConv: ChatConversation) => {
-                                setMessages(
-                                    updatedConv.messages.map(
-                                        (m: ChatMessage) => ({
-                                            id: m.id,
-                                            message: m.message,
-                                            response: m.response,
-                                            createdAt: m.createdAt,
-                                        }),
-                                    ),
-                                );
-                                setIsPending(false);
-                            },
-                            {
-                                interval: 1000,
-                                maxAttempts: 120,
-                                onError: () => {
-                                    toast.error('Failed to receive response');
-                                    setIsPending(false);
-                                },
-                            },
-                        );
-                    }
-                }
-            } else {
-                // Add message to existing conversation
-                const optimisticEntry: MessageEntry = {
-                    id: `opt-${Date.now()}`,
-                    message: text,
-                    response: null,
-                    createdAt: new Date().toISOString(),
-                };
-                setMessages((prev) => [...prev, optimisticEntry]);
-
-                const sendResp = await chatApi.sendMessage(
-                    token,
-                    conversationId,
-                    text,
-                    externalSearch,
-                );
-
-                if (!sendResp.data) {
-                    toast.error('Failed to send message');
-                    setMessages((prev) =>
-                        prev.filter((m) => m.id !== optimisticEntry.id),
-                    );
-                    setInput(text);
-                    return;
-                }
-
-                // Replace optimistic with real
-                setMessages((prev) =>
-                    prev.map((m) =>
-                        m.id === optimisticEntry.id
-                            ? {
-                                  id: sendResp.data!.id,
-                                  message: sendResp.data!.message,
-                                  response: sendResp.data!.response,
-                                  createdAt: sendResp.data!.createdAt,
-                              }
-                            : m,
-                    ),
-                );
-
-                setIsPending(true);
-                cancelPollRef.current?.();
-                cancelPollRef.current = await chatApi.pollChatStatus(
-                    token,
-                    conversationId,
-                    sendResp.data.id,
-                    (updatedConv: ChatConversation) => {
-                        setMessages(
-                            updatedConv.messages.map((m: ChatMessage) => ({
-                                id: m.id,
-                                message: m.message,
-                                response: m.response,
-                                createdAt: m.createdAt,
-                            })),
-                        );
-                        setIsPending(false);
-                    },
-                    {
-                        interval: 1000,
-                        maxAttempts: 120,
-                        onError: () => {
-                            toast.error('Failed to receive response');
-                            setIsPending(false);
-                        },
-                    },
-                );
+            if (!response.data) {
+                toast.error('Failed to start agent task');
+                setTurns((prev) => prev.filter((t) => t.localId !== localId));
+                setInput(prompt);
+                return;
             }
+
+            setTurns((prev) =>
+                prev.map((t) =>
+                    t.localId === localId
+                        ? { ...t, agentTaskId: response.data!.id }
+                        : t,
+                ),
+            );
+            setActiveTaskId(response.data.id);
         } catch {
             toast.error('Failed to send message');
-            setInput(text);
+            setTurns((prev) => prev.filter((t) => t.localId !== localId));
+            setInput(prompt);
         } finally {
-            setIsSending(false);
+            setIsSubmitting(false);
         }
     }, [
         input,
-        isSending,
-        isPending,
-        conversationId,
+        isSubmitting,
+        activeTaskId,
         externalSearch,
+        firmKnowledge,
         pageContext,
         getToken,
     ]);
-
-    const handleFeedback = useCallback(
-        async (messageId: string, feedback: 'POSITIVE' | 'NEGATIVE') => {
-            const msg = messages.find((m) => m.id === messageId);
-            if (!msg) return;
-
-            const newFeedback: ChatMessageFeedback =
-                msg.feedback === feedback ? null : feedback;
-
-            // Optimistic update
-            setMessages((prev) =>
-                prev.map((m) =>
-                    m.id === messageId ? { ...m, feedback: newFeedback } : m,
-                ),
-            );
-
-            try {
-                const token = await getToken();
-                if (!token) return;
-                await chatApi.updateMessageFeedback(
-                    token,
-                    messageId,
-                    newFeedback,
-                );
-            } catch {
-                // Revert
-                setMessages((prev) =>
-                    prev.map((m) =>
-                        m.id === messageId
-                            ? { ...m, feedback: msg.feedback }
-                            : m,
-                    ),
-                );
-                toast.error('Failed to save feedback');
-            }
-        },
-        [messages, getToken],
-    );
 
     const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
         if (e.key === 'Enter' && !e.shiftKey) {
@@ -414,38 +245,13 @@ export function GlobalChatPanel() {
         }
     };
 
-    const handleOpenFull = () => {
-        if (conversationId) {
-            router.push(`/chats/${conversationId}`);
-            closeChat();
-        } else {
-            router.push('/chats/new');
-            closeChat();
-        }
-    };
-
     const handleNewChat = () => {
-        cancelPollRef.current?.();
-        setMessages([]);
-        setConversationId(null);
-        setConversationContext(null);
-        setIsPending(false);
+        setTurns([]);
+        setActiveTaskId(null);
         setInput('');
-        startNewChat();
     };
 
-    const handleDeleteChat = async () => {
-        if (!conversationId) return;
-        try {
-            const token = await getToken();
-            if (!token) return;
-            await chatApi.deleteChat(token, conversationId);
-            toast.success('Chat deleted');
-            handleNewChat();
-        } catch {
-            toast.error('Failed to delete chat');
-        }
-    };
+    if (!isOpen) return null;
 
     return (
         <div className="flex flex-col h-full bg-dashboard-surface border-l border-dashboard-border">
@@ -460,59 +266,25 @@ export function GlobalChatPanel() {
                     </span>
                 </div>
                 <div className="flex items-center gap-0.5">
-                    {conversationId && (
+                    {turns.length > 0 && (
                         <TooltipProvider delayDuration={300}>
-                            <div className="flex items-center gap-0.5">
-                                <Tooltip>
-                                    <TooltipTrigger asChild>
-                                        <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-7 w-7 text-dashboard-text-muted hover:text-dashboard-text-body hover:bg-accent-hover"
-                                            onClick={handleNewChat}
-                                        >
-                                            <SquarePen className="h-3.5 w-3.5" />
-                                        </Button>
-                                    </TooltipTrigger>
-                                    <TooltipContent>
-                                        <p>New chat</p>
-                                    </TooltipContent>
-                                </Tooltip>
-                                <Tooltip>
-                                    <TooltipTrigger asChild>
-                                        <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-7 w-7 text-dashboard-text-muted hover:text-destructive hover:bg-accent-hover"
-                                            onClick={handleDeleteChat}
-                                        >
-                                            <Trash2 className="h-3.5 w-3.5" />
-                                        </Button>
-                                    </TooltipTrigger>
-                                    <TooltipContent>
-                                        <p>Delete chat</p>
-                                    </TooltipContent>
-                                </Tooltip>
-                            </div>
+                            <Tooltip>
+                                <TooltipTrigger asChild>
+                                    <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        className="h-7 w-7 text-dashboard-text-muted hover:text-dashboard-text-body hover:bg-accent-hover"
+                                        onClick={handleNewChat}
+                                    >
+                                        <SquarePen className="h-3.5 w-3.5" />
+                                    </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                    <p>New chat</p>
+                                </TooltipContent>
+                            </Tooltip>
                         </TooltipProvider>
                     )}
-                    <TooltipProvider delayDuration={300}>
-                        <Tooltip>
-                            <TooltipTrigger asChild>
-                                <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-7 w-7 text-dashboard-text-muted hover:text-dashboard-text-body hover:bg-accent-hover"
-                                    onClick={handleOpenFull}
-                                >
-                                    <Maximize2 className="h-3.5 w-3.5" />
-                                </Button>
-                            </TooltipTrigger>
-                            <TooltipContent>
-                                <p>Open full chat</p>
-                            </TooltipContent>
-                        </Tooltip>
-                    </TooltipProvider>
                     <Button
                         variant="ghost"
                         size="icon"
@@ -525,27 +297,22 @@ export function GlobalChatPanel() {
                 </div>
             </div>
 
-            {/* Context badge — show for new chats (from page) or loaded conversations */}
-            {((!conversationId && pageContext.type !== 'general') ||
-                conversationContext) && (
+            {/* Context badge */}
+            {pageContext.type !== 'general' && (
                 <div className="px-4.5 py-1.5 border-b border-dashboard-border-light bg-accent-subtle/50 shrink-0">
                     <Badge
                         variant="outline"
                         className="font-sans text-[9px] font-medium gap-1 text-(--accent) bg-transparent border-transparent px-0 py-0 h-auto"
                     >
                         <MapPin className="h-2.5 w-2.5" />
-                        {conversationContext
-                            ? contextLabel(conversationContext.type)
-                            : contextLabel(pageContext.type)}
-                        {!conversationContext &&
-                            pageContext.label &&
-                            `: ${pageContext.label}`}
+                        {contextLabel(pageContext.type)}
+                        {pageContext.label && `: ${pageContext.label}`}
                     </Badge>
                 </div>
             )}
 
-            {/* Empty state — centered layout with input pulled up */}
-            {!isLoadingConversation && messages.length === 0 ? (
+            {/* Empty state vs. message list */}
+            {turns.length === 0 ? (
                 <div className="flex-1 min-h-0 flex flex-col items-center justify-center px-3">
                     <div className="h-14 w-14 rounded-2xl bg-accent-subtle flex items-center justify-center mb-4">
                         <MessageSquare className="h-7 w-7 text-(--accent)" />
@@ -558,189 +325,74 @@ export function GlobalChatPanel() {
                             ? `Context: ${contextLabel(pageContext.type)}${pageContext.label ? ` - ${pageContext.label}` : ''}`
                             : 'Start a conversation with Wavv Assistant'}
                     </p>
-                    {/* Input inline in empty state */}
                     <div className="w-full max-w-sm">
-                        <div className="bg-accent-subtle/50 border border-dashboard-border rounded-lg px-2 py-0.5 focus-within:border-(--accent) transition-colors">
-                            <div className="flex items-end gap-1.5">
-                                <textarea
-                                    ref={textareaRef}
-                                    value={input}
-                                    onChange={(e) => setInput(e.target.value)}
-                                    onKeyDown={handleKeyDown}
-                                    placeholder="Ask me anything..."
-                                    disabled={isSending || isPending}
-                                    rows={1}
-                                    className="flex-1 min-h-6 max-h-24 resize-none bg-transparent border-0 font-sans text-[12px] leading-snug text-dashboard-text-body placeholder:text-dashboard-text-muted focus:outline-none focus:ring-0 overflow-y-auto py-1"
-                                />
-                                <Button
-                                    onClick={handleSend}
-                                    size="icon"
-                                    disabled={
-                                        !input.trim() || isSending || isPending
-                                    }
-                                    className="shrink-0 h-6 w-6 rounded-full bg-(--accent) text-white hover:bg-accent-light disabled:opacity-40 cursor-pointer"
-                                >
-                                    {isSending ? (
-                                        <Loader2 className="h-3 w-3 animate-spin" />
-                                    ) : (
-                                        <Send className="h-3 w-3" />
-                                    )}
-                                </Button>
-                            </div>
-                            {/* Action buttons */}
-                            <div className="flex items-center gap-1.5 pt-0.5 pb-1">
-                                <input
-                                    ref={fileInputRef}
-                                    type="file"
-                                    className="hidden"
-                                    accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.txt"
-                                    onChange={(e) => {
-                                        const file = e.target.files?.[0];
-                                        if (file) {
-                                            toast.info(
-                                                `File "${file.name}" selected — file upload coming soon`,
-                                            );
-                                        }
-                                        e.target.value = '';
-                                    }}
-                                />
-                                <button
-                                    type="button"
-                                    onClick={() =>
-                                        fileInputRef.current?.click()
-                                    }
-                                    className={cn(
-                                        'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition-colors cursor-pointer',
-                                        'border-dashboard-border text-dashboard-text-muted hover:bg-accent-subtle hover:text-dashboard-text-body',
-                                    )}
-                                >
-                                    <Paperclip className="h-2.5 w-2.5" />
-                                    Files
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() =>
-                                        setFirmKnowledge(!firmKnowledge)
-                                    }
-                                    className={cn(
-                                        'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition-colors cursor-pointer',
-                                        firmKnowledge
-                                            ? 'border-(--accent) bg-(--accent) text-white'
-                                            : 'border-dashboard-border text-dashboard-text-muted hover:bg-accent-subtle hover:text-dashboard-text-body',
-                                    )}
-                                >
-                                    <Building2 className="h-2.5 w-2.5" />
-                                    Firm Knowledge
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() =>
-                                        setExternalSearch(!externalSearch)
-                                    }
-                                    className={cn(
-                                        'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition-colors cursor-pointer',
-                                        externalSearch
-                                            ? 'border-(--accent) bg-(--accent) text-white'
-                                            : 'border-dashboard-border text-dashboard-text-muted hover:bg-accent-subtle hover:text-dashboard-text-body',
-                                    )}
-                                >
-                                    <Globe className="h-2.5 w-2.5" />
-                                    Web Search
-                                </button>
-                            </div>
-                        </div>
+                        <InputBar
+                            input={input}
+                            setInput={setInput}
+                            textareaRef={textareaRef}
+                            fileInputRef={fileInputRef}
+                            externalSearch={externalSearch}
+                            setExternalSearch={setExternalSearch}
+                            firmKnowledge={firmKnowledge}
+                            setFirmKnowledge={setFirmKnowledge}
+                            onKeyDown={handleKeyDown}
+                            onSend={handleSend}
+                            disabled={isSubmitting || Boolean(activeTaskId)}
+                        />
                     </div>
                 </div>
             ) : (
-                /* Messages */
                 <ScrollArea className="flex-1 min-h-0" ref={scrollRef}>
                     <div className="p-4.5 space-y-3">
-                        {isLoadingConversation ? (
-                            <div className="flex flex-col items-center justify-center py-12">
-                                <Loader2 className="h-5 w-5 animate-spin text-dashboard-text-muted" />
-                                <p className="font-sans text-[11px] text-dashboard-text-muted mt-2">
-                                    Loading conversation...
-                                </p>
-                            </div>
-                        ) : (
-                            messages.map((msg) => (
-                                <div key={msg.id} className="space-y-2">
+                        {turns.map((turn) => {
+                            const isActive =
+                                turn.agentTaskId === activeTaskId &&
+                                activeTaskId !== null;
+                            const liveText = isActive
+                                ? streamedText
+                                : turn.response;
+                            const liveThinking = isActive && isThinking;
+                            const liveStreaming = isActive && isStreaming;
+                            const liveError =
+                                turn.error ?? (isActive ? error : null);
+
+                            return (
+                                <div key={turn.localId} className="space-y-2">
                                     {/* User message */}
                                     <div className="flex justify-end">
                                         <div className="max-w-[80%] px-3 py-2 rounded-xl rounded-br-sm bg-[var(--accent)] text-white font-sans text-[12px] leading-relaxed">
-                                            {msg.message}
+                                            {turn.prompt}
                                         </div>
                                     </div>
 
                                     {/* Assistant response */}
-                                    {msg.response !== null ? (
-                                        <div className="space-y-1">
-                                            <div className="flex gap-2.5">
-                                                <div className="h-5 w-5 rounded-lg bg-accent-subtle flex items-center justify-center shrink-0 mt-0.5">
-                                                    <Bot className="h-3 w-3 text-(--accent)" />
-                                                </div>
-                                                <div className="prose prose-sm dark:prose-invert max-w-none font-sans text-[12px] leading-relaxed text-dashboard-text-body [&_p]:mb-1.5 [&_p:last-child]:mb-0 [&_ul]:my-1 [&_li]:my-0 prose-code:text-[11px] prose-code:bg-accent-subtle prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded prose-code:text-(--accent) prose-a:text-(--accent) prose-strong:text-dashboard-text-primary">
-                                                    <ReactMarkdown
-                                                        remarkPlugins={[
-                                                            remarkGfm,
-                                                        ]}
-                                                    >
-                                                        {msg.response}
-                                                    </ReactMarkdown>
-                                                </div>
+                                    {liveError ? (
+                                        <div className="flex gap-2.5 items-start">
+                                            <div className="h-5 w-5 rounded-lg bg-accent-subtle flex items-center justify-center shrink-0 mt-0.5">
+                                                <Bot className="h-3 w-3 text-(--accent)" />
                                             </div>
-                                            {!msg.id.startsWith('opt-') && (
-                                                <div className="flex items-center gap-0.5 ml-7.5">
-                                                    <button
-                                                        onClick={() =>
-                                                            handleFeedback(
-                                                                msg.id,
-                                                                'POSITIVE',
-                                                            )
-                                                        }
-                                                        className={cn(
-                                                            'h-5 w-5 rounded flex items-center justify-center transition-all cursor-pointer',
-                                                            msg.feedback ===
-                                                                'POSITIVE'
-                                                                ? 'text-dashboard-text-primary bg-accent-subtle'
-                                                                : 'text-dashboard-text-muted hover:text-dashboard-text-body hover:bg-accent-subtle/50',
-                                                        )}
-                                                        title={
-                                                            msg.feedback ===
-                                                            'POSITIVE'
-                                                                ? 'Remove rating'
-                                                                : 'Good response'
-                                                        }
-                                                    >
-                                                        <ThumbsUp className="h-2.5 w-2.5" />
-                                                    </button>
-                                                    <button
-                                                        onClick={() =>
-                                                            handleFeedback(
-                                                                msg.id,
-                                                                'NEGATIVE',
-                                                            )
-                                                        }
-                                                        className={cn(
-                                                            'h-5 w-5 rounded flex items-center justify-center transition-all cursor-pointer',
-                                                            msg.feedback ===
-                                                                'NEGATIVE'
-                                                                ? 'text-dashboard-text-primary bg-accent-subtle'
-                                                                : 'text-dashboard-text-muted hover:text-dashboard-text-body hover:bg-accent-subtle/50',
-                                                        )}
-                                                        title={
-                                                            msg.feedback ===
-                                                            'NEGATIVE'
-                                                                ? 'Remove rating'
-                                                                : 'Bad response'
-                                                        }
-                                                    >
-                                                        <ThumbsDown className="h-2.5 w-2.5" />
-                                                    </button>
-                                                </div>
-                                            )}
+                                            <span className="font-sans text-[11px] text-destructive">
+                                                {liveError}
+                                            </span>
                                         </div>
-                                    ) : isPending ? (
+                                    ) : liveText ? (
+                                        <div className="flex gap-2.5">
+                                            <div className="h-5 w-5 rounded-lg bg-accent-subtle flex items-center justify-center shrink-0 mt-0.5">
+                                                <Bot className="h-3 w-3 text-(--accent)" />
+                                            </div>
+                                            <div className="prose prose-sm dark:prose-invert max-w-none font-sans text-[12px] leading-relaxed text-dashboard-text-body [&_p]:mb-1.5 [&_p:last-child]:mb-0 [&_ul]:my-1 [&_li]:my-0 prose-code:text-[11px] prose-code:bg-accent-subtle prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded prose-code:text-(--accent) prose-a:text-(--accent) prose-strong:text-dashboard-text-primary">
+                                                <ReactMarkdown
+                                                    remarkPlugins={[remarkGfm]}
+                                                >
+                                                    {liveText}
+                                                </ReactMarkdown>
+                                                {liveStreaming && (
+                                                    <span className="inline-block w-1.5 h-3 ml-0.5 bg-(--accent) animate-pulse" />
+                                                )}
+                                            </div>
+                                        </div>
+                                    ) : liveThinking ||
+                                      turn.agentTaskId === null ? (
                                         <div className="flex gap-2.5 items-center">
                                             <div className="h-5 w-5 rounded-lg bg-accent-subtle flex items-center justify-center shrink-0">
                                                 <Bot className="h-3 w-3 text-(--accent)" />
@@ -748,108 +400,154 @@ export function GlobalChatPanel() {
                                             <div className="flex items-center gap-1.5">
                                                 <Loader2 className="h-3 w-3 animate-spin text-(--accent)" />
                                                 <span className="font-sans text-[11px] text-dashboard-text-muted">
-                                                    Thinking...
+                                                    {liveThinking
+                                                        ? 'Thinking...'
+                                                        : 'Starting...'}
                                                 </span>
                                             </div>
                                         </div>
                                     ) : null}
                                 </div>
-                            ))
-                        )}
+                            );
+                        })}
+                        {isDone && null}
                     </div>
                 </ScrollArea>
             )}
 
-            {/* Input area — only when conversation has messages */}
-            {(messages.length > 0 || isLoadingConversation) && (
+            {/* Input at bottom once a conversation has started */}
+            {turns.length > 0 && (
                 <div className="px-3 py-1.5 shrink-0 bg-white border-t border-dashboard-border">
-                    <div className="bg-accent-subtle/50 border border-dashboard-border rounded-lg px-2 py-0.5 focus-within:border-(--accent) transition-colors">
-                        <div className="flex items-end gap-1.5">
-                            <textarea
-                                ref={textareaRef}
-                                value={input}
-                                onChange={(e) => setInput(e.target.value)}
-                                onKeyDown={handleKeyDown}
-                                placeholder="Ask me anything..."
-                                disabled={isSending || isPending}
-                                rows={1}
-                                className="flex-1 min-h-6 max-h-24 resize-none bg-transparent border-0 font-sans text-[12px] leading-snug text-dashboard-text-body placeholder:text-dashboard-text-muted focus:outline-none focus:ring-0 overflow-y-auto py-1"
-                            />
-                            <Button
-                                onClick={handleSend}
-                                size="icon"
-                                disabled={
-                                    !input.trim() || isSending || isPending
-                                }
-                                className="shrink-0 h-6 w-6 rounded-full bg-(--accent) text-white hover:bg-accent-light disabled:opacity-40 cursor-pointer"
-                            >
-                                {isSending ? (
-                                    <Loader2 className="h-3 w-3 animate-spin" />
-                                ) : (
-                                    <Send className="h-3 w-3" />
-                                )}
-                            </Button>
-                        </div>
-                        {/* Action buttons */}
-                        <div className="flex items-center gap-1.5 pt-0.5 pb-1">
-                            <input
-                                ref={fileInputRef}
-                                type="file"
-                                className="hidden"
-                                accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.txt"
-                                onChange={(e) => {
-                                    const file = e.target.files?.[0];
-                                    if (file) {
-                                        toast.info(
-                                            `File "${file.name}" selected — file upload coming soon`,
-                                        );
-                                    }
-                                    e.target.value = '';
-                                }}
-                            />
-                            <button
-                                type="button"
-                                onClick={() => fileInputRef.current?.click()}
-                                className={cn(
-                                    'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition-colors cursor-pointer',
-                                    'border-dashboard-border text-dashboard-text-muted hover:bg-accent-subtle hover:text-dashboard-text-body',
-                                )}
-                            >
-                                <Paperclip className="h-2.5 w-2.5" />
-                                Files
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => setFirmKnowledge(!firmKnowledge)}
-                                className={cn(
-                                    'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition-colors cursor-pointer',
-                                    firmKnowledge
-                                        ? 'border-(--accent) bg-(--accent) text-white'
-                                        : 'border-dashboard-border text-dashboard-text-muted hover:bg-accent-subtle hover:text-dashboard-text-body',
-                                )}
-                            >
-                                <Building2 className="h-2.5 w-2.5" />
-                                Firm Knowledge
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() =>
-                                    setExternalSearch(!externalSearch)
-                                }
-                                className={cn(
-                                    'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition-colors cursor-pointer',
-                                    externalSearch
-                                        ? 'border-(--accent) bg-(--accent) text-white'
-                                        : 'border-dashboard-border text-dashboard-text-muted hover:bg-accent-subtle hover:text-dashboard-text-body',
-                                )}
-                            >
-                                <Globe className="h-2.5 w-2.5" />
-                                Web Search
-                            </button>
-                        </div>
-                    </div>
+                    <InputBar
+                        input={input}
+                        setInput={setInput}
+                        textareaRef={textareaRef}
+                        fileInputRef={fileInputRef}
+                        externalSearch={externalSearch}
+                        setExternalSearch={setExternalSearch}
+                        firmKnowledge={firmKnowledge}
+                        setFirmKnowledge={setFirmKnowledge}
+                        onKeyDown={handleKeyDown}
+                        onSend={handleSend}
+                        disabled={isSubmitting || Boolean(activeTaskId)}
+                    />
                 </div>
             )}
+        </div>
+    );
+}
+
+interface InputBarProps {
+    input: string;
+    setInput: (v: string) => void;
+    textareaRef: React.RefObject<HTMLTextAreaElement | null>;
+    fileInputRef: React.RefObject<HTMLInputElement | null>;
+    externalSearch: boolean;
+    setExternalSearch: (v: boolean) => void;
+    firmKnowledge: boolean;
+    setFirmKnowledge: (v: boolean) => void;
+    onKeyDown: (e: React.KeyboardEvent<HTMLTextAreaElement>) => void;
+    onSend: () => void;
+    disabled: boolean;
+}
+
+/**
+ * Shared input row. Extracted because it renders in two places: the empty
+ * state (centered) and the bottom of the message list (anchored).
+ */
+function InputBar({
+    input,
+    setInput,
+    textareaRef,
+    fileInputRef,
+    externalSearch,
+    setExternalSearch,
+    firmKnowledge,
+    setFirmKnowledge,
+    onKeyDown,
+    onSend,
+    disabled,
+}: InputBarProps) {
+    return (
+        <div className="bg-accent-subtle/50 border border-dashboard-border rounded-lg px-2 py-0.5 focus-within:border-(--accent) transition-colors">
+            <div className="flex items-end gap-1.5">
+                <textarea
+                    ref={textareaRef}
+                    value={input}
+                    onChange={(e) => setInput(e.target.value)}
+                    onKeyDown={onKeyDown}
+                    placeholder="Ask me anything..."
+                    disabled={disabled}
+                    rows={1}
+                    className="flex-1 min-h-6 max-h-24 resize-none bg-transparent border-0 font-sans text-[12px] leading-snug text-dashboard-text-body placeholder:text-dashboard-text-muted focus:outline-none focus:ring-0 overflow-y-auto py-1"
+                />
+                <Button
+                    onClick={onSend}
+                    size="icon"
+                    disabled={!input.trim() || disabled}
+                    className="shrink-0 h-6 w-6 rounded-full bg-(--accent) text-white hover:bg-accent-light disabled:opacity-40 cursor-pointer"
+                >
+                    {disabled ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                        <Send className="h-3 w-3" />
+                    )}
+                </Button>
+            </div>
+            <div className="flex items-center gap-1.5 pt-0.5 pb-1">
+                <input
+                    ref={fileInputRef}
+                    type="file"
+                    className="hidden"
+                    accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.txt"
+                    onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                            toast.info(
+                                `File "${file.name}" selected — file upload coming soon`,
+                            );
+                        }
+                        e.target.value = '';
+                    }}
+                />
+                <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className={cn(
+                        'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition-colors cursor-pointer',
+                        'border-dashboard-border text-dashboard-text-muted hover:bg-accent-subtle hover:text-dashboard-text-body',
+                    )}
+                >
+                    <Paperclip className="h-2.5 w-2.5" />
+                    Files
+                </button>
+                <button
+                    type="button"
+                    onClick={() => setFirmKnowledge(!firmKnowledge)}
+                    className={cn(
+                        'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition-colors cursor-pointer',
+                        firmKnowledge
+                            ? 'border-(--accent) bg-(--accent) text-white'
+                            : 'border-dashboard-border text-dashboard-text-muted hover:bg-accent-subtle hover:text-dashboard-text-body',
+                    )}
+                >
+                    <Building2 className="h-2.5 w-2.5" />
+                    Firm Knowledge
+                </button>
+                <button
+                    type="button"
+                    onClick={() => setExternalSearch(!externalSearch)}
+                    className={cn(
+                        'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition-colors cursor-pointer',
+                        externalSearch
+                            ? 'border-(--accent) bg-(--accent) text-white'
+                            : 'border-dashboard-border text-dashboard-text-muted hover:bg-accent-subtle hover:text-dashboard-text-body',
+                    )}
+                >
+                    <Globe className="h-2.5 w-2.5" />
+                    Web Search
+                </button>
+            </div>
         </div>
     );
 }

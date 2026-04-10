@@ -25,19 +25,16 @@ import {
     workspaceApi,
     projectApi,
     taskApi,
-    chatApi,
     workspaceUrlSegment,
     type Workspace,
     type Project,
     type Task,
-    type Chat,
 } from '@/lib/api';
 
 interface SearchResults {
     workspaces: Workspace[];
     projects: Project[];
     tasks: Task[];
-    chats: Chat[];
 }
 
 export function UniversalSearch() {
@@ -47,12 +44,11 @@ export function UniversalSearch() {
         workspaces: [],
         projects: [],
         tasks: [],
-        chats: [],
     });
     const [isLoading, setIsLoading] = useState(false);
     const router = useRouter();
     const { getToken } = useAuth();
-    const { openChat, startNewChat } = useChatPanel();
+    const { openChat } = useChatPanel();
 
     // Keyboard shortcut: Cmd+K / Ctrl+K
     useEffect(() => {
@@ -74,17 +70,13 @@ export function UniversalSearch() {
                 const token = await getToken();
                 if (!token) return;
 
-                const [workspacesRes, chatsRes] = await Promise.all([
-                    workspaceApi.getWorkspaces(token),
-                    chatApi.getChats(token),
-                ]);
+                const workspacesRes = await workspaceApi.getWorkspaces(token);
 
                 const allWorkspaces = workspacesRes.data || [];
-                const allChats = chatsRes.data || [];
 
                 // Fetch all projects in parallel across workspaces
                 const projectResults = await Promise.allSettled(
-                    allWorkspaces.map((ws) =>
+                    allWorkspaces.map((ws: Workspace) =>
                         projectApi.getProjectsByWorkspace(token, ws.id),
                     ),
                 );
@@ -116,7 +108,7 @@ export function UniversalSearch() {
                 setResults({
                     workspaces: q
                         ? allWorkspaces.filter(
-                              (w) =>
+                              (w: Workspace) =>
                                   w.name.toLowerCase().includes(q) ||
                                   w.description?.toLowerCase().includes(q),
                           )
@@ -133,11 +125,6 @@ export function UniversalSearch() {
                               t.name.toLowerCase().includes(q),
                           )
                         : [],
-                    chats: q
-                        ? allChats.filter((c) =>
-                              c.message.toLowerCase().includes(q),
-                          )
-                        : allChats.slice(0, 4),
                 });
             } catch (error) {
                 console.error('Search failed:', error);
@@ -165,8 +152,7 @@ export function UniversalSearch() {
     const hasResults =
         results.workspaces.length > 0 ||
         results.projects.length > 0 ||
-        results.tasks.length > 0 ||
-        results.chats.length > 0;
+        results.tasks.length > 0;
 
     return (
         <>
@@ -210,7 +196,7 @@ export function UniversalSearch() {
                                         onSelect={() => {
                                             setOpen(false);
                                             setQuery('');
-                                            startNewChat();
+                                            openChat();
                                         }}
                                     >
                                         <MessageSquare className="mr-2 h-4 w-4 text-muted-foreground" />
@@ -299,38 +285,6 @@ export function UniversalSearch() {
                                 </>
                             )}
 
-                            {/* Chats */}
-                            {results.chats.length > 0 && (
-                                <>
-                                    <CommandSeparator />
-                                    <CommandGroup heading="Conversations">
-                                        {results.chats
-                                            .slice(0, 4)
-                                            .map((chat) => (
-                                                <CommandItem
-                                                    key={chat.id}
-                                                    value={`chat-${chat.id}-${chat.message}`}
-                                                    onSelect={() => {
-                                                        setOpen(false);
-                                                        setQuery('');
-                                                        openChat(chat.id);
-                                                    }}
-                                                >
-                                                    <MessageSquare className="mr-2 h-4 w-4 text-muted-foreground" />
-                                                    <span className="truncate max-w-sm">
-                                                        {chat.message.length >
-                                                        60
-                                                            ? chat.message.slice(
-                                                                  0,
-                                                                  60,
-                                                              ) + '...'
-                                                            : chat.message}
-                                                    </span>
-                                                </CommandItem>
-                                            ))}
-                                    </CommandGroup>
-                                </>
-                            )}
                         </>
                     )}
                 </CommandList>

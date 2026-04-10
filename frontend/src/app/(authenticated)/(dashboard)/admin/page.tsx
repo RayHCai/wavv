@@ -282,8 +282,8 @@ export default function AdminPage() {
                             icon={FileText}
                         />
                         <StatCard
-                            label="Chats"
-                            value={stats.totalChats}
+                            label="Agent Tasks"
+                            value={stats.totalAgentTasks}
                             icon={MessageSquare}
                         />
                         <StatCard

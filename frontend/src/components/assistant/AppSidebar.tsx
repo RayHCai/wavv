@@ -66,7 +66,6 @@ import {
     User,
     Home,
     Library,
-    MessageSquare,
     Folder,
     ChevronRight,
     LayoutList,
@@ -75,19 +74,15 @@ import {
     Inbox,
     SquarePen,
     Search,
-    Trash2,
     Shield,
 } from 'lucide-react';
-import { toast } from 'sonner';
 import { useSidebarRefresh } from '@/contexts/SidebarContext';
 import { useChatPanel } from '@/contexts/ChatPanelContext';
 import {
     workspaceApi,
-    chatApi,
     projectApi,
     workspaceUrlSegment,
     type Workspace,
-    type Chat,
     type Project,
 } from '@/lib/api';
 
@@ -188,8 +183,6 @@ export function AppSidebar() {
 
     const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
     const [loading, setLoading] = useState(true);
-    const [chats, setChats] = useState<Chat[]>([]);
-    const [chatsLoading, setChatsLoading] = useState(true);
     const [expandedWorkspaces, setExpandedWorkspaces] = useState<Set<string>>(
         new Set(),
     );
@@ -202,7 +195,6 @@ export function AppSidebar() {
     const [createProjectWorkspaceId, setCreateProjectWorkspaceId] = useState<
         string | null
     >(null);
-    const [chatsExpanded, setChatsExpanded] = useState(true);
     const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
 
     // Resolve which single workspace ID is active from the current URL.
@@ -271,48 +263,8 @@ export function AppSidebar() {
         fetchData();
     }, [refreshTrigger]);
 
-    useEffect(() => {
-        const fetchChats = async () => {
-            try {
-                const token = await getTokenRef.current();
-                if (!token) return;
-
-                const response = await chatApi.getChats(token);
-                setChats(response.data || []);
-            } catch (error) {
-                console.error('Failed to fetch chats:', error);
-            } finally {
-                setChatsLoading(false);
-            }
-        };
-
-        fetchChats();
-    }, [refreshTrigger]);
-
-    const {
-        openChat,
-        startNewChat,
-        isOpen: isChatOpen,
-        activeConversationId,
-    } = useChatPanel();
-    const handleChatClick = (chatId: string) => openChat(chatId);
-    const handleNewChat = () => {
-        startNewChat();
-    };
-    const handleDeleteChat = async (chatId: string) => {
-        try {
-            const token = await getTokenRef.current();
-            if (!token) return;
-            await chatApi.deleteChat(token, chatId);
-            setChats((prev) => prev.filter((c) => c.id !== chatId));
-            if (activeConversationId === chatId) {
-                startNewChat();
-            }
-            toast.success('Chat deleted');
-        } catch {
-            toast.error('Failed to delete chat');
-        }
-    };
+    const { openChat } = useChatPanel();
+    const handleNewChat = () => openChat();
     const handleWorkspaceClick = (ws: Workspace) =>
         router.push(`/workspaces/${workspaceUrlSegment(ws)}`);
 
@@ -591,48 +543,6 @@ export function AppSidebar() {
               ]
             : []),
     ];
-
-    // Group chats by relative date
-    const groupChatsByDate = (chatList: Chat[]) => {
-        const now = new Date();
-        const today = new Date(
-            now.getFullYear(),
-            now.getMonth(),
-            now.getDate(),
-        );
-        const yesterday = new Date(today);
-        yesterday.setDate(today.getDate() - 1);
-        const sevenDaysAgo = new Date(today);
-        sevenDaysAgo.setDate(today.getDate() - 7);
-        const thirtyDaysAgo = new Date(today);
-        thirtyDaysAgo.setDate(today.getDate() - 30);
-
-        const groups: { label: string; chats: Chat[] }[] = [
-            { label: 'Today', chats: [] },
-            { label: 'Yesterday', chats: [] },
-            { label: 'Previous 7 days', chats: [] },
-            { label: 'Previous 30 days', chats: [] },
-            { label: 'Older', chats: [] },
-        ];
-
-        for (const chat of chatList) {
-            const date = new Date(chat.updatedAt);
-            const dateOnly = new Date(
-                date.getFullYear(),
-                date.getMonth(),
-                date.getDate(),
-            );
-            if (dateOnly >= today) groups[0].chats.push(chat);
-            else if (dateOnly >= yesterday) groups[1].chats.push(chat);
-            else if (dateOnly >= sevenDaysAgo) groups[2].chats.push(chat);
-            else if (dateOnly >= thirtyDaysAgo) groups[3].chats.push(chat);
-            else groups[4].chats.push(chat);
-        }
-
-        return groups.filter((g) => g.chats.length > 0);
-    };
-
-    const chatGroups = groupChatsByDate(chats);
 
     return (
         <Sidebar collapsible="icon">
@@ -1045,163 +955,12 @@ export function AppSidebar() {
                     </SidebarGroupContent>
                 </SidebarGroup>
 
-                {/* Conversations — always visible, grouped by date, collapsible */}
-                <SidebarGroup className="group-data-[collapsible=icon]:hidden flex-1 px-2">
-                    <SidebarGroupLabel className="h-auto py-1.5 px-1">
-                        <div className="flex items-center justify-between w-full">
-                            <button
-                                onClick={() => setChatsExpanded((v) => !v)}
-                                className="flex items-center gap-1.5 text-[11px] font-semibold text-sidebar-foreground/50 hover:text-sidebar-foreground/80 transition-colors cursor-pointer"
-                            >
-                                <ChevronRight
-                                    className={`h-3 w-3 transition-transform duration-150 ${chatsExpanded ? 'rotate-90' : ''}`}
-                                />
-                                Conversations
-                            </button>
-                            <button
-                                onClick={handleNewChat}
-                                title="New chat"
-                                className="h-5 w-5 flex items-center justify-center rounded-md hover:bg-sidebar-accent/60 text-sidebar-foreground/30 hover:text-sidebar-foreground transition-colors cursor-pointer"
-                            >
-                                <Plus className="h-3 w-3" />
-                            </button>
-                        </div>
-                    </SidebarGroupLabel>
-                    {chatsExpanded && (
-                        <SidebarGroupContent>
-                            {chatsLoading ? (
-                                <SidebarMenu>
-                                    {[1, 2, 3, 4].map((i) => (
-                                        <SidebarMenuItem key={i}>
-                                            <div className="flex items-center gap-2 px-2 py-1.5">
-                                                <Skeleton className="h-3 flex-1 rounded-sm" />
-                                            </div>
-                                        </SidebarMenuItem>
-                                    ))}
-                                </SidebarMenu>
-                            ) : chatGroups.length > 0 ? (
-                                <div className="space-y-2">
-                                    {chatGroups.map((group) => (
-                                        <div key={group.label}>
-                                            <div className="px-1 pb-1 text-[10px] font-medium text-sidebar-foreground/30 tracking-tight">
-                                                {group.label}
-                                            </div>
-                                            <SidebarMenu>
-                                                {group.chats.map((chat) => {
-                                                    const label =
-                                                        chat.title ||
-                                                        chat.message;
-                                                    return (
-                                                        <SidebarMenuItem
-                                                            key={chat.id}
-                                                        >
-                                                            <SidebarMenuButton
-                                                                onClick={() =>
-                                                                    handleChatClick(
-                                                                        chat.id,
-                                                                    )
-                                                                }
-                                                                isActive={
-                                                                    (isChatOpen &&
-                                                                        activeConversationId ===
-                                                                            chat.id) ||
-                                                                    pathname ===
-                                                                        `/chats/${chat.id}`
-                                                                }
-                                                                tooltip={label.slice(
-                                                                    0,
-                                                                    40,
-                                                                )}
-                                                                className="text-[12.5px] font-normal cursor-pointer rounded-md h-7 group/chat"
-                                                            >
-                                                                <MessageSquare className="h-3.5 w-3.5 shrink-0 text-sidebar-foreground/30" />
-                                                                <span className="truncate tracking-tight">
-                                                                    {label.length >
-                                                                    32
-                                                                        ? label.slice(
-                                                                              0,
-                                                                              32,
-                                                                          ) +
-                                                                          '…'
-                                                                        : label}
-                                                                </span>
-                                                                <div
-                                                                    role="button"
-                                                                    tabIndex={0}
-                                                                    onClick={(
-                                                                        e,
-                                                                    ) => {
-                                                                        e.stopPropagation();
-                                                                        handleDeleteChat(
-                                                                            chat.id,
-                                                                        );
-                                                                    }}
-                                                                    onKeyDown={(
-                                                                        e,
-                                                                    ) => {
-                                                                        if (
-                                                                            e.key ===
-                                                                                'Enter' ||
-                                                                            e.key ===
-                                                                                ' '
-                                                                        ) {
-                                                                            e.stopPropagation();
-                                                                            handleDeleteChat(
-                                                                                chat.id,
-                                                                            );
-                                                                        }
-                                                                    }}
-                                                                    className="ml-auto opacity-0 group-hover/chat:opacity-100 hover:text-destructive transition-opacity shrink-0 cursor-pointer"
-                                                                    aria-label="Delete chat"
-                                                                >
-                                                                    <Trash2 className="h-3 w-3" />
-                                                                </div>
-                                                            </SidebarMenuButton>
-                                                        </SidebarMenuItem>
-                                                    );
-                                                })}
-                                            </SidebarMenu>
-                                        </div>
-                                    ))}
-                                </div>
-                            ) : (
-                                <div className="px-2 py-2 text-[11.5px] text-sidebar-foreground/35 italic">
-                                    No conversations yet
-                                </div>
-                            )}
-                        </SidebarGroupContent>
-                    )}
-                </SidebarGroup>
-
-                {/* Icon mode: nav items for chats */}
-                <SidebarGroup className="hidden group-data-[collapsible=icon]:block">
-                    <SidebarGroupContent>
-                        <SidebarMenu>
-                            {chats.slice(0, 5).map((chat) => {
-                                const label = chat.title || chat.message;
-                                return (
-                                    <SidebarMenuItem key={chat.id}>
-                                        <SidebarMenuButton
-                                            onClick={() =>
-                                                handleChatClick(chat.id)
-                                            }
-                                            isActive={
-                                                pathname === `/chats/${chat.id}`
-                                            }
-                                            tooltip={label.slice(0, 40)}
-                                            className="cursor-pointer"
-                                        >
-                                            <MessageSquare className="h-4 w-4" />
-                                            <span className="truncate">
-                                                {label}
-                                            </span>
-                                        </SidebarMenuButton>
-                                    </SidebarMenuItem>
-                                );
-                            })}
-                        </SidebarMenu>
-                    </SidebarGroupContent>
-                </SidebarGroup>
+                {/*
+                 * Conversation history was removed when the chat surface
+                 * moved to agent-tasks — previous prompts are no longer
+                 * persisted as ChatConversation rows. The "New chat" button
+                 * in the header still opens a fresh side panel.
+                 */}
             </SidebarContent>
 
             {/* Footer — user profile dropdown */}
