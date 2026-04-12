@@ -1,7 +1,7 @@
 """Shared boilerplate regex patterns and constants.
 
 Used by document_embedder.py (pre-chunking cleanup), metadata_extractor.py
-(pre-LLM-extraction cleanup), chat_processor.py, form_splitter.py, and tasks.py.
+(pre-LLM-extraction cleanup), rag_retrieval.py, form_splitter.py, and tasks.py.
 """
 
 import re

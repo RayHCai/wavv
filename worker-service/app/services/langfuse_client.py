@@ -3,11 +3,10 @@
 Provides:
 - Lazy singleton initialization of the Langfuse v3 client
 - Deterministic trace_id helpers (so Celery task fan-out shares one trace
-  per document or per chat message even across worker processes)
-- Context-manager helpers for the three top-level traces:
+  per document even across worker processes)
+- Context-manager helpers for the top-level traces:
     * document_processing_trace
     * document_embedding_trace
-    * chat_trace
 - A `langfuse_generation` async context manager used by the LLM call
   helpers to emit a Langfuse `generation` for every Anthropic / VoyageAI
   call. When Langfuse is not configured, every helper degrades to a no-op
@@ -212,39 +211,6 @@ def document_embedding_trace(
             'organization_id': organization_id,
             **metadata,
         },
-    ) as span:
-        yield span
-
-
-@contextmanager
-def chat_trace(
-    message_id: str,
-    conversation_id: str | None = None,
-    user_id: str | None = None,
-    organization_id: str | None = None,
-    **metadata: Any,
-):
-    """Trace for one chat message's RAG pipeline.
-
-    Wraps query analysis, query embedding, hybrid search, reranking,
-    context assembly, and the Claude Sonnet response.
-    """
-    seed = f'chat:{message_id}'
-    with _root_trace(
-        name='chat_message',
-        seed=seed,
-        input_payload={
-            'message_id': message_id,
-            'conversation_id': conversation_id,
-        },
-        metadata={
-            'message_id': message_id,
-            'conversation_id': conversation_id,
-            'organization_id': organization_id,
-            **metadata,
-        },
-        user_id=user_id,
-        session_id=conversation_id,
     ) as span:
         yield span
 

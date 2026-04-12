@@ -141,6 +141,15 @@ class Settings(BaseSettings):
     MAX_CONTEXT_TOKENS: int = 8000
     LLM_MAX_RESPONSE_TOKENS: int = 4000
 
+    # Chat models (Phase 11: Opus primary + Sonnet consolidation)
+    CHAT_PRIMARY_MODEL: str = 'claude-opus-4-6'
+    CHAT_CONSOLIDATION_MODEL: str = 'claude-sonnet-4-6'
+
+    # Research Agent (dispatched via Core API, NOT directly to agent runtime)
+    ENABLE_RESEARCH_AGENT: bool = True
+    AGENT_TASK_POLL_INTERVAL_SECONDS: float = 2.0
+    AGENT_TASK_POLL_MAX_SECONDS: int = 300
+
     # Structured KV Extraction (P5)
     KV_EXTRACTION_MODEL: str = 'claude-haiku-4-5-20251001'
     KV_EXTRACTION_MAX_TOKENS: int = 8192

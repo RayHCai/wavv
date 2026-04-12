@@ -73,8 +73,6 @@ celery_app.conf.update(
         'tasks.embed_chunk_batch': {'queue': 'default'},
         'tasks.embedding_complete_callback': {'queue': 'default'},
         'tasks.embedding_chord_error_handler': {'queue': 'default'},
-        # Chat → default queue
-        'tasks.process_chat': {'queue': 'default'},
     },
     task_default_queue='default',
 )

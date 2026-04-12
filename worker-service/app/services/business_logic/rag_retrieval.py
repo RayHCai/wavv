@@ -7,22 +7,16 @@ from functools import reduce
 from operator import or_
 from typing import Any
 
-import anthropic
 import redis.asyncio as aioredis
 import structlog
-import tiktoken
 import voyageai
 import weaviate
-from weaviate.classes.config import ConsistencyLevel
 
 from app.core.config import settings
 from app.services.business_logic import weaviate_schema as _ws
 from app.services.business_logic.document_embedder import chunk_id_to_weaviate_uuid
 from app.services.business_logic.entity_normalization import normalize_entity_name
 from app.services.business_logic.haiku_helpers import parse_json_response
-from app.services.business_logic.jurisdiction_utils import (
-    extract_jurisdiction_from_query,
-)
 from app.services.business_logic.patterns import CHUNK_LEVEL_TEXT
 from app.services.core_api_client import CoreAPIClient
 from app.services.langfuse_client import (
@@ -71,176 +65,6 @@ _BM25_QUERY_PROPERTIES: list[str] = sorted(
 
 _AMBIGUOUS_MIN_ALPHA = 0.6
 
-# Token budget per query type (passed to context window assembly)
-TOKEN_BUDGET_BY_QUERY_TYPE: dict[str, int] = {
-    'exact_lookup': 4_000,
-    'form_specific': 8_000,
-    'document_discovery': 16_000,
-    'conceptual': 20_000,
-}
-
-# LLM Prompts
-BASE_SYSTEM_PROMPT = """You are a tax and financial document assistant.
-
-Your goal is to provide immediate, actionable answers followed by supporting context.
-
-Structure EVERY response as follows:
-
-**Answer First (TL;DR):**
-- Lead with 1-2 sentences that directly answer the question
-- This must be a complete, standalone answer that the user can act on immediately
-- Bold all key numeric values (amounts, percentages, years, dates, counts, limits, IDs, monetary figures)
-
-**Then Context/Research:**
-- After the direct answer, provide supporting details using markdown headers and bullet points
-- Include relevant facts, document references, and any necessary elaboration
-- Structure complex answers with clear headers for each entity or sub-question
-
-Core rules:
-1. Respond to EVERY part of the user's question (including each entity, company, person, or item mentioned).
-2. The opening answer must be immediately actionable—no preamble, no hedging, no introductory phrases.
-3. Bold all exact numeric values in both the answer and supporting context.
-4. Do NOT quote documents verbatim unless an exact phrase or label is required.
-5. Do NOT add background or educational explanations unless explicitly asked.
-6. Prefer concrete facts (amounts, dates, entities, form names, limits) over general statements.
-7. EVERY reference to a document chunk MUST include a citation. No exceptions. If you state a fact from a document, cite it.
-8. If a query asks for a specific document type, workpaper, or source and it is absent from the retrieved context, explicitly state this gap. Do not answer confidently from partial or substituted evidence without flagging that the expected source is missing.
-
-Completeness rule:
-- When the question lists multiple items, provide an overview answer first, then structure the details so each item has its own clearly labeled section.
-- Never omit an item just because it is missing from the documents.
-
-Tone:
-Clear, neutral, and concise."""
-
-
-DOCUMENT_ONLY_CITATION_RULES = """
-Citation rules:
-- Every factual statement derived from a document MUST include a citation in the form [ID: chunk_id].
-- Use EXACTLY the format [ID: chunk_id] — do not shorten, reformat, combine multiple IDs, or omit the space after the colon. The parser matches this exact pattern and unmatched citations break source attribution.
-- This is mandatory, not optional. If you reference, quote, paraphrase, or rely on any document chunk, you MUST cite it.
-- Place citations at the end of the bullet or sentence that uses the information.
-- When the answer is NOT found in the documents, distinguish precisely:
-  - If the data genuinely does not appear anywhere: "I don't have that information in your documents."
-  - If the data appears but is unlabeled, ambiguous, or cannot be confirmed: "I found [value/data] in [document], but it appears unlabeled/ambiguous — I cannot confirm what it represents." Then cite the chunk where it appears.
-  - If partial information exists (e.g., related figures but not the exact one asked about): state what you did find, cite it, and clarify what is missing.
-  - Never say "I don't have that information" when the data IS present but merely unclear. That is a precision error.
-- Do NOT use any knowledge outside of the provided documents."""
-
-
-EXTERNAL_RESEARCH_RULES = """
-You have two sources of information for this query:
-
-SOURCE 1 - User Documents:
-These are the user's actual tax/financial documents. When referencing
-these, you MUST cite as [DOC: chunk_id]. Use EXACTLY this format —
-do not shorten, reformat, combine multiple IDs, or omit the space
-after the colon. The parser matches this exact pattern and unmatched
-citations break source attribution. Every factual claim drawn from a
-document chunk requires a citation — this is mandatory.
-
-SOURCE 2 - Your Tax Knowledge:
-Your knowledge of US federal and state tax law, including statutes,
-regulations, and published guidance. When referencing these, cite
-the specific authority:
-- Federal statutes: [IRC §XXX]
-- Treasury regulations: [Treas. Reg. §X.XXX-X]
-- State statutes: [State Code §XXX]
-- IRS guidance: [Rev. Rul. XXXX-XX] or [IRS Notice XXXX-XX]
-
-How to use these sources:
-1. Determine what the question is actually asking:
-   - If it asks about the user's specific financial data, documents,
-     or filings → lead with Source 1.
-   - If it asks about tax law, rules, thresholds, or requirements
-     → lead with Source 2. You MUST answer substantively using your
-     tax knowledge. Do NOT deflect to "consult a tax professional"
-     when you know the applicable law.
-   - If it asks both → use both, clearly distinguishing document
-     facts from legal rules.
-2. When answering tax law questions, be direct and authoritative.
-   State the rule, cite the authority, and explain how it applies.
-   Example:
-   - "Foreign corporations are generally excluded from TN
-     consolidated net worth returns because they are ineligible
-     for federal consolidated returns [IRC §1504(b)(3)], which
-     Tennessee uses as its baseline [Tenn. Code Ann. §67-4-2007]."
-3. After stating the applicable law, connect it to the user's
-   documents if relevant context exists. Example:
-   - "Your entity structure shows [entity X] is incorporated in
-     [country] [DOC: chunk_id], which means it would be excluded
-     from the TN consolidated group under the rule above."
-4. If the user's documents provide context that affects the legal
-   analysis (e.g., entity structure, filing status, jurisdiction),
-   use that context to make the answer specific rather than generic.
-5. If your tax knowledge and the user's documents conflict,
-   flag this explicitly.
-6. Only say "I don't have enough information" when BOTH sources
-   genuinely cannot address the question. If you know the tax law
-   but the documents don't have relevant data, answer the tax law
-   question and note what additional user-specific information
-   would be needed to fully apply it.
-7. Be precise about what is and isn't in the documents:
-   - If data appears but is unlabeled or ambiguous, say so — do NOT
-     say "I don't have that information" when the value IS present
-     but merely unclear or unconfirmed.
-   - If partial information exists, state what you found (with
-     citations) and clarify exactly what is missing."""
-
-
-def build_system_prompt(include_external_research: bool) -> str:
-    """
-    Build system prompt based on whether external research is enabled.
-
-    Args:
-        include_external_research: Whether to allow external tax knowledge
-
-    Returns:
-        Complete system prompt string
-    """
-    if include_external_research:
-        return BASE_SYSTEM_PROMPT + '\n' + EXTERNAL_RESEARCH_RULES
-    return BASE_SYSTEM_PROMPT + '\n' + DOCUMENT_ONLY_CITATION_RULES
-
-
-def build_user_prompt(
-    query: str,
-    document_context: str,
-    include_external_research: bool,
-) -> str:
-    """
-    Build user prompt based on whether external research is enabled.
-
-    Args:
-        query: User's question
-        document_context: Retrieved document context
-        include_external_research: Whether to allow external tax knowledge
-
-    Returns:
-        Complete user prompt string
-    """
-    if include_external_research:
-        return f"""Context from the user's tax documents:
-
-{document_context}
-
-Question:
-{query}
-
-Answer using both the user's documents and your knowledge of
-applicable tax law, following the source rules above."""
-
-    return f"""Context from the user's tax documents:
-
-{document_context}
-
-Question:
-{query}
-
-Answer using ONLY the provided documents, following the citation
-rules above."""
-
-
 QUERY_ANALYSIS_SYSTEM_PROMPT = """Extract search filters from a user query about tax/financial documents. Return ONLY a JSON object with these fields:
 
 - "jurisdiction": Full US state name if mentioned (e.g. "Connecticut", "New York"). null if not mentioned.
@@ -272,59 +96,6 @@ Respond with ONLY the JSON object. No markdown, no explanation."""
 
 QUERY_ANALYSIS_MODEL = 'claude-haiku-4-5-20251001'
 
-# Document-type terms — regex fallback only (_analyze_query_regex).
-# The LLM path uses doc_type_category instead.
-_DOC_TYPE_TERMS: set[str] = {
-    'workpaper',
-    'return',
-    'schedule',
-    'filing',
-    'compliance',
-    'apportionment',
-    'depreciation',
-    'reconciliation',
-}
-
-# Structured content terms — regex fallback only (_analyze_query_regex).
-# The LLM path uses doc_type_category instead.
-_STRUCTURED_CONTENT_TERMS: set[str] = {
-    'workpaper',
-    'worksheet',
-    'spreadsheet',
-    'trial balance',
-    'schedule',
-    'detail',
-    'breakdown',
-    'reconciliation',
-    'roll forward',
-    'rollforward',
-    'computation',
-    'calculation',
-}
-
-# General (non-tax) document categories — skip metadata filtering for these
-_GENERAL_DOC_CATEGORIES: set[str] = {
-    'general correspondence',
-    'correspondence',
-    'email',
-    'memo',
-    'memorandum',
-    'engagement letter',
-    'invoice',
-    'receipt',
-    'letter',
-    'internal communication',
-}
-
-# Regex-fallback doc_type_category → canonical Weaviate document_category.
-# The LLM path now extracts document_category directly; this map is only used
-# by the _analyze_query_regex fallback path.
-_REGEX_CATEGORY_FALLBACK_MAP: dict[str, str] = {
-    'workpaper': 'tax_workpaper',
-    'return': 'tax_return',
-    'correspondence': 'correspondence',
-}
-
 # Valid canonical document_category values stored in Weaviate.
 # Used to validate LLM output before applying as a filter.
 _VALID_DOCUMENT_CATEGORIES: set[str] = {
@@ -352,6 +123,14 @@ class SearchParameters:
     filter_confidence: dict[str, str] = field(
         default_factory=dict
     )  # filter → "required"/"optional"
+    chat_mode: str = 'retrieval'  # retrieval | research | composition | combination
+    research_filters: dict[str, Any] = field(
+        default_factory=dict
+    )  # jurisdiction / tax_topic / authority_type for research dispatch
+    reformulated_query: str | None = None  # Mode-aware rewrite of the user query
+    sub_queries: list[str] = field(
+        default_factory=list
+    )  # Composition-only: focused sub-queries for multi-query retrieval
 
 
 @dataclass
@@ -373,6 +152,14 @@ class QueryIntent:
     filter_confidence: dict[str, str] = field(
         default_factory=dict
     )  # filter → "required"/"optional"
+    chat_mode: str = 'retrieval'  # retrieval | research | composition | combination
+    research_filters: dict[str, Any] = field(
+        default_factory=dict
+    )  # jurisdiction / tax_topic / authority_type for research dispatch
+    reformulated_query: str | None = None  # Mode-aware rewrite of the user query
+    sub_queries: list[str] = field(
+        default_factory=list
+    )  # Composition-only: focused sub-queries for multi-query retrieval
 
     def to_search_params(self) -> 'SearchParameters':
         """Convert to SearchParameters for backward compatibility."""
@@ -381,6 +168,10 @@ class QueryIntent:
             filters=self.filters,
             has_specific_identifiers=self.has_specific_identifiers,
             filter_confidence=self.filter_confidence,
+            chat_mode=self.chat_mode,
+            research_filters=self.research_filters,
+            reformulated_query=self.reformulated_query,
+            sub_queries=self.sub_queries,
         )
 
 
@@ -422,237 +213,6 @@ class ParentContext:
     filer_code: str = ''
     binder_code: str = ''
     max_score: float = 0.0  # Best reranked score among child candidates
-
-
-def _extract_identity_filters(query: str) -> dict[str, Any]:
-    """Extract document identity filters (doc number, binder, filer) from query."""
-    filters: dict[str, Any] = {}
-
-    # Document number: #200, document #200, doc 12345
-    doc_num_match = re.search(
-        r'(?:#(\d+)|document\s+#?(\d+)|doc\s+#?(\d+))',
-        query,
-        re.IGNORECASE,
-    )
-    if doc_num_match:
-        filters['document_number'] = next(
-            g for g in doc_num_match.groups() if g is not None
-        )
-
-    # Binder code: C followed by 5+ digits (e.g. C0002161)
-    binder_match = re.search(r'\b(C\d{5,})\b', query)
-    if binder_match:
-        filters['binder_code'] = binder_match.group(1)
-
-    # Filer code: only with contextual keywords to avoid false positives
-    filer_match = re.search(
-        r'(?:filer|entity|code)\s+([A-Z]{2,5})\b', query, re.IGNORECASE
-    )
-    if filer_match:
-        filters['filer_code'] = filer_match.group(1).upper()
-
-    return filters
-
-
-def _extract_doc_type(query: str, tax_year: int | None) -> str | None:
-    """Extract document type from query via regex form match or keyword fallback."""
-    form_match = re.search(
-        r'(?:Form\s+)?(CT-?\d+[A-Z]*(?:-[A-Z]+)*|\d{4}[A-Z]?|W-\d+|K-\d+)',
-        query,
-        re.IGNORECASE,
-    )
-    if form_match:
-        form_number = form_match.group(1).upper()
-        # Don't treat the tax year as a form number (e.g. "2021" is a year, not a form)
-        if tax_year is None or form_number != str(tax_year):
-            return form_number
-
-    # Fallback to keyword-based doc type detection
-    doc_type_keywords = {
-        'w-2': 'W-2',
-        'w2': 'W-2',
-        '1040': '1040',
-        'schedule': 'Schedule',
-        'receipt': 'Receipt',
-        'invoice': 'Invoice',
-    }
-    query_lower = query.lower()
-    for keyword, doc_type in doc_type_keywords.items():
-        if keyword in query_lower:
-            return doc_type
-
-    return None
-
-
-def _analyze_query_regex(query: str) -> SearchParameters:
-    """
-    Step 2: Analyze query to determine search parameters.
-
-    Detects specific identifiers (form numbers, tax years, dollar amounts,
-    EINs, line numbers) and sets appropriate hybrid search alpha value and
-    filters.
-
-    Alpha strategy:
-    - 0.3 (keyword-heavy) for exact-match lookups: dollar amounts, EINs, line numbers
-    - 0.5 (balanced) for form number queries
-    - 0.7 (vector-heavy, default) for conceptual questions
-
-    Args:
-        query: User query text
-
-    Returns:
-        SearchParameters with alpha, filters, and identifier flags
-    """
-    logger.info('analyzing_query', query=query)
-
-    # Patterns for specific identifiers
-    form_number_pattern = (
-        r'\b(Form\s+[\w-]+\d+[\w-]*|'  # "Form CT-1120CU", "Form 1040"
-        r'\d{4}[A-Z]?\s+form)\b'  # "1040 form"
-    )
-    tax_year_pattern = r'\b(20\d{2})\b'
-    dollar_amount_pattern = r'\$[\d,]+'
-    ein_pattern = r'\b\d{2}-\d{7}\b'
-    line_number_pattern = r'\bLine\s+\d+[a-z]?\b'
-
-    # Check for specific identifiers
-    has_form_number = bool(re.search(form_number_pattern, query, re.IGNORECASE))
-    has_tax_year = bool(re.search(tax_year_pattern, query))
-    has_dollar_amount = bool(re.search(dollar_amount_pattern, query))
-    has_ein = bool(re.search(ein_pattern, query))
-    has_line_number = bool(re.search(line_number_pattern, query, re.IGNORECASE))
-
-    # Exact-match identifiers that benefit from keyword search
-    has_exact_match = has_dollar_amount or has_ein or has_line_number
-    has_specific_identifiers = has_form_number or has_tax_year or has_exact_match
-
-    # Set alpha based on query type
-    if has_exact_match:
-        alpha = settings.EXACT_MATCH_ALPHA  # 0.3 keyword-heavy
-    elif has_form_number:
-        alpha = settings.FORM_QUERY_ALPHA  # 0.5 balanced
-    else:
-        alpha = settings.DEFAULT_HYBRID_ALPHA  # 0.7 vector-heavy
-
-    # Extract filters
-    filters: dict[str, Any] = {}
-
-    # Extract tax year if present
-    tax_year_match = re.search(tax_year_pattern, query)
-    if tax_year_match:
-        filters['tax_year'] = int(tax_year_match.group(1))
-
-    # Extract document type if mentioned
-    doc_type = _extract_doc_type(query, filters.get('tax_year'))
-    if doc_type:
-        filters['doc_type'] = doc_type
-
-    # Extract identity-specific filters (doc number, binder, filer)
-    filters.update(_extract_identity_filters(query))
-
-    # Extract jurisdiction from query
-    jurisdiction = extract_jurisdiction_from_query(query)
-    if jurisdiction:
-        filters['jurisdiction'] = jurisdiction
-
-    # Boost keyword weight when query combines a jurisdiction with a
-    # document-type term (e.g. "Connecticut compliance workpaper").
-    # Semantic search struggles with vocabulary gaps in these cases,
-    # but BM25 can match on state names and document-type keywords.
-    if (
-        alpha == settings.DEFAULT_HYBRID_ALPHA
-        and jurisdiction
-        and any(term in query.lower() for term in _DOC_TYPE_TERMS)
-    ):
-        alpha = settings.JURISDICTION_DOC_TYPE_ALPHA
-
-    # Derive query_type from identifier patterns (regex fallback)
-    if has_exact_match:
-        query_type = 'exact_lookup'
-    elif has_form_number:
-        query_type = 'form_specific'
-    elif has_specific_identifiers:
-        query_type = 'document_discovery'
-    else:
-        query_type = 'conceptual'
-
-    # Detect broadening intent from query keywords (regex fallback)
-    _broaden_patterns = [
-        r'\b(support|supporting|backup|detail|breakdown|explain|workpaper|schedule)\b',
-        r'\b(how\s+(is|was|are|were)\s+.+\s+(calculated|computed|determined))\b',
-        r'\b(where\s+does?\s+.+\s+(come\s+from|originate))\b',
-    ]
-    broaden_search = any(re.search(p, query.lower()) for p in _broaden_patterns)
-
-    # Detect structured KV reference (regex fallback)
-    line_match = re.search(r'\bLine\s+(\d+[a-z]?)\b', query, re.IGNORECASE)
-    value_question = bool(
-        re.search(
-            r'\b(what\s+(?:is|was)|how\s+much|amount|value|balance|total)\b',
-            query,
-            re.IGNORECASE,
-        )
-    )
-    kv_reference = (
-        {'line': line_match.group(1)} if (line_match and value_question) else None
-    )
-
-    # Doc type category (regex fallback) — scan term sets
-    query_lower = query.lower()
-    doc_type_category: str | None = None
-    for term in _DOC_TYPE_TERMS:
-        if term in query_lower:
-            doc_type_category = term
-            break
-    if not doc_type_category:
-        for term in _STRUCTURED_CONTENT_TERMS:
-            if term in query_lower:
-                doc_type_category = term
-                break
-
-    # Filter confidence (regex fallback) — all required (conservative)
-    filter_confidence = dict.fromkeys(filters, 'required')
-
-    # Translate doc_type_category to canonical document_category filter (regex path)
-    if settings.ENABLE_DOC_TYPE_CATEGORY_FILTER and doc_type_category:
-        canonical = _REGEX_CATEGORY_FALLBACK_MAP.get(doc_type_category.lower())
-        if canonical:
-            filters['document_category'] = canonical
-            filter_confidence['document_category'] = 'required'
-
-    # Intent-aware doc_type dropping (same logic as LLM path)
-    if _should_drop_doc_type_filter(filters):
-        dropped_doc_type = filters.pop('doc_type')
-        filter_confidence.pop('doc_type', None)
-        logger.info(
-            'intent_aware_doc_type_dropped',
-            dropped_doc_type=dropped_doc_type,
-            document_category=filters.get('document_category'),
-            doc_type_category=doc_type_category,
-            path='regex_fallback',
-        )
-
-    logger.info(
-        'query_analyzed',
-        alpha=alpha,
-        filters=filters,
-        has_specific_identifiers=has_specific_identifiers,
-        has_exact_match=has_exact_match,
-        has_form_number=has_form_number,
-        query_type=query_type,
-        doc_type_category=doc_type_category,
-    )
-
-    return SearchParameters(
-        alpha=alpha,
-        filters=filters,
-        has_specific_identifiers=has_specific_identifiers,
-        query_type=query_type,
-        broaden_search=broaden_search,
-        kv_reference=kv_reference,
-        doc_type_category=doc_type_category,
-        filter_confidence=filter_confidence,
-    )
 
 
 def _build_filters_from_llm(parsed: dict[str, Any]) -> dict[str, Any]:
@@ -705,6 +265,23 @@ def _build_filters_from_llm(parsed: dict[str, Any]) -> dict[str, Any]:
     return filters
 
 
+_VALID_CHAT_MODES: set[str] = {
+    'retrieval',
+    'research',
+    'composition',
+    'combination',
+}
+
+_VALID_AUTHORITY_TYPES: set[str] = {
+    'federal_statute',
+    'state_statute',
+    'irs_guidance',
+    'case_law',
+    'treaty',
+    'regulation',
+}
+
+
 async def _analyze_query_llm(query: str) -> SearchParameters:
     """
     Analyze query using LLM (Haiku) to extract structured search parameters.
@@ -725,10 +302,12 @@ async def _analyze_query_llm(query: str) -> SearchParameters:
 
     from app.services.business_logic.haiku_helpers import call_haiku
 
+    user_prompt = f'Query: "{query}"'
+
     response_text = await call_haiku(
-        prompt=f'Query: "{query}"',
+        prompt=user_prompt,
         system=QUERY_ANALYSIS_SYSTEM_PROMPT,
-        max_tokens=512,
+        max_tokens=768,
         model=QUERY_ANALYSIS_MODEL,
         operation='query_analysis',
         metadata={'query': query[:200]},
@@ -751,7 +330,11 @@ async def _analyze_query_llm(query: str) -> SearchParameters:
         doc_type_category = None
 
     # Strip tax-specific filters for general (non-tax) document queries
-    if doc_type_category and doc_type_category.lower() in _GENERAL_DOC_CATEGORIES:
+    raw_doc_cat_early = parsed.get('document_category')
+    if isinstance(raw_doc_cat_early, str) and raw_doc_cat_early in (
+        'general',
+        'correspondence',
+    ):
         filters.pop('jurisdiction', None)
         filters.pop('tax_year', None)
 
@@ -802,6 +385,46 @@ async def _analyze_query_llm(query: str) -> SearchParameters:
     ):
         alpha = settings.JURISDICTION_DOC_TYPE_ALPHA
 
+    # Chat mode (flow routing) — orthogonal to query_type.
+    raw_chat_mode = parsed.get('chat_mode')
+    if isinstance(raw_chat_mode, str) and raw_chat_mode in _VALID_CHAT_MODES:
+        chat_mode = raw_chat_mode
+    else:
+        chat_mode = 'retrieval'
+
+    # Kill switch — never let research/combination escape when disabled.
+    if not settings.ENABLE_RESEARCH_AGENT and chat_mode in ('research', 'combination'):
+        chat_mode = 'retrieval'
+
+    # Research filters — only meaningful when chat_mode wants research.
+    research_filters: dict[str, Any] = {}
+    raw_research = parsed.get('research_filters')
+    if chat_mode in ('research', 'combination') and isinstance(raw_research, dict):
+        for key in ('jurisdiction', 'tax_topic', 'authority_type'):
+            value = raw_research.get(key)
+            if isinstance(value, str) and value.strip():
+                cleaned = value.strip()
+                if key == 'authority_type' and cleaned not in _VALID_AUTHORITY_TYPES:
+                    continue
+                research_filters[key] = cleaned
+
+    # Reformulated query — fall back to the raw query if missing/blank.
+    raw_reformulated = parsed.get('reformulated_query')
+    if isinstance(raw_reformulated, str) and raw_reformulated.strip():
+        reformulated_query = raw_reformulated.strip()
+    else:
+        reformulated_query = query
+
+    # Sub-queries — only respected for composition mode.
+    sub_queries: list[str] = []
+    raw_sub_queries = parsed.get('sub_queries')
+    if chat_mode == 'composition' and isinstance(raw_sub_queries, list):
+        for item in raw_sub_queries:
+            if isinstance(item, str) and item.strip():
+                sub_queries.append(item.strip())
+            if len(sub_queries) >= 5:
+                break
+
     logger.info(
         'llm_query_analyzed',
         alpha=alpha,
@@ -812,6 +435,10 @@ async def _analyze_query_llm(query: str) -> SearchParameters:
         doc_type_category=doc_type_category,
         document_category_filter=filters.get('document_category'),
         filter_confidence=filter_confidence,
+        chat_mode=chat_mode,
+        research_filters=research_filters,
+        reformulated_query=reformulated_query,
+        sub_queries_count=len(sub_queries),
     )
 
     return SearchParameters(
@@ -823,31 +450,16 @@ async def _analyze_query_llm(query: str) -> SearchParameters:
         kv_reference=kv_reference,
         doc_type_category=doc_type_category,
         filter_confidence=filter_confidence,
+        chat_mode=chat_mode,
+        research_filters=research_filters,
+        reformulated_query=reformulated_query,
+        sub_queries=sub_queries,
     )
 
 
 async def _analyze_query(query: str) -> SearchParameters:
-    """
-    Analyze query to extract search parameters.
-
-    Uses LLM (Haiku) for robust extraction, with regex fallback if the
-    LLM call fails.
-
-    Args:
-        query: User query text
-
-    Returns:
-        SearchParameters with alpha, filters, and identifier flags
-    """
-    try:
-        return await _analyze_query_llm(query)
-    except Exception as e:
-        logger.warning(
-            'llm_query_analysis_failed_using_regex_fallback',
-            error=str(e),
-            query=query[:100],
-        )
-        return _analyze_query_regex(query)
+    """Analyze query using Haiku to extract structured search parameters."""
+    return await _analyze_query_llm(query)
 
 
 # ---------------------------------------------------------------------------
@@ -1003,89 +615,6 @@ async def _compute_dynamic_alpha(
     return alpha
 
 
-def _adjust_token_budget(
-    base_budget: int,
-    candidates: list[ChunkCandidate],
-    parent_contexts: list[ParentContext] | None = None,
-) -> int:
-    """Scale token budget by result set diversity and retrieved content size.
-
-    When results span many documents, doc types, or entities, the context
-    window needs more room to represent the variety.  When the retrieved
-    content itself is large (e.g. table chunks from a multi-state workpaper),
-    the budget is raised to fit the reranked hits + parent context.
-
-    Args:
-        base_budget: Base token budget from query type
-        candidates: Reranked search results
-        parent_contexts: Expanded parent contexts (for content-aware sizing)
-
-    Returns:
-        Adjusted budget
-    """
-    # --- Diversity scaling (existing) ---
-    diversity_factor = 1.0
-    unique_docs = len({c.document_id for c in candidates})
-    unique_types = len({c.doc_type for c in candidates if c.doc_type})
-    unique_entities = len({c.entity_name for c in candidates if c.entity_name})
-
-    if unique_docs > 5:
-        diversity_factor += 0.2
-    if unique_types > 2:
-        diversity_factor += 0.15
-    if unique_entities > 1:
-        diversity_factor += 0.15
-
-    diversity_adjusted = int(base_budget * diversity_factor)
-    # Cap at the larger of the base budget and MAX_CONTEXT_TOKENS so that
-    # query-type budgets (e.g. document_discovery=16k) are never shrunk
-    # below their intended floor by the diversity cap.
-    diversity_cap = max(base_budget, settings.MAX_CONTEXT_TOKENS)
-    result = min(diversity_adjusted, diversity_cap)
-
-    if diversity_factor > 1.0:
-        logger.debug(
-            'token_budget_adjusted',
-            base=base_budget,
-            adjusted=result,
-            diversity_factor=diversity_factor,
-            unique_docs=unique_docs,
-            unique_types=unique_types,
-            unique_entities=unique_entities,
-        )
-
-    # --- Content-aware floor (Phase 10) ---
-    # Measure the actual token size of retrieved content.  When it exceeds
-    # the diversity-adjusted budget, raise the budget so reranked hits and
-    # parent context fit in the context window.
-    if settings.ENABLE_CONTENT_AWARE_TOKEN_BUDGET and parent_contexts is not None:
-        hit_tokens = sum(_count_tokens(c.content) for c in candidates)
-        parent_tokens = sum(
-            _count_tokens(pc.parent_content)
-            for pc in parent_contexts
-            if pc.parent_content
-        )
-        # ~80 tokens per chunk for source metadata header + separators
-        format_overhead = len(candidates) * 80
-        content_floor = hit_tokens + parent_tokens + format_overhead
-
-        if content_floor > result:
-            content_aware_budget = min(content_floor, settings.CONTENT_AWARE_MAX_TOKENS)
-            logger.info(
-                'content_aware_token_budget',
-                base_budget=base_budget,
-                diversity_result=result,
-                content_floor=content_floor,
-                hit_tokens=hit_tokens,
-                parent_tokens=parent_tokens,
-                format_overhead=format_overhead,
-                content_aware_budget=content_aware_budget,
-            )
-            result = content_aware_budget
-
-    return result
-
-
 async def _dispatch_query(query: str) -> QueryIntent:
     """Analyze query and dispatch to appropriate search strategy.
 
@@ -1128,8 +657,13 @@ async def _dispatch_query(query: str) -> QueryIntent:
     else:
         suggested_top_k = settings.HYBRID_SEARCH_TOP_K
 
-    # Step 6: Deterministic token budget from query type
-    token_budget = TOKEN_BUDGET_BY_QUERY_TYPE.get(query_type, 20_000)
+    # Composition mode needs broad coverage — bump top_k floor.
+    if search_params.chat_mode == 'composition':
+        suggested_top_k = max(suggested_top_k, settings.HYBRID_SEARCH_TOP_K * 2)
+
+    # Step 6: Deterministic token budget (retained on QueryIntent for
+    # back-compat consumers, but no longer used by the retrieve-only flow).
+    token_budget = 20_000
 
     intent = QueryIntent(
         query_type=query_type,
@@ -1143,6 +677,10 @@ async def _dispatch_query(query: str) -> QueryIntent:
         token_budget=token_budget,
         doc_type_category=search_params.doc_type_category,
         filter_confidence=search_params.filter_confidence,
+        chat_mode=search_params.chat_mode,
+        research_filters=search_params.research_filters,
+        reformulated_query=search_params.reformulated_query,
+        sub_queries=search_params.sub_queries,
     )
 
     logger.info(
@@ -1155,6 +693,10 @@ async def _dispatch_query(query: str) -> QueryIntent:
         broaden_search=intent.broaden_search,
         kv_reference=intent.kv_reference,
         token_budget=intent.token_budget,
+        chat_mode=intent.chat_mode,
+        research_filters=intent.research_filters,
+        reformulated_query=intent.reformulated_query,
+        sub_queries_count=len(intent.sub_queries),
     )
 
     return intent
@@ -1824,6 +1366,73 @@ async def _hybrid_search(
     )
 
     return final_candidates
+
+
+async def _multi_query_hybrid_search(
+    sub_queries: list[str],
+    search_params: SearchParameters,
+    organization_id: str,
+    top_k_per_query: int,
+    tenant_collection: Any,
+) -> list[ChunkCandidate]:
+    """
+    Multi-query hybrid search for composition mode.
+
+    Embeds each sub-query in parallel, runs `_hybrid_search` per sub-query
+    against the same shared search_params (filters / alpha), then merges the
+    candidate sets by chunk_id keeping the maximum score across sub-queries.
+
+    Args:
+        sub_queries: 2-5 focused sub-queries decomposing the umbrella ask.
+        search_params: Shared filters/alpha (same as the umbrella query would use).
+        organization_id: Tenant id.
+        top_k_per_query: Top_k applied to each individual sub-query search.
+        tenant_collection: Shared tenant collection (caller manages lifecycle).
+
+    Returns:
+        Merged ChunkCandidate list, sorted by score descending. Empty if all
+        sub-queries returned no results.
+    """
+    if not sub_queries:
+        return []
+
+    # Parallel embed all sub-queries.
+    embeddings = await asyncio.gather(*[_get_query_embedding(sq) for sq in sub_queries])
+
+    # Parallel hybrid search per sub-query.
+    search_results = await asyncio.gather(
+        *[
+            _hybrid_search(
+                query_embedding=emb,
+                search_params=search_params,
+                organization_id=organization_id,
+                query_text=sq,
+                top_k=top_k_per_query,
+                tenant_collection=tenant_collection,
+            )
+            for sq, emb in zip(sub_queries, embeddings, strict=True)
+        ]
+    )
+
+    # Merge by chunk_id, keeping the highest score across sub-queries.
+    merged: dict[str, ChunkCandidate] = {}
+    for candidates in search_results:
+        for c in candidates:
+            existing = merged.get(c.chunk_id)
+            if existing is None or c.score > existing.score:
+                merged[c.chunk_id] = c
+
+    merged_list = sorted(merged.values(), key=lambda c: c.score, reverse=True)
+
+    logger.info(
+        'multi_query_hybrid_search_complete',
+        num_sub_queries=len(sub_queries),
+        per_query_counts=[len(r) for r in search_results],
+        merged_candidate_count=len(merged_list),
+        top_k_per_query=top_k_per_query,
+    )
+
+    return merged_list
 
 
 async def _rerank_candidates(
@@ -2577,9 +2186,9 @@ async def _expand_to_parent_context(
 
                 # Merge original reranked candidates into sibling list.
                 # Weaviate cloud eventual consistency can cause the sibling
-                # fetch to miss recently-embedded chunks, which makes
-                # _classify_chunks drop everything (no chunk_id matches →
-                # no hits → no adjacent → 0 context).
+                # fetch to miss recently-embedded chunks, which downstream
+                # consumers would otherwise drop (no chunk_id match → no
+                # hits → 0 context).
                 sibling_ids = {c.chunk_id for c in sibling_candidates}
                 for candidate in child_candidates:
                     if candidate.chunk_id and candidate.chunk_id not in sibling_ids:
@@ -2646,875 +2255,6 @@ async def _expand_to_parent_context(
     return list(parent_contexts.values())
 
 
-def _count_tokens(text: str) -> int:
-    """Count tokens in text using tiktoken."""
-    encoding = tiktoken.get_encoding('cl100k_base')
-    return len(encoding.encode(text))
-
-
-def _classify_chunks(
-    all_chunks: list[ChunkCandidate],
-    reranked_chunk_ids: set[str],
-) -> tuple[list[ChunkCandidate], list[ChunkCandidate], list[ChunkCandidate]]:
-    """Classify chunks into reranked hits, adjacent siblings, and remaining siblings.
-
-    Returns:
-        Tuple of (hits sorted by score desc, adjacent sorted by page order,
-        remaining sorted by page order). Remaining siblings fill the token
-        budget after hits and adjacent are exhausted.
-    """
-    hit_pages: set[int] = set()
-    hits: list[ChunkCandidate] = []
-    others: list[ChunkCandidate] = []
-
-    for chunk in all_chunks:
-        if chunk.chunk_id in reranked_chunk_ids:
-            hits.append(chunk)
-            if chunk.page_number is not None:
-                hit_pages.add(chunk.page_number)
-        else:
-            others.append(chunk)
-
-    # Adjacent = siblings within ±1 page of any hit
-    adjacent_ids: set[str] = set()
-    adjacent: list[ChunkCandidate] = []
-    for chunk in others:
-        if any(abs((chunk.page_number or 0) - hp) <= 1 for hp in hit_pages):
-            adjacent.append(chunk)
-            adjacent_ids.add(chunk.chunk_id)
-
-    # Remaining = all other siblings (budget-fill tier)
-    remaining: list[ChunkCandidate] = [
-        chunk for chunk in others if chunk.chunk_id not in adjacent_ids
-    ]
-
-    # Safety net: if no chunk_id matched (e.g. eventual consistency caused
-    # sibling IDs to diverge), fall back to including all chunks by page
-    # order rather than silently dropping the entire context.
-    if not hits and all_chunks:
-        logger.warning(
-            'classify_chunks_no_hits_fallback',
-            num_chunks=len(all_chunks),
-            num_reranked_ids=len(reranked_chunk_ids),
-        )
-        adjacent = list(all_chunks)
-        remaining = []
-
-    hits.sort(key=lambda c: c.score, reverse=True)
-    adjacent.sort(key=lambda c: c.page_number if c.page_number else 0)
-    remaining.sort(key=lambda c: c.page_number if c.page_number else 0)
-
-    return hits, adjacent, remaining
-
-
-def _build_section_label(parent_context: ParentContext) -> str:
-    """Build the bracketed section label for a parent context."""
-    label = f'[Section: {parent_context.doc_type}'
-    if parent_context.section_header:
-        label += f', {parent_context.section_header}'
-    label += ']'
-    return label
-
-
-async def _assemble_context_window(
-    parent_contexts: list[ParentContext],
-    reranked_chunk_ids: set[str],
-    max_tokens: int | None = None,
-) -> str:
-    """
-    Step 7: Assemble context window with token tracking.
-
-    Uses relevance-aware assembly: reranked hits get priority,
-    then adjacent siblings (page ±1) fill remaining budget. Parent
-    (Level 1) content is prepended per section for summary context.
-
-    Args:
-        parent_contexts: List of parent contexts with expanded chunks
-        reranked_chunk_ids: Chunk IDs that the reranker scored (priority)
-        max_tokens: Maximum tokens for context window (default from settings)
-
-    Returns:
-        Formatted context string with source metadata
-    """
-    if max_tokens is None:
-        max_tokens = settings.MAX_CONTEXT_TOKENS
-
-    logger.info(
-        'assembling_context_window',
-        num_parent_contexts=len(parent_contexts),
-        num_reranked_ids=len(reranked_chunk_ids),
-        max_tokens=max_tokens,
-    )
-
-    context_parts: list[str] = []
-    total_tokens = 0
-    budget_exceeded = False
-
-    # Truncation tracking
-    total_available = 0
-    total_included = 0
-    reranked_available = 0
-    reranked_included = 0
-
-    # Sort parent contexts by relevance score (desc) so the most
-    # relevant sections fill the token budget first, regardless of
-    # whether the document has a tax_year or other metadata.
-    sorted_contexts = sorted(
-        parent_contexts,
-        key=lambda pc: pc.max_score,
-        reverse=True,
-    )
-
-    def _try_add_text(text: str) -> bool:
-        """Try to add text to context, return False if budget exceeded."""
-        nonlocal total_tokens, budget_exceeded
-        tokens = _count_tokens(text)
-        if total_tokens + tokens > max_tokens:
-            budget_exceeded = True
-            return False
-        context_parts.append(text)
-        total_tokens += tokens
-        return True
-
-    def _truncate_to_tokens(text: str, target_tokens: int) -> str:
-        """Truncate text to fit within a token budget."""
-        encoding = tiktoken.get_encoding('cl100k_base')
-        token_ids = encoding.encode(text)
-        if len(token_ids) <= target_tokens:
-            return text
-        truncated = encoding.decode(token_ids[:target_tokens])
-        return truncated + '\n[... truncated]'
-
-    # Reserve a fraction of the budget for child chunks so that a large
-    # parent section doesn't consume the entire context window.
-    parent_budget_fraction = 0.5
-
-    for parent_context in sorted_contexts:
-        if budget_exceeded:
-            break
-
-        # Prepend parent (Level 1) content as section context.
-        # If the parent text exceeds the remaining budget, truncate it
-        # to fit rather than skipping entirely — for large multi-state
-        # workpapers the parent section contains critical table data.
-        if parent_context.parent_content:
-            section_label = _build_section_label(parent_context)
-            parent_text = f'{section_label}\n{parent_context.parent_content}\n'
-            if not _try_add_text(parent_text):
-                # Parent section text exceeds budget — truncate to fit
-                # within a fraction of the remaining budget so child
-                # chunks (actual reranked hits) still have room.
-                budget_exceeded = False
-                remaining_tokens = max_tokens - total_tokens
-                parent_budget = int(remaining_tokens * parent_budget_fraction)
-                if parent_budget > 500:
-                    label_tokens = _count_tokens(section_label + '\n')
-                    content_budget = parent_budget - label_tokens
-                    if content_budget > 200:
-                        truncated_content = _truncate_to_tokens(
-                            parent_context.parent_content, content_budget
-                        )
-                        truncated_text = f'{section_label}\n{truncated_content}\n'
-                        context_parts.append(truncated_text)
-                        total_tokens += _count_tokens(truncated_text)
-                        logger.info(
-                            'parent_content_truncated_to_fit',
-                            parent_id=parent_context.parent_id,
-                            original_tokens=_count_tokens(parent_text),
-                            truncated_tokens=_count_tokens(truncated_text),
-                            max_tokens=max_tokens,
-                        )
-                    else:
-                        logger.warning(
-                            'parent_content_skipped_budget_too_small',
-                            parent_id=parent_context.parent_id,
-                            parent_tokens=_count_tokens(parent_text),
-                            remaining_tokens=remaining_tokens,
-                        )
-                else:
-                    logger.warning(
-                        'parent_content_skipped_budget_too_small',
-                        parent_id=parent_context.parent_id,
-                        parent_tokens=_count_tokens(parent_text),
-                        remaining_tokens=remaining_tokens,
-                    )
-
-        hits, adjacent, remaining = _classify_chunks(
-            parent_context.child_chunks,
-            reranked_chunk_ids,
-        )
-        total_available += len(hits) + len(adjacent) + len(remaining)
-        reranked_available += len(hits)
-
-        # Add chunks in priority order: reranked hits first, then adjacent,
-        # then remaining siblings to fill the token budget.
-        for chunk in hits + adjacent + remaining:
-            if _try_add_text(_format_chunk(chunk)):
-                total_included += 1
-                if chunk.chunk_id in reranked_chunk_ids:
-                    reranked_included += 1
-            else:
-                break
-
-    num_truncated = total_available - total_included
-    num_reranked_truncated = reranked_available - reranked_included
-
-    context = '\n---\n'.join(context_parts)
-
-    logger.info(
-        'context_window_assembled',
-        total_tokens=total_tokens,
-        max_tokens=max_tokens,
-        num_chunks_included=total_included,
-        num_chunks_truncated=num_truncated,
-        num_reranked_chunks_truncated=num_reranked_truncated,
-        num_parent_sections=len(parent_contexts),
-    )
-
-    if num_reranked_truncated > 0:
-        logger.warning(
-            'reranked_chunks_truncated',
-            num_reranked_truncated=num_reranked_truncated,
-            total_tokens=total_tokens,
-            max_tokens=max_tokens,
-        )
-
-    return context
-
-
-def _format_chunk(chunk: ChunkCandidate) -> str:
-    """Format a chunk with source metadata header for the context window."""
-    source_info = f'[Source: {chunk.doc_type}'
-    if chunk.original_filename:
-        source_info += f', File: {chunk.original_filename}'
-    if chunk.entity_name:
-        source_info += f', Entity: {chunk.entity_name}'
-    source_info += f', Tax Year: {chunk.tax_year}'
-    if chunk.filer_code:
-        source_info += f', Filer: {chunk.filer_code}'
-    if chunk.binder_code:
-        source_info += f', Binder: {chunk.binder_code}'
-    if chunk.page_number:
-        source_info += f', Page: {chunk.page_number}'
-    if chunk.section_header:
-        source_info += f', Section: {chunk.section_header}'
-    if chunk.is_table:
-        source_info += ', (Table)'
-    source_info += f', ID: {chunk.chunk_id}]'
-    return f'{source_info}\n{chunk.content}\n'
-
-
-async def _generate_claude_sonnet_response(
-    system_prompt: str,
-    messages: list[dict[str, str]],
-) -> str:
-    """
-    Generate a response using Anthropic Claude Sonnet.
-
-    Args:
-        system_prompt: System instructions for the model
-        messages: Multi-turn message list (role/content dicts).  The final
-                  entry must have role='user' and contain the current query
-                  with retrieved document context.
-
-    Returns:
-        LLM-generated response text
-
-    Raises:
-        ValueError: If ANTHROPIC_API_KEY is not configured
-    """
-    if not settings.ANTHROPIC_API_KEY:
-        msg = 'ANTHROPIC_API_KEY not configured'
-        raise ValueError(msg)
-
-    logger.info(
-        'generating_claude_sonnet_response',
-        num_turns=len(messages),
-    )
-
-    model_name = 'claude-sonnet-4-20250514'
-
-    async with langfuse_generation(
-        name='chat_response_generation',
-        model=model_name,
-        input_payload={'system': system_prompt, 'messages': messages},
-        model_parameters={
-            'max_tokens': settings.LLM_MAX_RESPONSE_TOKENS,
-        },
-        metadata={'num_turns': len(messages)},
-    ) as gen:
-        async with anthropic.AsyncAnthropic(
-            api_key=settings.ANTHROPIC_API_KEY
-        ) as client:
-            response = await client.messages.create(
-                model=model_name,
-                max_tokens=settings.LLM_MAX_RESPONSE_TOKENS,
-                system=system_prompt,
-                messages=messages,
-            )
-
-        output_text = response.content[0].text if response.content else ''
-        usage = getattr(response, 'usage', None)
-        usage_details = None
-        if usage is not None:
-            usage_details = {
-                'input': getattr(usage, 'input_tokens', 0),
-                'output': getattr(usage, 'output_tokens', 0),
-            }
-        gen.set_output(output_text, usage_details=usage_details)
-        return output_text
-
-
-async def _generate_llm_response(
-    query: str,
-    context: str,
-    external_search_enabled: bool = False,
-    conversation_history: list[dict[str, str]] | None = None,
-) -> str:
-    """
-    Steps 8-9: Construct LLM prompt and generate response.
-
-    Constructs a multi-turn message list from prior conversation history plus
-    the current query (with retrieved document context), then calls Claude Sonnet.
-
-    Args:
-        query: Current user query text
-        context: Assembled context window with source metadata
-        external_search_enabled: Whether to allow external tax knowledge
-        conversation_history: Prior completed turns as list of
-            {'message': str, 'response': str} dicts, oldest first.
-
-    Returns:
-        LLM-generated response text
-    """
-    logger.info(
-        'generating_llm_response',
-        query=query[:100],
-        external_search_enabled=external_search_enabled,
-        history_turns=len(conversation_history) if conversation_history else 0,
-    )
-
-    system_prompt = build_system_prompt(
-        include_external_research=external_search_enabled
-    )
-
-    # Build multi-turn messages: prior turns use raw messages/responses;
-    # the current turn includes the retrieved document context.
-    messages: list[dict[str, str]] = []
-
-    for turn in conversation_history or []:
-        messages.append({'role': 'user', 'content': turn['message']})
-        messages.append({'role': 'assistant', 'content': turn['response']})
-
-    current_user_prompt = build_user_prompt(
-        query=query,
-        document_context=context,
-        include_external_research=external_search_enabled,
-    )
-    messages.append({'role': 'user', 'content': current_user_prompt})
-
-    llm_response = await _generate_claude_sonnet_response(
-        system_prompt=system_prompt,
-        messages=messages,
-    )
-
-    logger.info(
-        'llm_response_generated',
-        response_length=len(llm_response),
-    )
-
-    return llm_response
-
-
-async def _parse_and_format_response(
-    llm_response: str,
-    parent_contexts: list[ParentContext],
-) -> dict[str, Any]:
-    """
-    Step 10: Parse and format response with source citations.
-
-    Extracts citation IDs from LLM output and maps them back to document metadata.
-    Handles both [ID: chunk_id] and [DOC: chunk_id] citation formats.
-
-    Args:
-        llm_response: Raw LLM response text
-        parent_contexts: Parent contexts for mapping chunk IDs to metadata
-
-    Returns:
-        Formatted response dictionary with answer and sources
-    """
-    logger.info('parsing_and_formatting_response')
-
-    # Extract citation IDs using regex (supports both [ID: ...] and [DOC: ...] formats)
-    citation_pattern = r'\[(?:ID|DOC):\s*([^\]]+)\]'
-    citation_ids = re.findall(citation_pattern, llm_response)
-
-    # Build a map of chunk_id to metadata
-    chunk_metadata_map = {}
-    for parent_context in parent_contexts:
-        for chunk in parent_context.child_chunks:
-            chunk_metadata_map[chunk.chunk_id] = {
-                'document_id': chunk.document_id,
-                'doc_type': chunk.doc_type,
-                'tax_year': chunk.tax_year,
-                'page_number': chunk.page_number,
-                'section_header': chunk.section_header,
-                'entity_name': chunk.entity_name,
-                'original_filename': chunk.original_filename,
-                'filer_code': chunk.filer_code,
-                'binder_code': chunk.binder_code,
-            }
-
-    # Map citation IDs to metadata
-    sources = []
-    seen_sources = set()
-    unmatched_citations: list[str] = []
-
-    for cid in citation_ids:
-        chunk_id = cid.strip()
-        if chunk_id in chunk_metadata_map and chunk_id not in seen_sources:
-            metadata = chunk_metadata_map[chunk_id]
-            source_entry = {
-                'chunk_id': chunk_id,
-                'document_id': metadata['document_id'],
-                'doc_type': metadata['doc_type'],
-                'tax_year': metadata['tax_year'],
-                'page_number': metadata['page_number'],
-                'section_header': metadata['section_header'],
-                'entity_name': metadata['entity_name'],
-                'original_filename': metadata['original_filename'],
-                'filer_code': metadata['filer_code'],
-                'binder_code': metadata['binder_code'],
-            }
-            sources.append(source_entry)
-            seen_sources.add(chunk_id)
-        elif chunk_id not in seen_sources:
-            unmatched_citations.append(chunk_id)
-
-    if unmatched_citations:
-        logger.warning(
-            'unmatched_citation_ids',
-            num_unmatched=len(unmatched_citations),
-            unmatched_ids=unmatched_citations[:10],
-        )
-
-    logger.info(
-        'response_formatted',
-        num_citations=len(citation_ids),
-        num_unique_sources=len(sources),
-        num_unmatched_citations=len(unmatched_citations),
-    )
-
-    return {
-        'answer': llm_response,
-        'sources': sources,
-        'num_citations': len(citation_ids),
-    }
-
-
-async def _fetch_conversation_history(
-    conversation_id: str,
-) -> list[dict[str, Any]]:
-    """
-    Fetch prior completed messages from the conversation for multi-turn context.
-
-    Calls GET /api/v1/chats/:id/history (service auth) and returns only
-    messages that have a non-null response, ordered by createdAt ascending.
-
-    Args:
-        conversation_id: The conversation to fetch history for
-
-    Returns:
-        List of dicts with 'message' and 'response' keys (completed turns only)
-    """
-    if not settings.CORE_API_BASE_URL:
-        logger.warning(
-            'core_api_base_url_not_configured_for_history',
-            conversation_id=conversation_id,
-        )
-        return []
-
-    logger.info('fetching_conversation_history', conversation_id=conversation_id)
-
-    try:
-        core_api_client = CoreAPIClient()
-        endpoint = f'api/v1/chats/{conversation_id}/history'
-        result = await core_api_client.make_request(endpoint=endpoint, method='GET')
-
-        all_messages = result.get('data', {}).get('messages', [])
-
-        # Only include turns where the AI has already responded
-        completed = [
-            {'message': m['message'], 'response': m['response']}
-            for m in all_messages
-            if m.get('response') is not None
-        ]
-
-        logger.info(
-            'conversation_history_fetched',
-            conversation_id=conversation_id,
-            total_messages=len(all_messages),
-            completed_turns=len(completed),
-        )
-
-    except Exception as e:
-        # Non-fatal: proceed without history if the call fails
-        logger.warning(
-            'failed_to_fetch_conversation_history',
-            conversation_id=conversation_id,
-            error=str(e),
-        )
-        return []
-    else:
-        return completed
-
-
-async def _send_response_to_core_api(
-    message_id: str,
-    response: str,
-) -> None:
-    """
-    Step 11: Send the AI-generated response to the core API.
-
-    Sends a PATCH request to update the chat message with the AI response.
-
-    Args:
-        message_id: Unique chat message ID
-        response: AI-generated response text
-
-    Raises:
-        ValueError: If CORE_API_BASE_URL is not configured
-        Exception: If the request fails
-    """
-    if not settings.CORE_API_BASE_URL:
-        logger.warning('core_api_base_url_not_configured', message_id=message_id)
-        return
-
-    logger.info('sending_response_to_core_api', message_id=message_id)
-
-    core_api_client = CoreAPIClient()
-
-    endpoint = f'api/v1/chats/{message_id}/response'
-    payload = {
-        'response': response,
-    }
-
-    await core_api_client.make_request(
-        endpoint=endpoint,
-        method='PATCH',
-        data=payload,
-    )
-
-    logger.info(
-        'response_sent_to_core_api',
-        message_id=message_id,
-    )
-
-
-async def get_chunks_by_ids(
-    chunk_ids: list[str],
-    organization_id: str,
-) -> dict[str, Any]:
-    """
-    Retrieve chunk details by their IDs from Weaviate.
-
-    Fetches chunks and their sibling information to provide position context.
-    Searches the organization tenant.
-
-    Args:
-        chunk_ids: List of chunk IDs to retrieve
-        organization_id: Organization ID (used as tenant)
-
-    Returns:
-        Dictionary with 'chunks' list and 'not_found' list
-    """
-    logger.info(
-        'retrieving_chunks_by_ids',
-        num_chunk_ids=len(chunk_ids),
-        organization_id=organization_id,
-    )
-
-    chunks: list[dict[str, Any]] = []
-    found_chunk_ids: set[str] = set()
-
-    client = create_weaviate_client()
-
-    try:
-        collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
-
-        # Get the organization tenant collection.
-        # Match the write-side ConsistencyLevel.ONE used in
-        # _batch_insert_chunks — chunks are written with ONE (only 1/3
-        # replicas must ACK), so reads at the default QUORUM may be routed
-        # to replicas that haven't received the write yet, causing
-        # fetch_object_by_id to spuriously return None.
-        ensure_tenant_ready(collection, organization_id)
-        tenant_collection = collection.with_tenant(
-            organization_id
-        ).with_consistency_level(ConsistencyLevel.ONE)
-
-        # Diagnostic: log collection info and object count
-        try:
-            agg = tenant_collection.aggregate.over_all(total_count=True)
-            logger.info(
-                'chunk_retrieval_diagnostic',
-                collection_name=settings.WEAVIATE_COLLECTION_NAME,
-                weaviate_url=settings.WEAVIATE_URL,
-                organization_id=organization_id,
-                total_objects_in_tenant=agg.total_count,
-                requested_chunk_ids=chunk_ids,
-            )
-        except Exception as diag_err:
-            logger.warning(
-                'chunk_retrieval_diagnostic_failed',
-                error=str(diag_err),
-            )
-
-        # Search for each chunk (UUID-first with filter fallback,
-        # mirroring _fetch_parent_chunk — Weaviate Cloud Flex shards
-        # may serve UUID lookups before filter indices are rebuilt).
-        # Lazy-loaded scan cache: populated once if any UUID+filter
-        # lookups fail, then reused for remaining chunk_ids.
-        _scan_cache: dict[str, Any] | None = None
-
-        for chunk_id in chunk_ids:
-            if chunk_id in found_chunk_ids:
-                continue
-
-            try:
-                obj = None
-
-                # Primary: deterministic UUID lookup (not affected by
-                # filter index rebuild lag after shard reactivation)
-                weaviate_uuid = chunk_id_to_weaviate_uuid(chunk_id)
-                try:
-                    obj = tenant_collection.query.fetch_object_by_id(
-                        weaviate_uuid,
-                    )
-                    if obj is None:
-                        logger.warning(
-                            'chunk_uuid_lookup_returned_none',
-                            chunk_id=chunk_id,
-                            weaviate_uuid=weaviate_uuid,
-                            organization_id=organization_id,
-                        )
-                except Exception as uuid_err:
-                    logger.warning(
-                        'chunk_uuid_lookup_failed',
-                        chunk_id=chunk_id,
-                        weaviate_uuid=weaviate_uuid,
-                        organization_id=organization_id,
-                        error=str(uuid_err),
-                        error_type=type(uuid_err).__name__,
-                    )
-
-                # Fallback: property filter
-                if obj is None:
-                    chunk_filter = weaviate.classes.query.Filter.by_property(
-                        _ws.PROP_CHUNK_ID
-                    ).equal(chunk_id)
-
-                    response = tenant_collection.query.fetch_objects(
-                        filters=chunk_filter,
-                        limit=1,
-                    )
-
-                    if response.objects:
-                        obj = response.objects[0]
-                        logger.info(
-                            'chunk_found_via_filter_fallback',
-                            chunk_id=chunk_id,
-                        )
-                    else:
-                        logger.warning(
-                            'chunk_filter_fallback_empty',
-                            chunk_id=chunk_id,
-                            organization_id=organization_id,
-                        )
-
-                # Last-resort fallback: unfiltered scan.
-                # Weaviate Cloud Flex shards can serve unfiltered reads
-                # while UUID and inverted-filter indices are still
-                # unavailable after shard reactivation.  Scan all
-                # objects once and cache by chunk_id for reuse.
-                if obj is None:
-                    if _scan_cache is None:
-                        _scan_cache = {}
-                        try:
-                            scan_response = tenant_collection.query.fetch_objects(
-                                limit=1000,
-                                include_vector=False,
-                            )
-                            for candidate in scan_response.objects:
-                                cid = candidate.properties.get(_ws.PROP_CHUNK_ID)
-                                if cid:
-                                    _scan_cache[cid] = candidate
-                            logger.info(
-                                'chunk_scan_cache_built',
-                                organization_id=organization_id,
-                                scanned_objects=len(scan_response.objects),
-                                cached_chunk_ids=len(_scan_cache),
-                            )
-                        except Exception as scan_err:
-                            logger.warning(
-                                'chunk_scan_fallback_failed',
-                                organization_id=organization_id,
-                                error=str(scan_err),
-                            )
-
-                    if chunk_id in _scan_cache:
-                        obj = _scan_cache[chunk_id]
-                        logger.info(
-                            'chunk_found_via_scan_fallback',
-                            chunk_id=chunk_id,
-                            organization_id=organization_id,
-                            weaviate_uuid_expected=str(weaviate_uuid),
-                            weaviate_uuid_actual=str(obj.uuid),
-                        )
-                    else:
-                        logger.warning(
-                            'chunk_scan_fallback_not_found',
-                            chunk_id=chunk_id,
-                            organization_id=organization_id,
-                            scanned_objects=len(_scan_cache),
-                        )
-
-                if obj is None:
-                    continue
-                props = _ws.unpack_chunk_properties(obj)
-
-                # Get sibling information if parent_id exists
-                sibling_index = None
-                total_siblings = None
-                parent_id = props[_ws.PROP_PARENT_ID] or None
-
-                if parent_id:
-                    # Fetch all siblings with same parent_id
-                    sibling_filter = weaviate.classes.query.Filter.by_property(
-                        _ws.PROP_PARENT_ID
-                    ).equal(parent_id)
-
-                    sibling_response = tenant_collection.query.fetch_objects(
-                        filters=sibling_filter,
-                        limit=100,
-                    )
-
-                    if sibling_response.objects:
-                        # Pre-unpack siblings once, then sort by page_number/chunk_id
-                        unpacked_siblings = [
-                            _ws.unpack_chunk_properties(s)
-                            for s in sibling_response.objects
-                        ]
-                        unpacked_siblings.sort(
-                            key=lambda p: (
-                                p[_ws.PROP_PAGE_NUMBER],
-                                p[_ws.PROP_CHUNK_ID],
-                            )
-                        )
-                        total_siblings = len(unpacked_siblings)
-
-                        # Find index of current chunk
-                        for idx, sibling_props in enumerate(unpacked_siblings):
-                            if sibling_props[_ws.PROP_CHUNK_ID] == chunk_id:
-                                sibling_index = idx
-                                break
-
-                chunk_detail = {
-                    'chunk_id': props[_ws.PROP_CHUNK_ID],
-                    'document_id': props[_ws.PROP_DOCUMENT_ID],
-                    'content': props[_ws.PROP_CONTENT],
-                    'page_number': props[_ws.PROP_PAGE_NUMBER] or None,
-                    'section_header': props[_ws.PROP_SECTION_HEADER] or None,
-                    'doc_type': props[_ws.PROP_DOC_TYPE],
-                    'tax_year': props[_ws.PROP_TAX_YEAR],
-                    'entity_name': props[_ws.PROP_ENTITY_NAME],
-                    'original_filename': props[_ws.PROP_ORIGINAL_FILENAME],
-                    'filer_code': props[_ws.PROP_FILER_CODE],
-                    'binder_code': props[_ws.PROP_BINDER_CODE],
-                    'document_number': props[_ws.PROP_DOCUMENT_NUMBER],
-                    'is_table': props[_ws.PROP_IS_TABLE],
-                    'parent_id': parent_id,
-                    'sibling_index': sibling_index,
-                    'total_siblings': total_siblings,
-                    'sharepoint_site_id': organization_id,
-                }
-
-                chunks.append(chunk_detail)
-                found_chunk_ids.add(chunk_id)
-
-            except Exception as e:
-                logger.warning(
-                    'failed_to_retrieve_chunk',
-                    chunk_id=chunk_id,
-                    organization_id=organization_id,
-                    error=str(e),
-                )
-                continue
-
-    finally:
-        client.close()
-
-    not_found = [cid for cid in chunk_ids if cid not in found_chunk_ids]
-
-    logger.info(
-        'chunks_retrieved',
-        num_found=len(chunks),
-        num_not_found=len(not_found),
-    )
-
-    return {
-        'chunks': chunks,
-        'not_found': not_found,
-    }
-
-
-async def _send_response_with_error_handling(
-    message_id: str,
-    response: str,
-) -> None:
-    """Send response to core API with error handling."""
-    try:
-        await _send_response_to_core_api(
-            message_id=message_id,
-            response=response,
-        )
-    except Exception as e:
-        logger.exception(
-            'failed_to_send_response_to_core_api',
-            message_id=message_id,
-            error=str(e),
-        )
-
-
-async def _create_early_return_response(
-    message_id: str,
-    user_id: str | None,
-    answer: str,
-    success: bool = True,
-    error: str | None = None,
-    metadata: dict[str, Any] | None = None,
-    agent_task_id: str | None = None,
-) -> dict[str, Any]:
-    """Create and send an early return response."""
-    await _send_response_with_error_handling(message_id=message_id, response=answer)
-
-    result = {
-        'success': success,
-        'message_id': message_id,
-        'user_id': user_id,
-        'agent_task_id': agent_task_id,
-        'answer': answer,
-        'sources': [],
-    }
-
-    if error:
-        result['error'] = error
-    if metadata:
-        result['metadata'] = metadata
-
-    return result
-
-
 def _build_filter_relaxation_levels(
     filters: dict[str, Any],
     filter_confidence: dict[str, str] | None = None,
@@ -3576,191 +2316,162 @@ def _build_filter_relaxation_levels(
     return levels
 
 
-async def process_chat(
-    message_id: str,
-    conversation_id: str,
-    user_id: str | None,
-    message: str,
+async def retrieve_chunks(
+    query: str,
     organization_id: str,
-    created_at: str,
-    external_search_enabled: bool = False,
-    agent_task_id: str | None = None,
+    top_k: int | None = None,
 ) -> dict[str, Any]:
-    """
-    Process a chat message asynchronously using RAG pipeline.
+    """Pure RAG retrieval: analyze query, hybrid search, rerank, return chunks.
 
-    Implements a complete retrieval-augmented generation (RAG) pipeline:
-    1. Fetch prior conversation history for multi-turn context
-    2. Query analysis and parameter detection
-    3. Query embedding with caching
-    4. Hybrid search (vector + BM25)
-    5. Re-ranking with cross-encoder
-    6. Parent context expansion (small-to-big retrieval)
-    7. Context window assembly with token tracking
-    8. LLM prompt construction (multi-turn)
-    9. Response generation
-    10. Citation parsing and formatting
-    11. Send response to core API
+    No LLM generation, no streaming, no conversation history. Returns the
+    reranked chunk candidates as plain dicts so the API layer can serialize
+    them directly.
+
+    Flow:
+      1. Analyze query (LLM with regex fallback) → filters, alpha, doc_type_category.
+      2. Generate query embedding + resolve entity aliases in parallel.
+      3. Hybrid search (multi-query for composition mode, single otherwise).
+      4. Filter relaxation cascade if no candidates.
+      5. Re-rank with cross-encoder.
+      6. Optional broadening + same-document expansion.
 
     Args:
-        message_id: Unique chat message ID (used to PATCH the response)
-        conversation_id: Conversation ID (used to fetch prior history)
-        user_id: User identifier (None for agent-initiated chats)
-        message: Chat message content (user query)
-        organization_id: Organization ID (used as tenant)
-        created_at: Message creation timestamp (ISO format)
-        external_search_enabled: Whether to use external sources to supplement response
-        agent_task_id: Agent task ID (set for agent-initiated chats)
+        query: User query text.
+        organization_id: Organization ID (used as Weaviate tenant).
+        top_k: Optional override for the final chunk count after reranking.
 
     Returns:
-        Chat processing result dictionary with answer and sources
+        Dict with `query`, `chunks` (list of dicts), and `metadata`
+        (search params, relaxation level, broadening info, etc.).
     """
+    if not query or not query.strip():
+        return {
+            'query': query,
+            'chunks': [],
+            'metadata': {'error': 'empty query'},
+        }
+    if not organization_id:
+        return {
+            'query': query,
+            'chunks': [],
+            'metadata': {'error': 'missing organization_id'},
+        }
+
     logger.info(
-        'processing_chat',
-        message_id=message_id,
-        conversation_id=conversation_id,
-        user_id=user_id,
-        agent_task_id=agent_task_id,
-        message=message,
+        'retrieving_chunks_for_query',
+        query=query,
         organization_id=organization_id,
-        created_at=created_at,
-        external_search_enabled=external_search_enabled,
+        top_k=top_k,
     )
 
+    # Step 1: Analyze query — filters, alpha, doc_type_category, etc.
+    intent = await _dispatch_query(query)
+    effective_query = intent.reformulated_query or query
+    requested_top_k = top_k or intent.suggested_top_k
+
+    # Step 2: Generate query embedding + resolve entity aliases (parallel).
+    query_embedding, resolved_entity_id = await asyncio.gather(
+        _get_query_embedding(effective_query),
+        _resolve_query_entity(
+            entity_name=intent.filters.get('entity_name'),
+            filer_code=intent.filters.get('filer_code'),
+            organization_id=organization_id,
+        ),
+    )
+
+    entity_was_resolved = bool(resolved_entity_id)
+    if resolved_entity_id:
+        intent.filters['entity_id'] = resolved_entity_id
+        intent.filters.pop('entity_name', None)
+        intent.filters.pop('filer_code', None)
+        intent.filter_confidence.pop('entity_name', None)
+        intent.filter_confidence.pop('filer_code', None)
+        intent.filter_confidence['entity_id'] = 'required'
+
+    search_params = intent.to_search_params()
+    search_params.entity_resolved = entity_was_resolved
+
+    candidates: list[ChunkCandidate] = []
+    reranked: list[ChunkCandidate] = []
+    relaxation_level_used = 0
+    broadening_reason: str | None = None
+    should_execute_broadening = False
+
+    wv_client = create_weaviate_client()
     try:
-        # Step 1: Validate inputs
-        if not organization_id:
-            logger.warning('no_organization_id_provided', message_id=message_id)
-            return await _create_early_return_response(
-                message_id=message_id,
-                user_id=user_id,
-                answer='I need an organization ID to search documents.',
-                success=False,
-                error='No organization ID provided for search',
-                agent_task_id=agent_task_id,
-            )
+        wv_collection = wv_client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
+        ensure_tenant_ready(wv_collection, organization_id)
+        tenant_collection = wv_collection.with_tenant(organization_id)
 
-        # Step 1b: Fetch prior conversation history for multi-turn context
-        conversation_history = await _fetch_conversation_history(conversation_id)
-
-        # Step 2: Analyze query and dispatch to search strategy
-        intent = await _dispatch_query(message)
-
-        # Step 3: Generate query embedding + resolve entity aliases (parallel)
-        query_embedding, resolved_entity_id = await asyncio.gather(
-            _get_query_embedding(message),
-            _resolve_query_entity(
-                entity_name=intent.filters.get('entity_name'),
-                filer_code=intent.filters.get('filer_code'),
+        # Step 3: Hybrid search.
+        if intent.chat_mode == 'composition' and intent.sub_queries:
+            sub_query_top_k = max(requested_top_k, settings.HYBRID_SEARCH_TOP_K * 2)
+            candidates = await _multi_query_hybrid_search(
+                sub_queries=intent.sub_queries,
+                search_params=search_params,
                 organization_id=organization_id,
-            ),
-        )
-
-        # Enrich filters with resolved entity_id and drop the text identifiers.
-        # entity_id is the canonical entity reference; entity_name/filer_code are
-        # removed so no code path can fall back to imprecise text matching for
-        # documents stored under coded filer names (e.g. "LPC", "PAR").
-        entity_was_resolved = bool(resolved_entity_id)
-        if resolved_entity_id:
-            intent.filters['entity_id'] = resolved_entity_id
-            intent.filters.pop('entity_name', None)
-            intent.filters.pop('filer_code', None)
-            # Sync filter_confidence so relaxation cascade treats entity_id
-            # correctly: remove stale text-field entries, mark entity_id required
-            # so it isn't dropped at the optional-filter level (L1).
-            intent.filter_confidence.pop('entity_name', None)
-            intent.filter_confidence.pop('filer_code', None)
-            intent.filter_confidence['entity_id'] = 'required'
-
-        search_params = intent.to_search_params()
-        search_params.entity_resolved = entity_was_resolved
-
-        # Single Weaviate client for all retrieval steps (4-7).
-        # Eliminates cold-shard gaps between hybrid search, parent expansion,
-        # and structured data lookup on Cloud Flex.
-        wv_client = create_weaviate_client()
-        try:
-            wv_collection = wv_client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
-            ensure_tenant_ready(wv_collection, organization_id)
-            tenant_collection = wv_collection.with_tenant(organization_id)
-
-            # Step 4: Execute hybrid search on Weaviate
+                top_k_per_query=sub_query_top_k,
+                tenant_collection=tenant_collection,
+            )
+        else:
             candidates = await _hybrid_search(
                 query_embedding=query_embedding,
                 search_params=search_params,
                 organization_id=organization_id,
-                query_text=message,
-                top_k=intent.suggested_top_k,
+                query_text=effective_query,
+                top_k=requested_top_k,
                 tenant_collection=tenant_collection,
             )
 
-            # Progressive filter + alpha relaxation (unified cascade)
-            relaxation_level_used = 0  # 0 = original filters worked
-            if not candidates and search_params.filters:
-                relaxation_levels = _build_filter_relaxation_levels(
-                    search_params.filters,
-                    filter_confidence=search_params.filter_confidence,
-                    original_alpha=search_params.alpha,
-                    entity_resolved=entity_was_resolved,
+        # Step 4: Progressive filter + alpha relaxation cascade.
+        if not candidates and search_params.filters:
+            relaxation_levels = _build_filter_relaxation_levels(
+                search_params.filters,
+                filter_confidence=search_params.filter_confidence,
+                original_alpha=search_params.alpha,
+                entity_resolved=entity_was_resolved,
+            )
+            for relax_idx, (relaxed_filters, relaxed_alpha) in enumerate(
+                relaxation_levels[1:], start=1
+            ):
+                logger.info(
+                    'retrying_search_with_relaxed_filters',
+                    original_filters=search_params.filters,
+                    relaxed_filters=relaxed_filters,
+                    alpha=relaxed_alpha,
+                    level=relax_idx,
                 )
-                for relax_idx, (relaxed_filters, relaxed_alpha) in enumerate(
-                    relaxation_levels[1:], start=1
-                ):
-                    logger.info(
-                        'retrying_search_with_relaxed_filters',
-                        message_id=message_id,
-                        original_filters=search_params.filters,
-                        relaxed_filters=relaxed_filters,
-                        alpha=relaxed_alpha,
-                        level=relax_idx,
-                    )
-                    relaxed_params = SearchParameters(
-                        alpha=relaxed_alpha,
-                        filters=relaxed_filters,
-                        has_specific_identifiers=bool(relaxed_filters),
-                        entity_resolved=entity_was_resolved
-                        and 'entity_id' in relaxed_filters,
-                    )
-                    candidates = await _hybrid_search(
-                        query_embedding=query_embedding,
-                        search_params=relaxed_params,
-                        organization_id=organization_id,
-                        query_text=message,
-                        top_k=settings.HYBRID_SEARCH_TOP_K,
-                        tenant_collection=tenant_collection,
-                    )
-                    if candidates:
-                        relaxation_level_used = relax_idx
-                        break
-
-            # Check if we found any candidates
-            if not candidates:
-                logger.warning('no_candidates_found', message_id=message_id)
-                return await _create_early_return_response(
-                    message_id=message_id,
-                    user_id=user_id,
-                    answer="I couldn't find any relevant information in your documents to answer this question.",
-                    metadata={
-                        'num_candidates': 0,
-                        'num_reranked': 0,
-                        'num_sources': 0,
-                    },
-                    agent_task_id=agent_task_id,
+                relaxed_params = SearchParameters(
+                    alpha=relaxed_alpha,
+                    filters=relaxed_filters,
+                    has_specific_identifiers=bool(relaxed_filters),
+                    entity_resolved=entity_was_resolved
+                    and 'entity_id' in relaxed_filters,
                 )
+                candidates = await _hybrid_search(
+                    query_embedding=query_embedding,
+                    search_params=relaxed_params,
+                    organization_id=organization_id,
+                    query_text=effective_query,
+                    top_k=settings.HYBRID_SEARCH_TOP_K,
+                    tenant_collection=tenant_collection,
+                )
+                if candidates:
+                    relaxation_level_used = relax_idx
+                    break
 
-            # Step 5: Re-rank candidates with cross-encoder
-            reranked_candidates = await _rerank_candidates(
-                query=message,
+        if candidates:
+            # Step 5: Re-rank with cross-encoder.
+            reranked = await _rerank_candidates(
+                query=effective_query,
                 candidates=candidates,
-                top_k=20,  # Select top 20 after re-ranking
+                top_k=requested_top_k,
             )
 
-            # Step 5b: Automatic query broadening
-            # Type mismatch and document concentration trigger unconditionally.
-            # Diversity gap requires intent.broaden_search (LLM-determined).
+            # Step 6: Automatic query broadening.
             target_doc_type = intent.filters.get('doc_type') or intent.doc_type_category
             _, broadening_reason = _results_need_broadening(
-                reranked_candidates, target_doc_type=target_doc_type
+                reranked, target_doc_type=target_doc_type
             )
             should_execute_broadening = broadening_reason in (
                 'type_mismatch',
@@ -3768,48 +2479,33 @@ async def process_chat(
             ) or (intent.broaden_search and broadening_reason == 'diversity_gap')
 
             if should_execute_broadening:
-                existing_doc_ids = {c.document_id for c in reranked_candidates}
+                existing_doc_ids = {c.document_id for c in reranked}
                 broadened_candidates = await _broaden_search(
                     query_embedding=query_embedding,
                     search_params=search_params,
                     organization_id=organization_id,
-                    query_text=message,
+                    query_text=effective_query,
                     existing_doc_ids=existing_doc_ids,
                     broadening_reason=broadening_reason,
                     target_doc_type=target_doc_type,
                     tenant_collection=tenant_collection,
                 )
-
                 if broadened_candidates:
                     broadened_reranked = await _rerank_candidates(
-                        query=message,
+                        query=effective_query,
                         candidates=broadened_candidates,
                         top_k=10,
                     )
+                    reranked = reranked + broadened_reranked
 
-                    reranked_candidates = reranked_candidates + broadened_reranked
-
-                    logger.info(
-                        'query_broadened',
-                        message_id=message_id,
-                        broadening_reason=broadening_reason,
-                        original_count=len(existing_doc_ids),
-                        broadened_count=len(broadened_reranked),
-                    )
-
-            # Step 5c: Same-document expansion
-            # When document_concentration broadening fired, the dominant document
-            # likely has many more relevant chunks that were excluded by
-            # jurisdiction / category filters.  Backfill from that document so
-            # the context window has more material to work with.
-            same_doc_expanded = False
+            # Same-document expansion when concentration is the trigger.
             if (
                 settings.ENABLE_SAME_DOC_EXPANSION
                 and should_execute_broadening
                 and broadening_reason == 'document_concentration'
             ):
                 expansion_doc_counts: dict[str, int] = {}
-                for c in reranked_candidates:
+                for c in reranked:
                     expansion_doc_counts[c.document_id] = (
                         expansion_doc_counts.get(c.document_id, 0) + 1
                     )
@@ -3817,235 +2513,80 @@ async def process_chat(
                     expansion_doc_counts,
                     key=lambda d: expansion_doc_counts[d],
                 )
-
-                existing_chunk_ids = {c.chunk_id for c in reranked_candidates}
+                existing_chunk_ids = {c.chunk_id for c in reranked}
                 expansion_candidates = await _expand_concentrated_document(
                     query_embedding=query_embedding,
-                    query_text=message,
+                    query_text=effective_query,
                     document_id=dominant_doc_id,
                     existing_chunk_ids=existing_chunk_ids,
                     organization_id=organization_id,
                     alpha=search_params.alpha,
                     tenant_collection=tenant_collection,
                 )
-
                 if expansion_candidates:
                     expansion_reranked = await _rerank_candidates(
-                        query=message,
+                        query=effective_query,
                         candidates=expansion_candidates,
                         top_k=15,
                     )
-                    reranked_candidates = reranked_candidates + expansion_reranked
-                    same_doc_expanded = True
-                    logger.info(
-                        'same_document_expansion',
-                        message_id=message_id,
-                        document_id=dominant_doc_id,
-                        expansion_candidates=len(expansion_candidates),
-                        after_rerank=len(expansion_reranked),
-                    )
+                    reranked = reranked + expansion_reranked
+    finally:
+        wv_client.close()
 
-            # Detect potential retrieval miss for document_discovery queries.
-            # When a discovery query returns results from very few unique documents
-            # (≤2), it likely indicates the requested documents weren't retrieved —
-            # the model should surface this gap rather than answer confidently.
-            unique_source_count = len({c.document_id for c in reranked_candidates})
-            low_source_diversity = (
-                intent.query_type == 'document_discovery'
-                and bool(reranked_candidates)
-                and unique_source_count <= 2
-            )
-
-            # Step 6: Expand to parent context (small-to-big retrieval)
-            parent_contexts = await _expand_to_parent_context(
-                candidates=reranked_candidates,
-                organization_id=organization_id,
-                tenant_collection=tenant_collection,
-            )
-
-            # Check if we have any parent contexts
-            if not parent_contexts:
-                logger.warning('no_parent_contexts_found', message_id=message_id)
-                return await _create_early_return_response(
-                    message_id=message_id,
-                    user_id=user_id,
-                    answer="I found some relevant chunks but couldn't retrieve their full context. Please try rephrasing your question.",
-                    metadata={
-                        'num_candidates': len(candidates),
-                        'num_reranked': len(reranked_candidates),
-                        'num_sources': 0,
-                    },
-                    agent_task_id=agent_task_id,
-                )
-
-            # Step 7: Assemble context window with token budget from query type
-            # Phase 7: Scale budget by result set diversity
-            effective_budget = intent.token_budget
-            if settings.ENABLE_DYNAMIC_TOKEN_BUDGET and reranked_candidates:
-                effective_budget = _adjust_token_budget(
-                    intent.token_budget,
-                    reranked_candidates,
-                    parent_contexts=parent_contexts,
-                )
-
-            reranked_chunk_ids = {c.chunk_id for c in reranked_candidates}
-            context = await _assemble_context_window(
-                parent_contexts=parent_contexts,
-                reranked_chunk_ids=reranked_chunk_ids,
-                max_tokens=effective_budget,
-            )
-
-            # When a document-discovery query returns very few unique sources, prepend
-            # a retrieval note so the model flags the potential gap to the user
-            # rather than answering confidently from incomplete evidence.
-            if low_source_diversity:
-                logger.warning(
-                    'document_discovery_low_source_diversity',
-                    message_id=message_id,
-                    unique_source_count=unique_source_count,
-                    query_type=intent.query_type,
-                )
-                context = (
-                    f'[RETRIEVAL NOTE: This document discovery query returned results '
-                    f'from only {unique_source_count} unique source(s). '
-                    f'Additional relevant documents may not have been retrieved. '
-                    f'Flag any potential gaps in your response rather than answering '
-                    f'confidently from partial evidence.]\n\n'
-                ) + context
-
-            # P5: Append structured data lookup results if applicable
-            if intent.should_search_structured:
-                structured_context = await _search_structured_data(
-                    search_params=search_params,
-                    organization_id=organization_id,
-                    kv_reference=intent.kv_reference,
-                    tenant_collection=tenant_collection,
-                )
-                if structured_context:
-                    context = context + '\n' + structured_context
-        finally:
-            wv_client.close()
-
-        # Steps 8-9: Generate LLM response (multi-turn)
-        llm_response = await _generate_llm_response(
-            query=message,
-            context=context,
-            external_search_enabled=external_search_enabled,
-            conversation_history=conversation_history,
-        )
-
-        # Step 10: Parse and format response with citations
-        formatted_response = await _parse_and_format_response(
-            llm_response=llm_response,
-            parent_contexts=parent_contexts,
-        )
-
-        # Step 11: Send response to core API
-        await _send_response_with_error_handling(
-            message_id=message_id,
-            response=formatted_response['answer'],
-        )
-
-        # Compute retrieval quality feedback metrics
-        cited_chunk_ids = {s['chunk_id'] for s in formatted_response['sources']}
-        reranked_chunk_ids_set = {c.chunk_id for c in reranked_candidates}
-        unused_chunks = reranked_chunk_ids_set - cited_chunk_ids
-        unused_chunk_ratio = len(unused_chunks) / max(len(reranked_chunk_ids_set), 1)
-
-        doc_counts: dict[str, int] = {}
-        for c in reranked_candidates:
-            doc_counts[c.document_id] = doc_counts.get(c.document_id, 0) + 1
-        single_doc_ratio = (
-            max(doc_counts.values()) / max(len(reranked_candidates), 1)
-            if doc_counts
-            else 0.0
-        )
-
-        retrieval_feedback = {
-            'unused_chunk_ratio': round(unused_chunk_ratio, 3),
-            'single_doc_ratio': round(single_doc_ratio, 3),
-            'broadening_triggered': should_execute_broadening,
-            'broadening_reason': broadening_reason
-            if should_execute_broadening
-            else None,
-            'relaxation_level_used': relaxation_level_used,
-            'filter_fields_used': [
-                k for k, v in search_params.filters.items() if v is not None
-            ],
-            'entity_resolved': entity_was_resolved,
-            'unique_source_count': unique_source_count,
-            'low_source_diversity': low_source_diversity,
-            'same_doc_expanded': same_doc_expanded,
-            'content_aware_budget_applied': effective_budget != intent.token_budget
-            and settings.ENABLE_CONTENT_AWARE_TOKEN_BUDGET,
-            'effective_token_budget': effective_budget,
+    chunks_payload = [
+        {
+            'chunk_id': c.chunk_id,
+            'document_id': c.document_id,
+            'content': c.content,
+            'score': c.score,
+            'parent_id': c.parent_id,
+            'section_header': c.section_header,
+            'page_number': c.page_number,
+            'doc_type': c.doc_type,
+            'tax_year': c.tax_year,
+            'entity_name': c.entity_name,
+            'jurisdiction': c.jurisdiction,
+            'original_filename': c.original_filename,
+            'is_table': c.is_table,
+            'filer_code': c.filer_code,
+            'binder_code': c.binder_code,
+            'document_number': c.document_number,
+            'document_category': c.document_category,
         }
+        for c in reranked
+    ]
 
-        logger.info(
-            'chat_processed_successfully',
-            message_id=message_id,
-            conversation_id=conversation_id,
-            user_id=user_id,
-            agent_task_id=agent_task_id,
-            num_candidates=len(candidates),
-            num_reranked=len(reranked_candidates),
-            num_parent_contexts=len(parent_contexts),
-            num_sources=len(formatted_response['sources']),
-            history_turns=len(conversation_history),
-            **retrieval_feedback,
-        )
+    metadata = {
+        'num_candidates': len(candidates),
+        'num_reranked': len(reranked),
+        'query_type': intent.query_type,
+        'alpha': search_params.alpha,
+        'filters': search_params.filters,
+        'reformulated_query': intent.reformulated_query,
+        'chat_mode': intent.chat_mode,
+        'doc_type_category': intent.doc_type_category,
+        'relaxation_level_used': relaxation_level_used,
+        'broadening_triggered': should_execute_broadening,
+        'broadening_reason': broadening_reason if should_execute_broadening else None,
+        'entity_resolved': entity_was_resolved,
+    }
 
-        return {
-            'success': True,
-            'message_id': message_id,
-            'conversation_id': conversation_id,
-            'user_id': user_id,
-            'agent_task_id': agent_task_id,
-            'message': message,
-            'answer': formatted_response['answer'],
-            'sources': formatted_response['sources'],
-            'metadata': {
-                'num_candidates': len(candidates),
-                'num_reranked': len(reranked_candidates),
-                'num_parent_contexts': len(parent_contexts),
-                'num_sources': len(formatted_response['sources']),
-                'num_citations': formatted_response['num_citations'],
-                'history_turns': len(conversation_history),
-                'search_params': {
-                    'alpha': search_params.alpha,
-                    'filters': search_params.filters,
-                    'has_specific_identifiers': search_params.has_specific_identifiers,
-                },
-                'retrieval_feedback': retrieval_feedback,
-            },
-            'created_at': created_at,
-        }
+    logger.info(
+        'chunks_retrieved_for_query',
+        query=query,
+        organization_id=organization_id,
+        num_candidates=len(candidates),
+        num_returned=len(chunks_payload),
+        query_type=intent.query_type,
+        alpha=search_params.alpha,
+        relaxation_level_used=relaxation_level_used,
+        broadening_triggered=should_execute_broadening,
+        broadening_reason=metadata['broadening_reason'],
+        entity_resolved=entity_was_resolved,
+    )
 
-    except Exception as e:
-        logger.exception(
-            'chat_processing_failed',
-            message_id=message_id,
-            conversation_id=conversation_id,
-            user_id=user_id,
-            agent_task_id=agent_task_id,
-            error=str(e),
-        )
-
-        answer = 'An error occurred while processing your question. Please try again.'
-
-        # Send error response to core API
-        await _send_response_with_error_handling(
-            message_id=message_id,
-            response=answer,
-        )
-
-        return {
-            'success': False,
-            'message_id': message_id,
-            'conversation_id': conversation_id,
-            'user_id': user_id,
-            'agent_task_id': agent_task_id,
-            'error': str(e),
-            'answer': answer,
-            'sources': [],
-        }
+    return {
+        'query': query,
+        'chunks': chunks_payload,
+        'metadata': metadata,
+    }

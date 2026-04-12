@@ -105,43 +105,58 @@ class DocumentEmbedRequest(BaseModel):
     )
 
 
-class ChatRequest(BaseModel):
-    """Request schema for chat processing tasks."""
+class RetrieveRequest(BaseModel):
+    """Request schema for the pure RAG retrieval endpoint."""
 
-    message_id: str = Field(..., description='Unique chat message ID')
-    conversation_id: str = Field(..., description='Conversation ID')
-    user_id: str | None = Field(
-        None, description='User identifier (None for agent-initiated chats)'
+    query: str = Field(..., description='User query for retrieval')
+    organization_id: str = Field(
+        ..., description='Organization ID (used as Weaviate tenant)'
     )
-    agent_task_id: str | None = Field(
-        None, description='Agent task ID (set for agent-initiated chats)'
-    )
-    message: str = Field(..., description='Chat message content')
-    organization_id: str = Field(..., description='Organization ID (used as tenant)')
-    created_at: str = Field(..., description='Message creation timestamp (ISO format)')
-    external_search_enabled: bool = Field(
-        default=False,
-        description='Whether to use external sources to supplement response',
+    top_k: int | None = Field(
+        None,
+        description=(
+            'Optional override for the number of chunks to return after reranking. '
+            'When omitted, the per-query-type suggested top_k from query analysis is used.'
+        ),
     )
 
 
-class ChunkDetail(BaseModel):
-    """Schema for individual chunk details."""
+class RetrievedChunk(BaseModel):
+    """Schema for a single chunk returned by the /retrieve endpoint."""
 
     chunk_id: str = Field(..., description='Unique chunk identifier')
     document_id: str = Field(..., description='Parent document identifier')
     content: str = Field(..., description='Chunk text content')
-    page_number: int | None = Field(None, description='Page number in source document')
+    score: float = Field(..., description='Relevance score (post-rerank)')
+    parent_id: str | None = Field(None, description='Parent chunk ID')
     section_header: str | None = Field(None, description='Section header')
+    page_number: int | None = Field(None, description='Page number in source document')
     doc_type: str = Field(..., description='Document type')
     tax_year: int = Field(..., description='Tax year')
-    parent_id: str | None = Field(None, description='Parent chunk ID')
-    sibling_index: int | None = Field(
-        None, description='Position of this chunk among siblings (0-indexed)'
+    entity_name: str = Field(default='', description='Entity name')
+    jurisdiction: str = Field(default='', description='Jurisdiction')
+    original_filename: str = Field(default='', description='Original filename')
+    is_table: bool = Field(default=False, description='Whether the chunk is a table')
+    filer_code: str = Field(default='', description='Filer code')
+    binder_code: str = Field(default='', description='Binder code')
+    document_number: str = Field(default='', description='Document number')
+    document_category: str = Field(
+        default='', description='Canonical document category'
     )
-    total_siblings: int | None = Field(
-        None, description='Total number of sibling chunks'
+
+
+class RetrieveResponse(BaseModel):
+    """Response schema for the /retrieve endpoint."""
+
+    query: str = Field(..., description='Original query text')
+    chunks: list[RetrievedChunk] = Field(
+        default_factory=list,
+        description='Retrieved chunks ordered by relevance (best first)',
     )
-    sharepoint_site_id: str | None = Field(
-        None, description='SharePoint site ID where the chunk was found'
+    metadata: dict[str, Any] = Field(
+        default_factory=dict,
+        description=(
+            'Retrieval metadata: query_type, alpha, filters, relaxation level, '
+            'broadening info, and entity-resolution flag.'
+        ),
     )

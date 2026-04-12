@@ -256,7 +256,7 @@ def wait_for_shard_ready(
     ``fetch_objects(limit=1)`` because Weaviate Cloud Flex may serve unfiltered
     reads before the inverted filter indices are fully rebuilt after shard
     reactivation.  Using a filter ensures the shard's indices are ready for
-    the filtered lookups that follow (e.g. ``get_chunks_by_ids``).
+    the filtered lookups that follow.
 
     If the shard has permanent LSM bucket corruption (from a tenant being
     re-created before the old shard was fully torn down), it is automatically

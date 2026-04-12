@@ -1,7 +1,7 @@
 """Shared US state/jurisdiction utilities for ingestion and query pipelines.
 
 Provides comprehensive state name ↔ abbreviation mappings and text scanning
-functions used by both document_embedder.py (ingestion) and chat_processor.py (query).
+functions used by both document_embedder.py (ingestion) and rag_retrieval.py (query).
 """
 
 import re

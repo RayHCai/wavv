@@ -3,17 +3,19 @@ from celery.result import AsyncResult
 from fastapi import APIRouter, status
 
 from app.schemas.message import (
-    ChatRequest,
     DocumentEmbedRequest,
     DocumentProcessingRequest,
+    RetrievedChunk,
+    RetrieveRequest,
+    RetrieveResponse,
     TaskStatus,
     TaskStatusResponse,
     TaskSubmissionResponse,
 )
+from app.services.business_logic.rag_retrieval import retrieve_chunks
 from app.services.celery_app import celery_app
 from app.services.tasks import (
     embed_document_task,
-    process_chat_task,
     process_document_task,
 )
 
@@ -212,53 +214,36 @@ async def submit_document_embed_task(
 
 
 @router.post(
-    '/chat',
-    response_model=TaskSubmissionResponse,
-    status_code=status.HTTP_202_ACCEPTED,
-    summary='Submit a chat processing task',
+    '/retrieve',
+    response_model=RetrieveResponse,
+    status_code=status.HTTP_200_OK,
+    summary='Retrieve relevant chunks for a query (pure RAG retrieval)',
 )
-async def submit_chat_task(
-    request: ChatRequest,
-) -> TaskSubmissionResponse:
+async def retrieve(
+    request: RetrieveRequest,
+) -> RetrieveResponse:
     """
-    Submit a chat processing task.
+    Run the RAG retrieval pipeline for a query and return the relevant chunks.
 
-    Args:
-        request: Chat processing request
-
-    Returns:
-        Task submission response with task ID
+    Synchronous endpoint — analyzes the query, runs hybrid search + reranking
+    (with filter relaxation and broadening as needed), and returns the
+    reranked chunks directly. No LLM generation, no streaming.
     """
     logger.info(
-        'submitting_chat_task',
-        message_id=request.message_id,
-        conversation_id=request.conversation_id,
-        user_id=request.user_id,
-        message=request.message,
+        'retrieve_request_received',
+        query=request.query,
+        organization_id=request.organization_id,
+        top_k=request.top_k,
     )
 
-    result = process_chat_task.apply_async(
-        kwargs={
-            'message_id': request.message_id,
-            'conversation_id': request.conversation_id,
-            'user_id': request.user_id,
-            'agent_task_id': request.agent_task_id,
-            'message': request.message,
-            'organization_id': request.organization_id,
-            'created_at': request.created_at,
-            'external_search_enabled': request.external_search_enabled,
-        }
+    result = await retrieve_chunks(
+        query=request.query,
+        organization_id=request.organization_id,
+        top_k=request.top_k,
     )
 
-    logger.info(
-        'chat_task_submitted',
-        task_id=result.id,
-        message_id=request.message_id,
-        conversation_id=request.conversation_id,
-    )
-
-    return TaskSubmissionResponse(
-        task_id=result.id,
-        status=TaskStatus.PENDING,
-        message=f'Chat processing task submitted for message {request.message_id}',
+    return RetrieveResponse(
+        query=result['query'],
+        chunks=[RetrievedChunk(**c) for c in result['chunks']],
+        metadata=result['metadata'],
     )

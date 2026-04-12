@@ -599,17 +599,35 @@ def _create_level_2_chunks(
     # merging adjacent text items before token-based splitting.
     text_parts: list[str] = []
     text_page: int | None = None  # page of the first text item in the run
+    text_pages: list[int] = []  # all pages contributing to the current run
 
     def _flush_text() -> None:
         """Merge accumulated text items, classify per-paragraph, and chunk."""
-        nonlocal text_parts, text_page
+        nonlocal text_parts, text_page, text_pages
         if not text_parts:
             return
+
+        # Sanity check: a chunk's items should be physically adjacent in
+        # reading order. A span > 1 page means either a legitimate page-break
+        # straddle (fine) or non-contiguous items being merged (chunker bug).
+        # Warn loudly when items are far apart so we catch upstream regressions.
+        if text_pages:
+            page_span = max(text_pages) - min(text_pages)
+            if page_span > 1:
+                logger.warning(
+                    'chunk_spans_distant_pages',
+                    section_header=current_section_header,
+                    pages=sorted(set(text_pages)),
+                    page_span=page_span,
+                    num_items=len(text_pages),
+                    text_preview=' '.join(text_parts)[:120],
+                )
 
         merged = strip_boilerplate('\n'.join(text_parts))
         if not merged:
             text_parts = []
             text_page = None
+            text_pages = []
             return
 
         # Per-paragraph classification: split on double-newline, classify
@@ -684,6 +702,7 @@ def _create_level_2_chunks(
 
         text_parts = []
         text_page = None
+        text_pages = []
 
     for item in section_content:
         if item['type'] == 'table':
@@ -775,6 +794,9 @@ def _create_level_2_chunks(
                 if not text_parts:
                     text_page = item.get('page_number')
                 text_parts.append(content)
+                item_page = item.get('page_number')
+                if item_page is not None:
+                    text_pages.append(item_page)
 
     # Flush remaining text after the loop
     _flush_text()

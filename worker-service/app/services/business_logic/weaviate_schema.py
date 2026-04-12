@@ -15,7 +15,7 @@ Adding a new property checklist:
   6. Add it to _desired_properties() in scripts/setup_weaviate.py
   7. If it comes from extraction, propagate it in _propagate_metadata() or
      _apply_correspondence_metadata() in document_embedder.py
-  8. If it needs filtering, add it to _build_search_filters() in chat_processor.py
+  8. If it needs filtering, add it to _build_search_filters() in rag_retrieval.py
 
 The startup self-check validate_schema_consistency() catches steps 4, 5, and 6
 at boot time so missing wiring fails loudly instead of silently dropping data.

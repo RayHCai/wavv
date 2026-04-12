@@ -199,3 +199,93 @@ class CoreAPIClient:
             Response data
         """
         return await self.make_request(endpoint, 'PATCH', data, params)
+
+    async def stream_chat_event(
+        self,
+        conversation_id: str,
+        message_id: str,
+        event: str,
+        data: dict[str, Any] | None = None,
+    ) -> dict[str, Any] | None:
+        """
+        Push an SSE event to Core API for relay to connected chat clients.
+
+        Best-effort: network/auth failures are logged but never raised, so
+        streaming hiccups cannot abort the chat pipeline.
+
+        Args:
+            conversation_id: Conversation/chat id
+            message_id: Assistant message id being streamed
+            event: One of 'thinking', 'content_delta', 'citations', 'done', 'error'
+            data: Event payload (event-specific shape)
+
+        Returns:
+            Response dict (e.g. {'delivered': N}) or None on failure.
+        """
+        endpoint = (
+            f'/api/v1/chats/{conversation_id}/messages/{message_id}/stream-events'
+        )
+        body: dict[str, Any] = {'event': event}
+        if data is not None:
+            body['data'] = data
+
+        try:
+            return await self.post(endpoint, body)
+        except Exception as e:  # best-effort, never abort chat
+            logger.warning(
+                'stream_chat_event_failed',
+                conversation_id=conversation_id,
+                message_id=message_id,
+                event=event,
+                error=str(e),
+            )
+            return None
+
+    async def create_agent_task(
+        self,
+        prompt: str,
+        created_by_id: str | None,
+        organization_id: str,
+        context: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """
+        Create an agent task via Core API.
+
+        POST /api/v1/agent-tasks (service-auth body shape).
+
+        Args:
+            prompt: The task prompt for the agent
+            created_by_id: User id who initiated the task
+            organization_id: Organization id (tenant)
+            context: Optional structured context for the agent
+
+        Returns:
+            Created agent task dict (includes id and status)
+
+        Raises:
+            httpx.HTTPError: If request fails
+        """
+        body: dict[str, Any] = {
+            'prompt': prompt,
+            'createdById': created_by_id,
+            'organizationId': organization_id,
+            'context': context or {},
+        }
+        return await self.post('/api/v1/agent-tasks', body)
+
+    async def get_agent_task(self, task_id: str) -> dict[str, Any]:
+        """
+        Retrieve an agent task by id from Core API.
+
+        GET /api/v1/agent-tasks/:id
+
+        Args:
+            task_id: The agent task id
+
+        Returns:
+            Agent task dict with status and result fields
+
+        Raises:
+            httpx.HTTPError: If request fails
+        """
+        return await self.get(f'/api/v1/agent-tasks/{task_id}')
