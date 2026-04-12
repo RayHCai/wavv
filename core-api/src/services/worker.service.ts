@@ -182,7 +182,7 @@ export class WorkerService {
      * the full response shape (including metadata) to the caller.
      */
     static async retrieve(params: RetrieveParams): Promise<RetrieveResponse> {
-        const url = `${this.baseUrl}api/v1/retrieve`;
+        const url = `${this.baseUrl}api/v1/tasks/retrieve`;
 
         const body: Record<string, unknown> = {
             query: params.query,
