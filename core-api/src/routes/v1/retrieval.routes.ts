@@ -12,13 +12,13 @@ const router = Router();
  * internal service) posts a query here; core-api forwards it to the worker's
  * `/retrieve` pipeline and returns the full result payload.
  *
- * Not exposed to end users — `requireAuth('service')` enforces
- * `X-Service-Secret` / service-token auth only.
+ * Not exposed to end users — `requireAuth('agent')` enforces
+ * agent-scoped token auth only.
  */
 router.post(
     '/',
     authenticate,
-    requireAuth('service'),
+    requireAuth('agent'),
     asyncHandler(RetrievalController.retrieve),
 );
 
