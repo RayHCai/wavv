@@ -30,7 +30,7 @@ router.get(
 router.get(
     '/workspace/:workspaceId',
     authenticate,
-    requireAuth('user'),
+    requireAuth('user', 'agent'),
     loadAuthContext,
     requireOrgMember(),
     asyncHandler(ProjectController.getProjectsByWorkspace),

@@ -8,7 +8,7 @@ export class RetrievalController {
     /**
      * POST /api/v1/retrieve
      *
-     * Service-auth only. Forwards a RAG retrieval query to the Worker Service
+     * Agent-auth only. Forwards a RAG retrieval query to the Worker Service
      * and returns the full response (chunks + metadata) verbatim.
      *
      * Body:
@@ -17,15 +17,6 @@ export class RetrievalController {
      *   - top_k: number (optional — worker picks a default per query type)
      */
     static async retrieve(req: ServiceAuthRequest, res: Response) {
-        if (!req.isServiceAuth) {
-            return ResponseUtil.error(
-                res,
-                'Service authentication required',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const {
             query,
             organization_id: organizationId,
