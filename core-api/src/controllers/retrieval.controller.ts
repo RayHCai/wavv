@@ -19,9 +19,15 @@ export class RetrievalController {
     static async retrieve(req: ServiceAuthRequest, res: Response) {
         const {
             query,
-            organization_id: organizationId,
+            organization_id: bodyOrganizationId,
             top_k: topK,
         } = req.body ?? {};
+
+        // Prefer the organization_id from the authenticated agent task (trusted,
+        // stored in DB) over whatever the caller sends in the body.  This
+        // prevents the agent runtime from accidentally passing "unknown".
+        const organizationId =
+            req.agentTask?.organizationId ?? bodyOrganizationId;
 
         if (typeof query !== 'string' || query.trim().length === 0) {
             return ResponseUtil.error(
