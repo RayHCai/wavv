@@ -17,6 +17,10 @@ from app.services.business_logic.entity_normalization import normalize_entity_na
 from app.services.business_logic.haiku_helpers import call_haiku, parse_json_response
 from app.services.business_logic.jurisdiction_utils import US_STATE_ABBREVS, US_STATES
 from app.services.business_logic.patterns import strip_boilerplate
+from app.services.business_logic.text_utils import (
+    gather_docling_text,
+    truncate_to_tokens,
+)
 
 logger = structlog.get_logger()
 
@@ -352,20 +356,6 @@ Return"). Set false for original filings.
 Return ONLY the JSON object, no other text."""
 
 
-def _truncate_to_tokens(text: str, max_tokens: int, encoding) -> str:
-    """Truncate text to fit within max_tokens by splitting on words."""
-    words = text.split()
-    partial = []
-    partial_tokens = 0
-    for word in words:
-        word_tokens = len(encoding.encode(word + ' '))
-        if partial_tokens + word_tokens > max_tokens:
-            break
-        partial.append(word)
-        partial_tokens += word_tokens
-    return ' '.join(partial)
-
-
 def _gather_text_sample(
     docling_json: dict,
     max_tokens: int = 2000,
@@ -380,43 +370,11 @@ def _gather_text_sample(
             to capture metadata spread across the document. When False, sample
             sequentially from the start (legacy behavior).
     """
-    encoding = tiktoken.get_encoding('cl100k_base')
-
     if multi_position:
+        encoding = tiktoken.get_encoding('cl100k_base')
         return _gather_multi_position_sample(docling_json, max_tokens, encoding)
 
-    text_parts: list[str] = []
-    total_tokens = 0
-
-    # Try texts array first
-    texts = docling_json.get('texts', [])
-    for text_item in texts:
-        text = text_item.get('text', '')
-        if not text.strip():
-            continue
-        tokens = len(encoding.encode(text))
-        if total_tokens + tokens > max_tokens:
-            remaining = max_tokens - total_tokens
-            if remaining > MIN_PARTIAL_TOKENS:
-                partial = _truncate_to_tokens(text, remaining, encoding)
-                if partial:
-                    text_parts.append(partial)
-            break
-        text_parts.append(text)
-        total_tokens += tokens
-
-    # Fallback to main_text if texts array was empty
-    if not text_parts:
-        main_text = docling_json.get('main_text', '')
-        if main_text:
-            tokens = len(encoding.encode(main_text))
-            if tokens > max_tokens:
-                text_parts.append(_truncate_to_tokens(main_text, max_tokens, encoding))
-            else:
-                text_parts.append(main_text)
-
-    raw = '\n\n'.join(text_parts)
-    return strip_boilerplate(raw)
+    return gather_docling_text(docling_json, max_tokens=max_tokens)
 
 
 def _gather_multi_position_sample(
@@ -438,7 +396,7 @@ def _gather_multi_position_sample(
         main_text = docling_json.get('main_text', '')
         if not main_text:
             return ''
-        return strip_boilerplate(_truncate_to_tokens(main_text, max_tokens, encoding))
+        return strip_boilerplate(truncate_to_tokens(main_text, max_tokens, encoding))
 
     # Collect all non-empty text items with their token counts
     items: list[tuple[str, int]] = []
@@ -472,7 +430,7 @@ def _gather_multi_position_sample(
         if start_used + tokens > start_budget:
             remaining = start_budget - start_used
             if remaining > MIN_PARTIAL_TOKENS:
-                partial = _truncate_to_tokens(text, remaining, encoding)
+                partial = truncate_to_tokens(text, remaining, encoding)
                 if partial:
                     start_parts.append(partial)
             break
@@ -495,7 +453,7 @@ def _gather_multi_position_sample(
         if mid_used + tokens > mid_budget:
             remaining = mid_budget - mid_used
             if remaining > MIN_PARTIAL_TOKENS:
-                partial = _truncate_to_tokens(text, remaining, encoding)
+                partial = truncate_to_tokens(text, remaining, encoding)
                 if partial:
                     mid_parts.append(partial)
             break
@@ -509,7 +467,7 @@ def _gather_multi_position_sample(
         if end_used + tokens > end_budget:
             remaining = end_budget - end_used
             if remaining > MIN_PARTIAL_TOKENS:
-                partial = _truncate_to_tokens(text, remaining, encoding)
+                partial = truncate_to_tokens(text, remaining, encoding)
                 if partial:
                     end_parts.append(partial)
             break

@@ -121,6 +121,8 @@ class Settings(BaseSettings):
     WEAVIATE_URL: str = 'http://localhost:8080'
     WEAVIATE_API_KEY: str | None = None
     WEAVIATE_COLLECTION_NAME: str = 'TaxDocuments'
+    WEAVIATE_INTERNAL_COLLECTION_NAME: str = 'TaxLibrary'
+    WEAVIATE_EXTERNAL_COLLECTION_NAME: str = 'TaxDocuments'
 
     # Metadata Extraction (P0)
     METADATA_EXTRACTION_MODEL: str = 'claude-haiku-4-5-20251001'
@@ -137,18 +139,9 @@ class Settings(BaseSettings):
     HYBRID_SEARCH_TOP_K: int = 30
     RERANK_TOP_K: int = 10
 
-    # Chat Response Parameters
+    # Response Parameters
     MAX_CONTEXT_TOKENS: int = 8000
     LLM_MAX_RESPONSE_TOKENS: int = 4000
-
-    # Chat models (Phase 11: Opus primary + Sonnet consolidation)
-    CHAT_PRIMARY_MODEL: str = 'claude-opus-4-6'
-    CHAT_CONSOLIDATION_MODEL: str = 'claude-sonnet-4-6'
-
-    # Research Agent (dispatched via Core API, NOT directly to agent runtime)
-    ENABLE_RESEARCH_AGENT: bool = True
-    AGENT_TASK_POLL_INTERVAL_SECONDS: float = 2.0
-    AGENT_TASK_POLL_MAX_SECONDS: int = 300
 
     # Structured KV Extraction (P5)
     KV_EXTRACTION_MODEL: str = 'claude-haiku-4-5-20251001'
@@ -156,7 +149,6 @@ class Settings(BaseSettings):
 
     # Feature Flags — set False to restore prior behavior
     ENABLE_HAIKU_FORM_DETECTION: bool = True
-    ENABLE_HAIKU_CLASSIFICATION: bool = True
     ENABLE_ENHANCED_CROSS_REF: bool = True
     ENABLE_DYNAMIC_ALPHA: bool = True
     ENABLE_QUERY_ENTITY_RESOLUTION: bool = True
@@ -190,7 +182,6 @@ class Settings(BaseSettings):
 
     # Query-Side Improvements (Phase 7)
     ENABLE_CONTINUOUS_ALPHA: bool = True
-    ENABLE_DYNAMIC_TOKEN_BUDGET: bool = True
 
     # Form Detection (two-pass: regex + Haiku fallback)
     FORM_DETECTION_MODEL: str = 'claude-haiku-4-5-20251001'
@@ -260,9 +251,6 @@ class Settings(BaseSettings):
     ENABLE_INTENT_AWARE_DOC_TYPE_FILTER: bool = True
 
     # Content-Aware Token Budget (Phase 10)
-    # When retrieved content exceeds the query-type base budget, raise
-    # the budget to fit reranked hits + parent context (up to ceiling).
-    ENABLE_CONTENT_AWARE_TOKEN_BUDGET: bool = True
     CONTENT_AWARE_MAX_TOKENS: int = 16_000
 
     model_config = SettingsConfigDict(

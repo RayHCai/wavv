@@ -17,7 +17,7 @@ This module is framework-agnostic — no Celery imports.
 
 from __future__ import annotations
 
-from contextlib import asynccontextmanager, contextmanager, nullcontext, suppress
+from contextlib import asynccontextmanager, contextmanager, suppress
 from typing import Any
 
 import structlog
@@ -220,37 +220,6 @@ def document_embedding_trace(
 # ---------------------------------------------------------------------------
 
 
-@contextmanager
-def langfuse_span(name: str, **input_payload: Any):
-    """Open a non-LLM span (e.g. retrieval, reranking)."""
-    client = get_langfuse()
-    if client is None:
-        yield None
-        return
-    try:
-        cm = client.start_as_current_span(name=name, input=input_payload or {})
-    except Exception as e:
-        logger.debug('langfuse_span_start_failed', name=name, error=str(e))
-        yield None
-        return
-    with cm as span:
-        yield span
-
-
-def update_current_span(
-    output: Any | None = None,
-    metadata: dict[str, Any] | None = None,
-) -> None:
-    """Attach output / metadata to the currently active span."""
-    client = get_langfuse()
-    if client is None:
-        return
-    try:
-        client.update_current_span(output=output, metadata=metadata or {})
-    except Exception as e:
-        logger.debug('langfuse_update_span_failed', error=str(e))
-
-
 @asynccontextmanager
 async def langfuse_generation(
     name: str,
@@ -346,9 +315,3 @@ async def langfuse_generation(
         if handle is not None and not handle._finalized:
             with suppress(Exception):
                 client.update_current_generation(output=None)
-
-
-# Convenience: a no-op context manager for callers that need to opt out
-# without sprinkling `if client is None` everywhere.
-def noop_cm():
-    return nullcontext()

@@ -30,51 +30,9 @@ from weaviate.classes.config import (  # noqa: E402
 from weaviate.exceptions import UnexpectedStatusCodeError  # noqa: E402
 
 from app.core.config import settings  # noqa: E402
+from app.services.weaviate_client import create_weaviate_client  # noqa: E402
 
 logger = structlog.get_logger()
-
-
-def _get_weaviate_client() -> weaviate.WeaviateClient:
-    """Connect to Weaviate based on configured URL and credentials."""
-    is_weaviate_cloud = 'weaviate.cloud' in settings.WEAVIATE_URL
-
-    if settings.WEAVIATE_API_KEY and is_weaviate_cloud:
-        cloud_url = settings.WEAVIATE_URL.replace('http://', '').replace('https://', '')
-        cloud_host = cloud_url.split(':')[0]
-        return weaviate.connect_to_weaviate_cloud(
-            cluster_url=f'https://{cloud_host}',
-            auth_credentials=weaviate.auth.AuthApiKey(settings.WEAVIATE_API_KEY),
-            skip_init_checks=True,
-        )
-    elif settings.WEAVIATE_API_KEY:
-        url = settings.WEAVIATE_URL.replace('http://', '').replace('https://', '')
-        host = url.split(':')[0]
-        port = int(url.split(':')[-1]) if ':' in url else 8080
-        return weaviate.connect_to_custom(
-            http_host=host,
-            http_port=port,
-            http_secure='https://' in settings.WEAVIATE_URL,
-            grpc_host=host,
-            grpc_port=50051,
-            grpc_secure='https://' in settings.WEAVIATE_URL,
-            auth_credentials=weaviate.auth.AuthApiKey(settings.WEAVIATE_API_KEY),
-        )
-    else:
-        url = settings.WEAVIATE_URL.replace('http://', '').replace('https://', '')
-        host = url.split(':')[0]
-        port = int(url.split(':')[-1]) if ':' in url else 8080
-        grpc_port = 50051
-        try:
-            return weaviate.connect_to_local(host=host, port=port, grpc_port=grpc_port)
-        except Exception as e:
-            logger.warning(
-                'grpc_connection_failed_retrying',
-                error=str(e),
-                message='Retrying with skip_init_checks=True',
-            )
-            return weaviate.connect_to_local(
-                host=host, port=port, grpc_port=grpc_port, skip_init_checks=True
-            )
 
 
 def _desired_properties() -> list[Property]:
@@ -222,7 +180,7 @@ def setup_weaviate_collection() -> bool:
     """
     logger.info('connecting_to_weaviate', url=settings.WEAVIATE_URL)
 
-    client = _get_weaviate_client()
+    client = create_weaviate_client()
     properties = _desired_properties()
 
     try:
@@ -293,7 +251,7 @@ def verify_collection() -> None:
         'verifying_collection', collection_name=settings.WEAVIATE_COLLECTION_NAME
     )
 
-    client = _get_weaviate_client()
+    client = create_weaviate_client()
 
     try:
         collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
@@ -332,7 +290,7 @@ def drop_and_recreate_collection() -> None:
     Drop the existing collection and recreate it from scratch.
     WARNING: This deletes all indexed data. Re-index all documents after running this.
     """
-    client = _get_weaviate_client()
+    client = create_weaviate_client()
     try:
         if client.collections.exists(settings.WEAVIATE_COLLECTION_NAME):
             logger.info('dropping_collection', collection_name=settings.WEAVIATE_COLLECTION_NAME)

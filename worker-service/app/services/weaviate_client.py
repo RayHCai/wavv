@@ -191,7 +191,7 @@ def _repair_corrupted_shard(
 
         # Wait for the fresh shard to warm up (don't recurse into repair —
         # we handle retry at this level instead)
-        if _wait_for_shard_ready_no_repair(collection, tenant_id, max_attempts=10):
+        if _probe_shard(collection, tenant_id, max_attempts=10, auto_repair=False):
             return True
 
         logger.warning(
@@ -204,15 +204,24 @@ def _repair_corrupted_shard(
     return False
 
 
-def _wait_for_shard_ready_no_repair(
+def _probe_shard(
     collection: weaviate.collections.Collection,
     tenant_id: str,
     max_attempts: int = 10,
+    auto_repair: bool = False,
 ) -> bool:
-    """Wait for a tenant shard to be fully initialised (no auto-repair).
+    """Probe a tenant shard with linear back-off until it responds.
 
-    Used internally by ``_repair_corrupted_shard`` to avoid recursive repair
-    loops.  Returns ``True`` if the shard became ready, ``False`` otherwise.
+    Issues a lightweight filtered query (``chunk_level >= 0``) to confirm
+    the shard's inverted indices are ready for the filtered lookups that
+    follow.
+
+    Args:
+        auto_repair: When ``True``, bucket-corruption errors trigger an
+            automatic remove→wait→recreate repair cycle.  Set to ``False``
+            inside ``_repair_corrupted_shard`` to avoid recursive repair.
+
+    Returns ``True`` if the shard became ready, ``False`` otherwise.
     """
     tenant_coll = collection.with_tenant(tenant_id)
     _filter_probe = Filter.by_property(_ws.PROP_CHUNK_LEVEL).greater_or_equal(0)
@@ -223,6 +232,8 @@ def _wait_for_shard_ready_no_repair(
                 limit=1,
             )
         except Exception as exc:
+            if auto_repair and _is_bucket_corruption(exc):
+                return _repair_corrupted_shard(collection, tenant_id)
             delay = 3.0 * (attempt + 1)
             logger.debug(
                 'shard_warmup_probe_failed',
@@ -252,42 +263,13 @@ def wait_for_shard_ready(
     query with linear back-off until the shard responds or *max_attempts* is
     reached.
 
-    The probe uses a filtered query (``chunk_level >= 0``) rather than a bare
-    ``fetch_objects(limit=1)`` because Weaviate Cloud Flex may serve unfiltered
-    reads before the inverted filter indices are fully rebuilt after shard
-    reactivation.  Using a filter ensures the shard's indices are ready for
-    the filtered lookups that follow.
-
     If the shard has permanent LSM bucket corruption (from a tenant being
     re-created before the old shard was fully torn down), it is automatically
     repaired via a multi-cycle remove→wait→recreate loop.
 
     Returns ``True`` if the shard became ready, ``False`` otherwise.
     """
-    tenant_coll = collection.with_tenant(tenant_id)
-    _filter_probe = Filter.by_property(_ws.PROP_CHUNK_LEVEL).greater_or_equal(0)
-    for attempt in range(max_attempts):
-        try:
-            tenant_coll.query.fetch_objects(
-                filters=_filter_probe,
-                limit=1,
-            )
-        except Exception as exc:
-            if _is_bucket_corruption(exc):
-                return _repair_corrupted_shard(collection, tenant_id)
-            delay = 3.0 * (attempt + 1)
-            logger.debug(
-                'shard_warmup_probe_failed',
-                tenant_id=tenant_id,
-                attempt=attempt + 1,
-                retry_delay=delay,
-                error=str(exc),
-            )
-            time.sleep(delay)
-        else:
-            return True
-    logger.warning('shard_warmup_exhausted', tenant_id=tenant_id)
-    return False
+    return _probe_shard(collection, tenant_id, max_attempts, auto_repair=True)
 
 
 def ensure_tenant_ready(

@@ -20,16 +20,6 @@ class TaskStatus(StrEnum):
     REVOKED = 'REVOKED'
 
 
-class TaskSubmissionRequest(BaseModel):
-    """Request schema for submitting a task."""
-
-    task_type: str = Field(..., description='Type of task to execute')
-    parameters: dict[str, Any] = Field(
-        default_factory=dict, description='Task-specific parameters'
-    )
-    priority: int = Field(default=5, ge=0, le=10, description='Task priority (0-10)')
-
-
 class TaskSubmissionResponse(BaseModel):
     """Response schema for task submission."""
 
@@ -102,6 +92,31 @@ class DocumentEmbedRequest(BaseModel):
     resume: bool = Field(
         default=False,
         description='If true, skip chunks already in Weaviate instead of re-embedding everything',
+    )
+
+
+class DocumentMetadataRequest(BaseModel):
+    """Request schema for document metadata extraction tasks."""
+
+    document_id: str = Field(
+        ..., description='Unique parent document identifier (UUID)'
+    )
+    document_key: str = Field(..., description='Unique document identifier (S3 key)')
+    document_url: str = Field(..., description='URL to the document')
+    parent_job_id: str | None = Field(
+        None, description='Parent ServiceJob ID for tracking'
+    )
+    child_job_id: str | None = Field(
+        None, description='Child ServiceJob ID for status updates'
+    )
+    organization_id: str = Field(..., description='Organization ID (used as tenant)')
+    filename: str | None = Field(None, description='Filename for job description')
+    original_filename: str | None = Field(
+        None,
+        description='Original filename of the uploaded document',
+    )
+    source: str | None = Field(
+        None, description='Source of the document (e.g. upload, sharepoint)'
     )
 
 

@@ -182,6 +182,11 @@ class WeaviateGUI:
 
         self.client = None
         self.current_tenant = None
+        self.collections = [
+            settings.WEAVIATE_EXTERNAL_COLLECTION_NAME,
+            settings.WEAVIATE_INTERNAL_COLLECTION_NAME,
+        ]
+        self.current_collection = self.collections[0]
 
         # Configure styles
         style = ttk.Style()
@@ -213,13 +218,30 @@ class WeaviateGUI:
         )
         title_label.grid(row=0, column=0, columnspan=3, pady=(0, 10))
 
-        # Connection status
+        # Connection status and collection selector row
+        top_bar = ttk.Frame(main_frame)
+        top_bar.grid(row=1, column=0, columnspan=3, sticky=(tk.W, tk.E), pady=(0, 10))
+
         self.status_label = ttk.Label(
-            main_frame,
+            top_bar,
             text=f'Connecting to {settings.WEAVIATE_URL}...',
             foreground='orange',
         )
-        self.status_label.grid(row=1, column=0, columnspan=3, pady=(0, 10))
+        self.status_label.pack(side=tk.LEFT)
+
+        # Collection selector
+        self.collection_var = tk.StringVar(value=self.current_collection)
+        collection_combo = ttk.Combobox(
+            top_bar,
+            textvariable=self.collection_var,
+            values=self.collections,
+            state='readonly',
+            width=25,
+        )
+        collection_combo.pack(side=tk.RIGHT)
+        collection_combo.bind('<<ComboboxSelected>>', self._on_collection_change)
+
+        ttk.Label(top_bar, text='Collection:').pack(side=tk.RIGHT, padx=(0, 5))
 
         # Left panel - Tenants
         left_frame = ttk.LabelFrame(main_frame, text='Tenants', padding='5')
@@ -412,13 +434,21 @@ class WeaviateGUI:
             logger.exception('weaviate_connection_failed', error=str(e))
             messagebox.showerror('Connection Error', f'Failed to connect to Weaviate:\n{e}')
 
+    def _on_collection_change(self, event: tk.Event) -> None:
+        """Handle collection dropdown change."""
+        self.current_collection = self.collection_var.get()
+        self.current_tenant = None
+        self.chunks_tree.delete(*self.chunks_tree.get_children())
+        self.details_text.delete(1.0, tk.END)
+        self.load_tenants()
+
     def load_tenants(self) -> None:
         """Load and display all tenants."""
         if not self.client:
             return
 
         try:
-            collection = self.client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
+            collection = self.client.collections.get(self.current_collection)
             tenants = collection.tenants.get()
 
             # Clear listbox
@@ -434,7 +464,7 @@ class WeaviateGUI:
             self.stats_text.insert(
                 tk.END,
                 f'Total Tenants: {len(tenant_list)}\n'
-                f'Collection: {settings.WEAVIATE_COLLECTION_NAME}\n\n'
+                f'Collection: {self.current_collection}\n\n'
                 f'Select a tenant to view chunks.',
             )
 
@@ -474,7 +504,7 @@ class WeaviateGUI:
             return
 
         try:
-            collection = self.client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
+            collection = self.client.collections.get(self.current_collection)
             # Activate tenant (Weaviate Cloud Flex auto-offloads idle tenants)
             try:
                 collection.tenants.update(tenants=[
@@ -738,7 +768,7 @@ Average Chunk Size: {total_content_length // len(chunks) if chunks else 0} chara
             return
 
         try:
-            collection = self.client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
+            collection = self.client.collections.get(self.current_collection)
             collection.tenants.remove([tenant_name])
 
             # Wait for Weaviate Cloud to fully tear down the shard.
@@ -816,7 +846,7 @@ Average Chunk Size: {total_content_length // len(chunks) if chunks else 0} chara
             return
 
         try:
-            collection = self.client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
+            collection = self.client.collections.get(self.current_collection)
             tenant_collection = collection.with_tenant(self.current_tenant)
 
             # Delete the chunk by UUID
@@ -882,7 +912,7 @@ Average Chunk Size: {total_content_length // len(chunks) if chunks else 0} chara
             return
 
         try:
-            collection = self.client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
+            collection = self.client.collections.get(self.current_collection)
             tenant_collection = collection.with_tenant(self.current_tenant)
 
             # Delete all chunks with this document_id
@@ -1008,7 +1038,7 @@ Average Chunk Size: {total_content_length // len(chunks) if chunks else 0} chara
         export_data = {
             'document_id': document_id,
             'tenant': self.current_tenant,
-            'collection': settings.WEAVIATE_COLLECTION_NAME,
+            'collection': self.current_collection,
             'exported_at': datetime.utcnow().isoformat() + 'Z',
             'summary': {
                 'total_chunks': len(doc_chunks),
@@ -1093,7 +1123,7 @@ Average Chunk Size: {total_content_length // len(chunks) if chunks else 0} chara
         # If changes were made, update the chunk
         if dialog.result:
             try:
-                collection = self.client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
+                collection = self.client.collections.get(self.current_collection)
                 tenant_collection = collection.with_tenant(self.current_tenant)
 
                 # Update the chunk properties

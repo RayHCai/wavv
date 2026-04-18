@@ -63,25 +63,6 @@ Text:
 Return ONLY a JSON object:
 {{"content_type": "structured" or "narrative", "confidence": 0.0-1.0}}"""
 
-# ---------------------------------------------------------------------------
-# Form relationship descriptions for synthetic chunk descriptions
-# ---------------------------------------------------------------------------
-_FORM_RELATIONSHIPS: dict[str, str] = {
-    'Schedule K-1': 'Reports partner/shareholder allocations from partnership/S-corp returns',
-    'Schedule A': 'Itemized deductions supporting Form 1040',
-    'Schedule C': 'Business income and expenses for sole proprietors',
-    'Schedule D': 'Capital gains and losses',
-    'Schedule E': 'Supplemental income from rental, royalty, partnerships, S-corps',
-    'Form W-2': 'Wage and tax statement from employer',
-    'Form 1099': 'Income reported by third parties',
-    'Form 1120': 'U.S. corporation income tax return',
-    'Form 1120-S': 'U.S. S-corporation income tax return',
-    'Form 1065': 'U.S. partnership return of income',
-    'Form 1040': 'U.S. individual income tax return',
-    'Form 990': 'Tax-exempt organization information return',
-    'Form 7004': 'Application for automatic extension of time to file',
-}
-
 
 @dataclass
 class DocumentChunk:

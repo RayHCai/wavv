@@ -486,6 +486,62 @@ def _safe_update_job_status(
             raise
 
 
+def _check_retry_or_permanent_fail(
+    document_id: str | None,
+    document_key: str,
+    error: str,
+    log_event: str,
+) -> dict[str, Any] | None:
+    """Check retry eligibility and return a failure dict if max retries exceeded."""
+    can_retry = True
+    if document_id:
+        can_retry = run_async(_check_and_increment_retry(document_id))
+    if not can_retry:
+        logger.exception(log_event, document_key=document_key, error=error)
+        return {
+            'success': False,
+            'document_key': document_key,
+            'error': 'Max retries exceeded',
+            'permanent_failure': True,
+        }
+    return None
+
+
+def _fail_both_jobs(
+    child_job_id: str | None,
+    parent_job_id: str | None,
+    *,
+    context: str,
+    failure_reason: str,
+    failure_message: str,
+    failure_details: dict[str, Any] | None = None,
+    original_error: str | None = None,
+) -> None:
+    """Update both child and parent job status to FAILED."""
+    extra = {'original_error': original_error} if original_error else {}
+    _safe_update_job_status(
+        child_job_id,
+        'FAILED',
+        context=context,
+        log_level='critical',
+        raise_on_error=True,
+        failure_reason=failure_reason,
+        failure_message=failure_message,
+        failure_details=failure_details,
+        **extra,
+    )
+    _safe_update_job_status(
+        parent_job_id,
+        'FAILED',
+        context=context,
+        log_level='critical',
+        raise_on_error=False,
+        failure_reason=failure_reason,
+        failure_message=failure_message,
+        failure_details=failure_details,
+    )
+
+
 # ---------------------------------------------------------------------------
 # S3 Signed URL Helpers (for cross-instance file transfer via Core API)
 # ---------------------------------------------------------------------------
@@ -661,159 +717,88 @@ def _handle_http_error(
     task_request_id: str,
     child_job_id: str | None,
 ) -> dict[str, Any] | None:
-    """
-    Handle HTTP errors during document processing.
+    """Handle HTTP errors during document processing.
 
-    Args:
-        e: HTTP status error
-        document_key: Document key
-        document_id: Optional document ID
-        task_request_id: Task request ID
-        child_job_id: Optional child job ID
-
-    Returns:
-        Error response dict if permanent failure (don't retry), None if should retry
+    Returns error dict if permanent failure (don't retry), None if should retry.
     """
-    if e.response.status_code == HTTPStatus.NOT_FOUND:
-        _update_child_job_status_sync(
-            child_job_id,
-            'FAILED',
-            failure_reason='DOCUMENT_NOT_FOUND',
-            failure_message='Document not found or URL expired (404)',
-            failure_details={'status_code': 404, 'document_key': document_key},
-        )
-    elif e.response.status_code == HTTPStatus.FORBIDDEN:
-        _update_child_job_status_sync(
-            child_job_id,
-            'FAILED',
-            failure_reason='ACCESS_DENIED',
-            failure_message='Access denied to document (403) — check S3/IAM permissions',
-            failure_details={
-                'status_code': 403,
-                'error': str(e),
-                'document_key': document_key,
-            },
-        )
+    status_code = e.response.status_code
+    error_str = str(e)
+
+    # Categorize by status code
+    if status_code == HTTPStatus.NOT_FOUND:
+        failure_reason = 'DOCUMENT_NOT_FOUND'
+        failure_message = 'Document not found or URL expired (404)'
+        failure_status = 'FAILED_UNSUPPORTED'
+    elif status_code == HTTPStatus.FORBIDDEN:
+        failure_reason = 'ACCESS_DENIED'
+        failure_message = 'Access denied to document (403) — check S3/IAM permissions'
+        failure_status = 'FAILED_UNSUPPORTED'
     else:
-        _update_child_job_status_sync(
-            child_job_id,
-            'FAILED',
-            failure_reason='HTTP_ERROR',
-            failure_message=f'HTTP error {e.response.status_code} during document download',
-            failure_details={
-                'status_code': e.response.status_code,
-                'error': str(e),
-                'document_key': document_key,
-            },
-        )
+        failure_reason = 'HTTP_ERROR'
+        failure_message = f'HTTP error {status_code} during document download'
+        failure_status = 'FAILED_PROCESSING'
 
-    # Handle 404 as permanent failure
-    if e.response.status_code == HTTPStatus.NOT_FOUND:
-        logger.exception(
-            'document_not_found_permanent_failure',
-            document_key=document_key,
-            status_code=e.response.status_code,
-            task_id=task_request_id,
-            error=str(e),
-        )
+    failure_details = {
+        'status_code': status_code,
+        'error': error_str,
+        'document_key': document_key,
+    }
 
-        if document_id:
-            run_async(
-                _mark_document_failed(
-                    document_id=document_id,
-                    failure_status='FAILED_UNSUPPORTED',
-                    failure_reason='DOCUMENT_NOT_FOUND',
-                    failure_message='Document not found or URL expired (404)',
-                    failure_details={
-                        'status_code': e.response.status_code,
-                        'error': str(e),
-                        'document_key': document_key,
-                    },
-                )
-            )
+    _update_child_job_status_sync(
+        child_job_id,
+        'FAILED',
+        failure_reason=failure_reason,
+        failure_message=failure_message,
+        failure_details=failure_details,
+    )
 
-        return {
-            'success': False,
-            'document_key': document_key,
-            'error': 'Document not found or URL expired (404)',
-            'permanent_failure': True,
-        }
-
-    # Handle 403 as permanent failure — retrying won't fix an IAM/permissions issue
-    if e.response.status_code == HTTPStatus.FORBIDDEN:
-        logger.exception(
-            'document_access_denied_permanent_failure',
-            document_key=document_key,
-            status_code=e.response.status_code,
-            task_id=task_request_id,
-            error=str(e),
-        )
-
-        if document_id:
-            run_async(
-                _mark_document_failed(
-                    document_id=document_id,
-                    failure_status='FAILED_UNSUPPORTED',
-                    failure_reason='ACCESS_DENIED',
-                    failure_message='Access denied to document (403) — check S3/IAM permissions',
-                    failure_details={
-                        'status_code': e.response.status_code,
-                        'error': str(e),
-                        'document_key': document_key,
-                    },
-                )
-            )
-
-        return {
-            'success': False,
-            'document_key': document_key,
-            'error': 'Access denied to document (403) — check S3/IAM permissions',
-            'permanent_failure': True,
-        }
-
-    # Mark as processing failure for other HTTP errors
     if document_id:
         run_async(
             _mark_document_failed(
                 document_id=document_id,
-                failure_status='FAILED_PROCESSING',
-                failure_reason='HTTP_ERROR',
-                failure_message=f'HTTP error {e.response.status_code} during document download',
-                failure_details={
-                    'status_code': e.response.status_code,
-                    'error': str(e),
-                    'document_key': document_key,
-                },
+                failure_status=failure_status,
+                failure_reason=failure_reason,
+                failure_message=failure_message,
+                failure_details=failure_details,
             )
         )
 
-    # Check retry eligibility
-    can_retry = True
-    if document_id:
-        can_retry = run_async(_check_and_increment_retry(document_id))
-
-    if not can_retry:
+    # 404 and 403 are permanent failures
+    if status_code in (HTTPStatus.NOT_FOUND, HTTPStatus.FORBIDDEN):
         logger.exception(
-            'document_processing_max_retries_exceeded',
+            'document_%s_permanent_failure',
+            failure_reason.lower(),
             document_key=document_key,
-            error=str(e),
+            status_code=status_code,
+            task_id=task_request_id,
+            error=error_str,
         )
         return {
             'success': False,
             'document_key': document_key,
-            'error': 'Max retries exceeded',
+            'error': failure_message,
             'permanent_failure': True,
         }
+
+    # Other HTTP errors — check retry eligibility
+    retry_fail = _check_retry_or_permanent_fail(
+        document_id,
+        document_key,
+        error_str,
+        'document_processing_max_retries_exceeded',
+    )
+    if retry_fail:
+        return retry_fail
 
     logger.warning(
         'document_download_http_error_retrying',
         document_key=document_key,
-        status_code=e.response.status_code,
-        error=str(e),
+        status_code=status_code,
+        error=error_str,
         response_body=e.response.text,
         task_id=task_request_id,
     )
-    return None  # Signal to retry
+    return None
 
 
 def _handle_runtime_error(
@@ -823,166 +808,100 @@ def _handle_runtime_error(
     task_request_id: str,
     child_job_id: str | None,
 ) -> dict[str, Any] | None:
+    """Handle runtime errors during document processing.
+
+    Returns error dict if permanent failure (don't retry), None if should retry.
     """
-    Handle runtime errors during document processing.
+    error_lower = str(e).lower()
+    error_raw = str(e)
+    failure_details = {'error': error_raw, 'document_key': document_key}
 
-    Args:
-        e: Runtime error
-        document_key: Document key
-        document_id: Optional document ID
-        task_request_id: Task request ID
-        child_job_id: Optional child job ID
-
-    Returns:
-        Error response dict if permanent failure (don't retry), None if should retry
-    """
-    error_str = str(e).lower()
-
-    # Categorize the failure reason
-    if 'pdf' in error_str and (
-        'corrupt' in error_str
-        or 'invalid' in error_str
-        or 'validation failed' in error_str
+    # Categorize the failure (single pass)
+    if 'pdf' in error_lower and (
+        'corrupt' in error_lower
+        or 'invalid' in error_lower
+        or 'validation failed' in error_lower
     ):
         failure_reason = 'PDF_CORRUPTED'
         failure_message = 'PDF file is corrupted and could not be repaired'
-    elif 'unsupported' in error_str or 'not supported' in error_str:
+        failure_status = 'FAILED_CORRUPTED'
+        error_message = 'PDF file is corrupted'
+        log_event = 'pdf_corrupted_permanent_failure'
+        is_permanent = True
+    elif 'unsupported' in error_lower or 'not supported' in error_lower:
         failure_reason = 'UNSUPPORTED_FORMAT'
         failure_message = 'File format is not supported'
-    elif 'too large' in error_str or 'size' in error_str or 'timeout' in error_str:
+        failure_status = 'FAILED_UNSUPPORTED'
+        error_message = 'Unsupported file format'
+        log_event = 'unsupported_format_permanent_failure'
+        is_permanent = True
+    elif (
+        'too large' in error_lower or 'size' in error_lower or 'timeout' in error_lower
+    ):
         failure_reason = 'FILE_TOO_LARGE'
         failure_message = 'File is too large to process'
+        failure_status = 'FAILED_TOO_LARGE'
+        error_message = 'File is too large'
+        log_event = 'file_too_large_permanent_failure'
+        is_permanent = True
     else:
         failure_reason = 'PROCESSING_ERROR'
         failure_message = 'Document processing failed'
+        failure_status = 'FAILED_PROCESSING'
+        error_message = failure_message
+        log_event = 'processing_max_retries_exceeded'
+        is_permanent = False
 
     _update_child_job_status_sync(
         child_job_id,
         'FAILED',
         failure_reason=failure_reason,
         failure_message=failure_message,
-        failure_details={'error': str(e), 'document_key': document_key},
+        failure_details=failure_details,
     )
 
-    # PDF corruption
-    if 'pdf' in error_str and (
-        'corrupt' in error_str
-        or 'invalid' in error_str
-        or 'validation failed' in error_str
-    ):
-        if document_id:
-            run_async(
-                _mark_document_failed(
-                    document_id=document_id,
-                    failure_status='FAILED_CORRUPTED',
-                    failure_reason='PDF_CORRUPTED',
-                    failure_message='PDF file is corrupted and could not be repaired',
-                    failure_details={'error': str(e), 'document_key': document_key},
-                )
-            )
-
-        logger.exception(
-            'pdf_corrupted_permanent_failure',
-            document_key=document_key,
-            error=str(e),
-            task_id=task_request_id,
-        )
-        return {
-            'success': False,
-            'document_key': document_key,
-            'error': 'PDF file is corrupted',
-            'permanent_failure': True,
-        }
-
-    # Unsupported format
-    if 'unsupported' in error_str or 'not supported' in error_str:
-        if document_id:
-            run_async(
-                _mark_document_failed(
-                    document_id=document_id,
-                    failure_status='FAILED_UNSUPPORTED',
-                    failure_reason='UNSUPPORTED_FORMAT',
-                    failure_message='File format is not supported',
-                    failure_details={'error': str(e), 'document_key': document_key},
-                )
-            )
-
-        logger.exception(
-            'unsupported_format_permanent_failure',
-            document_key=document_key,
-            error=str(e),
-            task_id=task_request_id,
-        )
-        return {
-            'success': False,
-            'document_key': document_key,
-            'error': 'Unsupported file format',
-            'permanent_failure': True,
-        }
-
-    # File too large
-    if 'too large' in error_str or 'size' in error_str or 'timeout' in error_str:
-        if document_id:
-            run_async(
-                _mark_document_failed(
-                    document_id=document_id,
-                    failure_status='FAILED_TOO_LARGE',
-                    failure_reason='FILE_TOO_LARGE',
-                    failure_message='File is too large to process',
-                    failure_details={'error': str(e), 'document_key': document_key},
-                )
-            )
-
-        logger.exception(
-            'file_too_large_permanent_failure',
-            document_key=document_key,
-            error=str(e),
-            task_id=task_request_id,
-        )
-        return {
-            'success': False,
-            'document_key': document_key,
-            'error': 'File is too large',
-            'permanent_failure': True,
-        }
-
-    # Generic processing error
     if document_id:
         run_async(
             _mark_document_failed(
                 document_id=document_id,
-                failure_status='FAILED_PROCESSING',
-                failure_reason='PROCESSING_ERROR',
-                failure_message='Document processing failed',
-                failure_details={'error': str(e), 'document_key': document_key},
+                failure_status=failure_status,
+                failure_reason=failure_reason,
+                failure_message=failure_message,
+                failure_details=failure_details,
             )
         )
 
-    # Check retry eligibility
-    can_retry = True
-    if document_id:
-        can_retry = run_async(_check_and_increment_retry(document_id))
-
-    if not can_retry:
+    if is_permanent:
         logger.exception(
-            'processing_max_retries_exceeded',
+            log_event,
             document_key=document_key,
-            error=str(e),
+            error=error_raw,
+            task_id=task_request_id,
         )
         return {
             'success': False,
             'document_key': document_key,
-            'error': 'Max retries exceeded',
+            'error': error_message,
             'permanent_failure': True,
         }
+
+    # Retryable — check eligibility
+    retry_fail = _check_retry_or_permanent_fail(
+        document_id,
+        document_key,
+        error_raw,
+        log_event,
+    )
+    if retry_fail:
+        return retry_fail
 
     logger.warning(
         'processing_error_retrying',
         document_key=document_key,
-        error=str(e),
+        error=error_raw,
         task_id=task_request_id,
     )
-    return None  # Signal to retry
+    return None
 
 
 def _handle_core_api_error(
@@ -992,25 +911,19 @@ def _handle_core_api_error(
     task_request_id: str,
     child_job_id: str | None,
 ) -> dict[str, Any] | None:
-    """
-    Handle Core API errors during document processing.
+    """Handle Core API errors during document processing.
 
-    Args:
-        e: Core API error
-        document_key: Document key
-        document_id: Optional document ID
-        task_request_id: Task request ID
-        child_job_id: Optional child job ID
-
-    Returns:
-        Error response dict if max retries exceeded, None if should retry
+    Returns error dict if max retries exceeded, None if should retry.
     """
+    error_str = str(e)
+    failure_details = {'error': error_str, 'document_key': document_key}
+
     _update_child_job_status_sync(
         child_job_id,
         'FAILED',
         failure_reason='CORE_API_ERROR',
         failure_message='Core API error during processing',
-        failure_details={'error': str(e), 'document_key': document_key},
+        failure_details=failure_details,
     )
 
     if document_id:
@@ -1020,36 +933,23 @@ def _handle_core_api_error(
                 failure_status='FAILED_PROCESSING',
                 failure_reason='CORE_API_ERROR',
                 failure_message='Core API error during processing',
-                failure_details={'error': str(e), 'document_key': document_key},
+                failure_details=failure_details,
             )
         )
 
     logger.exception(
         'document_processing_failed',
         document_key=document_key,
-        error=str(e),
+        error=error_str,
         task_id=task_request_id,
     )
 
-    # Check retry eligibility
-    can_retry = True
-    if document_id:
-        can_retry = run_async(_check_and_increment_retry(document_id))
-
-    if not can_retry:
-        logger.exception(
-            'core_api_error_max_retries_exceeded',
-            document_key=document_key,
-            error=str(e),
-        )
-        return {
-            'success': False,
-            'document_key': document_key,
-            'error': 'Max retries exceeded',
-            'permanent_failure': True,
-        }
-
-    return None  # Signal to retry
+    return _check_retry_or_permanent_fail(
+        document_id,
+        document_key,
+        error_str,
+        'core_api_error_max_retries_exceeded',
+    )
 
 
 def _handle_generic_processing_error(
@@ -1059,26 +959,20 @@ def _handle_generic_processing_error(
     task_request_id: str,
     child_job_id: str | None,
 ) -> None:
-    """
-    Handle generic errors during document processing.
+    """Handle generic errors during document processing (callers always re-raise)."""
+    error_str = str(e)
+    failure_details = {
+        'error': error_str,
+        'error_type': type(e).__name__,
+        'document_key': document_key,
+    }
 
-    Args:
-        e: Exception
-        document_key: Document key
-        document_id: Optional document ID
-        task_request_id: Task request ID
-        child_job_id: Optional child job ID
-    """
     _update_child_job_status_sync(
         child_job_id,
         'FAILED',
         failure_reason='UNKNOWN_ERROR',
         failure_message='Unexpected error during document processing',
-        failure_details={
-            'error': str(e),
-            'error_type': type(e).__name__,
-            'document_key': document_key,
-        },
+        failure_details=failure_details,
     )
 
     if document_id:
@@ -1088,18 +982,14 @@ def _handle_generic_processing_error(
                 failure_status='FAILED_PROCESSING',
                 failure_reason='UNKNOWN_ERROR',
                 failure_message='Unexpected error during document processing',
-                failure_details={
-                    'error': str(e),
-                    'error_type': type(e).__name__,
-                    'document_key': document_key,
-                },
+                failure_details=failure_details,
             )
         )
 
     logger.exception(
         'document_processing_error',
         document_key=document_key,
-        error=str(e),
+        error=error_str,
         task_id=task_request_id,
     )
 
@@ -1112,55 +1002,35 @@ def _handle_embedding_value_error(
     child_job_id: str | None,
     parent_job_id: str | None = None,
 ) -> dict[str, Any] | None:
-    """
-    Handle ValueError during document embedding.
+    """Handle ValueError during document embedding.
 
-    Args:
-        e: ValueError
-        document_key: Document key
-        document_id: Optional document ID
-        task_request_id: Task request ID
-        child_job_id: Optional child job ID
-        parent_job_id: Optional parent job ID
-
-    Returns:
-        Error response dict if permanent failure, None if should raise/retry
+    Returns error dict if permanent failure, None if should raise/retry.
     """
-    error_str = str(e).lower()
+    error_lower = str(e).lower()
+    error_raw = str(e)
+    failure_details = {'error': error_raw, 'document_key': document_key}
 
     # Configuration error - don't mark document as failed
-    if 'api key' in error_str:
+    if 'api key' in error_lower:
         logger.exception(
             'embedding_configuration_error',
             document_key=document_key,
-            error=str(e),
+            error=error_raw,
             task_id=task_request_id,
         )
-        _safe_update_job_status(
+        _fail_both_jobs(
             child_job_id,
-            'FAILED',
-            context='after_configuration_error',
-            log_level='critical',
-            raise_on_error=True,
-            failure_reason='CONFIGURATION_ERROR',
-            failure_message='Embedding API key configuration error',
-            failure_details={'error': str(e), 'document_key': document_key},
-            original_error=str(e),
-        )
-        _safe_update_job_status(
             parent_job_id,
-            'FAILED',
             context='after_configuration_error',
-            log_level='critical',
-            raise_on_error=False,
             failure_reason='CONFIGURATION_ERROR',
             failure_message='Embedding API key configuration error',
-            failure_details={'error': str(e), 'document_key': document_key},
+            failure_details=failure_details,
+            original_error=error_raw,
         )
-        return None  # Signal to raise
+        return None
 
     # Empty content error
-    if 'empty content' in error_str:
+    if 'empty content' in error_lower:
         if document_id:
             run_async(
                 _mark_document_failed(
@@ -1168,36 +1038,23 @@ def _handle_embedding_value_error(
                     failure_status='FAILED_PROCESSING',
                     failure_reason='EMPTY_CONTENT',
                     failure_message='Document has no extractable content for embedding',
-                    failure_details={'error': str(e), 'document_key': document_key},
+                    failure_details=failure_details,
                 )
             )
-
         logger.exception(
             'document_empty_content_permanent_failure',
             document_key=document_key,
-            error=str(e),
+            error=error_raw,
             task_id=task_request_id,
         )
-        _safe_update_job_status(
+        _fail_both_jobs(
             child_job_id,
-            'FAILED',
-            context='after_empty_content_error',
-            log_level='critical',
-            raise_on_error=True,
-            failure_reason='EMPTY_CONTENT',
-            failure_message='Document has no extractable content for embedding',
-            failure_details={'error': str(e), 'document_key': document_key},
-            original_error=str(e),
-        )
-        _safe_update_job_status(
             parent_job_id,
-            'FAILED',
             context='after_empty_content_error',
-            log_level='critical',
-            raise_on_error=False,
             failure_reason='EMPTY_CONTENT',
             failure_message='Document has no extractable content for embedding',
-            failure_details={'error': str(e), 'document_key': document_key},
+            failure_details=failure_details,
+            original_error=error_raw,
         )
         return {
             'success': False,
@@ -1214,38 +1071,25 @@ def _handle_embedding_value_error(
                 failure_status='FAILED_EMBEDDING',
                 failure_reason='VALIDATION_ERROR',
                 failure_message='Embedding validation error',
-                failure_details={'error': str(e), 'document_key': document_key},
+                failure_details=failure_details,
             )
         )
-
     logger.exception(
         'embedding_validation_error',
         document_key=document_key,
-        error=str(e),
+        error=error_raw,
         task_id=task_request_id,
     )
-    _safe_update_job_status(
+    _fail_both_jobs(
         child_job_id,
-        'FAILED',
-        context='after_validation_error',
-        log_level='critical',
-        raise_on_error=True,
-        failure_reason='VALIDATION_ERROR',
-        failure_message='Embedding validation error',
-        failure_details={'error': str(e), 'document_key': document_key},
-        original_error=str(e),
-    )
-    _safe_update_job_status(
         parent_job_id,
-        'FAILED',
         context='after_validation_error',
-        log_level='critical',
-        raise_on_error=False,
         failure_reason='VALIDATION_ERROR',
         failure_message='Embedding validation error',
-        failure_details={'error': str(e), 'document_key': document_key},
+        failure_details=failure_details,
+        original_error=error_raw,
     )
-    return None  # Signal to raise
+    return None
 
 
 def _handle_embedding_generic_error(
@@ -1256,134 +1100,63 @@ def _handle_embedding_generic_error(
     child_job_id: str | None,
     parent_job_id: str | None = None,
 ) -> dict[str, Any] | None:
+    """Handle generic errors during document embedding.
+
+    Returns error dict if max retries exceeded, None if should retry.
     """
-    Handle generic errors during document embedding.
+    error_lower = str(e).lower()
+    error_raw = str(e)
 
-    Args:
-        e: Exception
-        document_key: Document key
-        document_id: Optional document ID
-        task_request_id: Task request ID
-        child_job_id: Optional child job ID
-        parent_job_id: Optional parent job ID
+    # Categorize the error (single pass)
+    if 'weaviate' in error_lower or 'vector' in error_lower or 'db' in error_lower:
+        failure_reason = 'VECTOR_DB_ERROR'
+        failure_message = 'Failed to store embeddings in vector database'
+    elif 'voyage' in error_lower or 'embedding' in error_lower:
+        failure_reason = 'EMBEDDING_SERVICE_ERROR'
+        failure_message = 'Embedding service failed to generate embeddings'
+    else:
+        failure_reason = 'UNKNOWN_ERROR'
+        failure_message = 'Unexpected error during document embedding'
 
-    Returns:
-        Error response dict if max retries exceeded, None if should retry
-    """
-    error_str = str(e).lower()
+    failure_details = {
+        'error': error_raw,
+        'error_type': type(e).__name__,
+        'document_key': document_key,
+    }
 
-    # Categorize errors and mark document as failed
-    if 'weaviate' in error_str or 'vector' in error_str or 'db' in error_str:
-        if document_id:
-            run_async(
-                _mark_document_failed(
-                    document_id=document_id,
-                    failure_status='FAILED_EMBEDDING',
-                    failure_reason='VECTOR_DB_ERROR',
-                    failure_message='Failed to store embeddings in vector database',
-                    failure_details={
-                        'error': str(e),
-                        'error_type': type(e).__name__,
-                        'document_key': document_key,
-                    },
-                )
-            )
-    elif 'voyage' in error_str or 'embedding' in error_str:
-        if document_id:
-            run_async(
-                _mark_document_failed(
-                    document_id=document_id,
-                    failure_status='FAILED_EMBEDDING',
-                    failure_reason='EMBEDDING_SERVICE_ERROR',
-                    failure_message='Embedding service failed to generate embeddings',
-                    failure_details={
-                        'error': str(e),
-                        'error_type': type(e).__name__,
-                        'document_key': document_key,
-                    },
-                )
-            )
-    elif document_id:
+    if document_id:
         run_async(
             _mark_document_failed(
                 document_id=document_id,
                 failure_status='FAILED_EMBEDDING',
-                failure_reason='UNKNOWN_ERROR',
-                failure_message='Unexpected error during document embedding',
-                failure_details={
-                    'error': str(e),
-                    'error_type': type(e).__name__,
-                    'document_key': document_key,
-                },
+                failure_reason=failure_reason,
+                failure_message=failure_message,
+                failure_details=failure_details,
             )
         )
-
-    # Determine failure reason for the job status update
-    if 'weaviate' in error_str or 'vector' in error_str or 'db' in error_str:
-        job_failure_reason = 'VECTOR_DB_ERROR'
-        job_failure_message = 'Failed to store embeddings in vector database'
-    elif 'voyage' in error_str or 'embedding' in error_str:
-        job_failure_reason = 'EMBEDDING_SERVICE_ERROR'
-        job_failure_message = 'Embedding service failed to generate embeddings'
-    else:
-        job_failure_reason = 'UNKNOWN_ERROR'
-        job_failure_message = 'Unexpected error during document embedding'
 
     logger.exception(
         'document_embedding_error',
         document_key=document_key,
-        error=str(e),
+        error=error_raw,
         task_id=task_request_id,
     )
-    _safe_update_job_status(
+    _fail_both_jobs(
         child_job_id,
-        'FAILED',
-        context='after_embedding_error',
-        log_level='critical',
-        raise_on_error=True,
-        failure_reason=job_failure_reason,
-        failure_message=job_failure_message,
-        failure_details={
-            'error': str(e),
-            'error_type': type(e).__name__,
-            'document_key': document_key,
-        },
-        original_error=str(e),
-    )
-    _safe_update_job_status(
         parent_job_id,
-        'FAILED',
         context='after_embedding_error',
-        log_level='critical',
-        raise_on_error=False,
-        failure_reason=job_failure_reason,
-        failure_message=job_failure_message,
-        failure_details={
-            'error': str(e),
-            'error_type': type(e).__name__,
-            'document_key': document_key,
-        },
+        failure_reason=failure_reason,
+        failure_message=failure_message,
+        failure_details=failure_details,
+        original_error=error_raw,
     )
 
-    # Check retry eligibility
-    can_retry = True
-    if document_id:
-        can_retry = run_async(_check_and_increment_retry(document_id))
-
-    if not can_retry:
-        logger.exception(
-            'embedding_max_retries_exceeded',
-            document_key=document_key,
-            error=str(e),
-        )
-        return {
-            'success': False,
-            'document_key': document_key,
-            'error': 'Max retries exceeded',
-            'permanent_failure': True,
-        }
-
-    return None  # Signal to retry
+    return _check_retry_or_permanent_fail(
+        document_id,
+        document_key,
+        error_raw,
+        'embedding_max_retries_exceeded',
+    )
 
 
 def _check_large_pdf_for_chord(
@@ -3158,4 +2931,45 @@ def process_document_chord_error_handler(
         'document_key': document_key,
         'error': str(exc),
         'message': 'Document processing chord crashed',
+    }
+
+
+@celery_app.task(
+    bind=True,
+    name='tasks.document_metadata',
+    max_retries=3,
+    default_retry_delay=60,
+)
+def document_metadata_task(
+    self,  # noqa: ARG001
+    document_id: str,
+    document_key: str,
+    document_url: str,  # noqa: ARG001
+    organization_id: str,
+    parent_job_id: str | None = None,  # noqa: ARG001
+    child_job_id: str | None = None,  # noqa: ARG001
+    filename: str | None = None,
+    original_filename: str | None = None,  # noqa: ARG001
+    source: str | None = None,
+) -> dict[str, Any]:
+    """
+    Extract metadata from a document.
+
+    This is currently a stub that returns immediately.
+    Real implementation will be added later.
+    """
+    logger.info(
+        'document_metadata_task_started',
+        document_id=document_id,
+        document_key=document_key,
+        organization_id=organization_id,
+        filename=filename,
+        source=source,
+    )
+
+    return {
+        'success': True,
+        'document_id': document_id,
+        'document_key': document_key,
+        'message': 'Document metadata task completed (stub)',
     }

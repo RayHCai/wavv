@@ -16,10 +16,9 @@ import re
 from dataclasses import dataclass
 
 import structlog
-import tiktoken
 
 from app.core.config import settings
-from app.services.business_logic.patterns import strip_boilerplate
+from app.services.business_logic.text_utils import gather_docling_text
 
 logger = structlog.get_logger()
 
@@ -283,40 +282,9 @@ def _gather_classification_text(
     max_tokens: int = 500,
 ) -> str:
     """Gather a small text sample for classification (fast, cheap)."""
-    encoding = tiktoken.get_encoding('cl100k_base')
-    text_parts: list[str] = []
-    total_tokens = 0
-
-    for text_item in docling_json.get('texts', []):
-        text = text_item.get('text', '')
-        if not text.strip():
-            continue
-        tokens = len(encoding.encode(text))
-        if total_tokens + tokens > max_tokens:
-            remaining = max_tokens - total_tokens
-            if remaining > 30:
-                words = text.split()
-                partial = []
-                partial_tokens = 0
-                for word in words:
-                    wt = len(encoding.encode(word + ' '))
-                    if partial_tokens + wt > remaining:
-                        break
-                    partial.append(word)
-                    partial_tokens += wt
-                if partial:
-                    text_parts.append(' '.join(partial))
-            break
-        text_parts.append(text)
-        total_tokens += tokens
-
-    if not text_parts:
-        main_text = docling_json.get('main_text', '')
-        if main_text:
-            text_parts.append(main_text[:2000])
-
-    raw = '\n\n'.join(text_parts)
-    return strip_boilerplate(raw)
+    return gather_docling_text(
+        docling_json, max_tokens=max_tokens, min_partial_tokens=30
+    )
 
 
 async def classify_document(

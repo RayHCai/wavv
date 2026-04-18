@@ -33,27 +33,14 @@ async def readiness_check() -> dict:
     """
     Readiness check endpoint.
 
-    TODO: Add checks for external API connectivity if needed.
-
     Returns:
         Readiness status information
     """
-    # TODO: Check external API connectivity
-    # try:
-    #     async with httpx.AsyncClient() as client:
-    #         response = await client.get(f"{EXTERNAL_API_URL}/health")
-    #         api_status = "connected" if response.status_code == 200 else "error"
-    # except Exception as e:
-    #     api_status = f"error: {str(e)}"
-
     return {
         'status': 'ready',
         'timestamp': datetime.now(tz=UTC).isoformat(),
         'service': settings.PROJECT_NAME,
         'version': settings.VERSION,
-        'checks': {
-            # Add external service checks here
-        },
     }
 
 

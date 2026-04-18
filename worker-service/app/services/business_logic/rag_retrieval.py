@@ -28,7 +28,6 @@ logger = structlog.get_logger()
 
 # Constants
 REDIS_CACHE_TTL = 3600  # 1 hour cache for embeddings
-TEMPERATURE = 0.2  # Low temperature for factual queries
 MIN_WORKPAPER_COUNT = 2
 MIN_RETURN_RATIO = 0.7
 _IDENTIFIER_HIGH_COUNT = 3
@@ -123,14 +122,6 @@ class SearchParameters:
     filter_confidence: dict[str, str] = field(
         default_factory=dict
     )  # filter → "required"/"optional"
-    chat_mode: str = 'retrieval'  # retrieval | research | composition | combination
-    research_filters: dict[str, Any] = field(
-        default_factory=dict
-    )  # jurisdiction / tax_topic / authority_type for research dispatch
-    reformulated_query: str | None = None  # Mode-aware rewrite of the user query
-    sub_queries: list[str] = field(
-        default_factory=list
-    )  # Composition-only: focused sub-queries for multi-query retrieval
 
 
 @dataclass
@@ -152,14 +143,6 @@ class QueryIntent:
     filter_confidence: dict[str, str] = field(
         default_factory=dict
     )  # filter → "required"/"optional"
-    chat_mode: str = 'retrieval'  # retrieval | research | composition | combination
-    research_filters: dict[str, Any] = field(
-        default_factory=dict
-    )  # jurisdiction / tax_topic / authority_type for research dispatch
-    reformulated_query: str | None = None  # Mode-aware rewrite of the user query
-    sub_queries: list[str] = field(
-        default_factory=list
-    )  # Composition-only: focused sub-queries for multi-query retrieval
 
     def to_search_params(self) -> 'SearchParameters':
         """Convert to SearchParameters for backward compatibility."""
@@ -168,10 +151,6 @@ class QueryIntent:
             filters=self.filters,
             has_specific_identifiers=self.has_specific_identifiers,
             filter_confidence=self.filter_confidence,
-            chat_mode=self.chat_mode,
-            research_filters=self.research_filters,
-            reformulated_query=self.reformulated_query,
-            sub_queries=self.sub_queries,
         )
 
 
@@ -263,23 +242,6 @@ def _build_filters_from_llm(parsed: dict[str, Any]) -> dict[str, Any]:
     if parsed.get('is_table') is True:
         filters['is_table'] = True
     return filters
-
-
-_VALID_CHAT_MODES: set[str] = {
-    'retrieval',
-    'research',
-    'composition',
-    'combination',
-}
-
-_VALID_AUTHORITY_TYPES: set[str] = {
-    'federal_statute',
-    'state_statute',
-    'irs_guidance',
-    'case_law',
-    'treaty',
-    'regulation',
-}
 
 
 async def _analyze_query_llm(query: str) -> SearchParameters:
@@ -385,46 +347,6 @@ async def _analyze_query_llm(query: str) -> SearchParameters:
     ):
         alpha = settings.JURISDICTION_DOC_TYPE_ALPHA
 
-    # Chat mode (flow routing) — orthogonal to query_type.
-    raw_chat_mode = parsed.get('chat_mode')
-    if isinstance(raw_chat_mode, str) and raw_chat_mode in _VALID_CHAT_MODES:
-        chat_mode = raw_chat_mode
-    else:
-        chat_mode = 'retrieval'
-
-    # Kill switch — never let research/combination escape when disabled.
-    if not settings.ENABLE_RESEARCH_AGENT and chat_mode in ('research', 'combination'):
-        chat_mode = 'retrieval'
-
-    # Research filters — only meaningful when chat_mode wants research.
-    research_filters: dict[str, Any] = {}
-    raw_research = parsed.get('research_filters')
-    if chat_mode in ('research', 'combination') and isinstance(raw_research, dict):
-        for key in ('jurisdiction', 'tax_topic', 'authority_type'):
-            value = raw_research.get(key)
-            if isinstance(value, str) and value.strip():
-                cleaned = value.strip()
-                if key == 'authority_type' and cleaned not in _VALID_AUTHORITY_TYPES:
-                    continue
-                research_filters[key] = cleaned
-
-    # Reformulated query — fall back to the raw query if missing/blank.
-    raw_reformulated = parsed.get('reformulated_query')
-    if isinstance(raw_reformulated, str) and raw_reformulated.strip():
-        reformulated_query = raw_reformulated.strip()
-    else:
-        reformulated_query = query
-
-    # Sub-queries — only respected for composition mode.
-    sub_queries: list[str] = []
-    raw_sub_queries = parsed.get('sub_queries')
-    if chat_mode == 'composition' and isinstance(raw_sub_queries, list):
-        for item in raw_sub_queries:
-            if isinstance(item, str) and item.strip():
-                sub_queries.append(item.strip())
-            if len(sub_queries) >= 5:
-                break
-
     logger.info(
         'llm_query_analyzed',
         alpha=alpha,
@@ -435,10 +357,6 @@ async def _analyze_query_llm(query: str) -> SearchParameters:
         doc_type_category=doc_type_category,
         document_category_filter=filters.get('document_category'),
         filter_confidence=filter_confidence,
-        chat_mode=chat_mode,
-        research_filters=research_filters,
-        reformulated_query=reformulated_query,
-        sub_queries_count=len(sub_queries),
     )
 
     return SearchParameters(
@@ -450,10 +368,6 @@ async def _analyze_query_llm(query: str) -> SearchParameters:
         kv_reference=kv_reference,
         doc_type_category=doc_type_category,
         filter_confidence=filter_confidence,
-        chat_mode=chat_mode,
-        research_filters=research_filters,
-        reformulated_query=reformulated_query,
-        sub_queries=sub_queries,
     )
 
 
@@ -657,10 +571,6 @@ async def _dispatch_query(query: str) -> QueryIntent:
     else:
         suggested_top_k = settings.HYBRID_SEARCH_TOP_K
 
-    # Composition mode needs broad coverage — bump top_k floor.
-    if search_params.chat_mode == 'composition':
-        suggested_top_k = max(suggested_top_k, settings.HYBRID_SEARCH_TOP_K * 2)
-
     # Step 6: Deterministic token budget (retained on QueryIntent for
     # back-compat consumers, but no longer used by the retrieve-only flow).
     token_budget = 20_000
@@ -677,10 +587,6 @@ async def _dispatch_query(query: str) -> QueryIntent:
         token_budget=token_budget,
         doc_type_category=search_params.doc_type_category,
         filter_confidence=search_params.filter_confidence,
-        chat_mode=search_params.chat_mode,
-        research_filters=search_params.research_filters,
-        reformulated_query=search_params.reformulated_query,
-        sub_queries=search_params.sub_queries,
     )
 
     logger.info(
@@ -693,10 +599,6 @@ async def _dispatch_query(query: str) -> QueryIntent:
         broaden_search=intent.broaden_search,
         kv_reference=intent.kv_reference,
         token_budget=intent.token_budget,
-        chat_mode=intent.chat_mode,
-        research_filters=intent.research_filters,
-        reformulated_query=intent.reformulated_query,
-        sub_queries_count=len(intent.sub_queries),
     )
 
     return intent
@@ -814,20 +716,13 @@ async def _try_alias_lookup(
         return None
 
 
-_LEGAL_SUFFIXES = re.compile(
-    r',?\s+(?:LLC|Inc\.?|Corp\.?|Corporation|LP|LLP|Ltd\.?|L\.L\.C\.?|'
-    r'P\.?C\.?|Co\.?|Company|Group|Holdings|Partners|'
-    r'L\.?P\.?|Limited\s+Partnership)\s*$',
-    re.IGNORECASE,
-)
-
-
 def _normalize_entity_name_for_lookup(name: str) -> str:
     """Normalize an entity name for fuzzy lookup.
 
-    Strips legal suffixes, punctuation, and normalizes whitespace.
+    Strips legal suffixes via the shared normalizer, then removes
+    remaining punctuation and normalizes whitespace.
     """
-    normalized = _LEGAL_SUFFIXES.sub('', name)
+    normalized = normalize_entity_name(name)
     normalized = re.sub(r"[^\w\s\-']", '', normalized)
     return ' '.join(normalized.split()).strip()
 
@@ -1366,73 +1261,6 @@ async def _hybrid_search(
     )
 
     return final_candidates
-
-
-async def _multi_query_hybrid_search(
-    sub_queries: list[str],
-    search_params: SearchParameters,
-    organization_id: str,
-    top_k_per_query: int,
-    tenant_collection: Any,
-) -> list[ChunkCandidate]:
-    """
-    Multi-query hybrid search for composition mode.
-
-    Embeds each sub-query in parallel, runs `_hybrid_search` per sub-query
-    against the same shared search_params (filters / alpha), then merges the
-    candidate sets by chunk_id keeping the maximum score across sub-queries.
-
-    Args:
-        sub_queries: 2-5 focused sub-queries decomposing the umbrella ask.
-        search_params: Shared filters/alpha (same as the umbrella query would use).
-        organization_id: Tenant id.
-        top_k_per_query: Top_k applied to each individual sub-query search.
-        tenant_collection: Shared tenant collection (caller manages lifecycle).
-
-    Returns:
-        Merged ChunkCandidate list, sorted by score descending. Empty if all
-        sub-queries returned no results.
-    """
-    if not sub_queries:
-        return []
-
-    # Parallel embed all sub-queries.
-    embeddings = await asyncio.gather(*[_get_query_embedding(sq) for sq in sub_queries])
-
-    # Parallel hybrid search per sub-query.
-    search_results = await asyncio.gather(
-        *[
-            _hybrid_search(
-                query_embedding=emb,
-                search_params=search_params,
-                organization_id=organization_id,
-                query_text=sq,
-                top_k=top_k_per_query,
-                tenant_collection=tenant_collection,
-            )
-            for sq, emb in zip(sub_queries, embeddings, strict=True)
-        ]
-    )
-
-    # Merge by chunk_id, keeping the highest score across sub-queries.
-    merged: dict[str, ChunkCandidate] = {}
-    for candidates in search_results:
-        for c in candidates:
-            existing = merged.get(c.chunk_id)
-            if existing is None or c.score > existing.score:
-                merged[c.chunk_id] = c
-
-    merged_list = sorted(merged.values(), key=lambda c: c.score, reverse=True)
-
-    logger.info(
-        'multi_query_hybrid_search_complete',
-        num_sub_queries=len(sub_queries),
-        per_query_counts=[len(r) for r in search_results],
-        merged_candidate_count=len(merged_list),
-        top_k_per_query=top_k_per_query,
-    )
-
-    return merged_list
 
 
 async def _rerank_candidates(
@@ -2319,6 +2147,7 @@ def _build_filter_relaxation_levels(
 async def retrieve_chunks(
     query: str,
     organization_id: str,
+    collection_name: str,
     top_k: int | None = None,
 ) -> dict[str, Any]:
     """Pure RAG retrieval: analyze query, hybrid search, rerank, return chunks.
@@ -2330,7 +2159,7 @@ async def retrieve_chunks(
     Flow:
       1. Analyze query (LLM with regex fallback) → filters, alpha, doc_type_category.
       2. Generate query embedding + resolve entity aliases in parallel.
-      3. Hybrid search (multi-query for composition mode, single otherwise).
+      3. Hybrid search.
       4. Filter relaxation cascade if no candidates.
       5. Re-rank with cross-encoder.
       6. Optional broadening + same-document expansion.
@@ -2338,6 +2167,7 @@ async def retrieve_chunks(
     Args:
         query: User query text.
         organization_id: Organization ID (used as Weaviate tenant).
+        collection_name: Weaviate collection to search against.
         top_k: Optional override for the final chunk count after reranking.
 
     Returns:
@@ -2366,12 +2196,11 @@ async def retrieve_chunks(
 
     # Step 1: Analyze query — filters, alpha, doc_type_category, etc.
     intent = await _dispatch_query(query)
-    effective_query = intent.reformulated_query or query
     requested_top_k = top_k or intent.suggested_top_k
 
     # Step 2: Generate query embedding + resolve entity aliases (parallel).
     query_embedding, resolved_entity_id = await asyncio.gather(
-        _get_query_embedding(effective_query),
+        _get_query_embedding(query),
         _resolve_query_entity(
             entity_name=intent.filters.get('entity_name'),
             filer_code=intent.filters.get('filer_code'),
@@ -2399,29 +2228,19 @@ async def retrieve_chunks(
 
     wv_client = create_weaviate_client()
     try:
-        wv_collection = wv_client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
+        wv_collection = wv_client.collections.get(collection_name)
         ensure_tenant_ready(wv_collection, organization_id)
         tenant_collection = wv_collection.with_tenant(organization_id)
 
         # Step 3: Hybrid search.
-        if intent.chat_mode == 'composition' and intent.sub_queries:
-            sub_query_top_k = max(requested_top_k, settings.HYBRID_SEARCH_TOP_K * 2)
-            candidates = await _multi_query_hybrid_search(
-                sub_queries=intent.sub_queries,
-                search_params=search_params,
-                organization_id=organization_id,
-                top_k_per_query=sub_query_top_k,
-                tenant_collection=tenant_collection,
-            )
-        else:
-            candidates = await _hybrid_search(
-                query_embedding=query_embedding,
-                search_params=search_params,
-                organization_id=organization_id,
-                query_text=effective_query,
-                top_k=requested_top_k,
-                tenant_collection=tenant_collection,
-            )
+        candidates = await _hybrid_search(
+            query_embedding=query_embedding,
+            search_params=search_params,
+            organization_id=organization_id,
+            query_text=query,
+            top_k=requested_top_k,
+            tenant_collection=tenant_collection,
+        )
 
         # Step 4: Progressive filter + alpha relaxation cascade.
         if not candidates and search_params.filters:
@@ -2452,7 +2271,7 @@ async def retrieve_chunks(
                     query_embedding=query_embedding,
                     search_params=relaxed_params,
                     organization_id=organization_id,
-                    query_text=effective_query,
+                    query_text=query,
                     top_k=settings.HYBRID_SEARCH_TOP_K,
                     tenant_collection=tenant_collection,
                 )
@@ -2463,7 +2282,7 @@ async def retrieve_chunks(
         if candidates:
             # Step 5: Re-rank with cross-encoder.
             reranked = await _rerank_candidates(
-                query=effective_query,
+                query=query,
                 candidates=candidates,
                 top_k=requested_top_k,
             )
@@ -2484,7 +2303,7 @@ async def retrieve_chunks(
                     query_embedding=query_embedding,
                     search_params=search_params,
                     organization_id=organization_id,
-                    query_text=effective_query,
+                    query_text=query,
                     existing_doc_ids=existing_doc_ids,
                     broadening_reason=broadening_reason,
                     target_doc_type=target_doc_type,
@@ -2492,7 +2311,7 @@ async def retrieve_chunks(
                 )
                 if broadened_candidates:
                     broadened_reranked = await _rerank_candidates(
-                        query=effective_query,
+                        query=query,
                         candidates=broadened_candidates,
                         top_k=10,
                     )
@@ -2516,7 +2335,7 @@ async def retrieve_chunks(
                 existing_chunk_ids = {c.chunk_id for c in reranked}
                 expansion_candidates = await _expand_concentrated_document(
                     query_embedding=query_embedding,
-                    query_text=effective_query,
+                    query_text=query,
                     document_id=dominant_doc_id,
                     existing_chunk_ids=existing_chunk_ids,
                     organization_id=organization_id,
@@ -2525,7 +2344,7 @@ async def retrieve_chunks(
                 )
                 if expansion_candidates:
                     expansion_reranked = await _rerank_candidates(
-                        query=effective_query,
+                        query=query,
                         candidates=expansion_candidates,
                         top_k=15,
                     )
@@ -2562,8 +2381,6 @@ async def retrieve_chunks(
         'query_type': intent.query_type,
         'alpha': search_params.alpha,
         'filters': search_params.filters,
-        'reformulated_query': intent.reformulated_query,
-        'chat_mode': intent.chat_mode,
         'doc_type_category': intent.doc_type_category,
         'relaxation_level_used': relaxation_level_used,
         'broadening_triggered': should_execute_broadening,

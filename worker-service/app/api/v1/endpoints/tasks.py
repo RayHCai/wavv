@@ -2,8 +2,10 @@ import structlog
 from celery.result import AsyncResult
 from fastapi import APIRouter, status
 
+from app.core.config import settings
 from app.schemas.message import (
     DocumentEmbedRequest,
+    DocumentMetadataRequest,
     DocumentProcessingRequest,
     RetrievedChunk,
     RetrieveRequest,
@@ -15,6 +17,7 @@ from app.schemas.message import (
 from app.services.business_logic.rag_retrieval import retrieve_chunks
 from app.services.celery_app import celery_app
 from app.services.tasks import (
+    document_metadata_task,
     embed_document_task,
     process_document_task,
 )
@@ -76,6 +79,59 @@ async def submit_document_task(
         task_id=result.id,
         status=TaskStatus.PENDING,
         message=f'Document processing task submitted for document {request.document_key}',
+    )
+
+
+@router.post(
+    '/document-metadata',
+    response_model=TaskSubmissionResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary='Submit a document metadata extraction task',
+)
+async def submit_document_metadata_task(
+    request: DocumentMetadataRequest,
+) -> TaskSubmissionResponse:
+    """
+    Submit a document metadata extraction task via Celery.
+
+    Args:
+        request: Document metadata request
+
+    Returns:
+        Task submission response with Celery task ID
+    """
+    logger.info(
+        'submitting_document_metadata_task',
+        document_id=request.document_id,
+        document_key=request.document_key,
+        child_job_id=request.child_job_id,
+    )
+
+    result = document_metadata_task.apply_async(
+        kwargs={
+            'document_id': request.document_id,
+            'document_key': request.document_key,
+            'document_url': request.document_url,
+            'organization_id': request.organization_id,
+            'parent_job_id': request.parent_job_id,
+            'child_job_id': request.child_job_id,
+            'filename': request.filename,
+            'original_filename': request.original_filename,
+            'source': request.source,
+        }
+    )
+
+    logger.info(
+        'document_metadata_task_submitted',
+        task_id=result.id,
+        document_key=request.document_key,
+        child_job_id=request.child_job_id,
+    )
+
+    return TaskSubmissionResponse(
+        task_id=result.id,
+        status=TaskStatus.PENDING,
+        message=f'Document metadata task submitted for document {request.document_key}',
     )
 
 
@@ -214,23 +270,17 @@ async def submit_document_embed_task(
 
 
 @router.post(
-    '/retrieve',
+    '/retrieve-internal',
     response_model=RetrieveResponse,
     status_code=status.HTTP_200_OK,
-    summary='Retrieve relevant chunks for a query (pure RAG retrieval)',
+    summary='Retrieve from internal document collection',
 )
-async def retrieve(
+async def retrieve_internal(
     request: RetrieveRequest,
 ) -> RetrieveResponse:
-    """
-    Run the RAG retrieval pipeline for a query and return the relevant chunks.
-
-    Synchronous endpoint — analyzes the query, runs hybrid search + reranking
-    (with filter relaxation and broadening as needed), and returns the
-    reranked chunks directly. No LLM generation, no streaming.
-    """
+    """Retrieve relevant chunks from the internal document collection (TaxLibrary)."""
     logger.info(
-        'retrieve_request_received',
+        'retrieve_internal_request_received',
         query=request.query,
         organization_id=request.organization_id,
         top_k=request.top_k,
@@ -239,6 +289,38 @@ async def retrieve(
     result = await retrieve_chunks(
         query=request.query,
         organization_id=request.organization_id,
+        collection_name=settings.WEAVIATE_INTERNAL_COLLECTION_NAME,
+        top_k=request.top_k,
+    )
+
+    return RetrieveResponse(
+        query=result['query'],
+        chunks=[RetrievedChunk(**c) for c in result['chunks']],
+        metadata=result['metadata'],
+    )
+
+
+@router.post(
+    '/retrieve-external',
+    response_model=RetrieveResponse,
+    status_code=status.HTTP_200_OK,
+    summary='Retrieve from external document collection',
+)
+async def retrieve_external(
+    request: RetrieveRequest,
+) -> RetrieveResponse:
+    """Retrieve relevant chunks from the external document collection (TaxDocuments)."""
+    logger.info(
+        'retrieve_external_request_received',
+        query=request.query,
+        organization_id=request.organization_id,
+        top_k=request.top_k,
+    )
+
+    result = await retrieve_chunks(
+        query=request.query,
+        organization_id=request.organization_id,
+        collection_name=settings.WEAVIATE_EXTERNAL_COLLECTION_NAME,
         top_k=request.top_k,
     )
 

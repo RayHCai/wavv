@@ -14,19 +14,15 @@ import re
 from dataclasses import dataclass, field
 
 import structlog
-import tiktoken
 
 from app.services.business_logic.jurisdiction_utils import (
     US_STATES,
     detect_states_in_text,
 )
 from app.services.business_logic.metadata_extractor import validate_and_repair_ein
-from app.services.business_logic.patterns import strip_boilerplate
+from app.services.business_logic.text_utils import gather_docling_text
 
 logger = structlog.get_logger()
-
-# Minimum remaining tokens to bother with partial text
-_MIN_PARTIAL_TOKENS = 50
 
 
 @dataclass
@@ -406,59 +402,10 @@ def _gather_structural_text(
 ) -> str:
     """Gather text from a Docling JSON for structural regex scanning.
 
-    Similar to metadata_extractor._gather_text_sample but uses a larger
-    default window since regex is cheap and more text means better extraction.
+    Uses a larger default window than metadata extraction since regex is
+    cheap and more text means better extraction.
     """
-    encoding = tiktoken.get_encoding('cl100k_base')
-
-    text_parts: list[str] = []
-    total_tokens = 0
-
-    texts = docling_json.get('texts', [])
-    for text_item in texts:
-        text = text_item.get('text', '')
-        if not text.strip():
-            continue
-        tokens = len(encoding.encode(text))
-        if total_tokens + tokens > max_tokens:
-            remaining = max_tokens - total_tokens
-            if remaining > _MIN_PARTIAL_TOKENS:
-                words = text.split()
-                partial = []
-                partial_tokens = 0
-                for word in words:
-                    word_tokens = len(encoding.encode(word + ' '))
-                    if partial_tokens + word_tokens > remaining:
-                        break
-                    partial.append(word)
-                    partial_tokens += word_tokens
-                if partial:
-                    text_parts.append(' '.join(partial))
-            break
-        text_parts.append(text)
-        total_tokens += tokens
-
-    # Fallback to main_text
-    if not text_parts:
-        main_text = docling_json.get('main_text', '')
-        if main_text:
-            tokens = len(encoding.encode(main_text))
-            if tokens > max_tokens:
-                words = main_text.split()
-                partial = []
-                partial_tokens = 0
-                for word in words:
-                    word_tokens = len(encoding.encode(word + ' '))
-                    if partial_tokens + word_tokens > max_tokens:
-                        break
-                    partial.append(word)
-                    partial_tokens += word_tokens
-                text_parts.append(' '.join(partial))
-            else:
-                text_parts.append(main_text)
-
-    raw = '\n\n'.join(text_parts)
-    return strip_boilerplate(raw)
+    return gather_docling_text(docling_json, max_tokens=max_tokens)
 
 
 # ---------------------------------------------------------------------------
