@@ -57,10 +57,6 @@ output "sharepoint_sync_queue_url" {
   value = module.queues.sharepoint_sync_queue_url
 }
 
-output "chat_message_queue_url" {
-  value = module.queues.chat_message_queue_url
-}
-
 output "reembed_queue_url" {
   value = module.queues.reembed_queue_url
 }

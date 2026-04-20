@@ -17,11 +17,6 @@ output "sharepoint_sync_queue_url" {
   value       = aws_sqs_queue.sharepoint_sync.url
 }
 
-output "chat_message_queue_url" {
-  description = "URL of the chat message FIFO queue"
-  value       = aws_sqs_queue.chat_message.url
-}
-
 output "reembed_queue_url" {
   description = "URL of the reembed FIFO queue"
   value       = aws_sqs_queue.reembed.url
@@ -46,13 +41,11 @@ output "all_queue_arns" {
   value = [
     aws_sqs_queue.s3_events.arn,
     aws_sqs_queue.sharepoint_sync.arn,
-    aws_sqs_queue.chat_message.arn,
     aws_sqs_queue.reembed.arn,
     aws_sqs_queue.reprocess.arn,
     aws_sqs_queue.deletion.arn,
     aws_sqs_queue.s3_events_dlq.arn,
     aws_sqs_queue.sharepoint_sync_dlq.arn,
-    aws_sqs_queue.chat_message_dlq.arn,
     aws_sqs_queue.reembed_dlq.arn,
     aws_sqs_queue.reprocess_dlq.arn,
     aws_sqs_queue.deletion_dlq.arn,
@@ -68,7 +61,6 @@ output "dlq_urls" {
   value = {
     s3_events       = aws_sqs_queue.s3_events_dlq.url
     sharepoint_sync = aws_sqs_queue.sharepoint_sync_dlq.url
-    chat_message    = aws_sqs_queue.chat_message_dlq.url
     reembed         = aws_sqs_queue.reembed_dlq.url
     reprocess       = aws_sqs_queue.reprocess_dlq.url
     deletion        = aws_sqs_queue.deletion_dlq.url

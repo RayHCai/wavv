@@ -70,8 +70,7 @@ resource "aws_s3_bucket_notification" "uploads" {
   depends_on = [aws_sqs_queue_policy.s3_events]
 
   queue {
-    queue_arn     = var.s3_events_queue_arn
-    events        = ["s3:ObjectCreated:*"]
-    filter_prefix = var.s3_notification_prefix
+    queue_arn = var.s3_events_queue_arn
+    events    = ["s3:ObjectCreated:*"]
   }
 }

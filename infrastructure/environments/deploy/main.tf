@@ -1,6 +1,6 @@
 # =============================================================================
-# Staging Environment
-# Wires all modules together for the staging environment
+# Shared Environment Configuration
+# Deploy with: terraform plan -var-file=<env>.tfvars
 # =============================================================================
 
 terraform {
@@ -27,6 +27,43 @@ provider "aws" {
 }
 
 # =============================================================================
+# Locals — shared env vars for orchestrator (avoids duplication across tfvars)
+# =============================================================================
+
+locals {
+  orchestrator_env_vars = [
+    { name = "ENVIRONMENT", value = var.environment },
+    { name = "HOST", value = "0.0.0.0" },
+    { name = "PORT", value = "8000" },
+    { name = "AWS_REGION", value = var.aws_region },
+    { name = "LOG_LEVEL", value = "INFO" },
+    { name = "LOG_FORMAT", value = "json" },
+    { name = "ENABLE_METRICS", value = "true" },
+    { name = "CORE_API_BASE_URL", value = var.core_api_base_url },
+    { name = "WORKER_SERVICE_BASE_URL", value = var.worker_service_base_url },
+    { name = "S3_UPLOAD_BUCKET", value = var.s3_upload_bucket },
+    { name = "S3_EVENTS_QUEUE_URL", value = module.queues.s3_events_queue_url },
+    { name = "SQS_POLLING_ENABLED", value = "true" },
+    { name = "SHAREPOINT_SYNC_QUEUE_URL", value = module.queues.sharepoint_sync_queue_url },
+    { name = "SHAREPOINT_SYNC_QUEUE_ENABLED", value = "true" },
+    { name = "REEMBED_QUEUE_URL", value = module.queues.reembed_queue_url },
+    { name = "REEMBED_QUEUE_ENABLED", value = "true" },
+    { name = "REPROCESS_QUEUE_URL", value = module.queues.reprocess_queue_url },
+    { name = "REPROCESS_QUEUE_ENABLED", value = "true" },
+    { name = "DELETION_QUEUE_URL", value = module.queues.deletion_queue_url },
+    { name = "DELETION_QUEUE_ENABLED", value = "true" },
+    { name = "REDIS_PORT", value = "6379" },
+    { name = "REDIS_DB", value = "1" },
+  ]
+
+  orchestrator_secret_vars = [
+    { name = "CORE_API_SERVICE_SECRET", valueFrom = "${var.orchestrator_secrets_manager_arn}:CORE_API_SERVICE_SECRET::" },
+    { name = "WORKER_SERVICE_SECRET", valueFrom = "${var.orchestrator_secrets_manager_arn}:WORKER_SERVICE_SECRET::" },
+    { name = "REDIS_URL", valueFrom = "${var.orchestrator_secrets_manager_arn}:REDIS_HOST_URL::" },
+  ]
+}
+
+# =============================================================================
 # VPC
 # =============================================================================
 
@@ -42,16 +79,14 @@ module "vpc" {
 }
 
 # =============================================================================
-# Networking (security groups, VPC endpoints)
+# Networking (security groups)
 # =============================================================================
 
 module "networking" {
   source = "../../modules/networking"
 
-  project_name       = var.project_name
-  aws_region         = var.aws_region
-  vpc_id             = module.vpc.vpc_id
-  private_subnet_ids = module.vpc.private_subnet_ids
+  project_name = var.project_name
+  vpc_id       = module.vpc.vpc_id
 
   service_ports = {
     orchestrator = 8000
@@ -122,7 +157,7 @@ module "orchestrator" {
   max_capacity  = var.orchestrator_max_capacity
 
   # Logging
-  log_retention_days = var.staging_log_retention_days
+  log_retention_days = var.log_retention_days
 
   # IAM
   secrets_manager_arn = var.orchestrator_secrets_manager_arn
@@ -130,38 +165,8 @@ module "orchestrator" {
   s3_bucket_arns      = [module.storage.uploads_bucket_arn]
 
   # Environment variables
-  environment_variables = [
-    { name = "ENVIRONMENT", value = var.environment },
-    { name = "HOST", value = "0.0.0.0" },
-    { name = "PORT", value = "8000" },
-    { name = "AWS_REGION", value = var.aws_region },
-    { name = "LOG_LEVEL", value = "INFO" },
-    { name = "LOG_FORMAT", value = "json" },
-    { name = "ENABLE_METRICS", value = "true" },
-    { name = "CORE_API_BASE_URL", value = var.core_api_base_url },
-    { name = "WORKER_SERVICE_BASE_URL", value = var.worker_service_base_url },
-    { name = "S3_UPLOAD_BUCKET", value = var.s3_upload_bucket },
-    { name = "S3_EVENTS_QUEUE_URL", value = module.queues.s3_events_queue_url },
-    { name = "SQS_POLLING_ENABLED", value = "true" },
-    { name = "SHAREPOINT_SYNC_QUEUE_URL", value = module.queues.sharepoint_sync_queue_url },
-    { name = "SHAREPOINT_SYNC_QUEUE_ENABLED", value = "true" },
-    { name = "CHAT_MESSAGE_QUEUE_URL", value = module.queues.chat_message_queue_url },
-    { name = "CHAT_MESSAGE_QUEUE_ENABLED", value = "true" },
-    { name = "REEMBED_QUEUE_URL", value = module.queues.reembed_queue_url },
-    { name = "REEMBED_QUEUE_ENABLED", value = "true" },
-    { name = "REPROCESS_QUEUE_URL", value = module.queues.reprocess_queue_url },
-    { name = "REPROCESS_QUEUE_ENABLED", value = "true" },
-    { name = "DELETION_QUEUE_URL", value = module.queues.deletion_queue_url },
-    { name = "DELETION_QUEUE_ENABLED", value = "true" },
-    { name = "REDIS_PORT", value = "6379" },
-    { name = "REDIS_DB", value = "1" },
-  ]
-
-  secret_variables = [
-    { name = "CORE_API_SERVICE_SECRET", valueFrom = "${var.orchestrator_secrets_manager_arn}:CORE_API_SERVICE_SECRET::" },
-    { name = "WORKER_SERVICE_SECRET", valueFrom = "${var.orchestrator_secrets_manager_arn}:WORKER_SERVICE_SECRET::" },
-    { name = "REDIS_URL", valueFrom = "${var.orchestrator_secrets_manager_arn}:REDIS_HOST_URL::" },
-  ]
+  environment_variables = local.orchestrator_env_vars
+  secret_variables      = local.orchestrator_secret_vars
 }
 
 # =============================================================================
@@ -177,9 +182,8 @@ module "gpu_worker" {
   subnet_id          = module.vpc.public_subnet_ids[0]
   vpc_id             = module.vpc.vpc_id
   s3_bucket_arns     = [module.storage.uploads_bucket_arn]
-  log_retention_days = var.staging_log_retention_days
-
-  cicd_iam_usernames = ["deploy-staging"]
+  log_retention_days = var.log_retention_days
+  cicd_iam_usernames = var.cicd_iam_usernames
 }
 
 # =============================================================================
@@ -193,59 +197,19 @@ module "gpu_scaler" {
   aws_region          = var.aws_region
   gpu_instance_id     = module.gpu_worker.instance_id
   secrets_manager_arn = module.gpu_worker.secrets_manager_arn
-  log_retention_days  = var.staging_log_retention_days
+  log_retention_days  = var.log_retention_days
 }
 
 # =============================================================================
-# Tax Bucket CORS Configuration
-# Allows browser-based presigned URL uploads from frontend origins.
-# Wildcard origin is safe here — the presigned URL itself provides auth.
+# Core API S3 (tax bucket CORS + IAM)
 # =============================================================================
 
-resource "aws_s3_bucket_cors_configuration" "tax_bucket" {
-  bucket = var.core_api_tax_bucket
+module "core_api_s3" {
+  source = "../../modules/core-api-s3"
 
-  cors_rule {
-    allowed_headers = ["*"]
-    allowed_methods = ["GET", "PUT", "POST", "DELETE", "HEAD"]
-    allowed_origins = ["*"]
-    expose_headers  = ["ETag"]
-    max_age_seconds = 3000
-  }
-}
-
-# =============================================================================
-# Core API IAM Permissions
-# Grants core-api-staging the S3 access it needs to generate valid presigned
-# URLs for the tax bucket. The IAM user is managed by core-api's own infra;
-# we only attach the policy here.
-# =============================================================================
-
-resource "aws_iam_user_policy" "core_api_tax_bucket" {
-  name = "core-api-staging-tax-bucket-access"
-  user = var.core_api_iam_username
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Sid    = "TaxBucketAccess"
-        Effect = "Allow"
-        Action = [
-          "s3:GetObject",
-          "s3:PutObject",
-          "s3:DeleteObject",
-        ]
-        Resource = "arn:aws:s3:::${var.core_api_tax_bucket}/*"
-      },
-      {
-        Sid      = "TaxBucketList"
-        Effect   = "Allow"
-        Action   = "s3:ListBucket"
-        Resource = "arn:aws:s3:::${var.core_api_tax_bucket}"
-      },
-    ]
-  })
+  environment     = var.environment
+  tax_bucket_name = var.core_api_tax_bucket
+  iam_username    = var.core_api_iam_username
 }
 
 # =============================================================================

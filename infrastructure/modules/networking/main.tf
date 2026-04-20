@@ -1,6 +1,6 @@
 # =============================================================================
 # Networking Module
-# Manages security groups and VPC endpoints for ECS services
+# Manages security groups for ECS services
 # =============================================================================
 # Note: VPC and subnets are created outside Terraform (AWS console or separate config).
 # This module references them via data sources and creates the overlay resources.
@@ -42,47 +42,4 @@ resource "aws_security_group_rule" "service_ingress" {
   protocol          = "tcp"
   cidr_blocks       = [data.aws_vpc.main.cidr_block]
   security_group_id = aws_security_group.ecs_tasks.id
-}
-
-# =============================================================================
-# VPC Endpoints Security Group
-# =============================================================================
-
-resource "aws_security_group" "vpc_endpoints" {
-  count = var.enable_vpc_endpoints ? 1 : 0
-
-  name        = "${var.project_name}-vpc-endpoints-sg"
-  description = "Security group for VPC endpoints"
-  vpc_id      = data.aws_vpc.main.id
-
-  ingress {
-    description     = "HTTPS from ECS tasks"
-    from_port       = 443
-    to_port         = 443
-    protocol        = "tcp"
-    security_groups = [aws_security_group.ecs_tasks.id]
-  }
-
-  tags = {
-    Name = "${var.project_name}-vpc-endpoints-sg"
-  }
-}
-
-# =============================================================================
-# VPC Endpoints
-# =============================================================================
-
-resource "aws_vpc_endpoint" "sqs" {
-  count = var.enable_vpc_endpoints ? 1 : 0
-
-  vpc_id              = data.aws_vpc.main.id
-  service_name        = "com.amazonaws.${var.aws_region}.sqs"
-  vpc_endpoint_type   = "Interface"
-  subnet_ids          = var.private_subnet_ids
-  security_group_ids  = [aws_security_group.vpc_endpoints[0].id]
-  private_dns_enabled = true
-
-  tags = {
-    Name = "${var.project_name}-sqs-endpoint"
-  }
 }

@@ -21,8 +21,3 @@ variable "s3_events_queue_url" {
   default     = ""
 }
 
-variable "s3_notification_prefix" {
-  description = "S3 key prefix filter for event notifications"
-  type        = string
-  default     = ""
-}

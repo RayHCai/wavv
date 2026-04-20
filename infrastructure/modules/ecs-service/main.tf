@@ -3,7 +3,16 @@
 # Creates: ECR repo, IAM roles, task definition, ECS service, autoscaling
 # =============================================================================
 
-data "aws_caller_identity" "current" {}
+locals {
+  ecs_assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Action    = "sts:AssumeRole"
+      Effect    = "Allow"
+      Principal = { Service = "ecs-tasks.amazonaws.com" }
+    }]
+  })
+}
 
 # =============================================================================
 # ECR Repository
@@ -82,16 +91,8 @@ resource "aws_cloudwatch_log_group" "this" {
 # =============================================================================
 
 resource "aws_iam_role" "execution" {
-  name = "${var.service_name}-ecs-execution-role"
-
-  assume_role_policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Action = "sts:AssumeRole"
-      Effect = "Allow"
-      Principal = { Service = "ecs-tasks.amazonaws.com" }
-    }]
-  })
+  name               = "${var.service_name}-ecs-execution-role"
+  assume_role_policy = local.ecs_assume_role_policy
 
   tags = { Name = "${var.service_name}-ecs-execution-role" }
 }
@@ -121,16 +122,8 @@ resource "aws_iam_role_policy" "execution_secrets" {
 # =============================================================================
 
 resource "aws_iam_role" "task" {
-  name = "${var.service_name}-ecs-task-role"
-
-  assume_role_policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Action = "sts:AssumeRole"
-      Effect = "Allow"
-      Principal = { Service = "ecs-tasks.amazonaws.com" }
-    }]
-  })
+  name               = "${var.service_name}-ecs-task-role"
+  assume_role_policy = local.ecs_assume_role_policy
 
   tags = { Name = "${var.service_name}-ecs-task-role" }
 }

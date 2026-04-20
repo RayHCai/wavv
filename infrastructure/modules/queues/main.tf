@@ -36,15 +36,6 @@ resource "aws_sqs_queue" "sharepoint_sync_dlq" {
   tags = { Name = "sharepoint-sync-queue-${var.environment}-dlq" }
 }
 
-resource "aws_sqs_queue" "chat_message_dlq" {
-  name                        = "chat-message-${var.environment}-dlq.fifo"
-  fifo_queue                  = true
-  content_based_deduplication = true
-  message_retention_seconds   = var.dlq_retention_seconds
-
-  tags = { Name = "chat-message-${var.environment}-dlq" }
-}
-
 resource "aws_sqs_queue" "reembed_dlq" {
   name                        = "reembed-${var.environment}-dlq.fifo"
   fifo_queue                  = true
@@ -106,24 +97,6 @@ resource "aws_sqs_queue" "sharepoint_sync" {
   })
 
   tags = { Name = "sharepoint-sync-queue-${var.environment}" }
-}
-
-resource "aws_sqs_queue" "chat_message" {
-  name                        = "chat-message-${var.environment}.fifo"
-  fifo_queue                  = true
-  content_based_deduplication = true
-  fifo_throughput_limit       = "perMessageGroupId"
-  deduplication_scope         = "messageGroup"
-  visibility_timeout_seconds  = var.default_visibility_timeout
-  message_retention_seconds   = var.default_retention_seconds
-  receive_wait_time_seconds   = var.receive_wait_time_seconds
-
-  redrive_policy = jsonencode({
-    deadLetterTargetArn = aws_sqs_queue.chat_message_dlq.arn
-    maxReceiveCount     = var.max_receive_count
-  })
-
-  tags = { Name = "chat-message-${var.environment}" }
 }
 
 resource "aws_sqs_queue" "reembed" {
@@ -203,15 +176,6 @@ resource "aws_sqs_queue_redrive_allow_policy" "sharepoint_sync_dlq" {
   })
 }
 
-resource "aws_sqs_queue_redrive_allow_policy" "chat_message_dlq" {
-  queue_url = aws_sqs_queue.chat_message_dlq.id
-
-  redrive_allow_policy = jsonencode({
-    redrivePermission = "byQueue"
-    sourceQueueArns   = [aws_sqs_queue.chat_message.arn]
-  })
-}
-
 resource "aws_sqs_queue_redrive_allow_policy" "reembed_dlq" {
   queue_url = aws_sqs_queue.reembed_dlq.id
 
@@ -247,7 +211,6 @@ resource "aws_cloudwatch_metric_alarm" "dlq_not_empty" {
   for_each = {
     s3_events        = aws_sqs_queue.s3_events_dlq.name
     sharepoint_sync  = aws_sqs_queue.sharepoint_sync_dlq.name
-    chat_message     = aws_sqs_queue.chat_message_dlq.name
     reembed          = aws_sqs_queue.reembed_dlq.name
     reprocess        = aws_sqs_queue.reprocess_dlq.name
     deletion         = aws_sqs_queue.deletion_dlq.name
@@ -294,14 +257,6 @@ resource "aws_ssm_parameter" "sharepoint_sync_url" {
   value = aws_sqs_queue.sharepoint_sync.url
 
   tags = { Name = "sharepoint-sync-queue-url" }
-}
-
-resource "aws_ssm_parameter" "chat_message_url" {
-  name  = "/${var.environment}/queues/chat-message-url"
-  type  = "String"
-  value = aws_sqs_queue.chat_message.url
-
-  tags = { Name = "chat-message-queue-url" }
 }
 
 resource "aws_ssm_parameter" "reembed_url" {
