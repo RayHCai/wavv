@@ -8,6 +8,7 @@ from typing import Any
 
 import structlog
 
+from app.handlers.handler_utils import extract_message
 from app.handlers.protocol import ProcessingResult
 from app.schemas.deletion import DeleteDocumentMessage
 from app.services.core_api_client import CoreAPIClient
@@ -42,14 +43,9 @@ class DeletionHandler:
             Exception: For retryable errors (message left in queue)
         """
         # Parse and validate message
-        try:
-            # Extract data from message body
-            message_data = message_body.get('data', message_body)
-            deletion_message = DeleteDocumentMessage(**message_data)
-        except Exception as e:
-            logger.exception('invalid_deletion_message', error=str(e))
-            msg = f'Invalid deletion message: {e!s}'
-            raise ValueError(msg) from e
+        deletion_message = extract_message(
+            message_body, DeleteDocumentMessage, 'deletion'
+        )
 
         logger.info(
             'processing_deletion_request',

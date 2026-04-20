@@ -7,7 +7,6 @@ echo "Initializing LocalStack resources..."
 echo "Creating SQS queues..."
 awslocal sqs create-queue --queue-name s3-events-queue
 awslocal sqs create-queue --queue-name sharepoint-sync-queue
-awslocal sqs create-queue --queue-name chat-message-queue
 awslocal sqs create-queue --queue-name reembed-queue
 awslocal sqs create-queue --queue-name reprocess-queue
 

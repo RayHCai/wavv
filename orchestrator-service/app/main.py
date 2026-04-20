@@ -3,19 +3,17 @@ Main FastAPI application entry point.
 """
 
 import asyncio
-import contextlib
 import logging
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 import structlog
 from fastapi import FastAPI
 from prometheus_fastapi_instrumentator import Instrumentator
 
 from app.core.config import settings
-from app.handlers.chat_message_handler import ChatMessageHandler
 from app.handlers.deletion_handler import DeletionHandler
-from app.handlers.reembed_handler import ReembedHandler
-from app.handlers.reprocess_handler import ReprocessHandler
+from app.handlers.reembed_handler import create_reembed_handler
+from app.handlers.reprocess_handler import create_reprocess_handler
 from app.handlers.s3_event_handler import S3EventHandler
 from app.handlers.sharepoint_sync_handler import SharePointSyncHandler
 from app.middleware.logging import LoggingMiddleware
@@ -44,13 +42,11 @@ logger = structlog.get_logger()
 # Global SQS consumer instances
 s3_consumer = None
 sharepoint_consumer = None
-chat_message_consumer = None
 reembed_consumer = None
 reprocess_consumer = None
 deletion_consumer = None
 s3_polling_task = None
 sharepoint_polling_task = None
-chat_message_polling_task = None
 reembed_polling_task = None
 reprocess_polling_task = None
 deletion_polling_task = None
@@ -99,7 +95,7 @@ async def _shutdown_consumer(
 
     if polling_task:
         polling_task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
+        with suppress(asyncio.CancelledError):
             await polling_task
 
 
@@ -111,7 +107,7 @@ async def lifespan(_app: FastAPI):
     Args:
         _app: FastAPI application instance (unused but required by FastAPI)
     """
-    global s3_consumer, sharepoint_consumer, chat_message_consumer, reembed_consumer, reprocess_consumer, deletion_consumer, s3_polling_task, sharepoint_polling_task, chat_message_polling_task, reembed_polling_task, reprocess_polling_task, deletion_polling_task  # noqa: PLW0603
+    global s3_consumer, sharepoint_consumer, reembed_consumer, reprocess_consumer, deletion_consumer, s3_polling_task, sharepoint_polling_task, reembed_polling_task, reprocess_polling_task, deletion_polling_task  # noqa: PLW0603
 
     # Startup
     logger.info('application_starting', environment=settings.ENVIRONMENT)
@@ -134,21 +130,10 @@ async def lifespan(_app: FastAPI):
             sharepoint_consumer.start_polling()
         )
 
-    # Initialize Chat Message consumer
-    if settings.CHAT_MESSAGE_QUEUE_ENABLED and settings.CHAT_MESSAGE_QUEUE_URL:
-        chat_message_consumer = _initialize_consumer(
-            ChatMessageHandler(),
-            settings.CHAT_MESSAGE_QUEUE_URL,
-            'chat_message_consumer',
-        )
-        chat_message_polling_task = asyncio.create_task(
-            chat_message_consumer.start_polling()
-        )
-
     # Initialize Reembed consumer
     if settings.REEMBED_QUEUE_ENABLED and settings.REEMBED_QUEUE_URL:
         reembed_consumer = _initialize_consumer(
-            ReembedHandler(),
+            create_reembed_handler(),
             settings.REEMBED_QUEUE_URL,
             'reembed_consumer',
         )
@@ -157,7 +142,7 @@ async def lifespan(_app: FastAPI):
     # Initialize Reprocess consumer
     if settings.REPROCESS_QUEUE_ENABLED and settings.REPROCESS_QUEUE_URL:
         reprocess_consumer = _initialize_consumer(
-            ReprocessHandler(),
+            create_reprocess_handler(),
             settings.REPROCESS_QUEUE_URL,
             'reprocess_consumer',
         )
@@ -182,7 +167,6 @@ async def lifespan(_app: FastAPI):
     # Stop all consumers
     await _shutdown_consumer(s3_consumer, s3_polling_task)
     await _shutdown_consumer(sharepoint_consumer, sharepoint_polling_task)
-    await _shutdown_consumer(chat_message_consumer, chat_message_polling_task)
     await _shutdown_consumer(reembed_consumer, reembed_polling_task)
     await _shutdown_consumer(reprocess_consumer, reprocess_polling_task)
     await _shutdown_consumer(deletion_consumer, deletion_polling_task)

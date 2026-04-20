@@ -10,7 +10,8 @@ Handles the full sync flow:
 
 import json
 import time
-from typing import Any
+from collections.abc import Awaitable, Callable
+from typing import Any, TypeVar
 
 import aioboto3
 import aiohttp
@@ -28,6 +29,8 @@ from app.services.core_api_client import CoreAPIClient
 from app.utils.hash import calculate_file_hash
 
 logger = structlog.get_logger()
+
+T = TypeVar('T')
 
 # HTTP status code constants
 HTTP_OK = 200
@@ -77,6 +80,47 @@ class SharePointSyncService:
         self.s3_session = None
         self.core_api_client = CoreAPIClient()
 
+    async def _with_token_retry(
+        self,
+        user_id: str,
+        access_token: str,
+        operation: Callable[[str], Awaitable[T]],
+        max_retries: int = MAX_TOKEN_RETRIES,
+    ) -> tuple[T, str]:
+        """
+        Execute an async operation, refreshing the access token on TokenExpiredError.
+
+        Args:
+            user_id: User ID for token refresh
+            access_token: Current access token
+            operation: Async callable that takes an access token
+            max_retries: Maximum number of token refresh attempts
+
+        Returns:
+            Tuple of (operation result, latest access token)
+        """
+        retries = 0
+        while True:
+            try:
+                result = await operation(access_token)
+            except TokenExpiredError:
+                retries += 1
+                if retries >= max_retries:
+                    logger.exception(
+                        'sharepoint_token_expired_max_retries',
+                        user_id=user_id,
+                        retry_count=retries,
+                    )
+                    raise
+                logger.warning(
+                    'sharepoint_token_expired_retrying',
+                    user_id=user_id,
+                    retry_count=retries,
+                )
+                access_token = await self._fetch_access_token_from_core_api(user_id)
+            else:
+                return result, access_token
+
     async def sync_user_files(
         self,
         user_id: str,
@@ -114,21 +158,13 @@ class SharePointSyncService:
             access_token = await self._fetch_access_token_from_core_api(user_id)
 
             # 2. Fetch files from SharePoint with retry logic for token expiry
-            try:
-                files = await self._fetch_sharepoint_files(access_token, site_id)
-            except TokenExpiredError:
-                # Token expired, fetch new token and retry
-                logger.warning(
-                    'sharepoint_token_expired_retrying',
-                    user_id=user_id,
-                )
-                access_token = await self._fetch_access_token_from_core_api(user_id)
-                # TODO: Is this clean? -> Reduped
-                files = await self._fetch_sharepoint_files(access_token, site_id)
+            files, access_token = await self._with_token_retry(
+                user_id,
+                access_token,
+                lambda token: self._fetch_sharepoint_files(token, site_id),
+            )
 
             result.files_processed = len(files)
-
-            logger.info('file', file_name=files[0])
 
             logger.info(
                 'sharepoint_files_fetched',
@@ -137,40 +173,16 @@ class SharePointSyncService:
             )
 
             # 3. Upload files to S3 with retry logic for token expiry
-            uploaded = 0
-            skipped = 0
-            retry_count = 0
-
-            while retry_count < MAX_TOKEN_RETRIES:
-                try:
-                    uploaded_batch, skipped_batch = await self._upload_files_to_s3(
-                        files,
-                        user_id,
-                        access_token,
-                        site_id,
-                        selected_sharepoint_site_id,
-                        parent_job_id,
-                    )
-                    uploaded += uploaded_batch
-                    skipped += skipped_batch
-                    break  # Success, exit retry loop
-                except TokenExpiredError:
-                    retry_count += 1
-                    if retry_count >= MAX_TOKEN_RETRIES:
-                        logger.exception(
-                            'sharepoint_token_expired_max_retries',
-                            user_id=user_id,
-                            retry_count=retry_count,
-                        )
-                        raise
-
-                    logger.warning(
-                        'sharepoint_token_expired_during_upload_retrying',
-                        user_id=user_id,
-                        retry_count=retry_count,
-                    )
-                    access_token = await self._fetch_access_token_from_core_api(user_id)
-                    # Continue with retry using updated token
+            (uploaded, skipped), access_token = await self._with_token_retry(
+                user_id,
+                access_token,
+                lambda token: self._upload_files_to_s3(
+                    files,
+                    token,
+                    selected_sharepoint_site_id,
+                    parent_job_id,
+                ),
+            )
 
             result.files_uploaded = uploaded
             result.files_skipped = skipped
@@ -667,12 +679,38 @@ class SharePointSyncService:
             )
             return files
 
+    async def _fetch_existing_documents_for_site(
+        self, selected_sharepoint_site_id: str
+    ) -> dict[str, dict]:
+        """
+        Fetch all existing documents for a SharePoint site from Core API.
+
+        Returns a lookup map keyed by originalName for unchanged-file checks.
+        """
+        try:
+            response = await self.core_api_client.get(
+                endpoint=f'/api/v1/internal/documents/by-sharepoint-site/{selected_sharepoint_site_id}'
+            )
+            if response.get('success'):
+                docs = response.get('data', [])
+                lookup: dict[str, dict] = {}
+                for doc in docs:
+                    name = doc.get('originalName')
+                    if name:
+                        lookup[name] = doc
+                return lookup
+        except Exception as e:
+            logger.exception(
+                'failed_to_fetch_existing_documents',
+                site_id=selected_sharepoint_site_id,
+                error=str(e),
+            )
+        return {}
+
     async def _upload_files_to_s3(
         self,
         files: list[FileMetadata],
-        _user_id: str,
         access_token: str,
-        _site_id: str,
         selected_sharepoint_site_id: str,
         parent_job_id: str | None = None,
     ) -> tuple[int, int]:
@@ -680,13 +718,11 @@ class SharePointSyncService:
         Upload files to S3 with streaming to avoid memory issues.
 
         Skips files whose ``lastModifiedDateTime`` has not changed since the
-        previous sync (compared via S3 custom metadata).
+        previous sync (compared via document metadata in the database).
 
         Args:
             files: List of file metadata
-            _user_id: User ID (deprecated, kept for backward compatibility)
             access_token: Access token for downloading files
-            _site_id: Microsoft SharePoint site ID for Graph API
             selected_sharepoint_site_id: Database UUID for S3 path
             parent_job_id: Optional parent ServiceJob ID for tracking
 
@@ -709,6 +745,11 @@ class SharePointSyncService:
             )
             return 0, 0
 
+        # Batch-fetch existing documents to check for unchanged files
+        existing_docs = await self._fetch_existing_documents_for_site(
+            selected_sharepoint_site_id
+        )
+
         session = self.http_session or aiohttp.ClientSession()
         should_close_http = self.http_session is None
 
@@ -716,26 +757,26 @@ class SharePointSyncService:
             for file_meta in files:
                 job_id = None
                 try:
-                    # Define S3 key (needed for both skip check and upload)
-                    s3_key = (
-                        f'sharepoint/{selected_sharepoint_site_id}/{file_meta.path}'
-                    )
-
-                    # Check if the file is unchanged since last sync
+                    # Check if the file is unchanged since last sync using DB metadata
                     last_modified_iso = (
                         file_meta.last_modified.isoformat()
                         if file_meta.last_modified
                         else None
                     )
-                    if await self._is_file_unchanged(s3_key, last_modified_iso):
-                        skipped_count += 1
-                        logger.info(
-                            'file_unchanged_skipping',
-                            file_name=file_meta.name,
-                            s3_key=s3_key,
-                            last_modified=last_modified_iso,
+                    existing_doc = existing_docs.get(file_meta.name)
+                    if existing_doc and last_modified_iso:
+                        stored_metadata = existing_doc.get('metadata') or {}
+                        stored_last_modified = stored_metadata.get(
+                            'lastModifiedDateTime'
                         )
-                        continue
+                        if stored_last_modified == last_modified_iso:
+                            skipped_count += 1
+                            logger.info(
+                                'file_unchanged_skipping',
+                                file_name=file_meta.name,
+                                last_modified=last_modified_iso,
+                            )
+                            continue
 
                     # Download file from SharePoint
                     file_content, file_hash = await self._download_file_from_sharepoint(
@@ -743,9 +784,9 @@ class SharePointSyncService:
                     )
 
                     # Create document and job BEFORE uploading to S3
-                    job_id = await self._create_pending_upload_job(
+                    # Core API generates and returns the S3 key
+                    job_id, s3_key = await self._create_pending_upload_job(
                         file_meta,
-                        s3_key,
                         file_hash,
                         selected_sharepoint_site_id,
                         organization_id,
@@ -753,11 +794,10 @@ class SharePointSyncService:
                     )
 
                     # Skip upload if job creation failed
-                    if not job_id:
+                    if not job_id or not s3_key:
                         logger.error(
                             'skipping_s3_upload_job_creation_failed',
                             file_name=file_meta.name,
-                            s3_key=s3_key,
                             selected_sharepoint_site_id=selected_sharepoint_site_id,
                         )
                         continue
@@ -910,47 +950,45 @@ class SharePointSyncService:
     async def _create_pending_upload_job(
         self,
         file_meta: FileMetadata,
-        s3_key: str,
         file_hash: str,
         selected_sharepoint_site_id: str,
         organization_id: str,
         parent_job_id: str | None,
-    ) -> str | None:
+    ) -> tuple[str | None, str | None]:
         """
         Create document and pending upload job atomically BEFORE uploading to S3.
         Uses the atomic Core API endpoint to ensure both are created together.
+        The Core API generates the S3 key using the document ID.
 
         Args:
             file_meta: File metadata
-            s3_key: S3 object key
             file_hash: SHA256 hash of file
             selected_sharepoint_site_id: Database UUID for SharePoint site
             organization_id: Organization ID for the SharePoint site
             parent_job_id: Optional parent job ID
 
         Returns:
-            Job ID if created, None otherwise
+            Tuple of (job_id, s3_key) if created, (None, None) otherwise
         """
         if not parent_job_id:
-            return None
+            return None, None
 
         try:
             # Use atomic endpoint to create document and job together
+            # s3Key is intentionally omitted — Core API generates it using document ID
             response = await self.core_api_client.post(
                 endpoint='/api/v1/internal/documents/create-with-job',
                 data={
                     # Document data
-                    'filename': s3_key.rsplit('/', maxsplit=1)[-1],
                     'originalName': file_meta.name,
                     'filesize': file_meta.size,
                     'mimeType': file_meta.mime_type or 'application/octet-stream',
                     'fileHash': file_hash,
-                    's3Key': s3_key,
                     's3Bucket': settings.S3_UPLOAD_BUCKET,
                     's3Region': settings.AWS_REGION,
                     'sharepointSiteId': selected_sharepoint_site_id,
                     'organizationId': organization_id,
-                    'source': 'SHAREPOINT_SYNC',
+                    'source': 'SHAREPOINT',
                     'metadata': {
                         'source': 'sharepoint',
                         'uploadedAt': time.time(),
@@ -967,29 +1005,31 @@ class SharePointSyncService:
             )
 
             if response.get('success'):
-                job_id = response.get('data', {}).get('jobId')
-                document_id = response.get('data', {}).get('documentId')
+                data = response.get('data', {})
+                job_id = data.get('jobId')
+                document_id = data.get('documentId')
+                s3_key = data.get('s3Key')
 
                 logger.info(
                     'document_and_job_created_atomically',
                     file_name=file_meta.name,
                     job_id=job_id,
                     document_id=document_id,
+                    s3_key=s3_key,
                 )
 
-                return job_id
+                return job_id, s3_key
 
         except Exception as e:
             logger.exception(
                 'atomic_job_creation_failed',
                 file_name=file_meta.name,
-                s3_key=s3_key,
                 error=str(e),
             )
             # Don't fail the upload if job creation fails
-            return None
+            return None, None
 
-        return None
+        return None, None
 
     async def _safe_update_job_status(
         self,
@@ -1058,42 +1098,6 @@ class SharePointSyncService:
             )
             # Don't fail the upload if status update fails
             raise
-
-    async def _is_file_unchanged(
-        self,
-        s3_key: str,
-        last_modified: str | None,
-    ) -> bool:
-        """
-        Check if a file already exists in S3 with the same lastModifiedDateTime.
-
-        Does a HEAD request on S3 and compares the stored
-        ``sharepoint_last_modified`` custom metadata with the current value
-        from the SharePoint Graph API.
-
-        Args:
-            s3_key: S3 object key
-            last_modified: ISO-formatted lastModifiedDateTime from SharePoint
-
-        Returns:
-            True if the file exists and is unchanged, False otherwise
-        """
-        if not last_modified or self.s3_session is None:
-            return False
-
-        try:
-            async with self.s3_session.client('s3') as s3:
-                response = await s3.head_object(
-                    Bucket=settings.S3_UPLOAD_BUCKET,
-                    Key=s3_key,
-                )
-                stored_last_modified = response.get('Metadata', {}).get(
-                    'sharepoint_last_modified'
-                )
-                return stored_last_modified == last_modified
-        except Exception:
-            # Object doesn't exist or other error — treat as changed
-            return False
 
     async def _upload_to_s3(
         self,

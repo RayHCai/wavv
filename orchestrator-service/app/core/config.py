@@ -15,7 +15,6 @@ class Settings(BaseSettings):
 
     # Environment
     ENVIRONMENT: str = 'development'  # development, staging, production
-    DEBUG: bool = False
 
     # Server Configuration
     HOST: str = '0.0.0.0'
@@ -36,10 +35,6 @@ class Settings(BaseSettings):
     # SQS Configuration (SharePoint Sync)
     SHAREPOINT_SYNC_QUEUE_URL: str = ''
     SHAREPOINT_SYNC_QUEUE_ENABLED: bool = False
-
-    # SQS Configuration (Chat Message)
-    CHAT_MESSAGE_QUEUE_URL: str = ''
-    CHAT_MESSAGE_QUEUE_ENABLED: bool = False
 
     # SQS Configuration (Document Re-embed)
     REEMBED_QUEUE_URL: str = ''
@@ -85,8 +80,3 @@ class Settings(BaseSettings):
 
 # Global settings instance
 settings = Settings()
-
-
-def get_settings() -> Settings:
-    """Dependency for retrieving settings."""
-    return settings

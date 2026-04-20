@@ -4,6 +4,7 @@ from typing import Any
 
 import structlog
 
+from app.handlers.handler_utils import extract_message
 from app.handlers.protocol import ProcessingResult
 from app.schemas.sharepoint import SharePointSyncMessage
 from app.services.sharepoint_sync_service import (
@@ -41,15 +42,9 @@ class SharePointSyncHandler:
             Exception: For retryable errors (message left in queue)
         """
         # Parse and validate message
-
-        try:
-            # The message has a 'data' wrapper with user info
-            message_data = message_body.get('data', message_body)
-            sync_message = SharePointSyncMessage(**message_data)
-        except Exception as e:
-            logger.exception('invalid_sharepoint_sync_message', error=str(e))
-            msg = f'Invalid SharePoint sync message: {e!s}'
-            raise ValueError(msg) from e
+        sync_message = extract_message(
+            message_body, SharePointSyncMessage, 'sharepoint_sync'
+        )
 
         user_id = sync_message.user.user_id
         clerk_id = sync_message.user.clerk_id

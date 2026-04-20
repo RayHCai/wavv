@@ -34,9 +34,6 @@ services:
       # SQS Configuration (SharePoint Sync)
       - SHAREPOINT_SYNC_QUEUE_URL=http://localstack:4566/000000000000/sharepoint-sync-queue
       - SHAREPOINT_SYNC_QUEUE_ENABLED=true
-      # SQS Configuration (Chat Message)
-      - CHAT_MESSAGE_QUEUE_URL=http://localstack:4566/000000000000/chat-message-queue
-      - CHAT_MESSAGE_QUEUE_ENABLED=true
       # SQS Configuration (Reembed)
       - REEMBED_QUEUE_URL=http://localstack:4566/000000000000/reembed-queue
       - REEMBED_QUEUE_ENABLED=true
