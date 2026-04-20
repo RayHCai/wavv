@@ -572,16 +572,14 @@ function DocumentsTab({
 
     const getSourceLabel = (source?: string) => {
         switch (source) {
-            case 'TASK_UPLOAD':
-                return 'Task Upload';
-            case 'CHAT_UPLOAD':
-                return 'Chat Upload';
-            case 'TAX_LIBRARY_UPLOAD':
+            case 'TAX_LIBRARY':
                 return 'Tax Library';
             case 'USER_UPLOAD':
                 return 'Upload';
-            case 'SHAREPOINT_SYNC':
+            case 'SHAREPOINT':
                 return 'SharePoint';
+            case 'WAVV':
+                return 'Wavv';
             default:
                 return 'Upload';
         }

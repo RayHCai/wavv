@@ -791,8 +791,6 @@ export function ProjectDetailView({
         }
     };
 
-    // getStatusIcon and getStatusLabel removed
-
     // Filter tasks
     // Filter tasks
     const filteredTasks = tasks.filter((task) => {

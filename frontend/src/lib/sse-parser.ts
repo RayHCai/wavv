@@ -1,10 +1,14 @@
 /**
  * Parse SSE text format from a fetch ReadableStream.
- * Calls onEvent for each parsed event.
+ * Calls onEvent for each parsed event. When the server emits an `id:`
+ * line (used by core-api for the per-task event sequence), it is passed
+ * through as the third argument so callers can track `Last-Event-ID` for
+ * resumable reconnects — fetch-based consumers don't get the built-in
+ * `EventSource` replay behavior.
  */
 export function parseSSEStream(
     reader: ReadableStreamDefaultReader<Uint8Array>,
-    onEvent: (event: string, data: string) => void,
+    onEvent: (event: string, data: string, id?: string) => void,
     onError: (error: Error) => void,
     onClose: () => void,
 ): void {
@@ -22,19 +26,22 @@ export function parseSSEStream(
 
             let eventType = 'message';
             let data = '';
+            let id: string | undefined;
 
             for (const line of part.split('\n')) {
                 if (line.startsWith('event: ')) {
                     eventType = line.slice(7);
                 } else if (line.startsWith('data: ')) {
                     data += line.slice(6);
+                } else if (line.startsWith('id: ')) {
+                    id = line.slice(4);
                 } else if (line.startsWith(':')) {
                     // Comment line (heartbeat), ignore
                 }
             }
 
             if (data) {
-                onEvent(eventType, data);
+                onEvent(eventType, data, id);
             }
         }
     }

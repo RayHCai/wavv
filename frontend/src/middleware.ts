@@ -8,6 +8,7 @@ const isPublicRoute = createRouteMatcher([
     '/contact',
     '/privacy',
     '/terms',
+    '/admin(.*)', // Admin dashboard has its own password-based auth
     '/api/webhooks(.*)',
     '/api/v1(.*)', // Allow backend API routes to be proxied without Clerk auth
 ]);

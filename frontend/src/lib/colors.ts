@@ -99,37 +99,3 @@ export const colors = {
     white: '#ffffff',
     black: '#000000',
 } as const;
-
-/**
- * Helper function to get a color value by path
- * Example: getColor('steel.500') returns '#64748b'
- */
-export function getColor(path: string): string {
-    const keys = path.split('.');
-    let value: any = colors;
-
-    for (const key of keys) {
-        if (value && typeof value === 'object' && key in value) {
-            value = value[key];
-        } else {
-            console.warn(`Color path "${path}" not found`);
-            return '#000000';
-        }
-    }
-
-    return typeof value === 'string' ? value : '#000000';
-}
-
-/**
- * Type-safe color accessor
- */
-export type ColorPath =
-    | `steel.${keyof typeof colors.steel}`
-    | `steelAlt.${keyof typeof colors.steelAlt}`
-    | `dashboard.${keyof typeof colors.dashboard}`
-    | `accent.${keyof typeof colors.accent}`
-    | `status.${keyof typeof colors.status}`
-    | 'destructive'
-    | 'scrollbarThumb'
-    | 'white'
-    | 'black';

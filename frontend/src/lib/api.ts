@@ -1717,12 +1717,7 @@ export interface OrganizationDocument {
         | 'FAILED_EMBEDDING'
         | 'DELETING'
         | 'DELETED';
-    source?:
-        | 'SHAREPOINT_SYNC'
-        | 'TAX_LIBRARY_UPLOAD'
-        | 'USER_UPLOAD'
-        | 'CHAT_UPLOAD'
-        | 'TASK_UPLOAD';
+    source?: 'SHAREPOINT' | 'TAX_LIBRARY' | 'USER_UPLOAD' | 'WAVV';
     createdAt: string;
     updatedAt: string;
     sharepointSite?: {
@@ -2029,7 +2024,8 @@ export type AgentTaskStatus =
     | 'PENDING'
     | 'IN_PROGRESS'
     | 'COMPLETED'
-    | 'FAILED';
+    | 'FAILED'
+    | 'INTERRUPTED';
 
 export interface AgentTaskResponse {
     id: string;
@@ -2124,6 +2120,7 @@ export const chatApi = {
             message: string;
             title?: string | null;
             context?: ChatTurnContext;
+            previousTaskId?: string | null;
         },
     ) => {
         return apiRequest<CreateChatConversationResult>('/api/v1/chats', {
@@ -2137,12 +2134,17 @@ export const chatApi = {
      * POST /api/v1/chats/:id/messages
      * Append a message to an existing conversation. Returns the persisted
      * message + the agent task that will produce its response — subscribe
-     * to `agentTask.id` for streaming.
+     * to `agentTask.id` for streaming. Pass ``previousTaskId`` to mark
+     * the new task as a continuation of an interrupted run.
      */
     sendMessage: async (
         token: string,
         conversationId: string,
-        params: { message: string; context?: ChatTurnContext },
+        params: {
+            message: string;
+            context?: ChatTurnContext;
+            previousTaskId?: string | null;
+        },
     ) => {
         return apiRequest<SendChatMessageResult>(
             `/api/v1/chats/${conversationId}/messages`,
@@ -2163,6 +2165,29 @@ export const chatApi = {
             token,
         });
     },
+
+    /**
+     * POST /api/v1/agent-tasks/:agentTaskId/hil-requests/:requestId/respond
+     *
+     * Submit the user's reply to a Human-In-the-Loop prompt the agent
+     * raised mid-run. The agent's long-poll on `/await` resolves with this
+     * payload and execution resumes.
+     */
+    respondToHilRequest: async (
+        token: string,
+        agentTaskId: string,
+        requestId: string,
+        response: unknown,
+    ) => {
+        return apiRequest<{ message: string }>(
+            `/api/v1/agent-tasks/${agentTaskId}/hil-requests/${requestId}/respond`,
+            {
+                method: 'POST',
+                token,
+                body: JSON.stringify({ response }),
+            },
+        );
+    },
 };
 
 // ─── Agent Task API ──────────────────────────────────────────────────────────
@@ -2182,10 +2207,16 @@ export const agentTaskApi = {
     /**
      * POST /api/v1/agent-tasks
      * Creates a new agent task and dispatches it to the agent orchestrator.
+     * When ``previousTaskId`` is set, the new task is recorded as a
+     * continuation of an interrupted run.
      */
     createAgentTask: async (
         token: string,
-        data: { prompt: string; context?: Record<string, unknown> },
+        data: {
+            prompt: string;
+            context?: Record<string, unknown>;
+            previousTaskId?: string | null;
+        },
     ) => {
         return apiRequest<AgentTask>('/api/v1/agent-tasks', {
             method: 'POST',
@@ -2206,24 +2237,83 @@ export const agentTaskApi = {
     },
 
     /**
+     * POST /api/v1/agent-tasks/:id/interrupt
+     * Marks a running task INTERRUPTED. The SSE stream emits an
+     * `interrupted` event and closes; subsequent callbacks from the
+     * agent runtime are rejected with 409.
+     */
+    interruptTask: async (
+        token: string,
+        id: string,
+        body?: { reason?: string },
+    ) => {
+        return apiRequest<AgentTask>(`/api/v1/agent-tasks/${id}/interrupt`, {
+            method: 'POST',
+            token,
+            body: JSON.stringify(body ?? {}),
+        });
+    },
+
+    /**
+     * GET /api/v1/agent-tasks/:id/events
+     * Returns the persisted streaming event log for a task (for replay
+     * or for seeding a continuation task).
+     */
+    getTaskEvents: async (token: string, id: string) => {
+        return apiRequest<{
+            events: Array<{
+                id: string;
+                agentTaskId: string;
+                eventId: string;
+                sequence: number;
+                type: string;
+                data: unknown;
+                createdAt: string;
+            }>;
+        }>(`/api/v1/agent-tasks/${id}/events`, {
+            method: 'GET',
+            token,
+        });
+    },
+
+    /**
      * Connect to an SSE stream for an agent task.
      * Returns a cleanup function to abort the connection.
+     *
+     * Pass ``sinceSeq`` to resume from a specific per-task sequence
+     * number — the server replays any events with ``sequence > sinceSeq``
+     * before attaching the live broadcast subscription. Combined with
+     * frontend-side ``eventId`` deduping, this makes page refreshes and
+     * transient disconnects lossless.
      */
     connectTaskStream: (
         token: string,
         taskId: string,
-        onEvent: (event: string, data: unknown) => void,
+        onEvent: (event: string, data: unknown, id?: string) => void,
         onError: (error: Error) => void,
         onClose: () => void,
+        options?: { sinceSeq?: number },
     ): (() => void) => {
         const controller = new AbortController();
-        const url = `${API_BASE_URL}/api/v1/agent-tasks/${taskId}/stream`;
+        const sinceSeq = options?.sinceSeq;
+        const qs =
+            sinceSeq !== undefined && sinceSeq > 0
+                ? `?sinceSeq=${encodeURIComponent(String(sinceSeq))}`
+                : '';
+        const url = `${API_BASE_URL}/api/v1/agent-tasks/${taskId}/stream${qs}`;
+
+        const headers: Record<string, string> = {
+            Authorization: `Bearer ${token}`,
+            Accept: 'text/event-stream',
+        };
+        // Standard SSE resume header — also honored by core-api alongside
+        // the ?sinceSeq query param.
+        if (sinceSeq !== undefined && sinceSeq > 0) {
+            headers['Last-Event-ID'] = String(sinceSeq);
+        }
 
         fetch(url, {
-            headers: {
-                Authorization: `Bearer ${token}`,
-                Accept: 'text/event-stream',
-            },
+            headers,
             signal: controller.signal,
         })
             .then((response) => {
@@ -2239,12 +2329,12 @@ export const agentTaskApi = {
                 const reader = response.body.getReader();
                 parseSSEStream(
                     reader,
-                    (event, rawData) => {
+                    (event, rawData, id) => {
                         try {
                             const data = JSON.parse(rawData);
-                            onEvent(event, data);
+                            onEvent(event, data, id);
                         } catch {
-                            onEvent(event, rawData);
+                            onEvent(event, rawData, id);
                         }
                     },
                     onError,
@@ -2349,13 +2439,6 @@ export interface AdminDocument {
 }
 
 export const adminApi = {
-    checkAccess: async (token: string) => {
-        return apiRequest<{ isSuperAdmin: boolean }>('/api/v1/admin/check', {
-            method: 'GET',
-            token,
-        });
-    },
-
     getStats: async (token: string) => {
         return apiRequest<AdminStats>('/api/v1/admin/stats', {
             method: 'GET',
@@ -2436,25 +2519,6 @@ export const adminApi = {
         );
     },
 
-    listAdmins: async (token: string) => {
-        return apiRequest<AdminUser[]>('/api/v1/admin/admins', {
-            method: 'GET',
-            token,
-        });
-    },
-
-    setSuperAdmin: async (
-        token: string,
-        userId: string,
-        isSuperAdmin: boolean,
-    ) => {
-        return apiRequest<AdminUser>(`/api/v1/admin/admins/${userId}`, {
-            method: 'PATCH',
-            token,
-            body: JSON.stringify({ isSuperAdmin }),
-        });
-    },
-
     createOrganization: async (token: string, data: { name: string }) => {
         return apiRequest<AdminOrganization>('/api/v1/admin/organizations', {
             method: 'POST',
@@ -2502,6 +2566,571 @@ export const adminApi = {
             token,
             body: JSON.stringify(data),
         }),
+};
+
+// ── Admin Dashboard API (password-based auth, separate from Clerk-based adminApi) ──
+
+export interface AdminDashboardStats {
+    totalOrganizations: number;
+    activeOrganizations: number;
+    totalUsers: number;
+    totalDocuments: number;
+    totalProjects: number;
+    totalServiceJobs: number;
+    activeServiceJobs: number;
+    totalCrawlSources: number;
+    activeCrawlCycles: number;
+    totalUrls: number;
+}
+
+export interface AdminDashboardOrg {
+    id: string;
+    name: string;
+    slug: string;
+    active: boolean;
+    industry?: string;
+    size?: string;
+    createdAt: string;
+    updatedAt: string;
+    userLimit?: number | null;
+    documentLimit?: number | null;
+    _count: {
+        users: number;
+        documents: number;
+        projects: number;
+    };
+}
+
+export interface AdminDashboardOrgDetail {
+    id: string;
+    name: string;
+    slug: string;
+    active: boolean;
+    industry?: string;
+    size?: string;
+    createdAt: string;
+    updatedAt: string;
+    userLimit?: number | null;
+    documentLimit?: number | null;
+    users: Array<{
+        id: string;
+        email: string;
+        firstName: string;
+        lastName: string;
+        organizationRole: OrganizationRole;
+        createdAt: string;
+        guestExpiresAt?: string | null;
+    }>;
+    _count: {
+        users: number;
+        documents: number;
+        projects: number;
+        workspaces: number;
+        serviceJobs: number;
+        agentTasks: number;
+    };
+}
+
+export interface AdminDashboardServiceJob {
+    id: string;
+    jobName: string;
+    description: string;
+    status: string;
+    triggeredBy: string;
+    createdAt: string;
+    updatedAt: string;
+    failureReason?: string | null;
+    organization: { id: string; name: string };
+    document?: { id: string; originalName: string } | null;
+    _count: { childJobs: number };
+}
+
+export interface AdminDashboardCrawlSource {
+    id: string;
+    name: string;
+    domain: string;
+    seedUrls: string[];
+    crawlTier: string;
+    suspended: boolean;
+    createdAt: string;
+    _count: { urls: number; cycles: number };
+}
+
+export interface AdminDashboardCrawlCycle {
+    id: string;
+    status: string;
+    startedAt: string;
+    endedAt?: string | null;
+    triggeredBy: string;
+    budgetMaxPages: number;
+    pagesVisited: number;
+    failureReason?: string | null;
+    source: { id: string; name: string; domain: string };
+    createdAt: string;
+}
+
+export interface AdminDashboardOrgMember {
+    id: string;
+    email: string;
+    firstName: string;
+    lastName: string;
+    organizationRole: OrganizationRole;
+    createdAt: string;
+    guestExpiresAt?: string | null;
+}
+
+export interface AdminDashboardAccessLink {
+    id: string;
+    email: string;
+    type: string;
+    status: string;
+    createdAt: string;
+    expiresAt?: string | null;
+}
+
+export interface AdminDashboardAgentTask {
+    id: string;
+    prompt: string;
+    status: string;
+    createdAt: string;
+    createdBy: {
+        id: string;
+        email: string;
+        firstName: string;
+        lastName: string;
+    };
+    response?: { id: string } | null;
+    conversationId?: string | null;
+}
+
+export interface AdminDashboardChat {
+    id: string;
+    title?: string;
+    createdAt: string;
+    updatedAt: string;
+    createdBy: {
+        id: string;
+        email: string;
+        firstName: string;
+        lastName: string;
+    };
+    _count: { agentTasks: number };
+}
+
+export interface AdminDashboardUrlRegistryEntry {
+    id: string;
+    url: string;
+    domain: string;
+    pathParts: string[];
+    urlType: string;
+    renderMode: string;
+    status: string;
+    lastHttpStatus?: number | null;
+    lastCrawledAt?: string | null;
+    consecutiveFails: number;
+    discoveryDepth: number;
+    createdAt: string;
+    source: { id: string; name: string; domain: string };
+}
+
+export interface AdminDashboardIdempotencyToken {
+    id: string;
+    token: string;
+    operationType: string;
+    resourceId: string;
+    result?: unknown;
+    expiresAt: string;
+    createdAt: string;
+}
+
+function buildQs(
+    params: Record<string, string | number | boolean | undefined>,
+): string {
+    const sp = new URLSearchParams();
+    for (const [key, val] of Object.entries(params)) {
+        if (val !== undefined && val !== '') sp.set(key, String(val));
+    }
+    const qs = sp.toString();
+    return qs ? `?${qs}` : '';
+}
+
+export const adminDashboardApi = {
+    // ── Auth ──────────────────────────────────────────────────────────
+    login: async (password: string) => {
+        return apiRequest<{ token: string }>('/api/v1/admin-dashboard/login', {
+            method: 'POST',
+            body: JSON.stringify({ password }),
+        });
+    },
+
+    // ── Stats ─────────────────────────────────────────────────────────
+    getStats: async (token: string) => {
+        return apiRequest<AdminDashboardStats>(
+            '/api/v1/admin-dashboard/stats',
+            {
+                method: 'GET',
+                token,
+            },
+        );
+    },
+
+    // ── Organization CRUD ─────────────────────────────────────────────
+    listOrganizations: async (
+        token: string,
+        params?: {
+            page?: number;
+            limit?: number;
+            search?: string;
+            active?: boolean;
+        },
+    ) => {
+        const qs = buildQs({
+            page: params?.page,
+            limit: params?.limit,
+            search: params?.search,
+            active: params?.active,
+        });
+        return apiRequest<AdminDashboardOrg[]>(
+            `/api/v1/admin-dashboard/organizations${qs}`,
+            { method: 'GET', token },
+        );
+    },
+
+    getOrganization: async (token: string, orgId: string) => {
+        return apiRequest<AdminDashboardOrgDetail>(
+            `/api/v1/admin-dashboard/organizations/${orgId}`,
+            { method: 'GET', token },
+        );
+    },
+
+    createOrganization: async (token: string, data: { name: string }) => {
+        return apiRequest<AdminDashboardOrg>(
+            '/api/v1/admin-dashboard/organizations',
+            { method: 'POST', token, body: JSON.stringify(data) },
+        );
+    },
+
+    renameOrganization: async (token: string, orgId: string, name: string) => {
+        return apiRequest(`/api/v1/admin-dashboard/organizations/${orgId}`, {
+            method: 'PATCH',
+            token,
+            body: JSON.stringify({ name }),
+        });
+    },
+
+    deleteOrganization: async (token: string, orgId: string) => {
+        return apiRequest(`/api/v1/admin-dashboard/organizations/${orgId}`, {
+            method: 'DELETE',
+            token,
+        });
+    },
+
+    // ── Per-org Documents ─────────────────────────────────────────────
+    getOrgDocuments: async (token: string, orgId: string) => {
+        return apiRequest<{ documents: AdminDocument[] }>(
+            `/api/v1/admin-dashboard/organizations/${orgId}/documents`,
+            { method: 'GET', token },
+        );
+    },
+
+    reEmbedOrgDocument: async (token: string, orgId: string, docId: string) => {
+        return apiRequest(
+            `/api/v1/admin-dashboard/organizations/${orgId}/documents/${docId}/re-embed`,
+            { method: 'POST', token },
+        );
+    },
+
+    reProcessOrgDocument: async (
+        token: string,
+        orgId: string,
+        docId: string,
+    ) => {
+        return apiRequest(
+            `/api/v1/admin-dashboard/organizations/${orgId}/documents/${docId}/re-process`,
+            { method: 'POST', token },
+        );
+    },
+
+    deleteOrgDocument: async (token: string, orgId: string, docId: string) => {
+        return apiRequest(
+            `/api/v1/admin-dashboard/organizations/${orgId}/documents/${docId}`,
+            { method: 'DELETE', token },
+        );
+    },
+
+    renameOrgDocument: async (
+        token: string,
+        orgId: string,
+        docId: string,
+        originalName: string,
+    ) => {
+        return apiRequest(
+            `/api/v1/admin-dashboard/organizations/${orgId}/documents/${docId}`,
+            { method: 'PATCH', token, body: JSON.stringify({ originalName }) },
+        );
+    },
+
+    // ── Per-org Users ─────────────────────────────────────────────────
+    getOrgMembers: async (token: string, orgId: string) => {
+        return apiRequest<AdminDashboardOrgMember[]>(
+            `/api/v1/admin-dashboard/organizations/${orgId}/members`,
+            { method: 'GET', token },
+        );
+    },
+
+    removeOrgMember: async (token: string, orgId: string, userId: string) => {
+        return apiRequest(
+            `/api/v1/admin-dashboard/organizations/${orgId}/members/${userId}`,
+            { method: 'DELETE', token },
+        );
+    },
+
+    updateOrgMemberRole: async (
+        token: string,
+        orgId: string,
+        userId: string,
+        role: OrganizationRole,
+    ) => {
+        return apiRequest(
+            `/api/v1/admin-dashboard/organizations/${orgId}/members/${userId}`,
+            { method: 'PATCH', token, body: JSON.stringify({ role }) },
+        );
+    },
+
+    // ── Per-org Access Links (Invitations) ────────────────────────────
+    getOrgAccessLinks: async (token: string, orgId: string) => {
+        return apiRequest<AdminDashboardAccessLink[]>(
+            `/api/v1/admin-dashboard/organizations/${orgId}/access-links`,
+            { method: 'GET', token },
+        );
+    },
+
+    createOrgAccessLink: async (
+        token: string,
+        orgId: string,
+        data: { email: string; firstName?: string; lastName?: string },
+    ) => {
+        return apiRequest(
+            `/api/v1/admin-dashboard/organizations/${orgId}/access-links`,
+            { method: 'POST', token, body: JSON.stringify(data) },
+        );
+    },
+
+    deleteOrgAccessLink: async (
+        token: string,
+        orgId: string,
+        linkId: string,
+    ) => {
+        return apiRequest(
+            `/api/v1/admin-dashboard/organizations/${orgId}/access-links/${linkId}`,
+            { method: 'DELETE', token },
+        );
+    },
+
+    // ── Per-org Agent Tasks & Chats ───────────────────────────────────
+    getOrgAgentTasks: async (
+        token: string,
+        orgId: string,
+        params?: { page?: number; limit?: number },
+    ) => {
+        const qs = buildQs({ page: params?.page, limit: params?.limit });
+        return apiRequest<AdminDashboardAgentTask[]>(
+            `/api/v1/admin-dashboard/organizations/${orgId}/agent-tasks${qs}`,
+            { method: 'GET', token },
+        );
+    },
+
+    getOrgChats: async (
+        token: string,
+        orgId: string,
+        params?: { page?: number; limit?: number },
+    ) => {
+        const qs = buildQs({ page: params?.page, limit: params?.limit });
+        return apiRequest<AdminDashboardChat[]>(
+            `/api/v1/admin-dashboard/organizations/${orgId}/chats${qs}`,
+            { method: 'GET', token },
+        );
+    },
+
+    // ── Service Jobs (system-wide) ────────────────────────────────────
+    getAllServiceJobs: async (
+        token: string,
+        params?: { page?: number; limit?: number; status?: string },
+    ) => {
+        const qs = buildQs({
+            page: params?.page,
+            limit: params?.limit,
+            status: params?.status,
+        });
+        return apiRequest<AdminDashboardServiceJob[]>(
+            `/api/v1/admin-dashboard/service-jobs${qs}`,
+            { method: 'GET', token },
+        );
+    },
+
+    // ── WAVV Documents ────────────────────────────────────────────────
+    getWavvDocuments: async (
+        token: string,
+        params?: {
+            page?: number;
+            limit?: number;
+            search?: string;
+            status?: string;
+        },
+    ) => {
+        const qs = buildQs({
+            page: params?.page,
+            limit: params?.limit,
+            search: params?.search,
+            status: params?.status,
+        });
+        return apiRequest<AdminDocument[]>(
+            `/api/v1/admin-dashboard/wavv-documents${qs}`,
+            { method: 'GET', token },
+        );
+    },
+
+    reEmbedWavvDocument: async (token: string, docId: string) => {
+        return apiRequest(
+            `/api/v1/admin-dashboard/wavv-documents/${docId}/re-embed`,
+            { method: 'POST', token },
+        );
+    },
+
+    reProcessWavvDocument: async (token: string, docId: string) => {
+        return apiRequest(
+            `/api/v1/admin-dashboard/wavv-documents/${docId}/re-process`,
+            { method: 'POST', token },
+        );
+    },
+
+    deleteWavvDocument: async (token: string, docId: string) => {
+        return apiRequest(`/api/v1/admin-dashboard/wavv-documents/${docId}`, {
+            method: 'DELETE',
+            token,
+        });
+    },
+
+    renameWavvDocument: async (
+        token: string,
+        docId: string,
+        originalName: string,
+    ) => {
+        return apiRequest(`/api/v1/admin-dashboard/wavv-documents/${docId}`, {
+            method: 'PATCH',
+            token,
+            body: JSON.stringify({ originalName }),
+        });
+    },
+
+    // ── Crawling ──────────────────────────────────────────────────────
+    getCrawlSources: async (token: string) => {
+        return apiRequest<AdminDashboardCrawlSource[]>(
+            '/api/v1/admin-dashboard/crawl-sources',
+            { method: 'GET', token },
+        );
+    },
+
+    getCrawlCycles: async (
+        token: string,
+        params?: { sourceId?: string; status?: string; limit?: number },
+    ) => {
+        const qs = buildQs({
+            sourceId: params?.sourceId,
+            status: params?.status,
+            limit: params?.limit,
+        });
+        return apiRequest<AdminDashboardCrawlCycle[]>(
+            `/api/v1/admin-dashboard/crawl-cycles${qs}`,
+            { method: 'GET', token },
+        );
+    },
+
+    triggerCrawl: async (
+        token: string,
+        sourceId: string,
+        data?: { crawlType?: string; overrideUrls?: string[] },
+    ) => {
+        return apiRequest<AdminDashboardCrawlCycle>(
+            `/api/v1/admin-dashboard/crawl-sources/${sourceId}/trigger`,
+            { method: 'POST', token, body: JSON.stringify(data || {}) },
+        );
+    },
+
+    // ── URL Registry ──────────────────────────────────────────────────
+    getUrlRegistry: async (
+        token: string,
+        params?: {
+            page?: number;
+            limit?: number;
+            sourceId?: string;
+            domain?: string;
+            urlType?: string;
+            search?: string;
+        },
+    ) => {
+        const qs = buildQs({
+            page: params?.page,
+            limit: params?.limit,
+            sourceId: params?.sourceId,
+            domain: params?.domain,
+            urlType: params?.urlType,
+            search: params?.search,
+        });
+        return apiRequest<AdminDashboardUrlRegistryEntry[]>(
+            `/api/v1/admin-dashboard/url-registry${qs}`,
+            { method: 'GET', token },
+        );
+    },
+
+    createUrlRegistryEntry: async (
+        token: string,
+        data: {
+            url: string;
+            sourceId: string;
+            urlType?: string;
+            renderMode?: string;
+        },
+    ) => {
+        return apiRequest<AdminDashboardUrlRegistryEntry>(
+            '/api/v1/admin-dashboard/url-registry',
+            { method: 'POST', token, body: JSON.stringify(data) },
+        );
+    },
+
+    updateUrlRegistryEntry: async (
+        token: string,
+        id: string,
+        data: Record<string, unknown>,
+    ) => {
+        return apiRequest<AdminDashboardUrlRegistryEntry>(
+            `/api/v1/admin-dashboard/url-registry/${id}`,
+            { method: 'PATCH', token, body: JSON.stringify(data) },
+        );
+    },
+
+    deleteUrlRegistryEntry: async (token: string, id: string) => {
+        return apiRequest(`/api/v1/admin-dashboard/url-registry/${id}`, {
+            method: 'DELETE',
+            token,
+        });
+    },
+
+    // ── Idempotency Tokens ────────────────────────────────────────────
+    getIdempotencyTokens: async (
+        token: string,
+        params?: { page?: number; limit?: number; operationType?: string },
+    ) => {
+        const qs = buildQs({
+            page: params?.page,
+            limit: params?.limit,
+            operationType: params?.operationType,
+        });
+        return apiRequest<AdminDashboardIdempotencyToken[]>(
+            `/api/v1/admin-dashboard/idempotency-tokens${qs}`,
+            { method: 'GET', token },
+        );
+    },
 };
 
 // Guest Request types and API functions

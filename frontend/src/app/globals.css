@@ -434,6 +434,75 @@
     }
 }
 
+/* === Chat Streaming Animations === */
+
+/* Block cursor for streaming content */
+@keyframes blink-cursor {
+    0%,
+    100% {
+        opacity: 1;
+    }
+    50% {
+        opacity: 0;
+    }
+}
+
+.streaming-cursor {
+    display: inline-block;
+    width: 0.5rem;
+    height: 0.875rem;
+    vertical-align: text-bottom;
+    margin-left: 1px;
+    background-color: var(--accent);
+    animation: blink-cursor 1s steps(2) infinite;
+}
+
+/* Thinking indicator pulse glow */
+@keyframes thinking-glow {
+    0%,
+    100% {
+        border-left-color: var(--accent);
+        opacity: 0.7;
+    }
+    50% {
+        border-left-color: var(--accent-light);
+        opacity: 1;
+    }
+}
+
+.thinking-glow {
+    animation: thinking-glow 2s ease-in-out infinite;
+}
+
+/* Reasoning shimmer mask - fading bottom edge while streaming */
+.reasoning-shimmer {
+    mask-image: linear-gradient(
+        to bottom,
+        black 0%,
+        black 75%,
+        transparent 100%
+    );
+    -webkit-mask-image: linear-gradient(
+        to bottom,
+        black 0%,
+        black 75%,
+        transparent 100%
+    );
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .streaming-cursor,
+    .thinking-glow {
+        animation: none !important;
+        opacity: 1;
+    }
+
+    .reasoning-shimmer {
+        mask-image: none;
+        -webkit-mask-image: none;
+    }
+}
+
 /* Clerk card styling overrides for borderless, full-screen auth */
 .cl-card,
 .cl-cardBox,

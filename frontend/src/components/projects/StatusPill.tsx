@@ -164,5 +164,3 @@ export function StatusPill({
         </Popover>
     );
 }
-
-export { getStatusColors };

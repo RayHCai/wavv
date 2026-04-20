@@ -74,7 +74,6 @@ import {
     Inbox,
     SquarePen,
     Search,
-    Shield,
     MessageSquare,
     Trash2,
 } from 'lucide-react';
@@ -590,17 +589,6 @@ export function AppSidebar() {
                 pathname?.startsWith('/user/settings') ||
                 pathname?.startsWith('/organization/settings'),
         },
-        // TODO: Replace isAdmin check with isSuperAdmin once the field is available on MeResponse
-        ...(isAdmin
-            ? [
-                  {
-                      icon: Shield,
-                      label: 'Admin',
-                      onClick: () => router.push('/admin'),
-                      isActive: pathname?.startsWith('/admin') ?? false,
-                  },
-              ]
-            : []),
     ];
 
     return (

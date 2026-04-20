@@ -1,8 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { useAuth } from '@clerk/nextjs';
-import { adminApi } from '@/lib/api';
+import { adminDashboardApi } from '@/lib/api';
+import { useAdminAuth } from '@/contexts/AdminAuthContext';
 import { toast } from 'sonner';
 import {
     Dialog,
@@ -26,17 +26,15 @@ export function CreateOrganizationDialog({
     onOpenChange,
     onCreated,
 }: CreateOrganizationDialogProps) {
-    const { getToken } = useAuth();
+    const { token } = useAdminAuth();
     const [name, setName] = useState('');
     const [isCreating, setIsCreating] = useState(false);
 
     const handleCreate = async () => {
-        if (!name.trim()) return;
+        if (!name.trim() || !token) return;
         try {
             setIsCreating(true);
-            const token = await getToken();
-            if (!token) return;
-            const res = await adminApi.createOrganization(token, {
+            const res = await adminDashboardApi.createOrganization(token, {
                 name: name.trim(),
             });
             if (res.success) {
