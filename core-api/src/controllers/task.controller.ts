@@ -26,15 +26,6 @@ export class TaskController {
      * POST /api/v1/projects/:projectId/tasks
      */
     static async createTask(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { name, description, dueAt, customFields, sectionId } = req.body;
         const { projectId } = req.params;
 
@@ -48,7 +39,7 @@ export class TaskController {
         }
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -149,12 +140,12 @@ export class TaskController {
             );
             const recipients = [
                 ...new Set(allUsers.map((u: any) => u.clerkId)),
-            ].filter((id) => id !== req.clerkUserId) as string[];
+            ].filter((id) => id !== req.clerkUserId!) as string[];
             if (recipients.length > 0) {
                 triggerNotification(
                     'task-created',
                     {
-                        id: req.clerkUserId,
+                        id: req.clerkUserId!,
                         name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
                     },
                     recipients,
@@ -169,7 +160,7 @@ export class TaskController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to create task', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
+                clerkUserId: req.clerkUserId!,
                 projectId,
                 name,
             });
@@ -334,20 +325,11 @@ export class TaskController {
      * PATCH /api/v1/projects/:projectId/tasks/:id
      */
     static async updateTask(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { projectId, id } = req.params;
         const { name, description, dueAt, sectionId, customFields } = req.body;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -421,12 +403,12 @@ export class TaskController {
                     );
                     const recipients = [
                         ...new Set(allUsers.map((u: any) => u.clerkId)),
-                    ].filter((id) => id !== req.clerkUserId) as string[];
+                    ].filter((id) => id !== req.clerkUserId!) as string[];
                     if (recipients.length > 0) {
                         triggerNotification(
                             'task-updated',
                             {
-                                id: req.clerkUserId,
+                                id: req.clerkUserId!,
                                 name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
                             },
                             recipients,
@@ -443,7 +425,7 @@ export class TaskController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to update task', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
+                clerkUserId: req.clerkUserId!,
                 projectId,
                 taskId: id,
             });
@@ -461,19 +443,10 @@ export class TaskController {
      * DELETE /api/v1/projects/:projectId/tasks/:id
      */
     static async deleteTask(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { projectId, id } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -530,12 +503,12 @@ export class TaskController {
                 );
                 const recipients = [
                     ...new Set(allUsers.map((u: any) => u.clerkId)),
-                ].filter((id) => id !== req.clerkUserId) as string[];
+                ].filter((id) => id !== req.clerkUserId!) as string[];
                 if (recipients.length > 0) {
                     triggerNotification(
                         'task-deleted',
                         {
-                            id: req.clerkUserId,
+                            id: req.clerkUserId!,
                             name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
                         },
                         recipients,
@@ -553,7 +526,7 @@ export class TaskController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to delete task', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
+                clerkUserId: req.clerkUserId!,
                 projectId,
                 taskId: id,
             });
@@ -571,15 +544,6 @@ export class TaskController {
      * PATCH /api/v1/projects/:projectId/tasks/reorder
      */
     static async reorderTasks(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { projectId } = req.params;
         const { orders } = req.body;
 
@@ -625,15 +589,6 @@ export class TaskController {
      * POST /api/v1/projects/:projectId/tasks/:id/files
      */
     static async attachFile(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { projectId, id } = req.params;
         const { documentId } = req.body;
 
@@ -647,7 +602,7 @@ export class TaskController {
         }
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -706,7 +661,7 @@ export class TaskController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to attach file to task', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
+                clerkUserId: req.clerkUserId!,
                 projectId,
                 taskId: id,
                 documentId,
@@ -725,19 +680,10 @@ export class TaskController {
      * DELETE /api/v1/projects/:projectId/tasks/:id/files/:documentId
      */
     static async removeFile(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { projectId, id, documentId } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -796,7 +742,7 @@ export class TaskController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to remove file from task', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
+                clerkUserId: req.clerkUserId!,
                 projectId,
                 taskId: id,
                 documentId,
@@ -815,20 +761,11 @@ export class TaskController {
      * PATCH /api/v1/projects/:projectId/tasks/:id/due-date
      */
     static async changeDueDate(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { projectId, id } = req.params;
         const { dueAt } = req.body;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -888,7 +825,7 @@ export class TaskController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to change task due date', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
+                clerkUserId: req.clerkUserId!,
                 projectId,
                 taskId: id,
                 dueAt,
@@ -907,19 +844,10 @@ export class TaskController {
      * POST /api/v1/projects/:projectId/tasks/:id/copy
      */
     static async copyTask(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { projectId, id } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -978,7 +906,7 @@ export class TaskController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to copy task', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
+                clerkUserId: req.clerkUserId!,
                 projectId,
                 taskId: id,
             });

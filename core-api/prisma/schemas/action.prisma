@@ -29,9 +29,12 @@ model Action {
   // JSON: { fieldName: { from: oldValue, to: newValue } }
   changes    Json
 
-  // Who made the change
-  userId     String
-  user       User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // Who made the change (null for system/WAVV actions)
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Human-readable label when userId is null (e.g. "WAVV")
+  actorLabel String?
 
   // Organization scoping for activity feeds
   organizationId String

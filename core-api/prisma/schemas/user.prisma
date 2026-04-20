@@ -75,8 +75,6 @@ model User {
   firstName String @default("")
   lastName  String @default("")
 
-  isSuperAdmin Boolean @default(false)
-
   deletedAt      DateTime?
   guestExpiresAt DateTime?
 
@@ -150,8 +148,8 @@ model AccessLink {
   expiresAt  DateTime
 
   // Relations
-  createdById String
-  createdBy   User   @relation("AccessLinkCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
+  createdById String?
+  createdBy   User?   @relation("AccessLinkCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
 
   usedById String?
   usedBy   User?   @relation("AccessLinkUsedBy", fields: [usedById], references: [id], onDelete: SetNull)

@@ -28,7 +28,8 @@ export interface CreateActionParams {
     entityType: ActionEntityType;
     entityId: string;
     changes: ActionChanges;
-    userId: string;
+    userId?: string;
+    actorLabel?: string;
     organizationId: string;
 }
 
@@ -56,7 +57,8 @@ export class ActionService {
                     entityType: params.entityType,
                     entityId: params.entityId,
                     changes: params.changes as any,
-                    userId: params.userId,
+                    userId: params.userId ?? null,
+                    actorLabel: params.actorLabel ?? null,
                     organizationId: params.organizationId,
                 },
             });
@@ -66,7 +68,8 @@ export class ActionService {
                 type: params.type,
                 entityType: params.entityType,
                 entityId: params.entityId,
-                userId: params.userId,
+                userId: params.userId ?? null,
+                actorLabel: params.actorLabel ?? null,
             });
 
             return action;

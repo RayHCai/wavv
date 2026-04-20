@@ -28,7 +28,7 @@ export interface ChunksResponse {
 
 /**
  * Single chunk returned by the RAG retrieval pipeline.
- * Mirrors the shape documented by the worker service `/retrieve` endpoint.
+ * Mirrors the shape documented by the worker service retrieval endpoints.
  */
 export interface RetrievedChunk {
     chunk_id: string;
@@ -175,14 +175,30 @@ export class WorkerService {
     }
 
     /**
-     * POST a RAG retrieval query to the Worker Service.
-     *
-     * The worker handles query analysis, hybrid search, reranking, and filter
-     * relaxation. We pass the caller's org ID through verbatim and forward
-     * the full response shape (including metadata) to the caller.
+     * POST a RAG retrieval query to the Worker Service's internal collection
+     * (TaxLibrary — tax regulations, IRC guidance, reference materials).
      */
-    static async retrieve(params: RetrieveParams): Promise<RetrieveResponse> {
-        const url = `${this.baseUrl}api/v1/tasks/retrieve`;
+    static async retrieveInternal(
+        params: RetrieveParams,
+    ): Promise<RetrieveResponse> {
+        return this.doRetrieve('retrieve-internal', params);
+    }
+
+    /**
+     * POST a RAG retrieval query to the Worker Service's external collection
+     * (TaxDocuments — client-uploaded tax returns, workpapers, correspondence).
+     */
+    static async retrieveExternal(
+        params: RetrieveParams,
+    ): Promise<RetrieveResponse> {
+        return this.doRetrieve('retrieve-external', params);
+    }
+
+    private static async doRetrieve(
+        endpoint: 'retrieve-internal' | 'retrieve-external',
+        params: RetrieveParams,
+    ): Promise<RetrieveResponse> {
+        const url = `${this.baseUrl}api/v1/tasks/${endpoint}`;
 
         const body: Record<string, unknown> = {
             query: params.query,
@@ -194,6 +210,7 @@ export class WorkerService {
 
         logger.info('Posting retrieval query to Worker Service', {
             url,
+            endpoint,
             organizationId: params.organizationId,
             topK: params.topK,
         });
@@ -211,7 +228,7 @@ export class WorkerService {
             if (!response.ok) {
                 const errorText = await response.text();
                 throw new Error(
-                    `Worker Service /retrieve returned ${response.status}: ${errorText}`,
+                    `Worker Service /${endpoint} returned ${response.status}: ${errorText}`,
                 );
             }
 
@@ -220,6 +237,7 @@ export class WorkerService {
         catch (error) {
             logger.error('Failed to retrieve chunks from Worker Service', {
                 error,
+                endpoint,
                 organizationId: params.organizationId,
             });
             throw error;

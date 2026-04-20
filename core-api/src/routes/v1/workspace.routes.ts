@@ -1,7 +1,6 @@
 import { Router } from 'express';
 
 import { WorkspaceController } from '@/controllers/workspace.controller';
-import { ActionController } from '@/controllers/action.controller';
 import {
     authenticate,
     requireAuth,
@@ -44,15 +43,6 @@ router.delete(
     authenticate,
     requireAuth('user'),
     asyncHandler(WorkspaceController.deleteWorkspace),
-);
-
-// Action history
-router.get(
-    '/:id/actions',
-    authenticate,
-    requireAuth('user'),
-    loadAuthContext,
-    asyncHandler(ActionController.getWorkspaceActions),
 );
 
 // Project bookmarks

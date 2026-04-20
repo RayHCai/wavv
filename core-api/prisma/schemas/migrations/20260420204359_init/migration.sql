@@ -5,7 +5,10 @@ CREATE TYPE "ActionType" AS ENUM ('CREATED', 'UPDATED', 'DELETED', 'ARCHIVED', '
 CREATE TYPE "ActionEntityType" AS ENUM ('TASK', 'PROJECT', 'WORKSPACE', 'COMMENT', 'CUSTOM_FIELD', 'ORGANIZATION');
 
 -- CreateEnum
-CREATE TYPE "AgentTaskStatus" AS ENUM ('PENDING', 'IN_PROGRESS', 'COMPLETED', 'FAILED');
+CREATE TYPE "AgentTaskStatus" AS ENUM ('PENDING', 'IN_PROGRESS', 'COMPLETED', 'FAILED', 'INTERRUPTED');
+
+-- CreateEnum
+CREATE TYPE "AgentTaskEventType" AS ENUM ('THINKING', 'REASONING', 'CONTENT_DELTA', 'TOOL_USE', 'TOOL_RESULT', 'HIL_REQUEST', 'HIL_RESPONSE', 'DONE', 'ERROR', 'INTERRUPTED');
 
 -- CreateEnum
 CREATE TYPE "ApprovalStatus" AS ENUM ('IN_PREPARATION', 'IN_REVIEW', 'COMPLETED');
@@ -20,7 +23,10 @@ CREATE TYPE "ApprovalActionType" AS ENUM ('SUBMITTED', 'APPROVED', 'REJECTED');
 CREATE TYPE "DocumentStatus" AS ENUM ('UPLOADING', 'PROCESSING', 'EMBEDDING', 'READY', 'FAILED', 'DELETING', 'DELETED');
 
 -- CreateEnum
-CREATE TYPE "DocumentSource" AS ENUM ('SHAREPOINT_SYNC', 'TAX_LIBRARY_UPLOAD', 'USER_UPLOAD', 'CHAT_UPLOAD', 'TASK_UPLOAD');
+CREATE TYPE "DocumentSource" AS ENUM ('SHAREPOINT', 'TAX_LIBRARY', 'USER_UPLOAD', 'WAVV');
+
+-- CreateEnum
+CREATE TYPE "DocumentOwnerType" AS ENUM ('USER', 'WAVV');
 
 -- CreateEnum
 CREATE TYPE "GuestRequestStatus" AS ENUM ('PENDING', 'APPROVED', 'REJECTED');
@@ -33,6 +39,21 @@ CREATE TYPE "DocumentStatusPhase" AS ENUM ('UPLOADING', 'PROCESSING', 'EMBEDDING
 
 -- CreateEnum
 CREATE TYPE "DataType" AS ENUM ('STRING', 'NUMBER', 'TASK', 'USER', 'DATE', 'DOCUMENT', 'CUSTOM');
+
+-- CreateEnum
+CREATE TYPE "UrlType" AS ENUM ('NAVIGATION', 'CONTENT', 'UNKNOWN');
+
+-- CreateEnum
+CREATE TYPE "UrlStatus" AS ENUM ('ACTIVE', 'DEAD', 'DO_NOT_CRAWL');
+
+-- CreateEnum
+CREATE TYPE "CrawlTier" AS ENUM ('DAILY', 'WEEKLY', 'MONTHLY', 'AD_HOC');
+
+-- CreateEnum
+CREATE TYPE "RenderMode" AS ENUM ('HTTP', 'HEADLESS');
+
+-- CreateEnum
+CREATE TYPE "CrawlCycleStatus" AS ENUM ('RUNNING', 'COMPLETED', 'FAILED', 'CANCELLED');
 
 -- CreateEnum
 CREATE TYPE "OrganizationRole" AS ENUM ('ADMIN', 'MEMBER', 'GUEST');
@@ -50,7 +71,8 @@ CREATE TABLE "actions" (
     "entityType" "ActionEntityType" NOT NULL,
     "entityId" TEXT NOT NULL,
     "changes" JSONB NOT NULL,
-    "userId" TEXT NOT NULL,
+    "userId" TEXT,
+    "actorLabel" TEXT,
     "organizationId" TEXT NOT NULL,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
@@ -66,10 +88,25 @@ CREATE TABLE "agent_tasks" (
     "scopedToken" TEXT NOT NULL,
     "createdById" TEXT NOT NULL,
     "organizationId" TEXT NOT NULL,
+    "conversationId" TEXT,
+    "previousTaskId" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
     CONSTRAINT "agent_tasks_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "agent_task_events" (
+    "id" TEXT NOT NULL,
+    "agentTaskId" TEXT NOT NULL,
+    "eventId" TEXT NOT NULL,
+    "sequence" INTEGER NOT NULL,
+    "type" "AgentTaskEventType" NOT NULL,
+    "data" JSONB NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "agent_task_events_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -114,12 +151,8 @@ CREATE TABLE "approval_actions" (
 CREATE TABLE "chat_conversations" (
     "id" TEXT NOT NULL,
     "title" TEXT,
-    "createdById" TEXT,
-    "agentTaskId" TEXT,
+    "createdById" TEXT NOT NULL,
     "organizationId" TEXT NOT NULL,
-    "taskId" TEXT,
-    "projectId" TEXT,
-    "workspaceId" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
@@ -127,17 +160,20 @@ CREATE TABLE "chat_conversations" (
 );
 
 -- CreateTable
-CREATE TABLE "chat_messages" (
+CREATE TABLE "citations" (
     "id" TEXT NOT NULL,
-    "message" TEXT NOT NULL,
-    "createdById" TEXT,
-    "agentTaskId" TEXT,
-    "response" TEXT,
-    "externalSearchEnabled" BOOLEAN NOT NULL DEFAULT false,
+    "agentTaskId" TEXT NOT NULL,
     "conversationId" TEXT NOT NULL,
+    "chunkId" TEXT NOT NULL,
+    "documentId" TEXT,
+    "documentName" TEXT,
+    "pageNumber" INTEGER,
+    "snippet" TEXT,
+    "score" DOUBLE PRECISION,
+    "metadata" JSONB,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
-    CONSTRAINT "chat_messages_pkey" PRIMARY KEY ("id")
+    CONSTRAINT "citations_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -151,6 +187,10 @@ CREATE TABLE "documents" (
     "s3Key" TEXT,
     "organizationId" TEXT NOT NULL,
     "createdById" TEXT,
+    "ownerType" "DocumentOwnerType" NOT NULL DEFAULT 'USER',
+    "version" INTEGER NOT NULL DEFAULT 1,
+    "versionGroupId" TEXT NOT NULL,
+    "previousVersionId" TEXT,
     "sharepointSiteId" TEXT,
     "source" "DocumentSource" NOT NULL,
     "status" "DocumentStatus" NOT NULL DEFAULT 'UPLOADING',
@@ -350,6 +390,102 @@ CREATE TABLE "custom_field_values" (
 );
 
 -- CreateTable
+CREATE TABLE "UrlRegistry" (
+    "id" TEXT NOT NULL,
+    "url" TEXT NOT NULL,
+    "domain" TEXT NOT NULL,
+    "pathParts" TEXT[],
+    "urlType" "UrlType" NOT NULL DEFAULT 'UNKNOWN',
+    "sourceId" TEXT NOT NULL,
+    "discoveredFromId" TEXT,
+    "anchorText" TEXT,
+    "discoveryDepth" INTEGER NOT NULL DEFAULT 0,
+    "discoveredInCycleId" TEXT,
+    "lastCrawledAt" TIMESTAMP(3),
+    "lastContentHash" TEXT,
+    "lastModifiedHeader" TEXT,
+    "etag" TEXT,
+    "contentLengthBytes" INTEGER,
+    "status" "UrlStatus" NOT NULL DEFAULT 'ACTIVE',
+    "statusReason" TEXT,
+    "statusSetAt" TIMESTAMP(3),
+    "statusSetBy" TEXT,
+    "renderMode" "RenderMode" NOT NULL DEFAULT 'HTTP',
+    "consecutiveFails" INTEGER NOT NULL DEFAULT 0,
+    "lastFailReason" TEXT,
+    "lastHttpStatus" INTEGER,
+    "contentDocumentId" TEXT,
+    "classifierConfidence" DOUBLE PRECISION,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "UrlRegistry_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "CrawlSource" (
+    "id" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "domain" TEXT NOT NULL,
+    "seedUrls" TEXT[],
+    "allowedPathPatterns" TEXT[],
+    "deniedPathPatterns" TEXT[],
+    "crawlTier" "CrawlTier" NOT NULL DEFAULT 'MONTHLY',
+    "rateLimitRps" DOUBLE PRECISION NOT NULL DEFAULT 1.0,
+    "crawlDelaySeconds" INTEGER NOT NULL DEFAULT 2,
+    "maxNewPagesPerCycle" INTEGER NOT NULL DEFAULT 500,
+    "defaultRenderMode" "RenderMode" NOT NULL DEFAULT 'HTTP',
+    "userAgentPool" TEXT[],
+    "feedUrls" TEXT[],
+    "sitemapUrl" TEXT,
+    "cyclesWithoutChange" INTEGER NOT NULL DEFAULT 0,
+    "lastChangeDetectedAt" TIMESTAMP(3),
+    "lastCrawlCycleAt" TIMESTAMP(3),
+    "suspended" BOOLEAN NOT NULL DEFAULT false,
+    "suspendedReason" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "CrawlSource_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "CrawlCycle" (
+    "id" TEXT NOT NULL,
+    "sourceId" TEXT NOT NULL,
+    "status" "CrawlCycleStatus" NOT NULL DEFAULT 'RUNNING',
+    "startedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "endedAt" TIMESTAMP(3),
+    "durationMs" INTEGER,
+    "triggeredBy" TEXT NOT NULL,
+    "budgetMaxPages" INTEGER NOT NULL,
+    "pagesVisited" INTEGER NOT NULL DEFAULT 0,
+    "pagesSkipped" INTEGER NOT NULL DEFAULT 0,
+    "budgetExhausted" BOOLEAN NOT NULL DEFAULT false,
+    "navigationUrlsDiscovered" INTEGER NOT NULL DEFAULT 0,
+    "contentUrlsDiscovered" INTEGER NOT NULL DEFAULT 0,
+    "contentUrlsChanged" INTEGER NOT NULL DEFAULT 0,
+    "contentUrlsUnchanged" INTEGER NOT NULL DEFAULT 0,
+    "deterministicClassifierHits" INTEGER NOT NULL DEFAULT 0,
+    "llmClassifierHits" INTEGER NOT NULL DEFAULT 0,
+    "llmClassifierCostUsd" DOUBLE PRECISION NOT NULL DEFAULT 0,
+    "httpFetches" INTEGER NOT NULL DEFAULT 0,
+    "headlessEscalations" INTEGER NOT NULL DEFAULT 0,
+    "downloadFailures" INTEGER NOT NULL DEFAULT 0,
+    "metadataExtractionFailures" INTEGER NOT NULL DEFAULT 0,
+    "botDetectionHits" INTEGER NOT NULL DEFAULT 0,
+    "lowConfidenceClassifications" INTEGER NOT NULL DEFAULT 0,
+    "rateLimitDelayTotalSeconds" DOUBLE PRECISION NOT NULL DEFAULT 0,
+    "robotsTxtViolations" INTEGER NOT NULL DEFAULT 0,
+    "failureReason" TEXT,
+    "errorLog" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "CrawlCycle_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
 CREATE TABLE "organizations" (
     "id" TEXT NOT NULL,
     "name" TEXT NOT NULL,
@@ -358,9 +494,13 @@ CREATE TABLE "organizations" (
     "industry" TEXT,
     "size" TEXT,
     "description" TEXT,
+    "logoS3Key" TEXT,
+    "logoUrl" TEXT,
+    "faviconS3Key" TEXT,
+    "brandColor" TEXT,
+    "accentColor" TEXT,
     "userLimit" INTEGER,
     "documentLimit" INTEGER,
-    "chatLimit" INTEGER,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
@@ -398,17 +538,6 @@ CREATE TABLE "users" (
 );
 
 -- CreateTable
-CREATE TABLE "workspace_memberships" (
-    "id" TEXT NOT NULL,
-    "role" "MembershipRole" NOT NULL,
-    "userId" TEXT NOT NULL,
-    "workspaceId" TEXT NOT NULL,
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-
-    CONSTRAINT "workspace_memberships_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
 CREATE TABLE "project_memberships" (
     "id" TEXT NOT NULL,
     "role" "MembershipRole" NOT NULL,
@@ -430,11 +559,10 @@ CREATE TABLE "access_links" (
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "accessedAt" TIMESTAMP(3),
     "expiresAt" TIMESTAMP(3) NOT NULL,
-    "createdById" TEXT NOT NULL,
+    "createdById" TEXT,
     "usedById" TEXT,
     "organizationId" TEXT NOT NULL,
     "projectId" TEXT,
-    "workspaceId" TEXT,
 
     CONSTRAINT "access_links_pkey" PRIMARY KEY ("id")
 );
@@ -443,11 +571,11 @@ CREATE TABLE "access_links" (
 CREATE TABLE "workspaces" (
     "id" TEXT NOT NULL,
     "name" TEXT NOT NULL,
-    "slug" TEXT,
     "description" TEXT,
     "order" INTEGER NOT NULL DEFAULT 0,
     "isPersonal" BOOLEAN NOT NULL DEFAULT false,
     "organizationId" TEXT NOT NULL,
+    "ownerId" TEXT NOT NULL,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
@@ -466,7 +594,6 @@ CREATE TABLE "projects" (
     "lockedAt" TIMESTAMP(3),
     "nextTaskNumber" INTEGER NOT NULL DEFAULT 1,
     "organizationId" TEXT NOT NULL,
-    "workspaceId" TEXT,
     "createdById" TEXT NOT NULL,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
@@ -475,11 +602,14 @@ CREATE TABLE "projects" (
 );
 
 -- CreateTable
-CREATE TABLE "_ChatLinkedDocuments" (
-    "A" TEXT NOT NULL,
-    "B" TEXT NOT NULL,
+CREATE TABLE "workspace_projects" (
+    "id" TEXT NOT NULL,
+    "order" INTEGER NOT NULL DEFAULT 0,
+    "workspaceId" TEXT NOT NULL,
+    "projectId" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
-    CONSTRAINT "_ChatLinkedDocuments_AB_pkey" PRIMARY KEY ("A","B")
+    CONSTRAINT "workspace_projects_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -523,6 +653,21 @@ CREATE INDEX "agent_tasks_createdById_idx" ON "agent_tasks"("createdById");
 CREATE INDEX "agent_tasks_status_idx" ON "agent_tasks"("status");
 
 -- CreateIndex
+CREATE INDEX "agent_tasks_conversationId_idx" ON "agent_tasks"("conversationId");
+
+-- CreateIndex
+CREATE INDEX "agent_tasks_previousTaskId_idx" ON "agent_tasks"("previousTaskId");
+
+-- CreateIndex
+CREATE INDEX "agent_task_events_agentTaskId_sequence_idx" ON "agent_task_events"("agentTaskId", "sequence");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "agent_task_events_agentTaskId_eventId_key" ON "agent_task_events"("agentTaskId", "eventId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "agent_task_events_agentTaskId_sequence_key" ON "agent_task_events"("agentTaskId", "sequence");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "agent_task_responses_agentTaskId_key" ON "agent_task_responses"("agentTaskId");
 
 -- CreateIndex
@@ -547,34 +692,25 @@ CREATE INDEX "approval_actions_userId_idx" ON "approval_actions"("userId");
 CREATE INDEX "chat_conversations_createdById_idx" ON "chat_conversations"("createdById");
 
 -- CreateIndex
-CREATE INDEX "chat_conversations_agentTaskId_idx" ON "chat_conversations"("agentTaskId");
-
--- CreateIndex
 CREATE INDEX "chat_conversations_organizationId_idx" ON "chat_conversations"("organizationId");
 
 -- CreateIndex
-CREATE INDEX "chat_conversations_taskId_idx" ON "chat_conversations"("taskId");
+CREATE INDEX "citations_agentTaskId_idx" ON "citations"("agentTaskId");
 
 -- CreateIndex
-CREATE INDEX "chat_conversations_projectId_idx" ON "chat_conversations"("projectId");
+CREATE INDEX "citations_conversationId_idx" ON "citations"("conversationId");
 
 -- CreateIndex
-CREATE INDEX "chat_conversations_workspaceId_idx" ON "chat_conversations"("workspaceId");
+CREATE INDEX "citations_documentId_idx" ON "citations"("documentId");
 
 -- CreateIndex
-CREATE INDEX "chat_messages_conversationId_idx" ON "chat_messages"("conversationId");
-
--- CreateIndex
-CREATE INDEX "chat_messages_createdAt_idx" ON "chat_messages"("createdAt");
-
--- CreateIndex
-CREATE INDEX "chat_messages_createdById_idx" ON "chat_messages"("createdById");
-
--- CreateIndex
-CREATE INDEX "chat_messages_agentTaskId_idx" ON "chat_messages"("agentTaskId");
+CREATE INDEX "citations_chunkId_idx" ON "citations"("chunkId");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "documents_s3Key_key" ON "documents"("s3Key");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "documents_previousVersionId_key" ON "documents"("previousVersionId");
 
 -- CreateIndex
 CREATE INDEX "documents_source_idx" ON "documents"("source");
@@ -601,7 +737,16 @@ CREATE INDEX "documents_createdAt_idx" ON "documents"("createdAt");
 CREATE INDEX "documents_sharepointSiteId_idx" ON "documents"("sharepointSiteId");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "documents_organizationId_fileHash_key" ON "documents"("organizationId", "fileHash");
+CREATE INDEX "documents_versionGroupId_idx" ON "documents"("versionGroupId");
+
+-- CreateIndex
+CREATE INDEX "documents_ownerType_idx" ON "documents"("ownerType");
+
+-- CreateIndex
+CREATE INDEX "documents_organizationId_fileHash_idx" ON "documents"("organizationId", "fileHash");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "documents_versionGroupId_version_key" ON "documents"("versionGroupId", "version");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "selected_sharepoint_sites_siteId_key" ON "selected_sharepoint_sites"("siteId");
@@ -748,6 +893,48 @@ CREATE INDEX "custom_field_values_taskId_idx" ON "custom_field_values"("taskId")
 CREATE UNIQUE INDEX "custom_field_values_customFieldId_taskId_value_key" ON "custom_field_values"("customFieldId", "taskId", "value");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "UrlRegistry_url_key" ON "UrlRegistry"("url");
+
+-- CreateIndex
+CREATE INDEX "UrlRegistry_domain_idx" ON "UrlRegistry"("domain");
+
+-- CreateIndex
+CREATE INDEX "UrlRegistry_sourceId_idx" ON "UrlRegistry"("sourceId");
+
+-- CreateIndex
+CREATE INDEX "UrlRegistry_urlType_idx" ON "UrlRegistry"("urlType");
+
+-- CreateIndex
+CREATE INDEX "UrlRegistry_status_idx" ON "UrlRegistry"("status");
+
+-- CreateIndex
+CREATE INDEX "UrlRegistry_lastCrawledAt_idx" ON "UrlRegistry"("lastCrawledAt");
+
+-- CreateIndex
+CREATE INDEX "UrlRegistry_urlType_status_lastCrawledAt_idx" ON "UrlRegistry"("urlType", "status", "lastCrawledAt");
+
+-- CreateIndex
+CREATE INDEX "UrlRegistry_domain_urlType_idx" ON "UrlRegistry"("domain", "urlType");
+
+-- CreateIndex
+CREATE INDEX "UrlRegistry_classifierConfidence_idx" ON "UrlRegistry"("classifierConfidence");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "CrawlSource_domain_key" ON "CrawlSource"("domain");
+
+-- CreateIndex
+CREATE INDEX "CrawlCycle_sourceId_idx" ON "CrawlCycle"("sourceId");
+
+-- CreateIndex
+CREATE INDEX "CrawlCycle_status_idx" ON "CrawlCycle"("status");
+
+-- CreateIndex
+CREATE INDEX "CrawlCycle_startedAt_idx" ON "CrawlCycle"("startedAt");
+
+-- CreateIndex
+CREATE INDEX "CrawlCycle_sourceId_startedAt_idx" ON "CrawlCycle"("sourceId", "startedAt");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "organizations_slug_key" ON "organizations"("slug");
 
 -- CreateIndex
@@ -769,15 +956,6 @@ CREATE INDEX "users_organizationId_idx" ON "users"("organizationId");
 CREATE INDEX "users_deletedAt_idx" ON "users"("deletedAt");
 
 -- CreateIndex
-CREATE INDEX "workspace_memberships_workspaceId_idx" ON "workspace_memberships"("workspaceId");
-
--- CreateIndex
-CREATE INDEX "workspace_memberships_userId_idx" ON "workspace_memberships"("userId");
-
--- CreateIndex
-CREATE UNIQUE INDEX "workspace_memberships_userId_workspaceId_key" ON "workspace_memberships"("userId", "workspaceId");
-
--- CreateIndex
 CREATE INDEX "project_memberships_projectId_idx" ON "project_memberships"("projectId");
 
 -- CreateIndex
@@ -793,9 +971,6 @@ CREATE INDEX "access_links_createdById_idx" ON "access_links"("createdById");
 CREATE INDEX "access_links_projectId_idx" ON "access_links"("projectId");
 
 -- CreateIndex
-CREATE INDEX "access_links_workspaceId_idx" ON "access_links"("workspaceId");
-
--- CreateIndex
 CREATE INDEX "access_links_organizationId_idx" ON "access_links"("organizationId");
 
 -- CreateIndex
@@ -805,22 +980,25 @@ CREATE INDEX "access_links_email_idx" ON "access_links"("email");
 CREATE INDEX "workspaces_organizationId_idx" ON "workspaces"("organizationId");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "workspaces_organizationId_slug_key" ON "workspaces"("organizationId", "slug");
+CREATE INDEX "workspaces_ownerId_idx" ON "workspaces"("ownerId");
 
 -- CreateIndex
 CREATE INDEX "projects_organizationId_idx" ON "projects"("organizationId");
 
 -- CreateIndex
-CREATE INDEX "projects_workspaceId_idx" ON "projects"("workspaceId");
-
--- CreateIndex
 CREATE INDEX "projects_createdById_idx" ON "projects"("createdById");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "projects_workspaceId_slug_key" ON "projects"("workspaceId", "slug");
+CREATE UNIQUE INDEX "projects_organizationId_slug_key" ON "projects"("organizationId", "slug");
 
 -- CreateIndex
-CREATE INDEX "_ChatLinkedDocuments_B_index" ON "_ChatLinkedDocuments"("B");
+CREATE INDEX "workspace_projects_workspaceId_idx" ON "workspace_projects"("workspaceId");
+
+-- CreateIndex
+CREATE INDEX "workspace_projects_projectId_idx" ON "workspace_projects"("projectId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "workspace_projects_workspaceId_projectId_key" ON "workspace_projects"("workspaceId", "projectId");
 
 -- CreateIndex
 CREATE INDEX "_TaskLinkedFiles_B_index" ON "_TaskLinkedFiles"("B");
@@ -839,6 +1017,15 @@ ALTER TABLE "agent_tasks" ADD CONSTRAINT "agent_tasks_createdById_fkey" FOREIGN 
 
 -- AddForeignKey
 ALTER TABLE "agent_tasks" ADD CONSTRAINT "agent_tasks_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "agent_tasks" ADD CONSTRAINT "agent_tasks_conversationId_fkey" FOREIGN KEY ("conversationId") REFERENCES "chat_conversations"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "agent_tasks" ADD CONSTRAINT "agent_tasks_previousTaskId_fkey" FOREIGN KEY ("previousTaskId") REFERENCES "agent_tasks"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "agent_task_events" ADD CONSTRAINT "agent_task_events_agentTaskId_fkey" FOREIGN KEY ("agentTaskId") REFERENCES "agent_tasks"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "agent_task_responses" ADD CONSTRAINT "agent_task_responses_agentTaskId_fkey" FOREIGN KEY ("agentTaskId") REFERENCES "agent_tasks"("id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -862,34 +1049,22 @@ ALTER TABLE "approval_actions" ADD CONSTRAINT "approval_actions_userId_fkey" FOR
 ALTER TABLE "chat_conversations" ADD CONSTRAINT "chat_conversations_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "chat_conversations" ADD CONSTRAINT "chat_conversations_agentTaskId_fkey" FOREIGN KEY ("agentTaskId") REFERENCES "agent_tasks"("id") ON DELETE SET NULL ON UPDATE CASCADE;
-
--- AddForeignKey
 ALTER TABLE "chat_conversations" ADD CONSTRAINT "chat_conversations_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "chat_conversations" ADD CONSTRAINT "chat_conversations_taskId_fkey" FOREIGN KEY ("taskId") REFERENCES "tasks"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE "citations" ADD CONSTRAINT "citations_agentTaskId_fkey" FOREIGN KEY ("agentTaskId") REFERENCES "agent_tasks"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "chat_conversations" ADD CONSTRAINT "chat_conversations_projectId_fkey" FOREIGN KEY ("projectId") REFERENCES "projects"("id") ON DELETE SET NULL ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "chat_conversations" ADD CONSTRAINT "chat_conversations_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "workspaces"("id") ON DELETE SET NULL ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "chat_messages" ADD CONSTRAINT "chat_messages_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "chat_messages" ADD CONSTRAINT "chat_messages_agentTaskId_fkey" FOREIGN KEY ("agentTaskId") REFERENCES "agent_tasks"("id") ON DELETE SET NULL ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "chat_messages" ADD CONSTRAINT "chat_messages_conversationId_fkey" FOREIGN KEY ("conversationId") REFERENCES "chat_conversations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "citations" ADD CONSTRAINT "citations_conversationId_fkey" FOREIGN KEY ("conversationId") REFERENCES "chat_conversations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "documents" ADD CONSTRAINT "documents_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "documents" ADD CONSTRAINT "documents_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "documents" ADD CONSTRAINT "documents_previousVersionId_fkey" FOREIGN KEY ("previousVersionId") REFERENCES "documents"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "documents" ADD CONSTRAINT "documents_sharepointSiteId_fkey" FOREIGN KEY ("sharepointSiteId") REFERENCES "selected_sharepoint_sites"("id") ON DELETE SET NULL ON UPDATE CASCADE;
@@ -979,16 +1154,22 @@ ALTER TABLE "custom_field_values" ADD CONSTRAINT "custom_field_values_customFiel
 ALTER TABLE "custom_field_values" ADD CONSTRAINT "custom_field_values_taskId_fkey" FOREIGN KEY ("taskId") REFERENCES "tasks"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "UrlRegistry" ADD CONSTRAINT "UrlRegistry_sourceId_fkey" FOREIGN KEY ("sourceId") REFERENCES "CrawlSource"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "UrlRegistry" ADD CONSTRAINT "UrlRegistry_discoveredFromId_fkey" FOREIGN KEY ("discoveredFromId") REFERENCES "UrlRegistry"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "UrlRegistry" ADD CONSTRAINT "UrlRegistry_discoveredInCycleId_fkey" FOREIGN KEY ("discoveredInCycleId") REFERENCES "CrawlCycle"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "CrawlCycle" ADD CONSTRAINT "CrawlCycle_sourceId_fkey" FOREIGN KEY ("sourceId") REFERENCES "CrawlSource"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "subscriptions" ADD CONSTRAINT "subscriptions_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "users" ADD CONSTRAINT "users_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "workspace_memberships" ADD CONSTRAINT "workspace_memberships_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "workspace_memberships" ADD CONSTRAINT "workspace_memberships_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "workspaces"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "project_memberships" ADD CONSTRAINT "project_memberships_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -1009,25 +1190,22 @@ ALTER TABLE "access_links" ADD CONSTRAINT "access_links_organizationId_fkey" FOR
 ALTER TABLE "access_links" ADD CONSTRAINT "access_links_projectId_fkey" FOREIGN KEY ("projectId") REFERENCES "projects"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "access_links" ADD CONSTRAINT "access_links_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "workspaces"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "workspaces" ADD CONSTRAINT "workspaces_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "workspaces" ADD CONSTRAINT "workspaces_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "workspaces" ADD CONSTRAINT "workspaces_ownerId_fkey" FOREIGN KEY ("ownerId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "projects" ADD CONSTRAINT "projects_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "projects" ADD CONSTRAINT "projects_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "workspaces"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
 ALTER TABLE "projects" ADD CONSTRAINT "projects_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "_ChatLinkedDocuments" ADD CONSTRAINT "_ChatLinkedDocuments_A_fkey" FOREIGN KEY ("A") REFERENCES "chat_conversations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "workspace_projects" ADD CONSTRAINT "workspace_projects_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "workspaces"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "_ChatLinkedDocuments" ADD CONSTRAINT "_ChatLinkedDocuments_B_fkey" FOREIGN KEY ("B") REFERENCES "documents"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "workspace_projects" ADD CONSTRAINT "workspace_projects_projectId_fkey" FOREIGN KEY ("projectId") REFERENCES "projects"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "_TaskLinkedFiles" ADD CONSTRAINT "_TaskLinkedFiles_A_fkey" FOREIGN KEY ("A") REFERENCES "documents"("id") ON DELETE CASCADE ON UPDATE CASCADE;

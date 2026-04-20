@@ -14,6 +14,12 @@ export interface CreateAgentTaskParams {
      * internal scripts, etc.).
      */
     conversationId?: string | null;
+    /**
+     * When set, this task is a continuation of a previously-interrupted
+     * run. Core-api stores the link; the caller decides whether to also
+     * seed prompt/context from the prior task's event log.
+     */
+    previousTaskId?: string | null;
 }
 
 export interface CreateAgentTaskResponseParams {
@@ -61,6 +67,7 @@ export class AgentTaskService {
                     createdById: params.createdById,
                     organizationId: params.organizationId,
                     conversationId: params.conversationId ?? null,
+                    previousTaskId: params.previousTaskId ?? null,
                 },
                 include: AGENT_TASK_INCLUDE,
             });
@@ -119,6 +126,44 @@ export class AgentTaskService {
         });
 
         return agentTask;
+    }
+
+    /**
+     * Return prior completed turns for the task's conversation.
+     *
+     * Used by the agent runtime to build multi-turn LLM context.
+     * Returns an empty array when the task has no conversation
+     * (ad-hoc / non-chat tasks).
+     */
+    static async getConversationContext(agentTaskId: string) {
+        const task = await prisma.agentTask.findUnique({
+            where: { id: agentTaskId },
+            select: { conversationId: true },
+        });
+
+        if (!task?.conversationId) return [];
+
+        const priorTasks = await prisma.agentTask.findMany({
+            where: {
+                conversationId: task.conversationId,
+                status: AgentTaskStatus.COMPLETED,
+                id: { not: agentTaskId },
+                response: { isNot: null },
+            },
+            orderBy: { createdAt: 'asc' },
+            take: 50,
+            select: {
+                prompt: true,
+                response: { select: { output: true } },
+            },
+        });
+
+        return priorTasks
+            .filter((t) => t.response?.output)
+            .map((t) => ({
+                prompt: t.prompt,
+                response: t.response!.output,
+            }));
     }
 
     /**

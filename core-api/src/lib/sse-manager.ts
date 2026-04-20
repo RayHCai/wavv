@@ -59,12 +59,22 @@ class SSEConnectionManager {
 
     /**
      * Broadcast an SSE event to all connected clients for a stream key.
+     *
+     * Pass `id` to emit an SSE `id:` line — browsers' native EventSource
+     * uses it for `Last-Event-ID` on reconnect, and our fetch-based
+     * client tracks it to request replay via `?sinceSeq=`.
      */
-    broadcast(streamKey: string, event: string, data: unknown): void {
+    broadcast(
+        streamKey: string,
+        event: string,
+        data: unknown,
+        id?: string,
+    ): void {
         const clients = this.connections.get(streamKey);
         if (!clients || clients.size === 0) return;
 
-        const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+        const idLine = id !== undefined ? `id: ${id}\n` : '';
+        const payload = `${idLine}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 
         const deadClients: SSEClient[] = [];
         for (const client of clients) {

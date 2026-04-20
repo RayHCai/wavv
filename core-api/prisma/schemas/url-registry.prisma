@@ -1,0 +1,197 @@
+enum UrlType {
+  NAVIGATION // Index/listing/category/sitemap pages — visited to discover content
+  CONTENT    // Final-destination documents (PDFs, articles, notices) — ingested
+  UNKNOWN    // First encounter, not yet classified
+}
+
+enum UrlStatus {
+  ACTIVE        // Normal — eligible for revisit per tier schedule
+  DEAD          // Repeated 404/410/unreachable — skip until manual review
+  DO_NOT_CRAWL  // Manual blackhole — garbage metadata, legal request, infinite redirect
+}
+
+enum CrawlTier {
+  DAILY
+  WEEKLY
+  MONTHLY
+  AD_HOC
+}
+
+enum RenderMode {
+  HTTP     // Default — fast, cheap
+  HEADLESS // Playwright escalation — JS-rendered, short-body, known SPA shells
+}
+
+enum CrawlCycleStatus {
+  RUNNING
+  COMPLETED
+  FAILED
+  CANCELLED // manual kill or budget exhausted
+}
+
+model UrlRegistry {
+  id String @id @default(cuid())
+
+  // ── Identity ──────────────────────────────────────────────────────────
+  url       String   @unique
+  domain    String
+  pathParts String[] // url path segments for prefix matching against allow/deny
+
+  // ── Classification ────────────────────────────────────────────────────
+  urlType UrlType @default(UNKNOWN)
+
+  // ── Source linkage ────────────────────────────────────────────────────
+  sourceId String
+  source   CrawlSource @relation(fields: [sourceId], references: [id])
+
+  // ── Discovery context ─────────────────────────────────────────────────
+  discoveredFromId    String?
+  discoveredFrom      UrlRegistry?  @relation("DiscoveredFrom", fields: [discoveredFromId], references: [id])
+  discoveredUrls      UrlRegistry[] @relation("DiscoveredFrom")
+  anchorText          String? // anchor text of the link that led here
+  discoveryDepth      Int           @default(0) // hops from seed URL
+  discoveredInCycleId String?
+  discoveredInCycle   CrawlCycle?   @relation("DiscoveredInCycle", fields: [discoveredInCycleId], references: [id])
+
+  // ── Staleness / change detection ──────────────────────────────────────
+  lastCrawledAt      DateTime?
+  lastContentHash    String? // SHA-256 of response body
+  lastModifiedHeader String? // HTTP Last-Modified value
+  etag               String? // HTTP ETag value
+  contentLengthBytes Int? // for headless escalation heuristic
+
+  // ── Status / overrides ────────────────────────────────────────────────
+  status       UrlStatus @default(ACTIVE)
+  statusReason String? // "returns garbage metadata", "legal request", etc.
+  statusSetAt  DateTime?
+  statusSetBy  String? // "system" | "manual:<user>"
+
+  // ── Crawl behavior ────────────────────────────────────────────────────
+  renderMode       RenderMode @default(HTTP)
+  consecutiveFails Int        @default(0) // escalate to DEAD after N
+  lastFailReason   String? // "404" | "timeout" | "bot_detection" | "redirect_loop"
+  lastHttpStatus   Int?
+
+  // ── Content linkage (populated when urlType = CONTENT) ─────────────────
+  contentDocumentId    String? // FK to graph DB node — canonical metadata lives there
+  classifierConfidence Float? // metadata extraction confidence; below threshold → manual review
+
+  // ── Timestamps ────────────────────────────────────────────────────────
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // ── Indexes ───────────────────────────────────────────────────────────
+  @@index([domain])
+  @@index([sourceId])
+  @@index([urlType])
+  @@index([status])
+  @@index([lastCrawledAt])
+  @@index([urlType, status, lastCrawledAt])
+  @@index([domain, urlType])
+  @@index([classifierConfidence])
+}
+
+model CrawlSource {
+  id String @id @default(cuid())
+
+  // ── Identity ──────────────────────────────────────────────────────────
+  name     String // "IRS", "CT DRS", "PwC Tax Insights"
+  domain   String   @unique
+  seedUrls String[]
+
+  // ── Scope ─────────────────────────────────────────────────────────────
+  allowedPathPatterns String[] // ["/pub/irs-irbs/*", "/newsroom/*"]
+  deniedPathPatterns  String[] // ["/login", "/search", "/calendar"]
+
+  // ── Crawl behavior ────────────────────────────────────────────────────
+  crawlTier           CrawlTier  @default(MONTHLY)
+  rateLimitRps        Float      @default(1.0)
+  crawlDelaySeconds   Int        @default(2)
+  maxNewPagesPerCycle Int        @default(500)
+  defaultRenderMode   RenderMode @default(HTTP)
+  userAgentPool       String[]
+
+  // ── Feed / API shortcuts ──────────────────────────────────────────────
+  feedUrls   String[] // RSS, Atom, JSON feed endpoints
+  sitemapUrl String?
+
+  // ── Adaptive tiering state ────────────────────────────────────────────
+  cyclesWithoutChange  Int       @default(0)
+  lastChangeDetectedAt DateTime?
+  lastCrawlCycleAt     DateTime?
+
+  // ── Status ────────────────────────────────────────────────────────────
+  suspended       Boolean @default(false)
+  suspendedReason String?
+
+  // ── Relations ─────────────────────────────────────────────────────────
+  urls   UrlRegistry[]
+  cycles CrawlCycle[]
+
+  // ── Timestamps ────────────────────────────────────────────────────────
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model CrawlCycle {
+  id String @id @default(cuid())
+
+  // ── Source ────────────────────────────────────────────────────────────
+  sourceId String
+  source   CrawlSource @relation(fields: [sourceId], references: [id])
+
+  // ── Lifecycle ─────────────────────────────────────────────────────────
+  status      CrawlCycleStatus @default(RUNNING)
+  startedAt   DateTime         @default(now())
+  endedAt     DateTime?
+  durationMs  Int? // wall-clock duration
+  triggeredBy String // "scheduler:daily" | "scheduler:weekly" | "manual:<user>" | "feed_delta"
+
+  // ── Budget tracking ───────────────────────────────────────────────────
+  budgetMaxPages  Int // ceiling for this cycle (from source config)
+  pagesVisited    Int     @default(0)
+  pagesSkipped    Int     @default(0) // in registry + not due
+  budgetExhausted Boolean @default(false)
+
+  // ── Discovery metrics ─────────────────────────────────────────────────
+  navigationUrlsDiscovered Int @default(0)
+  contentUrlsDiscovered    Int @default(0)
+  contentUrlsChanged       Int @default(0) // existing content with new hash
+  contentUrlsUnchanged     Int @default(0)
+
+  // ── Classifier metrics ────────────────────────────────────────────────
+  deterministicClassifierHits Int   @default(0)
+  llmClassifierHits           Int   @default(0)
+  llmClassifierCostUsd        Float @default(0)
+
+  // ── Render metrics ────────────────────────────────────────────────────
+  httpFetches         Int @default(0)
+  headlessEscalations Int @default(0)
+
+  // ── Failure metrics ───────────────────────────────────────────────────
+  downloadFailures             Int @default(0)
+  metadataExtractionFailures   Int @default(0)
+  botDetectionHits             Int @default(0) // 429s, CAPTCHAs, ban signals
+  lowConfidenceClassifications Int @default(0) // routed to manual review
+
+  // ── Politeness ────────────────────────────────────────────────────────
+  rateLimitDelayTotalSeconds Float @default(0) // total time spent throttled
+  robotsTxtViolations        Int   @default(0) // should always be 0; alert if not
+
+  // ── Error context ─────────────────────────────────────────────────────
+  failureReason String? // populated when status = FAILED
+  errorLog      String? // truncated stack trace or summary
+
+  // ── Relations ─────────────────────────────────────────────────────────
+  discoveredUrls UrlRegistry[] @relation("DiscoveredInCycle")
+
+  // ── Timestamps ────────────────────────────────────────────────────────
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // ── Indexes ───────────────────────────────────────────────────────────
+  @@index([sourceId])
+  @@index([status])
+  @@index([startedAt])
+  @@index([sourceId, startedAt])
+}

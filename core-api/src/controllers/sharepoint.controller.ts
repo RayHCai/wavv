@@ -12,18 +12,9 @@ export class SharePointController {
      * GET /api/v1/sharepoint/sites
      */
     static async getSites(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         try {
             // Find user by Clerk ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
 
             if (!user) {
                 return ResponseUtil.error(
@@ -56,18 +47,9 @@ export class SharePointController {
      * POST /api/v1/sharepoint/sites/selected
      */
     static async saveSelectedSites(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         try {
             // Find user by Clerk ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
 
             if (!user) {
                 return ResponseUtil.error(
@@ -125,7 +107,7 @@ export class SharePointController {
             SharePointService.ingestOrganizationSharePoint(
                 user.organizationId,
                 {
-                    clerkId: req.clerkUserId,
+                    clerkId: req.clerkUserId!,
                     userId: user.id,
                 },
             ).catch((err) => {
@@ -154,18 +136,9 @@ export class SharePointController {
      * GET /api/v1/sharepoint/sites/selected
      */
     static async getSelectedSites(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         try {
             // Find user by Clerk ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
 
             if (!user) {
                 return ResponseUtil.error(

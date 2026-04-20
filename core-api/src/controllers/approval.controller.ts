@@ -16,19 +16,10 @@ export class ApprovalController {
      * GET /projects/:projectId/approval-workflow
      */
     static async getWorkflow(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { projectId } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -92,15 +83,6 @@ export class ApprovalController {
      * Pass an empty array to configure a 0-step workflow.
      */
     static async setWorkflow(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { projectId } = req.params;
         const { steps } = req.body;
 
@@ -114,7 +96,7 @@ export class ApprovalController {
         }
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -200,19 +182,10 @@ export class ApprovalController {
      * - At IN_REVIEW (index N): only the reviewer at step order N-1 can submit
      */
     static async submitTask(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { projectId, id } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -322,7 +295,7 @@ export class ApprovalController {
             try {
                 const actorName =
                     `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim();
-                const actor = { id: req.clerkUserId, name: actorName };
+                const actor = { id: req.clerkUserId!, name: actorName };
                 const taskData = { taskName: updatedTask.name };
 
                 if (updatedTask.approvalStatus === 'COMPLETED') {
@@ -337,7 +310,7 @@ export class ApprovalController {
                                     .map((m: any) => m.user?.clerkId)
                                     .filter(Boolean),
                             ),
-                        ].filter((cid) => cid !== req.clerkUserId);
+                        ].filter((cid) => cid !== req.clerkUserId!);
                         if (recipients.length > 0) {
                             triggerNotification(
                                 'task-completed',
@@ -382,20 +355,11 @@ export class ApprovalController {
      * Only the current reviewer (at IN_REVIEW stage) can reject.
      */
     static async rejectTask(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { projectId, id } = req.params;
         const { note } = req.body;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -469,7 +433,7 @@ export class ApprovalController {
             try {
                 const actorName =
                     `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim();
-                const actor = { id: req.clerkUserId, name: actorName };
+                const actor = { id: req.clerkUserId!, name: actorName };
                 const taskData = { taskName: updatedTask.name };
 
                 if (updatedTask.approvalStatus === 'IN_PREPARATION') {
@@ -484,7 +448,7 @@ export class ApprovalController {
                                     .map((m: any) => m.user?.clerkId)
                                     .filter(Boolean),
                             ),
-                        ].filter((cid) => cid !== req.clerkUserId);
+                        ].filter((cid) => cid !== req.clerkUserId!);
                         if (recipients.length > 0) {
                             triggerNotification(
                                 'task-rejected',
@@ -527,19 +491,10 @@ export class ApprovalController {
      * POST /projects/:projectId/tasks/:id/reopen
      */
     static async reopenTask(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { projectId, id } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -618,11 +573,11 @@ export class ApprovalController {
                                 .map((m: any) => m.user?.clerkId)
                                 .filter(Boolean),
                         ),
-                    ].filter((cid) => cid !== req.clerkUserId);
+                    ].filter((cid) => cid !== req.clerkUserId!);
                     if (recipients.length > 0) {
                         triggerNotification(
                             'task-reopened',
-                            { id: req.clerkUserId, name: actorName },
+                            { id: req.clerkUserId!, name: actorName },
                             recipients as string[],
                             { taskName: updatedTask.name },
                         );
@@ -660,19 +615,10 @@ export class ApprovalController {
      * GET /projects/:projectId/tasks/:id/approval-actions
      */
     static async getApprovalActions(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { id } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,

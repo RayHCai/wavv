@@ -15,15 +15,6 @@ export class TaskCommentController {
      * POST /api/v1/projects/:projectId/tasks/:taskId/comments
      */
     static async createComment(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { comment, parentCommentId, linkedFileIds } = req.body;
         const { projectId, taskId } = req.params;
 
@@ -37,7 +28,7 @@ export class TaskCommentController {
         }
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -137,12 +128,12 @@ export class TaskCommentController {
                 ) as string[];
                 const recipients = [
                     ...new Set([...memberClerkIds, ...watcherClerkIds]),
-                ].filter((id) => id !== req.clerkUserId);
+                ].filter((id) => id !== req.clerkUserId!);
                 if (recipients.length > 0) {
                     triggerNotification(
                         'comment-added',
                         {
-                            id: req.clerkUserId,
+                            id: req.clerkUserId!,
                             name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
                         },
                         recipients,
@@ -162,7 +153,7 @@ export class TaskCommentController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to create comment', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
+                clerkUserId: req.clerkUserId!,
                 projectId,
                 taskId,
             });
@@ -180,19 +171,10 @@ export class TaskCommentController {
      * GET /api/v1/projects/:projectId/tasks/:taskId/comments
      */
     static async getCommentsByTask(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { projectId, taskId } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -248,7 +230,7 @@ export class TaskCommentController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to fetch comments', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
+                clerkUserId: req.clerkUserId!,
                 projectId,
                 taskId,
             });
@@ -266,19 +248,10 @@ export class TaskCommentController {
      * GET /api/v1/projects/:projectId/tasks/:taskId/comments/:id
      */
     static async getComment(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { projectId, taskId, id } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -351,7 +324,7 @@ export class TaskCommentController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to fetch comment', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
+                clerkUserId: req.clerkUserId!,
                 projectId,
                 taskId,
                 commentId: id,
@@ -370,15 +343,6 @@ export class TaskCommentController {
      * PATCH /api/v1/projects/:projectId/tasks/:taskId/comments/:id
      */
     static async updateComment(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { projectId, taskId, id } = req.params;
         const { comment } = req.body;
 
@@ -392,7 +356,7 @@ export class TaskCommentController {
         }
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -469,7 +433,7 @@ export class TaskCommentController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to update comment', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
+                clerkUserId: req.clerkUserId!,
                 projectId,
                 taskId,
                 commentId: id,
@@ -488,19 +452,10 @@ export class TaskCommentController {
      * DELETE /api/v1/projects/:projectId/tasks/:taskId/comments/:id
      */
     static async deleteComment(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { projectId, taskId, id } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -578,7 +533,7 @@ export class TaskCommentController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to delete comment', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
+                clerkUserId: req.clerkUserId!,
                 projectId,
                 taskId,
                 commentId: id,
@@ -597,15 +552,6 @@ export class TaskCommentController {
      * PATCH /api/v1/projects/:projectId/tasks/:taskId/comments/:id/resolved
      */
     static async setResolvedStatus(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { projectId, taskId, id } = req.params;
         const { resolved } = req.body;
 
@@ -619,7 +565,7 @@ export class TaskCommentController {
         }
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -699,7 +645,7 @@ export class TaskCommentController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to set comment resolved status', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
+                clerkUserId: req.clerkUserId!,
                 projectId,
                 taskId,
                 commentId: id,
@@ -718,15 +664,6 @@ export class TaskCommentController {
      * POST /api/v1/projects/:projectId/tasks/:taskId/comments/:id/files
      */
     static async linkFiles(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { projectId, taskId, id } = req.params;
         const { documentIds } = req.body;
 
@@ -740,7 +677,7 @@ export class TaskCommentController {
         }
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -819,7 +756,7 @@ export class TaskCommentController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to link files to comment', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
+                clerkUserId: req.clerkUserId!,
                 projectId,
                 taskId,
                 commentId: id,
@@ -838,19 +775,10 @@ export class TaskCommentController {
      * DELETE /api/v1/projects/:projectId/tasks/:taskId/comments/:id/files/:documentId
      */
     static async unlinkFile(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { projectId, taskId, id, documentId } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -928,7 +856,7 @@ export class TaskCommentController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to unlink file from comment', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
+                clerkUserId: req.clerkUserId!,
                 projectId,
                 taskId,
                 commentId: id,
@@ -948,15 +876,6 @@ export class TaskCommentController {
      * POST /api/v1/projects/:projectId/tasks/:taskId/comments/:id/reactions
      */
     static async toggleReaction(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { projectId, id } = req.params;
         const { emoji } = req.body;
 
@@ -970,7 +889,7 @@ export class TaskCommentController {
         }
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,

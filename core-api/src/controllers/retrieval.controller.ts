@@ -6,17 +6,30 @@ import { logger } from '@/utils/logger';
 
 export class RetrievalController {
     /**
-     * POST /api/v1/retrieve
+     * POST /api/v1/retrieve/internal
      *
-     * Agent-auth only. Forwards a RAG retrieval query to the Worker Service
-     * and returns the full response (chunks + metadata) verbatim.
-     *
-     * Body:
-     *   - query: string (required, non-empty)
-     *   - organization_id: string (required)
-     *   - top_k: number (optional — worker picks a default per query type)
+     * Agent-auth only. Forwards a RAG retrieval query to the Worker Service's
+     * internal collection (TaxLibrary) and returns the response verbatim.
      */
-    static async retrieve(req: ServiceAuthRequest, res: Response) {
+    static async retrieveInternal(req: ServiceAuthRequest, res: Response) {
+        return RetrievalController.handleRetrieve(req, res, 'internal');
+    }
+
+    /**
+     * POST /api/v1/retrieve/external
+     *
+     * Agent-auth only. Forwards a RAG retrieval query to the Worker Service's
+     * external collection (TaxDocuments) and returns the response verbatim.
+     */
+    static async retrieveExternal(req: ServiceAuthRequest, res: Response) {
+        return RetrievalController.handleRetrieve(req, res, 'external');
+    }
+
+    private static async handleRetrieve(
+        req: ServiceAuthRequest,
+        res: Response,
+        collection: 'internal' | 'external',
+    ) {
         const {
             query,
             organization_id: bodyOrganizationId,
@@ -57,7 +70,12 @@ export class RetrievalController {
         }
 
         try {
-            const result = await WorkerService.retrieve({
+            const retrieve =
+                collection === 'internal'
+                    ? WorkerService.retrieveInternal
+                    : WorkerService.retrieveExternal;
+
+            const result = await retrieve({
                 query,
                 organizationId,
                 topK,
@@ -72,6 +90,7 @@ export class RetrievalController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Retrieval request failed', {
                 error: errorMessage,
+                collection,
                 organizationId,
             });
             return ResponseUtil.error(

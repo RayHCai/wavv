@@ -11,16 +11,7 @@ export class UserController {
      * GET /api/v1/users/me
      */
     static async getMe(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
-        const user = await UserService.findUserByClerkId(req.clerkUserId);
+        const user = await UserService.findUserByClerkId(req.clerkUserId!);
 
         if (!user) {
             return ResponseUtil.error(
@@ -51,15 +42,6 @@ export class UserController {
      * PATCH /api/v1/users/me
      */
     static async updateMe(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { firstName, lastName } = req.body;
 
         if (!firstName && !lastName) {
@@ -71,14 +53,14 @@ export class UserController {
             );
         }
 
-        const user = await UserService.updateUser(req.clerkUserId, {
+        const user = await UserService.updateUser(req.clerkUserId!, {
             firstName,
             lastName,
         });
 
         // Keep Knock user identity in sync (fire-and-forget)
         knock.users
-            .update(req.clerkUserId, {
+            .update(req.clerkUserId!, {
                 name: [user.firstName, user.lastName].filter(Boolean).join(' '),
             })
             .catch((err: unknown) =>
@@ -94,15 +76,6 @@ export class UserController {
      */
     static async completeOnboarding(req: ServiceAuthRequest, res: Response) {
         try {
-            if (!req.clerkUserId) {
-                return ResponseUtil.error(
-                    res,
-                    'User not authenticated',
-                    401,
-                    'UNAUTHORIZED',
-                );
-            }
-
             const { email, firstName, lastName, organizationName } = req.body;
 
             if (!email || !organizationName) {
@@ -115,7 +88,7 @@ export class UserController {
             }
 
             const user = await UserService.completeOnboarding({
-                clerkId: req.clerkUserId,
+                clerkId: req.clerkUserId!,
                 email,
                 firstName,
                 lastName,
@@ -156,15 +129,6 @@ export class UserController {
      */
     static async joinOrganization(req: ServiceAuthRequest, res: Response) {
         try {
-            if (!req.clerkUserId) {
-                return ResponseUtil.error(
-                    res,
-                    'User not authenticated',
-                    401,
-                    'UNAUTHORIZED',
-                );
-            }
-
             const { email, firstName, lastName, organizationId } = req.body;
 
             if (!email || !organizationId) {
@@ -177,7 +141,7 @@ export class UserController {
             }
 
             const user = await UserService.joinOrganization({
-                clerkId: req.clerkUserId,
+                clerkId: req.clerkUserId!,
                 email,
                 firstName,
                 lastName,
@@ -204,17 +168,7 @@ export class UserController {
      */
     static async abandonOnboarding(req: ServiceAuthRequest, res: Response) {
         try {
-            const clerkId = req.clerkUserId;
-
-            if (!clerkId) {
-                return ResponseUtil.error(
-                    res,
-                    'Authentication required',
-                    401,
-                    'UNAUTHORIZED',
-                );
-            }
-
+            const clerkId = req.clerkUserId!;
             const result = await UserService.abandonUserOnboarding(clerkId);
 
             return ResponseUtil.success(res, result, 200);

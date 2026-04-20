@@ -53,6 +53,22 @@ router.post(
     asyncHandler(DocumentController.getOcrDocumentDownloadUrl),
 );
 
+// Lookup document by S3 key — returns document object with source + signed URL
+router.get(
+    '/by-s3-key',
+    authenticate,
+    requireAuth('service'),
+    asyncHandler(DocumentController.getDocumentByS3Key),
+);
+
+// Lookup document by OCR S3 key — returns document object + signed URL
+router.get(
+    '/by-ocr-s3-key',
+    authenticate,
+    requireAuth('service'),
+    asyncHandler(DocumentController.getDocumentByOcrS3Key),
+);
+
 router.post(
     '/:id/mark-deleted',
     authenticate,

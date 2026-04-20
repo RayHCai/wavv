@@ -9,11 +9,15 @@ enum DocumentStatus {
 }
 
 enum DocumentSource {
-  SHAREPOINT_SYNC
-  TAX_LIBRARY_UPLOAD
+  SHAREPOINT
+  TAX_LIBRARY
   USER_UPLOAD
-  CHAT_UPLOAD
-  TASK_UPLOAD
+  WAVV
+}
+
+enum DocumentOwnerType {
+  USER // createdById must be set
+  WAVV // admin/system-owned document; createdById is null
 }
 
 model Document {
@@ -35,6 +39,16 @@ model Document {
 
   createdById String?
   createdBy   User?   @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  // Owner type: USER (createdById set) or WAVV (admin/system-owned, createdById null)
+  ownerType DocumentOwnerType @default(USER)
+
+  // Versioning
+  version           Int       @default(1)
+  versionGroupId    String // shared across all versions of the same logical document
+  previousVersionId String?   @unique
+  previousVersion   Document? @relation("DocumentVersionHistory", fields: [previousVersionId], references: [id], onDelete: SetNull)
+  nextVersion       Document? @relation("DocumentVersionHistory")
 
   // Optional SharePoint site relation
   sharepointSiteId String?
@@ -69,7 +83,7 @@ model Document {
   updatedAt DateTime  @updatedAt
   deletedAt DateTime?
 
-  @@unique([organizationId, fileHash])
+  @@unique([versionGroupId, version])
   @@index([source])
   @@index([status])
   @@index([status, organizationId])
@@ -78,6 +92,9 @@ model Document {
   @@index([organizationId])
   @@index([createdAt])
   @@index([sharepointSiteId])
+  @@index([versionGroupId])
+  @@index([ownerType])
+  @@index([organizationId, fileHash])
   @@map("documents")
 }
 

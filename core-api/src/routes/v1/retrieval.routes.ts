@@ -6,20 +6,31 @@ import { asyncHandler } from '@/utils/asyncHandler';
 const router = Router();
 
 /**
- * POST /api/v1/retrieve
+ * POST /api/v1/retrieve/internal
  *
- * Service-to-service RAG retrieval endpoint. The agent runtime (or any other
- * internal service) posts a query here; core-api forwards it to the worker's
- * `/retrieve` pipeline and returns the full result payload.
- *
- * Not exposed to end users — `requireAuth('agent')` enforces
- * agent-scoped token auth only.
+ * RAG retrieval against the internal collection (TaxLibrary — tax
+ * regulations, IRC guidance, reference materials).
+ * Agent-scoped token auth only.
  */
 router.post(
-    '/',
+    '/internal',
     authenticate,
     requireAuth('agent'),
-    asyncHandler(RetrievalController.retrieve),
+    asyncHandler(RetrievalController.retrieveInternal),
+);
+
+/**
+ * POST /api/v1/retrieve/external
+ *
+ * RAG retrieval against the external collection (TaxDocuments — client-
+ * uploaded tax returns, workpapers, correspondence).
+ * Agent-scoped token auth only.
+ */
+router.post(
+    '/external',
+    authenticate,
+    requireAuth('agent'),
+    asyncHandler(RetrievalController.retrieveExternal),
 );
 
 export default router;

@@ -34,6 +34,14 @@ router.post(
     asyncHandler(InternalController.createDocumentWithJob),
 );
 
+// Batch lookup for SharePoint sync dedup
+router.get(
+    '/documents/by-sharepoint-site/:sharepointSiteId',
+    authenticate,
+    requireAuth('service'),
+    asyncHandler(InternalController.getDocumentsBySharepointSite),
+);
+
 // Signed URL endpoints (for orchestrator / GPU workers)
 router.post(
     '/signed-url/upload',

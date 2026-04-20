@@ -13,15 +13,6 @@ export class GuestRequestController {
      * POST /api/v1/guest-requests
      */
     static async createGuestRequest(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { email, firstName, lastName, projectId, note, expiresAt } =
             req.body;
 
@@ -44,7 +35,7 @@ export class GuestRequestController {
         }
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -87,7 +78,7 @@ export class GuestRequestController {
      * GET /api/v1/guest-requests
      */
     static async getGuestRequests(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId || !req.authContext) {
+        if (!req.authContext) {
             return ResponseUtil.error(
                 res,
                 'User not authenticated',
@@ -126,15 +117,6 @@ export class GuestRequestController {
      * GET /api/v1/guest-requests/:id
      */
     static async getGuestRequest(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { id } = req.params;
 
         try {
@@ -171,19 +153,10 @@ export class GuestRequestController {
      * PATCH /api/v1/guest-requests/:id/approve
      */
     static async approveGuestRequest(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { id } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -233,19 +206,10 @@ export class GuestRequestController {
      * PATCH /api/v1/guest-requests/:id/reject
      */
     static async rejectGuestRequest(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { id } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,

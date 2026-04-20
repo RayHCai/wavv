@@ -231,5 +231,3 @@ export class SQSService {
         }
     }
 }
-
-export const sqsService = new SQSService();

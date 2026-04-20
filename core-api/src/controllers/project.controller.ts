@@ -28,16 +28,6 @@ export class ProjectController {
      * POST /api/v1/projects
      */
     static async createProject(req: ServiceAuthRequest, res: Response) {
-        // Check authentication
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         // Validate request body
         const { name, description, dueDate } = req.body;
 
@@ -52,7 +42,7 @@ export class ProjectController {
 
         try {
             // Get user database ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -103,12 +93,12 @@ export class ProjectController {
             );
             const recipients = [
                 ...new Set(allUsers.map((u: any) => u.clerkId)),
-            ].filter((id) => id !== req.clerkUserId) as string[];
+            ].filter((id) => id !== req.clerkUserId!) as string[];
             if (recipients.length > 0) {
                 triggerNotification(
                     'project-created',
                     {
-                        id: req.clerkUserId,
+                        id: req.clerkUserId!,
                         name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
                     },
                     recipients,
@@ -125,7 +115,7 @@ export class ProjectController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to create project', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
+                clerkUserId: req.clerkUserId!,
             });
             return ResponseUtil.error(
                 res,
@@ -205,21 +195,11 @@ export class ProjectController {
         req: ServiceAuthRequest,
         res: Response,
     ) {
-        // Check authentication
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { workspaceId } = req.params;
 
         try {
             // Get user database ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -240,7 +220,7 @@ export class ProjectController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to fetch projects by workspace', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
+                clerkUserId: req.clerkUserId!,
                 workspaceId,
             });
             return ResponseUtil.error(
@@ -257,15 +237,6 @@ export class ProjectController {
      * GET /api/v1/projects/all
      */
     static async getAllProjects(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const search = req.query.search as string | undefined;
         const archived = req.query.archived as
             | 'true'
@@ -274,7 +245,7 @@ export class ProjectController {
             | undefined;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -305,7 +276,7 @@ export class ProjectController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to fetch projects', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
+                clerkUserId: req.clerkUserId!,
             });
             return ResponseUtil.error(
                 res,
@@ -321,22 +292,12 @@ export class ProjectController {
      * PATCH /api/v1/projects/:id
      */
     static async updateProject(req: ServiceAuthRequest, res: Response) {
-        // Check authentication
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { id } = req.params;
         const { name, description, order } = req.body;
 
         try {
             // Get user database ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -391,12 +352,12 @@ export class ProjectController {
                 );
                 const recipients = [
                     ...new Set(allUsers.map((u: any) => u.clerkId)),
-                ].filter((id) => id !== req.clerkUserId) as string[];
+                ].filter((id) => id !== req.clerkUserId!) as string[];
                 if (recipients.length > 0) {
                     triggerNotification(
                         'project-updated',
                         {
-                            id: req.clerkUserId,
+                            id: req.clerkUserId!,
                             name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
                         },
                         recipients,
@@ -414,7 +375,7 @@ export class ProjectController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to update project', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
+                clerkUserId: req.clerkUserId!,
                 projectId: id,
             });
             return ResponseUtil.error(
@@ -431,21 +392,11 @@ export class ProjectController {
      * DELETE /api/v1/projects/:id
      */
     static async deleteProject(req: ServiceAuthRequest, res: Response) {
-        // Check authentication
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { id } = req.params;
 
         try {
             // Get user database ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -483,7 +434,7 @@ export class ProjectController {
             );
             const recipients = [
                 ...new Set(allUsers.map((u: any) => u.clerkId)),
-            ].filter((cid) => cid !== req.clerkUserId) as string[];
+            ].filter((cid) => cid !== req.clerkUserId!) as string[];
             const projectName = existingProject.name;
 
             // Delete project
@@ -496,7 +447,7 @@ export class ProjectController {
                 triggerNotification(
                     'project-deleted',
                     {
-                        id: req.clerkUserId,
+                        id: req.clerkUserId!,
                         name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
                     },
                     recipients,
@@ -513,7 +464,7 @@ export class ProjectController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to delete project', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
+                clerkUserId: req.clerkUserId!,
                 projectId: id,
             });
             return ResponseUtil.error(
@@ -530,19 +481,10 @@ export class ProjectController {
      * PATCH /api/v1/projects/:id/archive
      */
     static async archiveProject(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { id } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -599,16 +541,6 @@ export class ProjectController {
      * POST /api/v1/projects/:id/members
      */
     static async addMember(req: ServiceAuthRequest, res: Response) {
-        // Check authentication
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { id } = req.params;
         const { userId, role } = req.body;
 
@@ -623,7 +555,7 @@ export class ProjectController {
 
         try {
             // Get user database ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -673,7 +605,7 @@ export class ProjectController {
             });
 
             // Trigger project-assigned notification for the newly added member
-            if (userToAdd.clerkId && userToAdd.clerkId !== req.clerkUserId) {
+            if (userToAdd.clerkId && userToAdd.clerkId !== req.clerkUserId!) {
                 triggerNotification(
                     'project-assigned',
                     {
@@ -696,7 +628,7 @@ export class ProjectController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to add member to project', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
+                clerkUserId: req.clerkUserId!,
                 projectId: id,
                 userId,
             });
@@ -714,21 +646,11 @@ export class ProjectController {
      * DELETE /api/v1/projects/:id/members/:userId
      */
     static async removeMember(req: ServiceAuthRequest, res: Response) {
-        // Check authentication
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { id, userId } = req.params;
 
         try {
             // Get user database ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -773,7 +695,7 @@ export class ProjectController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to remove member from project', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
+                clerkUserId: req.clerkUserId!,
                 projectId: id,
                 userId,
             });
@@ -791,15 +713,6 @@ export class ProjectController {
      * GET /api/v1/projects/:id/members
      */
     static async getMembers(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { id } = req.params;
 
         try {
@@ -811,7 +724,7 @@ export class ProjectController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to get project members', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
+                clerkUserId: req.clerkUserId!,
                 projectId: id,
             });
             return ResponseUtil.error(
@@ -828,15 +741,6 @@ export class ProjectController {
      * PATCH /api/v1/projects/:id/members/:userId/role
      */
     static async updateMemberRole(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { id, userId } = req.params;
         const { role } = req.body;
 
@@ -850,7 +754,7 @@ export class ProjectController {
         }
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -877,7 +781,7 @@ export class ProjectController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to update project member role', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
+                clerkUserId: req.clerkUserId!,
                 projectId: id,
                 userId,
                 role,
@@ -910,16 +814,6 @@ export class ProjectController {
      * PATCH /api/v1/projects/:id/reorder
      */
     static async reorderProject(req: ServiceAuthRequest, res: Response) {
-        // Check authentication
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { id } = req.params;
         const { order } = req.body;
 
@@ -943,7 +837,7 @@ export class ProjectController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to reorder project', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
+                clerkUserId: req.clerkUserId!,
                 projectId: id,
                 order,
             });
@@ -961,20 +855,10 @@ export class ProjectController {
      * POST /api/v1/projects/:id/copy
      */
     static async copyProject(req: ServiceAuthRequest, res: Response) {
-        // Check authentication
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { id } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -1006,7 +890,7 @@ export class ProjectController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to copy project', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
+                clerkUserId: req.clerkUserId!,
                 projectId: id,
             });
             return ResponseUtil.error(
@@ -1023,19 +907,10 @@ export class ProjectController {
      * PATCH /api/v1/projects/:id/lock
      */
     static async lockProject(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { id } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -1073,19 +948,10 @@ export class ProjectController {
      * PATCH /api/v1/projects/:id/unlock
      */
     static async unlockProject(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { id } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,

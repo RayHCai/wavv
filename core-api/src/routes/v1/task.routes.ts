@@ -1,7 +1,6 @@
 import { Router } from 'express';
 import { TaskController } from '@/controllers/task.controller';
 import { ApprovalController } from '@/controllers/approval.controller';
-import { ActionController } from '@/controllers/action.controller';
 import {
     authenticate,
     requireAuth,
@@ -113,18 +112,6 @@ router.patch(
     requireProjectNotArchived('projectId'),
     requireProjectNotLocked('projectId'),
     asyncHandler(TaskController.changeDueDate),
-);
-
-// Action history
-router.get(
-    '/:projectId/tasks/:taskId/actions',
-    authenticate,
-    requireAuth('user'),
-    loadAuthContext,
-    resolveProjectParam('projectId'),
-    resolveTaskParam('taskId', 'projectId'),
-    requireProjectAccess('guest', 'projectId'),
-    asyncHandler(ActionController.getTaskActions),
 );
 
 // File operations

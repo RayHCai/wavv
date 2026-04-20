@@ -4,39 +4,18 @@ import { ActionService } from '../services/action.service';
 import { TaskService } from '../services/task.service';
 import { ProjectService } from '../services/project.service';
 import { WorkspaceService } from '../services/workspace.service';
-import { UserService } from '../services/user.service';
 import { ResponseUtil } from '../utils/response';
 import { logger } from '../utils/logger';
 
 export class ActionController {
     /**
      * Get actions for a task
-     * GET /api/v1/projects/:projectId/tasks/:taskId/actions
+     * GET /admin-dashboard/organizations/:organizationId/projects/:projectId/tasks/:taskId/actions
      */
     static async getTaskActions(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { projectId, taskId } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
-
-            // Verify task exists and belongs to the project
             const task = await TaskService.getTaskById(taskId);
             if (!task) {
                 return ResponseUtil.error(
@@ -81,31 +60,12 @@ export class ActionController {
 
     /**
      * Get actions for a project
-     * GET /api/v1/projects/:id/actions
+     * GET /admin-dashboard/organizations/:organizationId/projects/:id/actions
      */
     static async getProjectActions(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { id } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
-
             const project = await ProjectService.getProjectById(id);
             if (!project) {
                 return ResponseUtil.error(
@@ -141,31 +101,12 @@ export class ActionController {
 
     /**
      * Get actions for a workspace
-     * GET /api/v1/workspaces/:id/actions
+     * GET /admin-dashboard/organizations/:organizationId/workspaces/:id/actions
      */
     static async getWorkspaceActions(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { id } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
-
             const workspace = await WorkspaceService.getWorkspaceById(id);
             if (!workspace) {
                 return ResponseUtil.error(

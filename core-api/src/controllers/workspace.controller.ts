@@ -42,15 +42,6 @@ export class WorkspaceController {
      * POST /api/v1/workspaces
      */
     static async createWorkspace(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { name, description } = req.body;
 
         if (!name) {
@@ -64,7 +55,7 @@ export class WorkspaceController {
 
         try {
             // Get the user's database ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
 
             if (!user) {
                 return ResponseUtil.error(
@@ -107,7 +98,7 @@ export class WorkspaceController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to create workspace', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
+                clerkUserId: req.clerkUserId!,
             });
             return ResponseUtil.error(
                 res,
@@ -123,20 +114,11 @@ export class WorkspaceController {
      * GET /api/v1/workspaces/:id
      */
     static async getWorkspace(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { id } = req.params;
 
         try {
             // Get the user's database ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
 
             if (!user) {
                 return ResponseUtil.error(
@@ -176,7 +158,7 @@ export class WorkspaceController {
             logger.error('Failed to get workspace', {
                 error: errorMessage,
                 workspaceId: id,
-                clerkUserId: req.clerkUserId,
+                clerkUserId: req.clerkUserId!,
             });
             return ResponseUtil.error(
                 res,
@@ -192,18 +174,9 @@ export class WorkspaceController {
      * GET /api/v1/workspaces
      */
     static async getUserWorkspaces(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         try {
             // Get the user's database ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
 
             if (!user) {
                 return ResponseUtil.error(
@@ -225,7 +198,7 @@ export class WorkspaceController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to get user workspaces', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
+                clerkUserId: req.clerkUserId!,
             });
             return ResponseUtil.error(
                 res,
@@ -241,15 +214,6 @@ export class WorkspaceController {
      * PATCH /api/v1/workspaces/:id
      */
     static async updateWorkspace(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { id } = req.params;
         const { name, description, order } = req.body;
 
@@ -263,7 +227,7 @@ export class WorkspaceController {
         }
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -298,7 +262,7 @@ export class WorkspaceController {
             logger.error('Failed to update workspace', {
                 error: errorMessage,
                 workspaceId: id,
-                clerkUserId: req.clerkUserId,
+                clerkUserId: req.clerkUserId!,
             });
             return ResponseUtil.error(
                 res,
@@ -314,20 +278,11 @@ export class WorkspaceController {
      * DELETE /api/v1/workspaces/:id
      */
     static async deleteWorkspace(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { id } = req.params;
 
         try {
             // Get the user's database ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -374,7 +329,7 @@ export class WorkspaceController {
             logger.error('Failed to delete workspace', {
                 error: errorMessage,
                 workspaceId: id,
-                clerkUserId: req.clerkUserId,
+                clerkUserId: req.clerkUserId!,
             });
             return ResponseUtil.error(
                 res,
@@ -390,15 +345,6 @@ export class WorkspaceController {
      * PATCH /api/v1/workspaces/:id/reorder
      */
     static async reorderWorkspace(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { id } = req.params;
         const { order } = req.body;
 
@@ -413,7 +359,7 @@ export class WorkspaceController {
 
         try {
             // Get the authenticated user's database ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
 
             if (!user) {
                 return ResponseUtil.error(
@@ -450,7 +396,7 @@ export class WorkspaceController {
                 error: errorMessage,
                 workspaceId: id,
                 order,
-                clerkUserId: req.clerkUserId,
+                clerkUserId: req.clerkUserId!,
             });
             return ResponseUtil.error(
                 res,
@@ -466,15 +412,6 @@ export class WorkspaceController {
      * POST /api/v1/workspaces/:id/projects
      */
     static async addProjectToWorkspace(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { id } = req.params;
         const { projectId } = req.body;
 
@@ -488,7 +425,7 @@ export class WorkspaceController {
         }
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
 
             if (!user) {
                 return ResponseUtil.error(
@@ -515,7 +452,7 @@ export class WorkspaceController {
                 error: errorMessage,
                 workspaceId: id,
                 projectId,
-                clerkUserId: req.clerkUserId,
+                clerkUserId: req.clerkUserId!,
             });
             return ResponseUtil.error(
                 res,
@@ -534,19 +471,10 @@ export class WorkspaceController {
         req: ServiceAuthRequest,
         res: Response,
     ) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { id, projectId } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
 
             if (!user) {
                 return ResponseUtil.error(
@@ -576,7 +504,7 @@ export class WorkspaceController {
                 error: errorMessage,
                 workspaceId: id,
                 projectId,
-                clerkUserId: req.clerkUserId,
+                clerkUserId: req.clerkUserId!,
             });
             return ResponseUtil.error(
                 res,

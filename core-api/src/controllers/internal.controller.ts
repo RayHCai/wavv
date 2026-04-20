@@ -1,7 +1,9 @@
 import { Request, Response } from 'express';
+import crypto from 'crypto';
 import { prisma } from '@/lib/prisma';
 import { s3Service } from '@/services/s3.service';
 import { logger } from '@/utils/logger';
+import { generateS3Key } from '@/utils/s3-keys';
 
 export class InternalController {
     /**
@@ -144,15 +146,14 @@ export class InternalController {
     static async createDocumentWithJob(req: Request, res: Response) {
         try {
             const result = await prisma.$transaction(async (tx) => {
-                // Check if document with the same fileHash AND s3Key already exists (inside transaction for atomicity)
-                // s3Key must also match to handle the case where the same file content exists at different paths
-                // (e.g. same file synced from two different SelectedSharePointSite connections)
-                if (req.body.fileHash && req.body.s3Key) {
+                // Check if document with the same fileHash already exists for this org + site
+                if (req.body.fileHash) {
                     const existingDocument = await tx.document.findFirst({
                         where: {
                             fileHash: req.body.fileHash,
                             organizationId: req.body.organizationId,
-                            s3Key: req.body.s3Key,
+                            originalName: req.body.originalName,
+                            sharepointSiteId: req.body.sharepointSiteId,
                         },
                         include: {
                             serviceJobs: {
@@ -168,41 +169,55 @@ export class InternalController {
                         const existingJob = existingDocument.serviceJobs[0];
 
                         logger.info(
-                            'Document with fileHash and s3Key already exists, returning existing resources',
+                            'Document with fileHash already exists, returning existing resources',
                             {
                                 documentId: existingDocument.id,
                                 jobId: existingJob?.id,
                                 fileHash: req.body.fileHash,
-                                s3Key: req.body.s3Key,
                             },
                         );
 
                         return {
                             documentId: existingDocument.id,
                             jobId: existingJob?.id || null,
+                            s3Key: existingDocument.s3Key,
                             isExisting: true,
                         };
                     }
                 }
 
-                // 1. Create document
+                // 1. Create document without s3Key (generated after using document ID)
                 const document = await tx.document.create({
                     data: {
-                        filename: req.body.filename,
+                        filename: req.body.originalName,
                         originalName: req.body.originalName,
                         filesize: req.body.filesize,
                         mimeType: req.body.mimeType,
                         fileHash: req.body.fileHash,
-                        s3Key: req.body.s3Key,
                         sharepointSiteId: req.body.sharepointSiteId,
                         metadata: req.body.metadata,
                         organizationId: req.body.organizationId,
                         source: req.body.source,
                         status: 'UPLOADING',
+                        versionGroupId: crypto.randomUUID(),
                     },
                 });
 
-                // 2. Create job linked to document
+                // 2. Generate S3 key using document ID
+                const s3Key = generateS3Key({
+                    source: req.body.source,
+                    documentId: document.id,
+                    organizationId: req.body.organizationId,
+                    filename: req.body.originalName,
+                });
+
+                // 3. Update document with generated S3 key
+                await tx.document.update({
+                    where: { id: document.id },
+                    data: { s3Key },
+                });
+
+                // 4. Create job linked to document
                 const job = await tx.serviceJob.create({
                     data: {
                         jobName: req.body.jobName,
@@ -219,11 +234,13 @@ export class InternalController {
                 logger.info('Created document and job atomically', {
                     documentId: document.id,
                     jobId: job.id,
+                    s3Key,
                 });
 
                 return {
                     documentId: document.id,
                     jobId: job.id,
+                    s3Key,
                     isExisting: false,
                 };
             });
@@ -233,6 +250,7 @@ export class InternalController {
                 data: {
                     documentId: result.documentId,
                     jobId: result.jobId,
+                    s3Key: result.s3Key,
                 },
                 ...(result.isExisting && {
                     message: 'Document already exists with this fileHash',
@@ -354,6 +372,47 @@ export class InternalController {
             return res.status(500).json({
                 success: false,
                 error: 'Failed to batch delete S3 objects',
+            });
+        }
+    }
+
+    /**
+     * Get all documents for a SharePoint site (for sync dedup).
+     * GET /api/v1/internal/documents/by-sharepoint-site/:sharepointSiteId
+     */
+    static async getDocumentsBySharepointSite(req: Request, res: Response) {
+        try {
+            const { sharepointSiteId } = req.params;
+
+            const documents = await prisma.document.findMany({
+                where: {
+                    sharepointSiteId,
+                    deletedAt: null,
+                },
+                select: {
+                    id: true,
+                    originalName: true,
+                    s3Key: true,
+                    fileHash: true,
+                    metadata: true,
+                    status: true,
+                },
+            });
+
+            return res.json({
+                success: true,
+                data: documents,
+            });
+        }
+        catch (error) {
+            logger.error('Error fetching documents by SharePoint site', {
+                error,
+                sharepointSiteId: req.params.sharepointSiteId,
+            });
+
+            return res.status(500).json({
+                success: false,
+                error: 'Failed to fetch documents by SharePoint site',
             });
         }
     }

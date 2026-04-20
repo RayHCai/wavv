@@ -7,10 +7,6 @@ import { logger } from './logger';
  * used for monitoring, alerting, and analytics.
  */
 
-export interface MetricData {
-    [key: string]: string | number | boolean | undefined;
-}
-
 /**
  * Track optimistic locking conflicts
  */
@@ -120,26 +116,6 @@ export function trackJobCreation(data: {
 }
 
 /**
- * Track embedding operations
- */
-export function trackEmbeddingOperation(data: {
-    documentId: string;
-    operation: 'start' | 'complete' | 'failed';
-    chunkCount?: number;
-    error?: string;
-}): void {
-    const level = data.operation === 'failed' ? 'error' : 'info';
-
-    logger[level]('metric.embedding_operation', {
-        metric_type: 'embedding_operation',
-        document_id: data.documentId,
-        operation: data.operation,
-        chunk_count: data.chunkCount,
-        error: data.error,
-    });
-}
-
-/**
  * Track retry exhaustion (when all retries fail)
  */
 export function trackRetryExhaustion(data: {
@@ -154,45 +130,5 @@ export function trackRetryExhaustion(data: {
         resource_id: data.resourceId,
         max_retries: data.maxRetries,
         error: data.error,
-    });
-}
-
-/**
- * Track performance metrics
- */
-export function trackPerformance(data: {
-    operation: string;
-    durationMs: number;
-    success: boolean;
-    metadata?: MetricData;
-}): void {
-    logger.info('metric.performance', {
-        metric_type: 'performance',
-        operation: data.operation,
-        duration_ms: data.durationMs,
-        success: data.success,
-        ...data.metadata,
-    });
-}
-
-/**
- * Track API endpoint performance
- */
-export function trackApiEndpoint(data: {
-    method: string;
-    path: string;
-    statusCode: number;
-    durationMs: number;
-    userId?: string;
-    organizationId?: string;
-}): void {
-    logger.info('metric.api_endpoint', {
-        metric_type: 'api_endpoint',
-        method: data.method,
-        path: data.path,
-        status_code: data.statusCode,
-        duration_ms: data.durationMs,
-        user_id: data.userId,
-        organization_id: data.organizationId,
     });
 }

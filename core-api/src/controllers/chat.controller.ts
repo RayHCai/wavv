@@ -28,6 +28,43 @@ import { logger } from '@/utils/logger';
  */
 export class ChatController {
     /**
+     * Validate that an optional `previousTaskId` on a request body is a
+     * string referencing an AgentTask in the caller's organization. When
+     * valid, returns the normalized id; when absent, returns null. When
+     * invalid, sends the error response and returns `undefined` so the
+     * caller can bail out.
+     */
+    private static async validatePreviousTaskId(
+        value: unknown,
+        organizationId: string,
+        res: Response,
+    ): Promise<string | null | undefined> {
+        if (value === undefined || value === null) {
+            return null;
+        }
+        if (typeof value !== 'string' || value.trim().length === 0) {
+            ResponseUtil.error(
+                res,
+                'previousTaskId must be a non-empty string',
+                400,
+                'VALIDATION_ERROR',
+            );
+            return undefined;
+        }
+        const parent = await AgentTaskService.getAgentTaskById(value);
+        if (!parent || parent.organizationId !== organizationId) {
+            ResponseUtil.error(
+                res,
+                'Previous agent task not found',
+                404,
+                'NOT_FOUND',
+            );
+            return undefined;
+        }
+        return value;
+    }
+
+    /**
      * Shared helper: create an AgentTask inside a conversation and
      * dispatch it to the orchestrator. On orchestrator failure the task
      * is marked FAILED so the frontend can render an error state.
@@ -38,6 +75,7 @@ export class ChatController {
         createdById: string;
         organizationId: string;
         conversationId: string;
+        previousTaskId?: string | null;
     }) {
         const agentTask = await AgentTaskService.createAgentTask({
             prompt: args.prompt,
@@ -45,6 +83,7 @@ export class ChatController {
             createdById: args.createdById,
             organizationId: args.organizationId,
             conversationId: args.conversationId,
+            previousTaskId: args.previousTaskId ?? null,
         });
 
         try {
@@ -86,16 +125,7 @@ export class ChatController {
      * `{ conversation, agentTask }`.
      */
     static async createConversation(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User authentication required',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
-        const { message, title, context } = req.body ?? {};
+        const { message, title, context, previousTaskId } = req.body ?? {};
 
         if (typeof message !== 'string' || message.trim().length === 0) {
             return ResponseUtil.error(
@@ -107,7 +137,7 @@ export class ChatController {
         }
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -115,6 +145,16 @@ export class ChatController {
                     404,
                     'NOT_FOUND',
                 );
+            }
+
+            const normalizedPreviousTaskId =
+                await ChatController.validatePreviousTaskId(
+                    previousTaskId,
+                    user.organizationId,
+                    res,
+                );
+            if (normalizedPreviousTaskId === undefined) {
+                return;
             }
 
             const conversation = await ChatService.createConversation({
@@ -129,6 +169,7 @@ export class ChatController {
                 createdById: user.id,
                 organizationId: user.organizationId,
                 conversationId: conversation.id,
+                previousTaskId: normalizedPreviousTaskId,
             });
 
             return ResponseUtil.success(res, { conversation, agentTask }, 201);
@@ -158,17 +199,8 @@ export class ChatController {
         req: ServiceAuthRequest,
         res: Response,
     ) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User authentication required',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { id } = req.params;
-        const { message, context } = req.body ?? {};
+        const { message, context, previousTaskId } = req.body ?? {};
 
         if (typeof message !== 'string' || message.trim().length === 0) {
             return ResponseUtil.error(
@@ -180,7 +212,7 @@ export class ChatController {
         }
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -211,12 +243,23 @@ export class ChatController {
                 );
             }
 
+            const normalizedPreviousTaskId =
+                await ChatController.validatePreviousTaskId(
+                    previousTaskId,
+                    user.organizationId,
+                    res,
+                );
+            if (normalizedPreviousTaskId === undefined) {
+                return;
+            }
+
             const agentTask = await ChatController.createAndDispatchTurn({
                 prompt: message,
                 context: context ?? {},
                 createdById: user.id,
                 organizationId: user.organizationId,
                 conversationId: id,
+                previousTaskId: normalizedPreviousTaskId,
             });
 
             return ResponseUtil.success(res, { agentTask }, 201);
@@ -244,17 +287,8 @@ export class ChatController {
      * (including responses + citations), newest activity first.
      */
     static async listConversations(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User authentication required',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -288,19 +322,10 @@ export class ChatController {
      * response, citations).
      */
     static async getConversation(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User authentication required',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { id } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -349,19 +374,10 @@ export class ChatController {
      * DELETE /api/v1/chats/:id
      */
     static async deleteConversation(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User authentication required',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { id } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,

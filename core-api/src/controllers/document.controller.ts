@@ -5,11 +5,13 @@ import { s3Service } from '@/services/s3.service';
 import { DocumentService } from '@/services/document.service';
 import { SQSService } from '@/services/sqs.service';
 import { ServiceJobService } from '@/services/service-job.service';
+import { DocumentQueueService } from '@/services/document-queue.service';
 import { prisma } from '@/lib/prisma';
 
 import { ResponseUtil } from '@/utils/response';
 import { logger } from '@/utils/logger';
 import { ForbiddenError } from '@/utils/errors';
+import { generateS3Key } from '@/utils/s3-keys';
 
 import { config } from '@/config/env';
 import { ServiceAuthRequest } from '@/types';
@@ -80,7 +82,7 @@ export class DocumentController {
                 sharepointSiteId: sharepointSite.id,
                 metadata,
                 upsertOnHash: req.body.upsertOnHash, // Support upsert behavior
-                source: source || 'SHAREPOINT_SYNC', // SharePoint document source
+                source: source || 'SHAREPOINT', // SharePoint document source
             });
 
             logger.info('Document created via create-document endpoint', {
@@ -155,19 +157,11 @@ export class DocumentController {
             // Get database user ID from auth context (not Clerk ID)
             const userId = req.authContext!.userId;
 
-            // Map request source to storage source
-            // chat/task -> user-scoped storage
-            // library/organization -> organization-scoped storage
-            const storageSource: 'user' | 'organization' =
-                requestSource === 'chat' || requestSource === 'task'
-                    ? 'user'
-                    : 'organization';
-
             // Map request source to DocumentSource
             const sourceMap: Record<string, DocumentSource> = {
-                chat: 'CHAT_UPLOAD',
-                task: 'TASK_UPLOAD',
-                library: 'TAX_LIBRARY_UPLOAD',
+                chat: 'USER_UPLOAD',
+                task: 'USER_UPLOAD',
+                library: 'TAX_LIBRARY',
                 organization: 'USER_UPLOAD',
             };
             const documentSource = sourceMap[requestSource] || 'USER_UPLOAD';
@@ -201,28 +195,11 @@ export class DocumentController {
                         };
                     }
 
-                    // Generate unique key with UUID to prevent duplication
-                    const uuid = crypto.randomUUID();
-
-                    // Use UUID prefix to ensure unique filenames
-                    const uniqueFilename = `${uuid}-${filename}`;
-
-                    // Generate S3 key based on storage source
-                    const key =
-                        storageSource === 'user'
-                            ? `user/${userId}/${uniqueFilename}`
-                            : `organization/${organizationId}/${uniqueFilename}`;
-
-                    const url = await s3Service.getSignedUploadUrl({
-                        key,
-                        contentType: 'application/octet-stream', // Default content type
-                    });
-
-                    // Create document record with PENDING status
+                    // Create document record first (s3Key generated after using document ID)
                     // File details will be updated after successful upload
                     const temporaryHash = crypto
                         .createHash('sha256')
-                        .update(`${key}-${Date.now()}`)
+                        .update(`${filename}-${organizationId}-${Date.now()}`)
                         .digest('hex');
 
                     const result = await DocumentService.createDocument({
@@ -231,10 +208,28 @@ export class DocumentController {
                         filesize: BigInt(0), // Will be updated after upload
                         mimeType: 'application/octet-stream', // Will be updated after upload
                         fileHash: temporaryHash,
-                        s3Key: key,
                         createdById: userId,
                         organizationId,
                         source: documentSource,
+                    });
+
+                    // Generate S3 key using the document's ID
+                    const key = generateS3Key({
+                        source: documentSource,
+                        documentId: result.document.id,
+                        organizationId,
+                        filename,
+                    });
+
+                    // Update the document with the generated S3 key
+                    await DocumentService.updateDocumentS3Key(
+                        result.document.id,
+                        key,
+                    );
+
+                    const url = await s3Service.getSignedUploadUrl({
+                        key,
+                        contentType: 'application/octet-stream', // Default content type
                     });
 
                     // Create a parent job for this file
@@ -571,6 +566,125 @@ export class DocumentController {
         }
     }
 
+    static async getDocumentByS3Key(
+        req: ServiceAuthRequest,
+        res: Response,
+    ): Promise<void> {
+        const s3Key = req.query.s3Key as string;
+
+        if (!s3Key) {
+            ResponseUtil.error(res, 'S3 key query parameter is required', 400);
+            return;
+        }
+
+        try {
+            const document = await DocumentService.findDocumentByKey(s3Key);
+
+            if (!document) {
+                ResponseUtil.error(res, 'Document not found', 404);
+                return;
+            }
+
+            const PAST_UPLOAD_STATUSES = [
+                'PROCESSING',
+                'EMBEDDING',
+                'READY',
+            ] as const;
+            const alreadyProcessed = (
+                PAST_UPLOAD_STATUSES as readonly string[]
+            ).includes(document.status);
+
+            if (alreadyProcessed) {
+                ResponseUtil.success(res, {
+                    source: document.source,
+                    signedS3Url: null,
+                    documentId: document.id,
+                    organizationId: document.organizationId,
+                    sharepointSiteId: document.sharepointSiteId,
+                    originalName: document.originalName,
+                    status: document.status,
+                    alreadyProcessed: true,
+                });
+                return;
+            }
+
+            const signedS3Url = await s3Service.getSignedDownloadUrl({
+                key: s3Key,
+            });
+
+            ResponseUtil.success(res, {
+                source: document.source,
+                signedS3Url,
+                documentId: document.id,
+                organizationId: document.organizationId,
+                sharepointSiteId: document.sharepointSiteId,
+                originalName: document.originalName,
+                status: document.status,
+                alreadyProcessed: false,
+            });
+        }
+        catch (error) {
+            logger.error('Error fetching document by S3 key', {
+                error,
+                s3Key,
+            });
+            ResponseUtil.error(res, 'Error fetching document by S3 key', 500);
+        }
+    }
+
+    static async getDocumentByOcrS3Key(
+        req: ServiceAuthRequest,
+        res: Response,
+    ): Promise<void> {
+        const ocrS3Key = req.query.ocrS3Key as string;
+
+        if (!ocrS3Key) {
+            ResponseUtil.error(
+                res,
+                'ocrS3Key query parameter is required',
+                400,
+            );
+            return;
+        }
+
+        try {
+            const document =
+                await DocumentService.findDocumentByOcrS3Key(ocrS3Key);
+
+            if (!document) {
+                ResponseUtil.error(
+                    res,
+                    'Document not found with the provided OCR S3 key',
+                    404,
+                );
+                return;
+            }
+
+            const signedS3Url = await s3Service.getSignedDownloadUrl({
+                key: ocrS3Key,
+            });
+
+            ResponseUtil.success(res, {
+                signedS3Url,
+                documentId: document.id,
+                organizationId: document.organizationId,
+                sharepointSiteId: document.sharepointSiteId,
+                originalName: document.originalName,
+            });
+        }
+        catch (error) {
+            logger.error('Error fetching document by OCR S3 key', {
+                error,
+                ocrS3Key,
+            });
+            ResponseUtil.error(
+                res,
+                'Error fetching document by OCR S3 key',
+                500,
+            );
+        }
+    }
+
     static async getDocumentById(
         req: ServiceAuthRequest,
         res: Response,
@@ -868,7 +982,6 @@ export class DocumentController {
         }
 
         try {
-            // Find the document by ID
             const document = await DocumentService.findDocumentById(id);
 
             if (!document) {
@@ -876,7 +989,6 @@ export class DocumentController {
                 return;
             }
 
-            // Check if user has ORG_EDIT permission on the document's organization
             if (!document.organizationId) {
                 ResponseUtil.error(
                     res,
@@ -887,15 +999,15 @@ export class DocumentController {
             }
 
             if (
-                !req.authContext ||
-                req.authContext.organizationId !== document.organizationId
+                !req.isAdminDashboard &&
+                (!req.authContext ||
+                    req.authContext.organizationId !== document.organizationId)
             ) {
                 throw new ForbiddenError(
                     'You do not have permission to re-embed this document',
                 );
             }
 
-            // Check if document has been processed (has OCR key)
             if (!document.ocrS3Key) {
                 ResponseUtil.error(
                     res,
@@ -905,133 +1017,45 @@ export class DocumentController {
                 return;
             }
 
-            // Get signed URL for the OCR document
             const signedUrl = await s3Service.getSignedDownloadUrl({
                 key: document.ocrS3Key,
                 expiresIn: 3600,
             });
 
-            // Get the SharePoint site ID (optional - not all documents are from SharePoint)
             const sharepointSiteId =
                 document.sharepointSite?.id ||
                 document.sharepointSiteId ||
                 undefined;
 
-            // Create parent job for re-embed operation
-            let parentJob;
-            let childJob;
-            try {
-                const parentResult = await ServiceJobService.createServiceJob({
-                    jobName: `Re-embed Document: ${document.filename}`,
-                    description: `Re-embedding document ${document.filename}`,
-                    triggeredBy: req.authContext?.userId || 'system',
-                    organizationId: document.organizationId,
+            const result = await DocumentQueueService.dispatchDocumentOperation(
+                {
                     documentId: document.id,
+                    documentKey: document.ocrS3Key,
+                    signedUrl,
+                    organizationId: document.organizationId,
+                    filename: document.filename,
+                    triggeredBy: req.isAdminDashboard
+                        ? 'WAVV'
+                        : req.authContext?.userId || 'system',
                     sharepointSiteId,
-                });
-                parentJob = parentResult.job;
-
-                // Create child job for embedding task
-                const childResult = await ServiceJobService.createServiceJob({
-                    jobName: `Embed Document: ${document.filename}`,
-                    description: `Embedding document ${document.filename}`,
-                    triggeredBy: req.authContext?.userId || 'system',
-                    organizationId: document.organizationId,
-                    documentId: document.id,
-                    parentJobId: parentJob.id,
-                    documentStatusPhase: 'EMBEDDING',
-                });
-                childJob = childResult.job;
-
-                logger.info('Created parent and child jobs for re-embed', {
-                    documentId: document.id,
-                    parentJobId: parentJob.id,
-                    childJobId: childJob.id,
-                });
-            }
-            catch (jobError) {
-                logger.error('Failed to create service jobs for re-embed', {
-                    error: jobError,
-                    documentId: document.id,
-                });
-                ResponseUtil.error(
-                    res,
-                    'Failed to create job tracking for re-embed operation',
-                    500,
-                );
-                return;
-            }
-
-            // Publish SQS message for re-embedding with job IDs
-            let messageId;
-            try {
-                messageId = await SQSService.publishMessage({
                     messageType: 'reembed-document',
-                    data: {
-                        documentId: document.id,
-                        documentKey: document.ocrS3Key,
-                        documentUrl: signedUrl,
+                    queueUrl: config.aws.sqs.reembedQueueUrl,
+                    parentJobName: `Re-embed Document: ${document.filename}`,
+                    childJobName: `Embed Document: ${document.filename}`,
+                    parentJobDescription: `Re-embedding document ${document.filename}`,
+                    childJobDescription: `Embedding document ${document.filename}`,
+                    documentStatusPhase: 'EMBEDDING',
+                    extraMessageData: {
                         sharepointSiteId,
-                        parentJobId: parentJob.id,
-                        childJobId: childJob.id,
-                        organizationId: document.organizationId,
-                        filename: document.filename,
                         resume: !!resume,
                     },
-                    queueUrl: config.aws.sqs.reembedQueueUrl,
-                    messageGroupId: document.id,
-                });
-
-                logger.info('Re-embed document request published to SQS', {
-                    documentId: document.id,
-                    messageId,
-                    sharepointSiteId,
-                    parentJobId: parentJob.id,
-                    childJobId: childJob.id,
-                });
-            }
-            catch (sqsError) {
-                // Mark jobs as FAILED if SQS publish fails
-                logger.error('Failed to publish re-embed message to SQS', {
-                    error: sqsError,
-                    documentId: document.id,
-                });
-
-                try {
-                    await ServiceJobService.updateJobStatus(
-                        childJob.id,
-                        'FAILED',
-                    );
-                    await ServiceJobService.updateJobStatus(
-                        parentJob.id,
-                        'FAILED',
-                    );
-                }
-                catch (updateError) {
-                    logger.error(
-                        'Failed to update job status after SQS error',
-                        {
-                            error: updateError,
-                            childJobId: childJob.id,
-                            parentJobId: parentJob.id,
-                        },
-                    );
-                }
-
-                ResponseUtil.error(
-                    res,
-                    'Failed to submit re-embed request to queue',
-                    500,
-                );
-                return;
-            }
+                },
+            );
 
             ResponseUtil.success(res, {
                 message: 'Re-embed request submitted successfully',
                 documentId: document.id,
-                messageId,
-                parentJobId: parentJob.id,
-                childJobId: childJob.id,
+                ...result,
             });
         }
         catch (error) {
@@ -1059,7 +1083,6 @@ export class DocumentController {
         }
 
         try {
-            // Find the document by ID
             const document = await DocumentService.findDocumentById(id);
 
             if (!document) {
@@ -1067,7 +1090,6 @@ export class DocumentController {
                 return;
             }
 
-            // Check if user has ORG_EDIT permission on the document's organization
             if (!document.organizationId) {
                 ResponseUtil.error(
                     res,
@@ -1078,15 +1100,15 @@ export class DocumentController {
             }
 
             if (
-                !req.authContext ||
-                req.authContext.organizationId !== document.organizationId
+                !req.isAdminDashboard &&
+                (!req.authContext ||
+                    req.authContext.organizationId !== document.organizationId)
             ) {
                 throw new ForbiddenError(
                     'You do not have permission to re-process this document',
                 );
             }
 
-            // Check if document has an S3 key (original document)
             if (!document.s3Key) {
                 ResponseUtil.error(
                     res,
@@ -1096,123 +1118,35 @@ export class DocumentController {
                 return;
             }
 
-            // Get signed URL for the original document
             const signedUrl = await s3Service.getSignedDownloadUrl({
                 key: document.s3Key,
                 expiresIn: 3600,
             });
 
-            // Create parent job for re-process operation
-            let parentJob;
-            let childJob;
-            try {
-                const parentResult = await ServiceJobService.createServiceJob({
-                    jobName: `Re-process Document: ${document.filename}`,
-                    description: `Re-processing document ${document.filename}`,
-                    triggeredBy: req.authContext?.userId || 'system',
+            const result = await DocumentQueueService.dispatchDocumentOperation(
+                {
+                    documentId: document.id,
+                    documentKey: document.s3Key,
+                    signedUrl,
                     organizationId: document.organizationId,
-                    documentId: document.id,
-                });
-                parentJob = parentResult.job;
-
-                // Create child job for processing task
-                const childResult = await ServiceJobService.createServiceJob({
-                    jobName: `Process Document: ${document.filename}`,
-                    description: `Processing document ${document.filename} with Docling`,
-                    triggeredBy: req.authContext?.userId || 'system',
-                    organizationId: document.organizationId,
-                    documentId: document.id,
-                    parentJobId: parentJob.id,
-                    documentStatusPhase: 'PROCESSING',
-                });
-                childJob = childResult.job;
-
-                logger.info('Created parent and child jobs for re-process', {
-                    documentId: document.id,
-                    parentJobId: parentJob.id,
-                    childJobId: childJob.id,
-                });
-            }
-            catch (jobError) {
-                logger.error('Failed to create service jobs for re-process', {
-                    error: jobError,
-                    documentId: document.id,
-                });
-                ResponseUtil.error(
-                    res,
-                    'Failed to create job tracking for re-process operation',
-                    500,
-                );
-                return;
-            }
-
-            // Publish SQS message for re-processing with job IDs
-            let messageId;
-            try {
-                messageId = await SQSService.publishMessage({
+                    filename: document.filename,
+                    triggeredBy: req.isAdminDashboard
+                        ? 'WAVV'
+                        : req.authContext?.userId || 'system',
                     messageType: 'reprocess-document',
-                    data: {
-                        documentId: document.id,
-                        documentKey: document.s3Key,
-                        documentUrl: signedUrl,
-                        parentJobId: parentJob.id,
-                        childJobId: childJob.id,
-                        organizationId: document.organizationId,
-                        filename: document.filename,
-                    },
                     queueUrl: config.aws.sqs.reprocessQueueUrl,
-                    messageGroupId: document.id,
-                });
-
-                logger.info('Re-process document request published to SQS', {
-                    documentId: document.id,
-                    messageId,
-                    parentJobId: parentJob.id,
-                    childJobId: childJob.id,
-                });
-            }
-            catch (sqsError) {
-                // Mark jobs as FAILED if SQS publish fails
-                logger.error('Failed to publish re-process message to SQS', {
-                    error: sqsError,
-                    documentId: document.id,
-                });
-
-                try {
-                    await ServiceJobService.updateJobStatus(
-                        childJob.id,
-                        'FAILED',
-                    );
-                    await ServiceJobService.updateJobStatus(
-                        parentJob.id,
-                        'FAILED',
-                    );
-                }
-                catch (updateError) {
-                    logger.error(
-                        'Failed to update job status after SQS error',
-                        {
-                            error: updateError,
-                            childJobId: childJob.id,
-                            parentJobId: parentJob.id,
-                        },
-                    );
-                }
-
-                ResponseUtil.error(
-                    res,
-                    'Failed to submit re-process request to queue',
-                    500,
-                );
-                return;
-            }
+                    parentJobName: `Re-process Document: ${document.filename}`,
+                    childJobName: `Process Document: ${document.filename}`,
+                    parentJobDescription: `Re-processing document ${document.filename}`,
+                    childJobDescription: `Processing document ${document.filename} with Docling`,
+                    documentStatusPhase: 'PROCESSING',
+                },
+            );
 
             ResponseUtil.success(res, {
                 message: 'Re-process request submitted successfully',
                 documentId: document.id,
-                messageId,
-                parentJobId: parentJob.id,
-                childJobId: childJob.id,
+                ...result,
             });
         }
         catch (error) {
@@ -1580,6 +1514,71 @@ export class DocumentController {
                 documentId: id,
             });
             ResponseUtil.error(res, 'Error incrementing retry count', 500);
+        }
+    }
+
+    /**
+     * GET /api/v1/tax-library-documents/organization/:organizationId
+     * Returns tax-library-sourced documents for the authenticated user's organization.
+     */
+    static async getTaxLibraryDocuments(
+        req: ServiceAuthRequest,
+        res: Response,
+    ): Promise<void> {
+        const { organizationId } = req.params;
+
+        if (!organizationId) {
+            ResponseUtil.error(res, 'Organization ID is required', 400);
+            return;
+        }
+
+        if (
+            !req.authContext ||
+            req.authContext.organizationId !== organizationId
+        ) {
+            throw new ForbiddenError(
+                'You do not have permission to access these documents',
+            );
+        }
+
+        try {
+            const documents =
+                await DocumentService.findTaxLibraryDocumentsByOrganizationId(
+                    organizationId,
+                );
+
+            const taxLibraryDocuments = documents.map((doc) => ({
+                id: doc.id,
+                organizationId: doc.organizationId,
+                documentId: doc.id,
+                createdAt: doc.createdAt,
+                updatedAt: doc.updatedAt,
+                document: {
+                    id: doc.id,
+                    filename: doc.filename,
+                    originalName: doc.originalName,
+                    filesize: doc.filesize,
+                    mimeType: doc.mimeType,
+                    status: doc.status,
+                    createdAt: doc.createdAt,
+                    updatedAt: doc.updatedAt,
+                    uploadedByUser: doc.createdBy ?? null,
+                    sharepointSite: doc.sharepointSite ?? null,
+                },
+            }));
+
+            ResponseUtil.success(res, { taxLibraryDocuments });
+        }
+        catch (error) {
+            logger.error('Error fetching tax library documents', {
+                error,
+                organizationId,
+            });
+            ResponseUtil.error(
+                res,
+                'Error fetching tax library documents',
+                500,
+            );
         }
     }
 }

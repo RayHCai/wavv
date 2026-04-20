@@ -37,6 +37,7 @@ export interface AuthRequest extends Request {
 export interface ServiceAuthRequest extends AuthRequest {
     isServiceAuth?: boolean;
     isAgentAuth?: boolean;
+    isAdminDashboard?: boolean;
     authContext?: AuthContext;
     agentTask?: AgentTask;
 }
@@ -67,8 +68,15 @@ export interface AuthContext {
 }
 
 export interface ActorContext {
-    userId: string;
+    userId?: string;
+    actorLabel?: string;
     organizationId: string;
+}
+
+export const WAVV_ACTOR_LABEL = 'WAVV';
+
+export function wavvActor(organizationId: string): ActorContext {
+    return { actorLabel: WAVV_ACTOR_LABEL, organizationId };
 }
 
 export enum ErrorCode {

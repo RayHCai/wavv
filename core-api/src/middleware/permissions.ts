@@ -7,7 +7,6 @@ import {
 } from '@/utils/errors';
 import { logger } from '@/utils/logger';
 import { prisma } from '@/lib/prisma';
-import { config } from '@/config/env';
 import {
     type OrgPermission,
     type ProjectPermission,
@@ -492,71 +491,6 @@ export function requireOrgAdmin() {
             }
 
             next();
-        }
-        catch (error) {
-            if (
-                error instanceof UnauthorizedError ||
-                error instanceof ForbiddenError
-            ) {
-                next(error);
-            }
-            else {
-                next(new ForbiddenError('Permission check failed'));
-            }
-        }
-    };
-}
-
-/**
- * Middleware: require the user to be a super-admin.
- * Checks the user's `isSuperAdmin` flag in the database, with a fallback
- * to the SUPER_ADMIN_CLERK_IDS env var for backwards compatibility.
- * Must be placed after authenticate + loadAuthContext.
- */
-export function requireSuperAdmin() {
-    return async (
-        req: ServiceAuthRequest,
-        _res: Response,
-        next: NextFunction,
-    ): Promise<void> => {
-        try {
-            if (req.isServiceAuth) {
-                next();
-                return;
-            }
-
-            if (!req.authContext || !req.clerkUserId) {
-                throw new UnauthorizedError(
-                    'Auth context not loaded. Ensure loadAuthContext middleware is applied.',
-                );
-            }
-
-            // Check the DB-level isSuperAdmin flag
-            const user = await prisma.user.findUnique({
-                where: { id: req.authContext.userId },
-                select: { isSuperAdmin: true },
-            });
-
-            if (user?.isSuperAdmin) {
-                next();
-                return;
-            }
-
-            // Fallback: check env-var list of Clerk IDs
-            const superAdminIds = config.admin.superAdminClerkIds;
-            if (
-                superAdminIds.length > 0 &&
-                superAdminIds.includes(req.clerkUserId)
-            ) {
-                next();
-                return;
-            }
-
-            logger.warn('Super admin access denied', {
-                userId: req.authContext.userId,
-                clerkUserId: req.clerkUserId,
-            });
-            throw new ForbiddenError('This action requires super-admin access');
         }
         catch (error) {
             if (

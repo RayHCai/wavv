@@ -2,6 +2,7 @@ import { Prisma, OrganizationRole } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/utils/logger';
+import { generateSlug } from '@/utils/slug';
 import { ActionService } from './action.service';
 import { s3Service } from './s3.service';
 import { computeChanges, computeDeleteChanges } from '@/utils/action-helpers';
@@ -20,18 +21,6 @@ export interface UpdateOrganizationDetailsParams {
     industry?: string;
     size?: string;
     description?: string;
-}
-
-function generateSlug(name: string): string {
-    return (
-        name
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/g, '-')
-            .replace(/^-|-$/g, '')
-            .substring(0, 60) +
-        '-' +
-        Date.now().toString(36)
-    );
 }
 
 export class OrganizationService {
@@ -167,6 +156,7 @@ export class OrganizationService {
                                     entityId: organizationId,
                                     changes,
                                     userId: actor.userId,
+                                    actorLabel: actor.actorLabel,
                                     organizationId,
                                 },
                                 tx,
@@ -250,6 +240,7 @@ export class OrganizationService {
                                     entityId: organizationId,
                                     changes,
                                     userId: actor.userId,
+                                    actorLabel: actor.actorLabel,
                                     organizationId,
                                 },
                                 tx,
@@ -382,6 +373,7 @@ export class OrganizationService {
                                     ['userId', 'email', 'organizationRole'],
                                 ),
                                 userId: actor.userId,
+                                actorLabel: actor.actorLabel,
                                 organizationId,
                             },
                             tx,
@@ -471,6 +463,7 @@ export class OrganizationService {
                                     },
                                 },
                                 userId: actor.userId,
+                                actorLabel: actor.actorLabel,
                                 organizationId,
                             },
                             tx,
@@ -630,6 +623,7 @@ export class OrganizationService {
                                     entityId: organizationId,
                                     changes,
                                     userId: actor.userId,
+                                    actorLabel: actor.actorLabel,
                                     organizationId,
                                 },
                                 tx,
@@ -724,6 +718,7 @@ export class OrganizationService {
                     entityId: organizationId,
                     changes: { logo: { from: org.logoS3Key, to: null } },
                     userId: actor.userId,
+                    actorLabel: actor.actorLabel,
                     organizationId,
                 });
             }

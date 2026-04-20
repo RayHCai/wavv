@@ -13,15 +13,6 @@ export class CustomFieldController {
      * POST /api/v1/projects/:projectId/custom-fields
      */
     static async createCustomField(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const {
             name,
             description,
@@ -89,7 +80,7 @@ export class CustomFieldController {
         }
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -134,7 +125,7 @@ export class CustomFieldController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to create custom field', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
+                clerkUserId: req.clerkUserId!,
                 projectId,
                 name,
             });
@@ -152,19 +143,10 @@ export class CustomFieldController {
      * GET /api/v1/projects/:projectId/custom-fields/:id
      */
     static async getCustomField(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { projectId, id } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -200,7 +182,7 @@ export class CustomFieldController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to fetch custom field', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
+                clerkUserId: req.clerkUserId!,
                 projectId,
                 customFieldId: id,
             });
@@ -221,19 +203,10 @@ export class CustomFieldController {
         req: ServiceAuthRequest,
         res: Response,
     ) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { projectId } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -263,7 +236,7 @@ export class CustomFieldController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to fetch custom fields by project', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
+                clerkUserId: req.clerkUserId!,
                 projectId,
             });
             return ResponseUtil.error(
@@ -280,15 +253,6 @@ export class CustomFieldController {
      * PATCH /api/v1/projects/:projectId/custom-fields/:id
      */
     static async updateCustomField(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { projectId, id } = req.params;
         const {
             name,
@@ -334,7 +298,7 @@ export class CustomFieldController {
         }
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -388,7 +352,7 @@ export class CustomFieldController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to update custom field', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
+                clerkUserId: req.clerkUserId!,
                 projectId,
                 customFieldId: id,
             });
@@ -406,19 +370,10 @@ export class CustomFieldController {
      * DELETE /api/v1/projects/:projectId/custom-fields/:id
      */
     static async deleteCustomField(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { projectId, id } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -462,7 +417,7 @@ export class CustomFieldController {
                 error instanceof Error ? error.message : 'Unknown error';
             logger.error('Failed to delete custom field', {
                 error: errorMessage,
-                clerkUserId: req.clerkUserId,
+                clerkUserId: req.clerkUserId!,
                 projectId,
                 customFieldId: id,
             });

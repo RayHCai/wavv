@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/utils/logger';
+import { generateSlug } from '@/utils/slug';
 import { OrganizationRole } from '@prisma/client';
 
 export interface CompleteOnboardingParams {
@@ -21,18 +22,6 @@ export interface JoinOrganizationParams {
 export interface UpdateUserParams {
     firstName?: string;
     lastName?: string;
-}
-
-function generateSlug(name: string): string {
-    return (
-        name
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/g, '-')
-            .replace(/^-|-$/g, '')
-            .substring(0, 60) +
-        '-' +
-        Date.now().toString(36)
-    );
 }
 
 export class UserService {

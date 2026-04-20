@@ -16,15 +16,6 @@ export class AccessLinkController {
         res: Response,
     ) {
         try {
-            if (!req.clerkUserId) {
-                return ResponseUtil.error(
-                    res,
-                    'User not authenticated',
-                    401,
-                    'UNAUTHORIZED',
-                );
-            }
-
             const { organizationId } = req.params;
             const { email, firstName, lastName } = req.body;
 
@@ -50,16 +41,20 @@ export class AccessLinkController {
             const expirationDate = new Date();
             expirationDate.setDate(expirationDate.getDate() + 7);
 
-            // Get the user's database ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
-
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'USER_NOT_FOUND',
+            let createdById: string | undefined;
+            if (!req.isAdminDashboard) {
+                const user = await UserService.findUserByClerkId(
+                    req.clerkUserId!,
                 );
+                if (!user) {
+                    return ResponseUtil.error(
+                        res,
+                        'User not found',
+                        404,
+                        'USER_NOT_FOUND',
+                    );
+                }
+                createdById = user.id;
             }
 
             const accessLink = await AccessLinkService.createMemberAccessLink({
@@ -67,7 +62,7 @@ export class AccessLinkController {
                 firstName: firstName || undefined,
                 lastName: lastName || undefined,
                 expiresAt: expirationDate,
-                createdById: user.id,
+                createdById,
                 organizationId,
             });
 
@@ -95,15 +90,6 @@ export class AccessLinkController {
         res: Response,
     ) {
         try {
-            if (!req.clerkUserId) {
-                return ResponseUtil.error(
-                    res,
-                    'User not authenticated',
-                    401,
-                    'UNAUTHORIZED',
-                );
-            }
-
             const { organizationId } = req.params;
             const { type, status } = req.query;
 
@@ -145,15 +131,6 @@ export class AccessLinkController {
         res: Response,
     ) {
         try {
-            if (!req.clerkUserId) {
-                return ResponseUtil.error(
-                    res,
-                    'User not authenticated',
-                    401,
-                    'UNAUTHORIZED',
-                );
-            }
-
             const { projectId } = req.params;
             const { status } = req.query;
 
@@ -193,15 +170,6 @@ export class AccessLinkController {
         res: Response,
     ) {
         try {
-            if (!req.clerkUserId) {
-                return ResponseUtil.error(
-                    res,
-                    'User not authenticated',
-                    401,
-                    'UNAUTHORIZED',
-                );
-            }
-
             const { linkId } = req.params;
 
             if (!linkId) {
@@ -251,15 +219,6 @@ export class AccessLinkController {
      */
     static async createGuestAccessLink(req: ServiceAuthRequest, res: Response) {
         try {
-            if (!req.clerkUserId) {
-                return ResponseUtil.error(
-                    res,
-                    'User not authenticated',
-                    401,
-                    'UNAUTHORIZED',
-                );
-            }
-
             const { projectId } = req.params;
             const { email, expiresAt, organizationId } = req.body;
 
@@ -319,7 +278,7 @@ export class AccessLinkController {
             }
 
             // Get the user's database ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
 
             if (!user) {
                 return ResponseUtil.error(
@@ -362,15 +321,6 @@ export class AccessLinkController {
         res: Response,
     ) {
         try {
-            if (!req.clerkUserId) {
-                return ResponseUtil.error(
-                    res,
-                    'User not authenticated',
-                    401,
-                    'UNAUTHORIZED',
-                );
-            }
-
             const { linkId } = req.params;
 
             if (!linkId) {
@@ -431,15 +381,6 @@ export class AccessLinkController {
         res: Response,
     ) {
         try {
-            if (!req.clerkUserId) {
-                return ResponseUtil.error(
-                    res,
-                    'User not authenticated',
-                    401,
-                    'UNAUTHORIZED',
-                );
-            }
-
             const { linkId } = req.params;
 
             if (!linkId) {

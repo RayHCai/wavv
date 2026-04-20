@@ -3,7 +3,6 @@ import { ProjectController } from '@/controllers/project.controller';
 import { CustomFieldController } from '@/controllers/customField.controller';
 import { AccessLinkController } from '@/controllers/access-link.controller';
 import { ApprovalController } from '@/controllers/approval.controller';
-import { ActionController } from '@/controllers/action.controller';
 import {
     authenticate,
     requireAuth,
@@ -73,17 +72,6 @@ router.delete(
     resolveProjectParam('id'),
     requireProjectAccess('full', 'id'),
     asyncHandler(ProjectController.deleteProject),
-);
-
-// Action history
-router.get(
-    '/:id/actions',
-    authenticate,
-    requireAuth('user'),
-    loadAuthContext,
-    resolveProjectParam('id'),
-    requireProjectAccess('guest', 'id'),
-    asyncHandler(ActionController.getProjectActions),
 );
 
 // Copy project

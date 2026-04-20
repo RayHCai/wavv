@@ -13,5 +13,4 @@ export {
     resolveTaskParam,
     getProjectAccess,
     hasProjectAccess,
-    requireSuperAdmin,
 } from './permissions';

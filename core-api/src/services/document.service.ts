@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/utils/logger';
 import { DocumentStatus, DocumentSource } from '@prisma/client';
@@ -251,6 +252,7 @@ export class DocumentService {
                                 metadata: params.metadata,
                                 source: params.source,
                                 status: 'UPLOADING',
+                                versionGroupId: crypto.randomUUID(),
                             },
                             include: {
                                 createdBy: params.createdById
@@ -326,6 +328,7 @@ export class DocumentService {
                         metadata: params.metadata,
                         source: params.source,
                         status: 'UPLOADING',
+                        versionGroupId: crypto.randomUUID(),
                     },
                     include: {
                         createdBy: params.createdById
@@ -394,6 +397,33 @@ export class DocumentService {
         }
     }
 
+    static async updateDocumentS3Key(documentId: string, s3Key: string) {
+        try {
+            const document = await prisma.document.update({
+                where: { id: documentId },
+                data: {
+                    s3Key,
+                    updatedAt: new Date(),
+                },
+            });
+
+            logger.info('Document S3 key updated', {
+                documentId,
+                s3Key,
+            });
+
+            return document;
+        }
+        catch (error) {
+            logger.error('Error updating document S3 key', {
+                error,
+                documentId,
+                s3Key,
+            });
+            throw error;
+        }
+    }
+
     static async findTaxLibraryDocumentsByOrganizationId(
         organizationId: string,
     ) {
@@ -401,7 +431,7 @@ export class DocumentService {
             const documents = await prisma.document.findMany({
                 where: {
                     organizationId,
-                    source: DocumentSource.TAX_LIBRARY_UPLOAD,
+                    source: DocumentSource.TAX_LIBRARY,
                     deletedAt: null,
                 },
                 include: {

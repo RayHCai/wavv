@@ -9,15 +9,6 @@ export class SectionController {
      * GET /api/v1/projects/:projectId/sections
      */
     static async getSections(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { projectId } = req.params;
         const sections = await SectionService.getSectionsByProject(projectId);
         return ResponseUtil.success(res, sections);
@@ -27,15 +18,6 @@ export class SectionController {
      * POST /api/v1/projects/:projectId/sections
      */
     static async createSection(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { projectId } = req.params;
         const { name } = req.body;
 
@@ -48,7 +30,7 @@ export class SectionController {
             );
         }
 
-        const user = await UserService.findUserByClerkId(req.clerkUserId);
+        const user = await UserService.findUserByClerkId(req.clerkUserId!);
         if (!user) {
             return ResponseUtil.error(res, 'User not found', 404, 'NOT_FOUND');
         }
@@ -66,15 +48,6 @@ export class SectionController {
      * PATCH /api/v1/projects/:projectId/sections/:sectionId
      */
     static async updateSection(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { sectionId } = req.params;
         const { name, order, color } = req.body;
 
@@ -100,15 +73,6 @@ export class SectionController {
      * DELETE /api/v1/projects/:projectId/sections/:sectionId
      */
     static async deleteSection(req: ServiceAuthRequest, res: Response) {
-        if (!req.clerkUserId) {
-            return ResponseUtil.error(
-                res,
-                'User not authenticated',
-                401,
-                'UNAUTHORIZED',
-            );
-        }
-
         const { sectionId } = req.params;
 
         const existing = await SectionService.getSectionById(sectionId);

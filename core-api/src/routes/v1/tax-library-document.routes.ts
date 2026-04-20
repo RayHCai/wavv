@@ -1,6 +1,5 @@
 import { Router } from 'express';
 
-import { TaxLibraryDocumentController } from '@/controllers/tax-library-document.controller';
 import { DocumentController } from '@/controllers/document.controller';
 import { asyncHandler } from '@/utils/asyncHandler';
 import { authenticate, requireAuth, loadAuthContext } from '@/middleware';
@@ -12,7 +11,7 @@ router.get(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
-    asyncHandler(TaxLibraryDocumentController.getOrganizationDocuments),
+    asyncHandler(DocumentController.getTaxLibraryDocuments),
 );
 
 router.delete(

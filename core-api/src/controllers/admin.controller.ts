@@ -5,329 +5,11 @@ import { ResponseUtil } from '@/utils/response';
 import { logger } from '@/utils/logger';
 import { config } from '@/config/env';
 import { DocumentService } from '@/services/document.service';
+import { SuperAdminService } from '@/services/superAdmin.service';
 import { s3Service } from '@/services/s3.service';
 import { SQSService } from '@/services/sqs.service';
 
 export class AdminController {
-    /**
-     * GET /api/v1/admin/check
-     * Returns whether the current user is a super-admin.
-     */
-    static async checkAccess(req: ServiceAuthRequest, res: Response) {
-        // Check DB-level flag first, then fall back to env var list
-        let isSuperAdmin = false;
-
-        if (req.clerkUserId) {
-            const user = await prisma.user.findUnique({
-                where: { clerkId: req.clerkUserId, deletedAt: null },
-                select: { isSuperAdmin: true },
-            });
-            isSuperAdmin = user?.isSuperAdmin ?? false;
-        }
-
-        if (!isSuperAdmin) {
-            isSuperAdmin = config.admin.superAdminClerkIds.includes(
-                req.clerkUserId ?? '',
-            );
-        }
-
-        return ResponseUtil.success(res, { isSuperAdmin });
-    }
-
-    /**
-     * GET /api/v1/admin/stats
-     * Dashboard stats: total orgs, users, documents, chats, etc.
-     */
-    static async getDashboardStats(_req: ServiceAuthRequest, res: Response) {
-        try {
-            const [
-                totalOrganizations,
-                totalUsers,
-                totalDocuments,
-                totalAgentTasks,
-                totalProjects,
-                totalTasks,
-                totalWorkspaces,
-            ] = await Promise.all([
-                prisma.organization.count(),
-                prisma.user.count({ where: { deletedAt: null } }),
-                prisma.document.count({ where: { deletedAt: null } }),
-                prisma.agentTask.count(),
-                prisma.project.count(),
-                prisma.task.count(),
-                prisma.workspace.count(),
-            ]);
-
-            return ResponseUtil.success(res, {
-                totalOrganizations,
-                totalUsers,
-                totalDocuments,
-                totalAgentTasks,
-                totalProjects,
-                totalTasks,
-                totalWorkspaces,
-            });
-        }
-        catch (error) {
-            logger.error('Admin stats error', { error });
-            return ResponseUtil.error(res, 'Failed to fetch stats', 500);
-        }
-    }
-
-    /**
-     * GET /api/v1/admin/organizations?search=term
-     * Search organizations by name or ID.
-     */
-    static async searchOrganizations(req: ServiceAuthRequest, res: Response) {
-        const search = (req.query.search as string) || '';
-        const limit = Math.min(
-            parseInt((req.query.limit as string) || '20', 10),
-            50,
-        );
-
-        try {
-            const organizations = await prisma.organization.findMany({
-                where: search
-                    ? {
-                        OR: [
-                            {
-                                name: {
-                                    contains: search,
-                                    mode: 'insensitive',
-                                },
-                            },
-                            { id: { contains: search } },
-                            {
-                                slug: {
-                                    contains: search,
-                                    mode: 'insensitive',
-                                },
-                            },
-                        ],
-                    }
-                    : {},
-                select: {
-                    id: true,
-                    name: true,
-                    slug: true,
-                    active: true,
-                    industry: true,
-                    size: true,
-                    createdAt: true,
-                    _count: {
-                        select: {
-                            users: true,
-                            documents: true,
-                            workspaces: true,
-                            projects: true,
-                            agentTasks: true,
-                        },
-                    },
-                },
-                orderBy: { createdAt: 'desc' },
-                take: limit,
-            });
-
-            return ResponseUtil.success(res, organizations);
-        }
-        catch (error) {
-            logger.error('Admin org search error', { error });
-            return ResponseUtil.error(
-                res,
-                'Failed to search organizations',
-                500,
-            );
-        }
-    }
-
-    /**
-     * GET /api/v1/admin/organizations/:id
-     * Detailed organization view with all related data counts and user list.
-     */
-    static async getOrganizationDetail(req: ServiceAuthRequest, res: Response) {
-        const { id } = req.params;
-
-        try {
-            const organization = await prisma.organization.findUnique({
-                where: { id },
-                include: {
-                    users: {
-                        where: { deletedAt: null },
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                            organizationRole: true,
-                            createdAt: true,
-                            guestExpiresAt: true,
-                        },
-                        orderBy: { createdAt: 'asc' },
-                    },
-                    workspaces: {
-                        select: {
-                            id: true,
-                            name: true,
-                            isPersonal: true,
-                            createdAt: true,
-                            ownerId: true,
-                            _count: {
-                                select: { workspaceProjects: true },
-                            },
-                        },
-                        orderBy: { createdAt: 'asc' },
-                    },
-                    _count: {
-                        select: {
-                            documents: true,
-                            projects: true,
-                            serviceJobs: true,
-                            agentTasks: true,
-                        },
-                    },
-                },
-            });
-
-            if (!organization) {
-                return ResponseUtil.error(
-                    res,
-                    'Organization not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
-
-            return ResponseUtil.success(res, organization);
-        }
-        catch (error) {
-            logger.error('Admin org detail error', { error, id });
-            return ResponseUtil.error(res, 'Failed to fetch organization', 500);
-        }
-    }
-
-    /**
-     * GET /api/v1/admin/users?search=term
-     * Search users across all organizations.
-     */
-    static async searchUsers(req: ServiceAuthRequest, res: Response) {
-        const search = (req.query.search as string) || '';
-        const limit = Math.min(
-            parseInt((req.query.limit as string) || '20', 10),
-            50,
-        );
-
-        try {
-            const users = await prisma.user.findMany({
-                where: {
-                    deletedAt: null,
-                    ...(search
-                        ? {
-                            OR: [
-                                {
-                                    email: {
-                                        contains: search,
-                                        mode: 'insensitive' as const,
-                                    },
-                                },
-                                {
-                                    firstName: {
-                                        contains: search,
-                                        mode: 'insensitive' as const,
-                                    },
-                                },
-                                {
-                                    lastName: {
-                                        contains: search,
-                                        mode: 'insensitive' as const,
-                                    },
-                                },
-                            ],
-                        }
-                        : {}),
-                },
-                select: {
-                    id: true,
-                    email: true,
-                    firstName: true,
-                    lastName: true,
-                    organizationRole: true,
-                    organizationId: true,
-                    createdAt: true,
-                    organization: {
-                        select: { id: true, name: true },
-                    },
-                },
-                orderBy: { createdAt: 'desc' },
-                take: limit,
-            });
-
-            return ResponseUtil.success(res, users);
-        }
-        catch (error) {
-            logger.error('Admin user search error', { error });
-            return ResponseUtil.error(res, 'Failed to search users', 500);
-        }
-    }
-
-    /**
-     * GET /api/v1/admin/documents?search=term
-     * Search documents across all organizations.
-     */
-    static async searchDocuments(req: ServiceAuthRequest, res: Response) {
-        const search = (req.query.search as string) || '';
-        const limit = Math.min(
-            parseInt((req.query.limit as string) || '20', 10),
-            50,
-        );
-
-        try {
-            const documents = await prisma.document.findMany({
-                where: {
-                    deletedAt: null,
-                    ...(search
-                        ? {
-                            OR: [
-                                {
-                                    originalName: {
-                                        contains: search,
-                                        mode: 'insensitive' as const,
-                                    },
-                                },
-                                {
-                                    filename: {
-                                        contains: search,
-                                        mode: 'insensitive' as const,
-                                    },
-                                },
-                            ],
-                        }
-                        : {}),
-                },
-                select: {
-                    id: true,
-                    filename: true,
-                    originalName: true,
-                    filesize: true,
-                    mimeType: true,
-                    status: true,
-                    source: true,
-                    createdAt: true,
-                    organization: {
-                        select: { id: true, name: true },
-                    },
-                },
-                orderBy: { createdAt: 'desc' },
-                take: limit,
-            });
-
-            return ResponseUtil.success(res, documents);
-        }
-        catch (error) {
-            logger.error('Admin doc search error', { error });
-            return ResponseUtil.error(res, 'Failed to search documents', 500);
-        }
-    }
-
     /**
      * DELETE /api/v1/admin/documents/:id
      * Delete a document (super-admin only, no org restriction).
@@ -436,6 +118,389 @@ export class AdminController {
                 documentId: id,
             });
             return ResponseUtil.error(res, 'Failed to delete document', 500);
+        }
+    }
+
+    /**
+     * GET /api/v1/admin-dashboard/stats
+     * Extended platform stats including crawl data.
+     */
+    static async getExtendedStats(_req: ServiceAuthRequest, res: Response) {
+        try {
+            const [
+                platformStats,
+                totalServiceJobs,
+                activeServiceJobs,
+                totalCrawlSources,
+                activeCrawlCycles,
+                totalUrls,
+            ] = await Promise.all([
+                SuperAdminService.getPlatformStats(),
+                prisma.serviceJob.count(),
+                prisma.serviceJob.count({
+                    where: {
+                        status: { in: ['PENDING', 'IN_PROGRESS'] },
+                    },
+                }),
+                prisma.crawlSource.count(),
+                prisma.crawlCycle.count({
+                    where: { status: 'RUNNING' },
+                }),
+                prisma.urlRegistry.count(),
+            ]);
+
+            return ResponseUtil.success(res, {
+                ...platformStats,
+                totalServiceJobs,
+                activeServiceJobs,
+                totalCrawlSources,
+                activeCrawlCycles,
+                totalUrls,
+            });
+        }
+        catch (error) {
+            logger.error('Admin extended stats error', { error });
+            return ResponseUtil.error(res, 'Failed to fetch stats', 500);
+        }
+    }
+
+    /**
+     * GET /api/v1/admin-dashboard/service-jobs
+     * Cross-org service jobs (paginated, filterable by status).
+     */
+    static async getAllServiceJobs(req: ServiceAuthRequest, res: Response) {
+        const page = Math.max(
+            parseInt((req.query.page as string) || '1', 10),
+            1,
+        );
+        const limit = Math.min(
+            Math.max(parseInt((req.query.limit as string) || '20', 10), 1),
+            100,
+        );
+        const status = req.query.status as string | undefined;
+        const skip = (page - 1) * limit;
+
+        try {
+            const where: Record<string, any> = {
+                parentJobId: null,
+            };
+            if (status) {
+                where.status = status;
+            }
+
+            const [jobs, total] = await Promise.all([
+                prisma.serviceJob.findMany({
+                    where,
+                    include: {
+                        organization: {
+                            select: { id: true, name: true },
+                        },
+                        document: {
+                            select: {
+                                id: true,
+                                originalName: true,
+                            },
+                        },
+                        _count: { select: { childJobs: true } },
+                    },
+                    orderBy: { createdAt: 'desc' },
+                    skip,
+                    take: limit,
+                }),
+                prisma.serviceJob.count({ where }),
+            ]);
+
+            return ResponseUtil.success(res, jobs, 200, {
+                pagination: {
+                    page,
+                    limit,
+                    total,
+                    totalPages: Math.ceil(total / limit),
+                },
+            });
+        }
+        catch (error) {
+            logger.error('Admin service jobs error', { error });
+            return ResponseUtil.error(res, 'Failed to fetch service jobs', 500);
+        }
+    }
+
+    /**
+     * GET /api/v1/admin-dashboard/wavv-documents
+     * Documents with ownerType WAVV (paginated, searchable).
+     */
+    static async getWavvOwnedDocuments(req: ServiceAuthRequest, res: Response) {
+        const search = (req.query.search as string) || '';
+        const page = Math.max(
+            parseInt((req.query.page as string) || '1', 10),
+            1,
+        );
+        const limit = Math.min(
+            Math.max(parseInt((req.query.limit as string) || '20', 10), 1),
+            100,
+        );
+        const status = req.query.status as string | undefined;
+        const skip = (page - 1) * limit;
+
+        try {
+            const where: Record<string, any> = {
+                ownerType: 'WAVV',
+                deletedAt: null,
+            };
+
+            if (search) {
+                where.OR = [
+                    {
+                        originalName: {
+                            contains: search,
+                            mode: 'insensitive',
+                        },
+                    },
+                    {
+                        filename: {
+                            contains: search,
+                            mode: 'insensitive',
+                        },
+                    },
+                ];
+            }
+
+            if (status) {
+                where.status = status;
+            }
+
+            const [documents, total] = await Promise.all([
+                prisma.document.findMany({
+                    where,
+                    select: {
+                        id: true,
+                        filename: true,
+                        originalName: true,
+                        filesize: true,
+                        mimeType: true,
+                        status: true,
+                        source: true,
+                        ownerType: true,
+                        createdAt: true,
+                        organization: {
+                            select: { id: true, name: true },
+                        },
+                    },
+                    orderBy: { createdAt: 'desc' },
+                    skip,
+                    take: limit,
+                }),
+                prisma.document.count({ where }),
+            ]);
+
+            return ResponseUtil.success(res, documents, 200, {
+                pagination: {
+                    page,
+                    limit,
+                    total,
+                    totalPages: Math.ceil(total / limit),
+                },
+            });
+        }
+        catch (error) {
+            logger.error('Admin WAVV documents error', { error });
+            return ResponseUtil.error(
+                res,
+                'Failed to fetch WAVV documents',
+                500,
+            );
+        }
+    }
+
+    /**
+     * PATCH /api/v1/admin-dashboard/.../documents/:id
+     * Rename a document (update originalName).
+     */
+    static async renameDocument(req: ServiceAuthRequest, res: Response) {
+        const { id } = req.params;
+        const { originalName } = req.body;
+
+        if (!id) {
+            return ResponseUtil.error(res, 'Document ID is required', 400);
+        }
+        if (!originalName || typeof originalName !== 'string') {
+            return ResponseUtil.error(res, 'originalName is required', 400);
+        }
+
+        try {
+            const doc = await prisma.document.update({
+                where: { id },
+                data: { originalName },
+                select: { id: true, originalName: true },
+            });
+
+            return ResponseUtil.success(res, doc);
+        }
+        catch (error) {
+            logger.error('Admin rename document error', { error, id });
+            return ResponseUtil.error(res, 'Failed to rename document', 500);
+        }
+    }
+
+    /**
+     * GET /api/v1/admin-dashboard/organizations/:organizationId/chats
+     * List all chat conversations for an organization.
+     */
+    static async getOrgChats(req: ServiceAuthRequest, res: Response) {
+        const { organizationId } = req.params;
+        const page = Math.max(
+            parseInt((req.query.page as string) || '1', 10),
+            1,
+        );
+        const limit = Math.min(
+            Math.max(parseInt((req.query.limit as string) || '20', 10), 1),
+            100,
+        );
+        const skip = (page - 1) * limit;
+
+        try {
+            const where = { organizationId };
+            const [conversations, total] = await Promise.all([
+                prisma.chatConversation.findMany({
+                    where,
+                    include: {
+                        createdBy: {
+                            select: {
+                                id: true,
+                                email: true,
+                                firstName: true,
+                                lastName: true,
+                            },
+                        },
+                        _count: { select: { agentTasks: true } },
+                    },
+                    orderBy: { updatedAt: 'desc' },
+                    skip,
+                    take: limit,
+                }),
+                prisma.chatConversation.count({ where }),
+            ]);
+
+            return ResponseUtil.success(res, conversations, 200, {
+                pagination: {
+                    page,
+                    limit,
+                    total,
+                    totalPages: Math.ceil(total / limit),
+                },
+            });
+        }
+        catch (error) {
+            logger.error('Admin org chats error', { error, organizationId });
+            return ResponseUtil.error(res, 'Failed to fetch chats', 500);
+        }
+    }
+
+    /**
+     * GET /api/v1/admin-dashboard/organizations/:organizationId/agent-tasks
+     * List all agent tasks for an organization.
+     */
+    static async getOrgAgentTasks(req: ServiceAuthRequest, res: Response) {
+        const { organizationId } = req.params;
+        const page = Math.max(
+            parseInt((req.query.page as string) || '1', 10),
+            1,
+        );
+        const limit = Math.min(
+            Math.max(parseInt((req.query.limit as string) || '20', 10), 1),
+            100,
+        );
+        const skip = (page - 1) * limit;
+
+        try {
+            const where = { organizationId };
+            const [tasks, total] = await Promise.all([
+                prisma.agentTask.findMany({
+                    where,
+                    include: {
+                        createdBy: {
+                            select: {
+                                id: true,
+                                email: true,
+                                firstName: true,
+                                lastName: true,
+                            },
+                        },
+                        response: {
+                            select: { id: true },
+                        },
+                    },
+                    orderBy: { createdAt: 'desc' },
+                    skip,
+                    take: limit,
+                }),
+                prisma.agentTask.count({ where }),
+            ]);
+
+            return ResponseUtil.success(res, tasks, 200, {
+                pagination: {
+                    page,
+                    limit,
+                    total,
+                    totalPages: Math.ceil(total / limit),
+                },
+            });
+        }
+        catch (error) {
+            logger.error('Admin org agent tasks error', {
+                error,
+                organizationId,
+            });
+            return ResponseUtil.error(res, 'Failed to fetch agent tasks', 500);
+        }
+    }
+
+    /**
+     * GET /api/v1/admin-dashboard/idempotency-tokens
+     * List all idempotency tokens (paginated).
+     */
+    static async getIdempotencyTokens(req: ServiceAuthRequest, res: Response) {
+        const page = Math.max(
+            parseInt((req.query.page as string) || '1', 10),
+            1,
+        );
+        const limit = Math.min(
+            Math.max(parseInt((req.query.limit as string) || '20', 10), 1),
+            100,
+        );
+        const skip = (page - 1) * limit;
+        const operationType = req.query.operationType as string | undefined;
+
+        try {
+            const where: Record<string, any> = {};
+            if (operationType) where.operationType = operationType;
+
+            const [tokens, total] = await Promise.all([
+                prisma.idempotencyToken.findMany({
+                    where,
+                    orderBy: { createdAt: 'desc' },
+                    skip,
+                    take: limit,
+                }),
+                prisma.idempotencyToken.count({ where }),
+            ]);
+
+            return ResponseUtil.success(res, tokens, 200, {
+                pagination: {
+                    page,
+                    limit,
+                    total,
+                    totalPages: Math.ceil(total / limit),
+                },
+            });
+        }
+        catch (error) {
+            logger.error('Admin idempotency tokens error', { error });
+            return ResponseUtil.error(
+                res,
+                'Failed to fetch idempotency tokens',
+                500,
+            );
         }
     }
 }

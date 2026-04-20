@@ -21,8 +21,8 @@ import signupRequestRoutes from './signup-request.routes';
 import taxLibraryDocumentRoutes from './tax-library-document.routes';
 import agentTaskRoutes from './agent-task.routes';
 import guestRequestRoutes from './guest-request.routes';
-import adminRoutes from './admin.routes';
-import superAdminRoutes from './superAdmin.routes';
+import adminDashboardRoutes from './adminDashboard.routes';
+import crawlerRoutes from './crawler.routes';
 import entityAliasRoutes from './entity-alias.routes';
 
 const router = Router();
@@ -49,12 +49,12 @@ router.use('/dashboard', dashboardRoutes);
 router.use('/jobs', serviceJobRoutes);
 router.use('/signup-requests', signupRequestRoutes);
 router.use('/tax-library-documents', taxLibraryDocumentRoutes);
-router.use('/admin', adminRoutes);
-router.use('/admin', superAdminRoutes);
+router.use('/admin-dashboard', adminDashboardRoutes);
 router.use('/entity-aliases', entityAliasRoutes);
 
 // Internal service routes (require SERVICE_SECRET authentication)
 router.use('/internal/auth', internalAuthRoutes);
+router.use('/internal/crawler', crawlerRoutes);
 router.use('/internal', internalRoutes);
 
 export default router;

@@ -3,7 +3,7 @@ import { Response } from 'express';
 import { OrganizationService } from '@/services/organization.service';
 import { UserService } from '@/services/user.service';
 import { ResponseUtil } from '@/utils/response';
-import { ServiceAuthRequest } from '@/types';
+import { ServiceAuthRequest, ActorContext, wavvActor } from '@/types';
 
 export class OrganizationController {
     /**
@@ -12,15 +12,6 @@ export class OrganizationController {
      */
     static async createOrganization(req: ServiceAuthRequest, res: Response) {
         try {
-            if (!req.clerkUserId) {
-                return ResponseUtil.error(
-                    res,
-                    'User not authenticated',
-                    401,
-                    'UNAUTHORIZED',
-                );
-            }
-
             const { name } = req.body;
 
             if (!name || typeof name !== 'string' || name.trim() === '') {
@@ -33,7 +24,7 @@ export class OrganizationController {
             }
 
             // Get the user's database ID from their Clerk ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
 
             if (!user) {
                 return ResponseUtil.error(
@@ -69,15 +60,6 @@ export class OrganizationController {
      */
     static async getOrganization(req: ServiceAuthRequest, res: Response) {
         try {
-            if (!req.clerkUserId) {
-                return ResponseUtil.error(
-                    res,
-                    'User not authenticated',
-                    401,
-                    'UNAUTHORIZED',
-                );
-            }
-
             const { id } = req.params;
 
             if (!id) {
@@ -121,15 +103,6 @@ export class OrganizationController {
      */
     static async updateDetails(req: ServiceAuthRequest, res: Response) {
         try {
-            if (!req.clerkUserId) {
-                return ResponseUtil.error(
-                    res,
-                    'User not authenticated',
-                    401,
-                    'UNAUTHORIZED',
-                );
-            }
-
             const { id } = req.params;
             const { industry, size, description } = req.body;
 
@@ -142,7 +115,7 @@ export class OrganizationController {
                 );
             }
 
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -183,15 +156,6 @@ export class OrganizationController {
      */
     static async renameOrganization(req: ServiceAuthRequest, res: Response) {
         try {
-            if (!req.clerkUserId) {
-                return ResponseUtil.error(
-                    res,
-                    'User not authenticated',
-                    401,
-                    'UNAUTHORIZED',
-                );
-            }
-
             const { id } = req.params;
             const { name } = req.body;
 
@@ -213,20 +177,29 @@ export class OrganizationController {
                 );
             }
 
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'USER_NOT_FOUND',
+            let actor: ActorContext;
+            if (req.isAdminDashboard) {
+                actor = wavvActor(id);
+            }
+            else {
+                const user = await UserService.findUserByClerkId(
+                    req.clerkUserId!,
                 );
+                if (!user) {
+                    return ResponseUtil.error(
+                        res,
+                        'User not found',
+                        404,
+                        'USER_NOT_FOUND',
+                    );
+                }
+                actor = { userId: user.id, organizationId: id };
             }
 
             const organization = await OrganizationService.renameOrganization(
                 id,
                 { name: name.trim() },
-                { userId: user.id, organizationId: id },
+                actor,
             );
 
             return ResponseUtil.success(res, organization);
@@ -249,15 +222,6 @@ export class OrganizationController {
      */
     static async deleteOrganization(req: ServiceAuthRequest, res: Response) {
         try {
-            if (!req.clerkUserId) {
-                return ResponseUtil.error(
-                    res,
-                    'User not authenticated',
-                    401,
-                    'UNAUTHORIZED',
-                );
-            }
-
             const { id } = req.params;
 
             if (!id) {
@@ -291,15 +255,6 @@ export class OrganizationController {
      */
     static async getMembers(req: ServiceAuthRequest, res: Response) {
         try {
-            if (!req.clerkUserId) {
-                return ResponseUtil.error(
-                    res,
-                    'User not authenticated',
-                    401,
-                    'UNAUTHORIZED',
-                );
-            }
-
             const { id } = req.params;
 
             if (!id) {
@@ -334,15 +289,6 @@ export class OrganizationController {
      */
     static async removeUser(req: ServiceAuthRequest, res: Response) {
         try {
-            if (!req.clerkUserId) {
-                return ResponseUtil.error(
-                    res,
-                    'User not authenticated',
-                    401,
-                    'UNAUTHORIZED',
-                );
-            }
-
             const { id, userId } = req.params;
 
             if (!id || !userId) {
@@ -354,20 +300,29 @@ export class OrganizationController {
                 );
             }
 
-            const actor = await UserService.findUserByClerkId(req.clerkUserId);
-            if (!actor) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'USER_NOT_FOUND',
+            let actor: ActorContext;
+            if (req.isAdminDashboard) {
+                actor = wavvActor(id);
+            }
+            else {
+                const actorUser = await UserService.findUserByClerkId(
+                    req.clerkUserId!,
                 );
+                if (!actorUser) {
+                    return ResponseUtil.error(
+                        res,
+                        'User not found',
+                        404,
+                        'USER_NOT_FOUND',
+                    );
+                }
+                actor = { userId: actorUser.id, organizationId: id };
             }
 
             const user = await OrganizationService.removeUserFromOrganization(
                 id,
                 userId,
-                { userId: actor.id, organizationId: id },
+                actor,
             );
 
             return ResponseUtil.success(res, user);
@@ -402,15 +357,6 @@ export class OrganizationController {
      */
     static async updateLimits(req: ServiceAuthRequest, res: Response) {
         try {
-            if (!req.clerkUserId) {
-                return ResponseUtil.error(
-                    res,
-                    'User not authenticated',
-                    401,
-                    'UNAUTHORIZED',
-                );
-            }
-
             const { id } = req.params;
             const { userLimit, documentLimit } = req.body;
 
@@ -456,15 +402,6 @@ export class OrganizationController {
      */
     static async getBranding(req: ServiceAuthRequest, res: Response) {
         try {
-            if (!req.clerkUserId) {
-                return ResponseUtil.error(
-                    res,
-                    'User not authenticated',
-                    401,
-                    'UNAUTHORIZED',
-                );
-            }
-
             const { organizationId } = req.params;
 
             if (!organizationId) {
@@ -499,15 +436,6 @@ export class OrganizationController {
      */
     static async updateBranding(req: ServiceAuthRequest, res: Response) {
         try {
-            if (!req.clerkUserId) {
-                return ResponseUtil.error(
-                    res,
-                    'User not authenticated',
-                    401,
-                    'UNAUTHORIZED',
-                );
-            }
-
             const { organizationId } = req.params;
             const { brandColor, accentColor } = req.body;
 
@@ -520,7 +448,7 @@ export class OrganizationController {
                 );
             }
 
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -556,15 +484,6 @@ export class OrganizationController {
      */
     static async getLogoUploadUrl(req: ServiceAuthRequest, res: Response) {
         try {
-            if (!req.clerkUserId) {
-                return ResponseUtil.error(
-                    res,
-                    'User not authenticated',
-                    401,
-                    'UNAUTHORIZED',
-                );
-            }
-
             const { organizationId } = req.params;
             const { contentType } = req.body;
 
@@ -615,15 +534,6 @@ export class OrganizationController {
      */
     static async deleteLogo(req: ServiceAuthRequest, res: Response) {
         try {
-            if (!req.clerkUserId) {
-                return ResponseUtil.error(
-                    res,
-                    'User not authenticated',
-                    401,
-                    'UNAUTHORIZED',
-                );
-            }
-
             const { organizationId } = req.params;
 
             if (!organizationId) {
@@ -635,7 +545,7 @@ export class OrganizationController {
                 );
             }
 
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
             if (!user) {
                 return ResponseUtil.error(
                     res,
@@ -666,15 +576,6 @@ export class OrganizationController {
 
     static async updateMemberRole(req: ServiceAuthRequest, res: Response) {
         try {
-            if (!req.clerkUserId) {
-                return ResponseUtil.error(
-                    res,
-                    'User not authenticated',
-                    401,
-                    'UNAUTHORIZED',
-                );
-            }
-
             const { id, userId } = req.params;
             const { role } = req.body;
 
@@ -696,21 +597,30 @@ export class OrganizationController {
                 );
             }
 
-            const actor = await UserService.findUserByClerkId(req.clerkUserId);
-            if (!actor) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'USER_NOT_FOUND',
+            let actor: ActorContext;
+            if (req.isAdminDashboard) {
+                actor = wavvActor(id);
+            }
+            else {
+                const actorUser = await UserService.findUserByClerkId(
+                    req.clerkUserId!,
                 );
+                if (!actorUser) {
+                    return ResponseUtil.error(
+                        res,
+                        'User not found',
+                        404,
+                        'USER_NOT_FOUND',
+                    );
+                }
+                actor = { userId: actorUser.id, organizationId: id };
             }
 
             const result = await OrganizationService.updateMemberRole(
                 id,
                 userId,
                 role,
-                { userId: actor.id, organizationId: id },
+                actor,
             );
 
             return ResponseUtil.success(res, result);

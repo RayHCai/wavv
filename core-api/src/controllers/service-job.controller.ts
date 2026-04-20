@@ -100,15 +100,6 @@ export class ServiceJobController {
      */
     static async getJobsByOrganization(req: ServiceAuthRequest, res: Response) {
         try {
-            if (!req.clerkUserId) {
-                return ResponseUtil.error(
-                    res,
-                    'User not authenticated',
-                    401,
-                    'UNAUTHORIZED',
-                );
-            }
-
             const { organizationId } = req.params;
 
             if (!organizationId) {
@@ -121,7 +112,7 @@ export class ServiceJobController {
             }
 
             // Get the user's database ID from their Clerk ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
 
             if (!user) {
                 return ResponseUtil.error(
@@ -165,15 +156,6 @@ export class ServiceJobController {
      */
     static async getServiceJobById(req: ServiceAuthRequest, res: Response) {
         try {
-            if (!req.clerkUserId) {
-                return ResponseUtil.error(
-                    res,
-                    'User not authenticated',
-                    401,
-                    'UNAUTHORIZED',
-                );
-            }
-
             const { id } = req.params;
 
             if (!id) {
@@ -197,7 +179,7 @@ export class ServiceJobController {
             }
 
             // Get the user's database ID from their Clerk ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId);
+            const user = await UserService.findUserByClerkId(req.clerkUserId!);
 
             if (!user) {
                 return ResponseUtil.error(

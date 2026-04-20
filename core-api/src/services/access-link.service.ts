@@ -14,7 +14,7 @@ export interface CreateMemberAccessLinkParams {
     firstName?: string;
     lastName?: string;
     expiresAt: Date;
-    createdById: string;
+    createdById?: string;
     organizationId: string;
 }
 
@@ -668,7 +668,7 @@ export class AccessLinkService {
 
             const organizationId =
                 accessLink.organizationId ||
-                accessLink.createdBy.organizationId;
+                accessLink.createdBy?.organizationId;
 
             if (!organizationId) {
                 throw new Error(

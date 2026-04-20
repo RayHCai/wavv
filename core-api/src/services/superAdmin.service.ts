@@ -1,19 +1,11 @@
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/utils/logger';
-import { AccessLinkService } from './access-link.service';
 
 export interface ListOrganizationsParams {
     page?: number;
     limit?: number;
     search?: string;
     active?: boolean;
-}
-
-export interface UpdateOrganizationParams {
-    active?: boolean;
-    userLimit?: number | null;
-    documentLimit?: number | null;
-    name?: string;
 }
 
 export class SuperAdminService {
@@ -98,7 +90,6 @@ export class SuperAdminService {
                             firstName: true,
                             lastName: true,
                             organizationRole: true,
-                            isSuperAdmin: true,
                             createdAt: true,
                             guestExpiresAt: true,
                         },
@@ -130,53 +121,6 @@ export class SuperAdminService {
         }
         catch (error) {
             logger.error('SuperAdmin: Error getting organization detail', {
-                error,
-                organizationId,
-            });
-            throw error;
-        }
-    }
-
-    /**
-     * Update organization settings (name, active status, limits).
-     */
-    static async updateOrganization(
-        organizationId: string,
-        data: UpdateOrganizationParams,
-    ) {
-        try {
-            const updateData: Record<string, any> = {};
-
-            if (data.active !== undefined) updateData.active = data.active;
-            if (data.name !== undefined) updateData.name = data.name;
-            if (data.userLimit !== undefined)
-                updateData.userLimit = data.userLimit;
-            if (data.documentLimit !== undefined)
-                updateData.documentLimit = data.documentLimit;
-
-            const organization = await prisma.organization.update({
-                where: { id: organizationId },
-                data: updateData,
-                include: {
-                    _count: {
-                        select: {
-                            users: { where: { deletedAt: null } },
-                            documents: { where: { deletedAt: null } },
-                            projects: true,
-                        },
-                    },
-                },
-            });
-
-            logger.info('SuperAdmin: Updated organization', {
-                organizationId,
-                updates: Object.keys(updateData),
-            });
-
-            return organization;
-        }
-        catch (error) {
-            logger.error('SuperAdmin: Error updating organization', {
                 error,
                 organizationId,
             });
@@ -260,216 +204,6 @@ export class SuperAdminService {
         catch (error) {
             logger.error('SuperAdmin: Error getting platform stats', {
                 error,
-            });
-            throw error;
-        }
-    }
-
-    /**
-     * List all users with `isSuperAdmin: true`.
-     */
-    static async listSuperAdmins() {
-        try {
-            const admins = await prisma.user.findMany({
-                where: { isSuperAdmin: true, deletedAt: null },
-                select: {
-                    id: true,
-                    email: true,
-                    firstName: true,
-                    lastName: true,
-                    clerkId: true,
-                    organizationId: true,
-                    organizationRole: true,
-                    createdAt: true,
-                    organization: {
-                        select: { id: true, name: true },
-                    },
-                },
-                orderBy: { createdAt: 'asc' },
-            });
-
-            return admins;
-        }
-        catch (error) {
-            logger.error('SuperAdmin: Error listing super admins', { error });
-            throw error;
-        }
-    }
-
-    /**
-     * Add a user to an organization (create or move).
-     */
-    static async addUserToOrganization(
-        organizationId: string,
-        data: {
-            email: string;
-            firstName?: string;
-            lastName?: string;
-            role?: 'ADMIN' | 'MEMBER';
-        },
-    ) {
-        try {
-            const existingUser = await prisma.user.findFirst({
-                where: { email: data.email, deletedAt: null },
-            });
-
-            if (existingUser) {
-                if (existingUser.organizationId === organizationId) {
-                    throw Object.assign(
-                        new Error('User already belongs to this organization'),
-                        { statusCode: 409 },
-                    );
-                }
-                // Move user to this org
-                const updated = await prisma.user.update({
-                    where: { id: existingUser.id },
-                    data: {
-                        organizationId,
-                        organizationRole: data.role || 'MEMBER',
-                    },
-                    select: {
-                        id: true,
-                        email: true,
-                        firstName: true,
-                        lastName: true,
-                        organizationRole: true,
-                        createdAt: true,
-                    },
-                });
-
-                logger.info('SuperAdmin: Moved user to organization', {
-                    userId: updated.id,
-                    organizationId,
-                });
-
-                return updated;
-            }
-
-            // Create new user record with a placeholder clerkId
-            // The clerkId will be updated when the user signs up via Clerk
-            const placeholderClerkId = `pending_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
-            const user = await prisma.user.create({
-                data: {
-                    email: data.email,
-                    clerkId: placeholderClerkId,
-                    firstName: data.firstName || '',
-                    lastName: data.lastName || '',
-                    organizationId,
-                    organizationRole: data.role || 'MEMBER',
-                },
-                select: {
-                    id: true,
-                    email: true,
-                    firstName: true,
-                    lastName: true,
-                    organizationRole: true,
-                    createdAt: true,
-                },
-            });
-
-            logger.info('SuperAdmin: Added user to organization', {
-                userId: user.id,
-                organizationId,
-            });
-
-            return user;
-        }
-        catch (error) {
-            logger.error('SuperAdmin: Error adding user to organization', {
-                error,
-                organizationId,
-                email: data.email,
-            });
-            throw error;
-        }
-    }
-
-    /**
-     * Create an access link for any organization (super admin bypass).
-     */
-    static async createAccessLink(
-        organizationId: string,
-        data: {
-            email: string;
-            firstName?: string;
-            lastName?: string;
-        },
-        createdById: string,
-    ) {
-        try {
-            // Verify org exists
-            const org = await prisma.organization.findUnique({
-                where: { id: organizationId },
-                select: { id: true },
-            });
-
-            if (!org) {
-                throw Object.assign(new Error('Organization not found'), {
-                    statusCode: 404,
-                });
-            }
-
-            const expiresAt = new Date();
-            expiresAt.setDate(expiresAt.getDate() + 7);
-
-            const accessLink = await AccessLinkService.createMemberAccessLink({
-                email: data.email,
-                firstName: data.firstName,
-                lastName: data.lastName,
-                expiresAt,
-                createdById,
-                organizationId,
-            });
-
-            logger.info('SuperAdmin: Created access link for organization', {
-                accessLinkId: accessLink.id,
-                organizationId,
-                email: data.email,
-            });
-
-            return accessLink;
-        }
-        catch (error) {
-            logger.error('SuperAdmin: Error creating access link', {
-                error,
-                organizationId,
-            });
-            throw error;
-        }
-    }
-
-    /**
-     * Toggle super-admin status for a user.
-     */
-    static async setSuperAdmin(userId: string, isSuperAdmin: boolean) {
-        try {
-            const user = await prisma.user.update({
-                where: { id: userId },
-                data: { isSuperAdmin },
-                select: {
-                    id: true,
-                    email: true,
-                    firstName: true,
-                    lastName: true,
-                    isSuperAdmin: true,
-                    organizationId: true,
-                    organization: {
-                        select: { id: true, name: true },
-                    },
-                },
-            });
-
-            logger.info('SuperAdmin: Updated super admin status', {
-                userId,
-                isSuperAdmin,
-            });
-
-            return user;
-        }
-        catch (error) {
-            logger.error('SuperAdmin: Error setting super admin', {
-                error,
-                userId,
             });
             throw error;
         }
