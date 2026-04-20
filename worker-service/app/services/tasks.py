@@ -29,10 +29,7 @@ from app.services.business_logic.document_utils import (
 )
 from app.services.celery_app import celery_app
 from app.services.core_api_client import CoreAPIClient
-from app.services.langfuse_client import (
-    document_embedding_trace,
-    document_processing_trace,
-)
+from app.services.langfuse_client import document_trace
 from app.services.langfuse_client import (
     flush as langfuse_flush,
 )
@@ -1247,7 +1244,8 @@ def process_document_task(
         idempotency_token=idempotency_token,
     )
 
-    with document_processing_trace(
+    with document_trace(
+        'processing',
         document_id=document_id,
         document_key=document_key,
         organization_id=organization_id,
@@ -1414,7 +1412,8 @@ def process_document_gpu_task(
         child_job_id=child_job_id,
     )
 
-    with document_processing_trace(
+    with document_trace(
+        'processing',
         document_id=document_id,
         document_key=document_key,
         organization_id=organization_id,
@@ -1758,7 +1757,8 @@ def embed_document_task(
         resume=resume,
     )
 
-    with document_embedding_trace(
+    with document_trace(
+        'embedding',
         document_id=document_id,
         organization_id=organization_id,
         document_key=document_key,
@@ -2029,7 +2029,8 @@ def embed_chunk_batch_task(
         task_id=self.request.id,
     )
 
-    with document_embedding_trace(
+    with document_trace(
+        'embedding',
         document_id=document_id,
         organization_id=organization_id,
         child_job_id=child_job_id,
@@ -2941,10 +2942,10 @@ def process_document_chord_error_handler(
     default_retry_delay=60,
 )
 def document_metadata_task(
-    self,  # noqa: ARG001
+    self,
     document_id: str,
     document_key: str,
-    document_url: str,  # noqa: ARG001
+    document_url: str,  # noqa: ARG001 — kept for API compatibility
     organization_id: str,
     parent_job_id: str | None = None,  # noqa: ARG001
     child_job_id: str | None = None,  # noqa: ARG001
@@ -2952,12 +2953,22 @@ def document_metadata_task(
     original_filename: str | None = None,  # noqa: ARG001
     source: str | None = None,
 ) -> dict[str, Any]:
-    """
-    Extract metadata from a document.
+    """Extract metadata from a document via three-stage pipeline.
 
-    This is currently a stub that returns immediately.
-    Real implementation will be added later.
+    Downloads the Docling JSON for the document, runs deterministic
+    extraction (Stage 0), LLM classification/summary (Stage 1), and
+    conditionally LLM authority-specific extraction (Stage 2).
     """
+    from dataclasses import asdict
+
+    from app.services.business_logic.document_metadata_pipeline import (
+        extract_document_metadata_pipeline,
+    )
+    from app.services.business_logic.document_utils import (
+        cleanup_temp_file,
+        load_docling_json,
+    )
+
     logger.info(
         'document_metadata_task_started',
         document_id=document_id,
@@ -2967,9 +2978,53 @@ def document_metadata_task(
         source=source,
     )
 
-    return {
-        'success': True,
-        'document_id': document_id,
-        'document_key': document_key,
-        'message': 'Document metadata task completed (stub)',
-    }
+    with document_trace(
+        source,
+        document_id=document_id,
+        organization_id=organization_id,
+        document_key=document_key,
+        filename=filename,
+    ):
+        temp_file_path = None
+        try:
+            # Download Docling JSON via fresh signed URL (same as embedding task)
+            temp_file_path = run_async(_download_via_signed_url(document_key))
+            docling_json = load_docling_json(temp_file_path)
+
+            # Run three-stage extraction pipeline
+            result = run_async(
+                extract_document_metadata_pipeline(
+                    docling_json=docling_json,
+                    document_id=document_id,
+                    document_key=document_key,
+                    filename=filename,
+                    source=source,
+                )
+            )
+
+            logger.info(
+                'document_metadata_extraction_complete',
+                document_id=document_id,
+                document_key=document_key,
+                metadata=asdict(result),
+            )
+
+        except Exception as exc:
+            logger.exception(
+                'document_metadata_task_failed',
+                document_id=document_id,
+                document_key=document_key,
+                error=str(exc),
+            )
+            raise self.retry(exc=exc) from exc
+
+        else:
+            return {
+                'success': True,
+                'document_id': document_id,
+                'document_key': document_key,
+                'message': 'Document metadata extraction completed',
+            }
+
+        finally:
+            cleanup_temp_file(temp_file_path, 'metadata_extraction')

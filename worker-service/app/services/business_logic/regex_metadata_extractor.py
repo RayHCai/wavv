@@ -49,8 +49,7 @@ class StructuralMetadata:
 
 # High confidence: explicit "Tax Year XXXX" / "Taxable Year Ending" / "For the year XXXX"
 _TAX_YEAR_EXPLICIT = re.compile(
-    r'(?:tax(?:able)?\s+year(?:\s+(?:ending|beginning|ended))?\s*[:.]?\s*)'
-    r'(\d{4})',
+    r'(?:tax(?:able)?\s+year(?:\s+(?:ending|beginning|ended))?\s*[:.]?\s*)' r'(\d{4})',
     re.IGNORECASE,
 )
 

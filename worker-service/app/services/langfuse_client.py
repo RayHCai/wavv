@@ -4,9 +4,8 @@ Provides:
 - Lazy singleton initialization of the Langfuse v3 client
 - Deterministic trace_id helpers (so Celery task fan-out shares one trace
   per document even across worker processes)
-- Context-manager helpers for the top-level traces:
-    * document_processing_trace
-    * document_embedding_trace
+- A generic `document_trace(source, ...)` context manager for top-level
+  traces (processing, embedding, metadata, etc.)
 - A `langfuse_generation` async context manager used by the LLM call
   helpers to emit a Langfuse `generation` for every Anthropic / VoyageAI
   call. When Langfuse is not configured, every helper degrades to a no-op
@@ -157,58 +156,37 @@ def _root_trace(
 
 
 @contextmanager
-def document_processing_trace(
-    document_id: str | None = None,
+def document_trace(
+    source: str,
+    document_id: str,
+    organization_id: str | None = None,
     document_key: str | None = None,
     **metadata: Any,
 ):
-    """Trace for the Docling-based document processing pipeline.
+    """Open a Langfuse trace for a document pipeline stage.
 
-    Joined by every Celery task involved in processing one document
-    (orchestrator + GPU worker + chord batch tasks).
+    Args:
+        source: Pipeline stage name (e.g. 'processing', 'embedding',
+            'metadata'). Used to build the trace name ``document_{source}``
+            and the deterministic seed ``document_{source}:{document_id}``.
+        document_id: Unique document identifier.
+        organization_id: Optional organization/tenant identifier.
+        document_key: Optional S3 key for the document.
+        **metadata: Extra key-value pairs attached to the trace.
     """
-    seed_value = document_id or document_key or 'unknown_document'
-    seed = f'document_processing:{seed_value}'
+    seed = f'document_{source}:{document_id}'
     with _root_trace(
-        name='document_processing',
-        seed=seed,
-        input_payload={
-            'document_id': document_id,
-            'document_key': document_key,
-        },
-        metadata={
-            'document_id': document_id,
-            'document_key': document_key,
-            **metadata,
-        },
-    ) as span:
-        yield span
-
-
-@contextmanager
-def document_embedding_trace(
-    document_id: str,
-    organization_id: str | None = None,
-    **metadata: Any,
-):
-    """Trace for the document embedding/chunking pipeline.
-
-    Joined by `embed_document_task` and every chord-fanned out
-    `embed_chunk_batch_task`, so all metadata extraction, classification,
-    form detection, KV extraction and VoyageAI embedding calls for a single
-    document share one trace.
-    """
-    seed = f'document_embedding:{document_id}'
-    with _root_trace(
-        name='document_embedding',
+        name=f'document_{source}',
         seed=seed,
         input_payload={
             'document_id': document_id,
             'organization_id': organization_id,
+            'document_key': document_key,
         },
         metadata={
             'document_id': document_id,
             'organization_id': organization_id,
+            'document_key': document_key,
             **metadata,
         },
     ) as span:

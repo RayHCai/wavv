@@ -17,7 +17,7 @@ import sys
 import tkinter as tk
 from datetime import datetime
 from pathlib import Path
-from tkinter import filedialog, messagebox, scrolledtext, ttk, simpledialog
+from tkinter import filedialog, messagebox, scrolledtext, ttk
 
 # Add project root to path
 project_root = Path(__file__).parent.parent
@@ -363,62 +363,50 @@ class WeaviateGUI:
         # Configure grid weights for expansion
         main_frame.rowconfigure(2, weight=1)
 
+    @staticmethod
+    def _parse_weaviate_url() -> tuple[str, int, bool]:
+        """Parse WEAVIATE_URL into (host, port, is_secure)."""
+        stripped = settings.WEAVIATE_URL.replace('http://', '').replace('https://', '')
+        host = stripped.split(':')[0]
+        port = int(stripped.split(':')[-1]) if ':' in stripped else 8080
+        is_secure = 'https://' in settings.WEAVIATE_URL
+        return host, port, is_secure
+
     def connect_to_weaviate(self) -> None:
         """Connect to the Weaviate database."""
         try:
-            # Check if this is a Weaviate Cloud URL
             is_weaviate_cloud = 'weaviate.cloud' in settings.WEAVIATE_URL
+            host, port, is_secure = self._parse_weaviate_url()
 
-            # Connect to Weaviate
             if settings.WEAVIATE_API_KEY and is_weaviate_cloud:
-                cloud_url = settings.WEAVIATE_URL.replace('http://', '').replace(
-                    'https://', ''
-                )
-                cloud_host = cloud_url.split(':')[0]
                 self.client = weaviate.connect_to_weaviate_cloud(
-                    cluster_url=f'https://{cloud_host}',
+                    cluster_url=f'https://{host}',
                     auth_credentials=weaviate.auth.AuthApiKey(
                         settings.WEAVIATE_API_KEY
                     ),
                     skip_init_checks=True,
                 )
             elif settings.WEAVIATE_API_KEY:
-                url = settings.WEAVIATE_URL.replace('http://', '').replace(
-                    'https://', ''
-                )
-                host = url.split(':')[0]
-                port = int(url.split(':')[-1]) if ':' in url else 8080
-                grpc_port = 50051
                 self.client = weaviate.connect_to_custom(
                     http_host=host,
                     http_port=port,
-                    http_secure='https://' in settings.WEAVIATE_URL,
+                    http_secure=is_secure,
                     grpc_host=host,
-                    grpc_port=grpc_port,
-                    grpc_secure='https://' in settings.WEAVIATE_URL,
+                    grpc_port=50051,
+                    grpc_secure=is_secure,
                     auth_credentials=weaviate.auth.AuthApiKey(
                         settings.WEAVIATE_API_KEY
                     ),
                     skip_init_checks=True,
                 )
             else:
-                url = settings.WEAVIATE_URL.replace('http://', '').replace(
-                    'https://', ''
-                )
-                host = url.split(':')[0]
-                port = int(url.split(':')[-1]) if ':' in url else 8080
-                grpc_port = 50051
                 try:
                     self.client = weaviate.connect_to_local(
-                        host=host,
-                        port=port,
-                        grpc_port=grpc_port,
+                        host=host, port=port, grpc_port=50051,
                     )
                 except Exception:
                     self.client = weaviate.connect_to_local(
-                        host=host,
-                        port=port,
-                        grpc_port=grpc_port,
+                        host=host, port=port, grpc_port=50051,
                         skip_init_checks=True,
                     )
 
@@ -630,27 +618,42 @@ Average Chunk Size: {total_content_length // len(chunks) if chunks else 0} chara
             logger.exception('load_chunks_failed', error=str(e))
             messagebox.showerror('Error', f'Failed to load chunks:\n{e}')
 
+    def _get_selected_chunk_uuid(self) -> str | None:
+        """Extract the chunk UUID from the currently selected treeview item."""
+        selection = self.chunks_tree.selection()
+        if not selection or not hasattr(self, 'current_chunks'):
+            return None
+        tags = self.chunks_tree.item(selection[0]).get('tags', [])
+        for tag in tags:
+            if tag != 'chunk' and tag != 'document':
+                return tag if tag in self.current_chunks else None
+        return None
+
+    def _get_selected_document_id(self) -> str | None:
+        """Resolve the document_id from the selected treeview item (document or chunk)."""
+        selection = self.chunks_tree.selection()
+        if not selection:
+            return None
+        item = self.chunks_tree.item(selection[0])
+        tags = item.get('tags', [])
+        values = item.get('values', [])
+        if 'document' in tags:
+            return values[1] if len(values) > 1 else None
+        parent = self.chunks_tree.parent(selection[0])
+        if parent:
+            parent_values = self.chunks_tree.item(parent).get('values', [])
+            return parent_values[1] if len(parent_values) > 1 else None
+        return None
+
     def on_chunk_select(self, event: tk.Event) -> None:
         """Handle chunk selection event.
 
         Args:
             event: The selection event
         """
-        selection = self.chunks_tree.selection()
-        if not selection or not hasattr(self, 'current_chunks'):
-            return
+        chunk_uuid = self._get_selected_chunk_uuid()
 
-        item = self.chunks_tree.item(selection[0])
-        tags = item.get('tags', [])
-
-        # Find UUID in tags (second tag)
-        chunk_uuid = None
-        for tag in tags:
-            if tag != 'chunk' and tag != 'document':
-                chunk_uuid = tag
-                break
-
-        if not chunk_uuid or chunk_uuid not in self.current_chunks:
+        if not chunk_uuid:
             self.details_text.delete(1.0, tk.END)
             self.details_text.insert(tk.END, 'No details available for this item.')
             return
@@ -810,22 +813,14 @@ Average Chunk Size: {total_content_length // len(chunks) if chunks else 0} chara
             messagebox.showwarning('Warning', 'Please select an item to delete.')
             return
 
-        item = self.chunks_tree.item(selection[0])
-        tags = item.get('tags', [])
-
         # Check if this is a document node
+        tags = self.chunks_tree.item(selection[0]).get('tags', [])
         if 'document' in tags:
             self.delete_document()
             return
 
-        # Find UUID in tags
-        chunk_uuid = None
-        for tag in tags:
-            if tag != 'chunk' and tag != 'document':
-                chunk_uuid = tag
-                break
-
-        if not chunk_uuid or chunk_uuid not in self.current_chunks:
+        chunk_uuid = self._get_selected_chunk_uuid()
+        if not chunk_uuid:
             messagebox.showwarning('Warning', 'Unable to identify the selected chunk.')
             return
 
@@ -864,32 +859,9 @@ Average Chunk Size: {total_content_length // len(chunks) if chunks else 0} chara
 
     def delete_document(self) -> None:
         """Delete all chunks for the selected document."""
-        selection = self.chunks_tree.selection()
-        if not selection:
-            messagebox.showwarning('Warning', 'Please select a document to delete.')
-            return
-
-        item = self.chunks_tree.item(selection[0])
-        tags = item.get('tags', [])
-        values = item.get('values', [])
-
-        # Get document ID from values or find parent document
-        document_id = None
-        selected_item = selection[0]
-
-        if 'document' in tags:
-            # This is a document node
-            document_id = values[1] if len(values) > 1 else None
-        else:
-            # This is a chunk, find its parent document
-            parent = self.chunks_tree.parent(selected_item)
-            if parent:
-                parent_item = self.chunks_tree.item(parent)
-                parent_values = parent_item.get('values', [])
-                document_id = parent_values[1] if len(parent_values) > 1 else None
-
+        document_id = self._get_selected_document_id()
         if not document_id:
-            messagebox.showwarning('Warning', 'Unable to identify the document.')
+            messagebox.showwarning('Warning', 'Please select a document to delete.')
             return
 
         # Count chunks for this document
@@ -941,28 +913,11 @@ Average Chunk Size: {total_content_length // len(chunks) if chunks else 0} chara
 
     def download_document(self) -> None:
         """Download all chunks for a document as a JSON file."""
-        selection = self.chunks_tree.selection()
-        if not selection or not hasattr(self, 'current_chunks'):
+        if not hasattr(self, 'current_chunks'):
             messagebox.showwarning('Warning', 'Please select a document or chunk first.')
             return
 
-        item = self.chunks_tree.item(selection[0])
-        tags = item.get('tags', [])
-        values = item.get('values', [])
-
-        # Resolve document_id from selection
-        document_id = None
-        selected_item = selection[0]
-
-        if 'document' in tags:
-            document_id = values[1] if len(values) > 1 else None
-        else:
-            parent = self.chunks_tree.parent(selected_item)
-            if parent:
-                parent_item = self.chunks_tree.item(parent)
-                parent_values = parent_item.get('values', [])
-                document_id = parent_values[1] if len(parent_values) > 1 else None
-
+        document_id = self._get_selected_document_id()
         if not document_id:
             messagebox.showwarning('Warning', 'Unable to identify the document.')
             return
@@ -1092,24 +1047,16 @@ Average Chunk Size: {total_content_length // len(chunks) if chunks else 0} chara
             messagebox.showwarning('Warning', 'Please select a chunk to edit.')
             return
 
-        item = self.chunks_tree.item(selection[0])
-        tags = item.get('tags', [])
-
         # Check if this is a document node
+        tags = self.chunks_tree.item(selection[0]).get('tags', [])
         if 'document' in tags:
             messagebox.showinfo(
                 'Info', 'Cannot edit document nodes. Please select a specific chunk.'
             )
             return
 
-        # Find UUID in tags
-        chunk_uuid = None
-        for tag in tags:
-            if tag != 'chunk' and tag != 'document':
-                chunk_uuid = tag
-                break
-
-        if not chunk_uuid or chunk_uuid not in self.current_chunks:
+        chunk_uuid = self._get_selected_chunk_uuid()
+        if not chunk_uuid:
             messagebox.showwarning('Warning', 'Unable to identify the selected chunk.')
             return
 
