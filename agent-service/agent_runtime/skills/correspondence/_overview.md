@@ -19,4 +19,4 @@
 
 ## Core Principle
 
-Tax correspondence has strict formatting and content requirements per document type. Every letter must include the correct addressee, reference numbers, and required legal language. Use templates as a starting framework, then customize with case-specific details from the evidence ledger. When in doubt about required elements, flag for human review rather than omitting.
+Tax correspondence has strict formatting and content requirements per document type. Every letter must include the correct addressee, reference numbers, and required legal language. Use templates as a starting framework, then customize with case-specific details from the scratch pad. When in doubt about required elements, flag for human review rather than omitting.

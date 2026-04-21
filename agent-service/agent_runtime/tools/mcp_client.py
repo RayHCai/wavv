@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import re
 import threading
 import time
 from collections.abc import Iterator
@@ -12,9 +11,6 @@ from typing import Any
 import httpx
 
 logger = logging.getLogger(__name__)
-
-# Chunk ID extraction — RAG citations use [ID: <hex>] format
-_CHUNK_ID_RE = re.compile(r'\[ID:\s*([a-f0-9]{16,})\]')
 
 MCP_SERVER_URL = os.getenv('MCP_SERVER_URL')
 
@@ -86,7 +82,7 @@ def _rpc(method: str, params: dict, token: str) -> Any:
     retries = list(_exp_backoff(1.0, 4.0, 3))
     for attempt, delay in enumerate(retries):
         try:
-            resp = httpx.post(url, json=payload, headers=headers, timeout=30)
+            resp = httpx.post(url, json=payload, headers=headers, timeout=45)
             resp.raise_for_status()
             break
         except (httpx.TimeoutException, httpx.HTTPStatusError) as exc:
@@ -168,29 +164,6 @@ def list_tools(token: str) -> list[dict]:
     _ensure_initialized(token)
     result = _rpc('tools/list', {}, token)
     return result.get('tools', [])
-
-
-def list_resources(token: str) -> list[dict]:
-    """
-    Fetch the list of resources the MCP server exposes.
-    Returns a list of resource dicts (uri, name, description, mimeType).
-    """
-    _ensure_initialized(token)
-    result = _rpc('resources/list', {}, token)
-    return result.get('resources', [])
-
-
-def read_resource(uri: str, *, token: str) -> dict:
-    """
-    Read a single resource by *uri* from the MCP server.
-    Returns a dict with 'contents' (list of content parts).
-    """
-    _ensure_initialized(token)
-    result = _rpc('resources/read', {'uri': uri}, token)
-    if isinstance(result, dict) and result.get('isError'):
-        msg = f'MCP resource read {uri!r} returned an error: {result.get("content")}'
-        raise MCPClientError(msg)
-    return result
 
 
 def _validate_inputs(_tool_name: str, _inputs: dict[str, Any]) -> str | None:
@@ -407,21 +380,4 @@ def _content_to_text(content: Any) -> str:
         return ' '.join(parts)
     if isinstance(content, dict):
         return json.dumps(content)
-    return str(content)
-
-
-def extract_chunk_ids(content: Any) -> list[str]:
-    """Extract unique chunk IDs from MCP response content.
-
-    Chat/RAG responses contain citations in ``[ID: <hex>]`` format.
-    Returns de-duplicated chunk IDs in order of first appearance.
-    """
-    text = _content_to_text(content)
-    seen: set[str] = set()
-    ids: list[str] = []
-    for m in _CHUNK_ID_RE.finditer(text):
-        cid = m.group(1)
-        if cid not in seen:
-            seen.add(cid)
-            ids.append(cid)
-    return ids
+    return json.dumps(content, default=str)

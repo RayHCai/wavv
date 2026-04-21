@@ -5,22 +5,22 @@ Skills are markdown files organized in a folder hierarchy::
     skills/
     ├── _base.md              # Shared base instructions (always loaded)
     ├── excel/
-    │   ├── _overview.md      # Folder-level TLDR + activation signals
-    │   ├── tracing.md
-    │   ├── tables.md
-    │   └── manipulation.md
+    │   └── excel.md
     ├── research/
     │   ├── _overview.md
-    │   └── chat.md
+    │   ├── retrieval.md
+    │   └── extraction.md
     └── synthesis/
         ├── _overview.md
         └── notice_response.md
 
-Discovery rules:
-    1. ``_base.md`` is ALWAYS included.
-    2. Each subfolder's ``_overview.md`` is loaded when the folder is activated.
-    3. Individual skill docs within a folder are loaded when the folder is
-       activated via rule-based keyword matching against activation signals.
+Loading model (the simple one):
+    1. ``_base.md`` is ALWAYS loaded.
+    2. A *catalog summary* is built listing every skill by name plus the
+       first 250 characters of its markdown body.  This is injected into
+       the system prompt so the agent can discover what's available.
+    3. Full skill content is fetched on demand via :func:`lookup_skill`
+       (exposed to the agent as the ``lookup_skill`` tool).
 """
 
 from __future__ import annotations
@@ -29,13 +29,16 @@ import hashlib
 import json
 import logging
 import os
-import re as _re_module
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import anthropic
-
+from agent_runtime.llm_utils import (
+    extract_tool_call,
+    system_with_cache,
+    traced_llm_call,
+)
 from agent_runtime.prompt_loader import load_prompt
+from shared.constants import ModelName
 
 if TYPE_CHECKING:
     from agent_runtime.observability import AgentTracer
@@ -43,22 +46,20 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _SKILLS_DIR = Path(__file__).parent
-_client = anthropic.Anthropic()
 
-_DEFAULT_SKILL_ROUTER_MODEL = 'claude-haiku-4-5-20251001'
-_TOP_N_SKILLS = 3  # Keep top-N folders by confidence instead of union-loading all
-_MIN_CONFIDENCE = 0.3  # Drop folders below this threshold entirely
+_DEFAULT_SKILL_ROUTER_MODEL = ModelName.HAIKU
+_PREVIEW_CHARS = 250
 _ROUTING_CACHE_MAX_ENTRIES = 500
 
 # ---------------------------------------------------------------------------
-# Persistent routing cache (file-based, content-addressed)
+# Persistent lookup cache (file-based, content-addressed)
 # ---------------------------------------------------------------------------
 
 _ROUTING_CACHE_DIR: Path | None = None
 
 
 def _cache_dir() -> Path:
-    """Return (and lazily create) the persistent routing cache directory."""
+    """Return (and lazily create) the persistent lookup cache directory."""
     global _ROUTING_CACHE_DIR  # noqa: PLW0603
     if _ROUTING_CACHE_DIR is None:
         base = os.environ.get(
@@ -75,12 +76,12 @@ def _cache_key(catalog: str, context: str) -> str:
 
 
 def _cache_get(key: str) -> list[dict[str, Any]] | None:
-    """Read cached routing result. Returns None on miss or error."""
+    """Read cached lookup result. Returns None on miss or error."""
     path = _cache_dir() / f'{key}.json'
     try:
         data = json.loads(path.read_text(encoding='utf-8'))
         if isinstance(data, list):
-            logger.debug('Routing cache hit: %s', key[:12])
+            logger.debug('Skill lookup cache hit: %s', key[:12])
             return data
     except (FileNotFoundError, json.JSONDecodeError, OSError):
         pass
@@ -88,16 +89,15 @@ def _cache_get(key: str) -> list[dict[str, Any]] | None:
 
 
 def _cache_put(key: str, result: list[dict[str, Any]]) -> None:
-    """Write routing result to cache. Prunes oldest entries if over limit."""
+    """Write lookup result to cache. Prunes oldest entries if over limit."""
     cache = _cache_dir()
     path = cache / f'{key}.json'
     try:
         path.write_text(json.dumps(result), encoding='utf-8')
     except OSError:
-        logger.debug('Failed to write routing cache entry', exc_info=True)
+        logger.debug('Failed to write skill lookup cache entry', exc_info=True)
         return
 
-    # Prune if over limit
     try:
         entries = sorted(cache.glob('*.json'), key=lambda p: p.stat().st_mtime)
         excess = len(entries) - _ROUTING_CACHE_MAX_ENTRIES
@@ -109,26 +109,100 @@ def _cache_put(key: str, result: list[dict[str, Any]]) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Skill catalog (built once from markdown files, cached)
+# Helpers
 # ---------------------------------------------------------------------------
 
-_cached_catalog: str | None = None
+
+def _read_md(path: Path) -> str:
+    """Read a markdown skill file.  Returns empty string if missing."""
+    try:
+        return path.read_text(encoding='utf-8').strip()
+    except FileNotFoundError:
+        logger.warning('Skill file not found: %s', path)
+        return ''
 
 
-def _build_skill_catalog() -> str:
-    """Scan skill folders and build a catalog for the LLM router.
+def _preview(text: str, limit: int = _PREVIEW_CHARS) -> str:
+    """Return the first *limit* characters of *text*, single-lined."""
+    flat = ' '.join(text.split())
+    if len(flat) <= limit:
+        return flat
+    return flat[: limit - 3].rstrip() + '...'
 
-    The catalog includes the full ``_overview.md`` content for each folder
-    so the LLM can determine relevancy directly.  Cached after first call.
+
+def _iter_skill_files() -> list[tuple[str, Path]]:
+    """Yield ``(qualified_name, path)`` for every loadable skill file.
+
+    Skips ``system/`` (infrastructure prompts), ``_base.md`` (loaded
+    separately), and any other top-level dotfiles.
     """
-    global _cached_catalog  # noqa: PLW0603
-    if _cached_catalog is not None:
-        return _cached_catalog
-
-    catalog_parts: list[str] = []
-
+    items: list[tuple[str, Path]] = []
     for folder_path in sorted(_SKILLS_DIR.iterdir()):
         if not folder_path.is_dir() or folder_path.name.startswith('_'):
+            continue
+        if folder_path.name == 'system':
+            continue
+        for md_file in sorted(folder_path.glob('*.md')):
+            if md_file.name.startswith('_'):
+                # Folder overviews — surfaced via the `_overview` qualified name
+                qualified = f'{folder_path.name}/_overview'
+            else:
+                qualified = f'{folder_path.name}/{md_file.stem}'
+            items.append((qualified, md_file))
+    return items
+
+
+# ---------------------------------------------------------------------------
+# Catalog summary (the only thing injected into the system prompt)
+# ---------------------------------------------------------------------------
+
+_cached_catalog_summary: str | None = None
+_cached_full_catalog: str | None = None
+
+
+def build_skill_catalog_summary() -> str:
+    """Return a compact catalog of every skill: name + 250-char preview.
+
+    This is intended for direct injection into the agent's system prompt.
+    The agent can call the ``lookup_skill`` tool to fetch the full body
+    of any skill it wants to use.
+    """
+    global _cached_catalog_summary  # noqa: PLW0603
+    if _cached_catalog_summary is not None:
+        return _cached_catalog_summary
+
+    lines: list[str] = ['## Available skills (preview)\n']
+    lines.append(
+        'Each entry below shows a skill name and the first ~250 characters '
+        'of its content. Use the `lookup_skill` tool to fetch the full body '
+        'of any skill that looks relevant to the task.\n'
+    )
+
+    for qualified, path in _iter_skill_files():
+        body = _read_md(path)
+        if not body:
+            continue
+        lines.append(f'- **{qualified}** — {_preview(body)}')
+
+    _cached_catalog_summary = '\n'.join(lines)
+    return _cached_catalog_summary
+
+
+def _build_full_catalog() -> str:
+    """Build a richer catalog used by :func:`lookup_skill` for routing.
+
+    Includes folder overviews so the LLM router has enough context to pick
+    the right skill files.  Cached after first call.
+    """
+    global _cached_full_catalog  # noqa: PLW0603
+    if _cached_full_catalog is not None:
+        return _cached_full_catalog
+
+    catalog_parts: list[str] = []
+    for folder_path in sorted(_SKILLS_DIR.iterdir()):
+        if not folder_path.is_dir() or folder_path.name.startswith('_'):
+            continue
+        if folder_path.name == 'system':
             continue
 
         folder_name = folder_path.name
@@ -143,21 +217,20 @@ def _build_skill_catalog() -> str:
         entry = f'## {folder_name}\n{overview_text}'
         if sub_skills:
             entry += f'\nSub-skills: {", ".join(sub_skills)}'
-
         catalog_parts.append(entry)
 
-    _cached_catalog = '\n\n'.join(catalog_parts)
-    return _cached_catalog
+    _cached_full_catalog = '\n\n'.join(catalog_parts)
+    return _cached_full_catalog
 
 
 # ---------------------------------------------------------------------------
-# LLM-based skill selection
+# LLM-based skill selection (used only by lookup_skill)
 # ---------------------------------------------------------------------------
 
 _SELECT_SKILLS_TOOL: dict = {
     'name': 'select_skills',
     'description': (
-        'Evaluate ALL skill folders against this task. For each folder, '
+        'Evaluate ALL skill folders against this query. For each folder, '
         'provide a relevance score from 0.0 to 1.0. Only include folders '
         'with score > 0.0. Rank by score descending.'
     ),
@@ -212,211 +285,29 @@ def _select_skills_via_llm(
     """Call Haiku to select relevant skills from the catalog.
 
     Returns a list of ``{"folder": str, "confidence": float, "skills": list[str]}``
-    dicts ranked by confidence descending.
-    On failure, returns an empty list (caller handles fallback).
+    dicts ranked by confidence descending.  On failure, returns an empty list.
     """
     model = router_model or _DEFAULT_SKILL_ROUTER_MODEL
 
-    user_message = f'# Task context\n{context_text}\n\n# Available skills\n{catalog}'
+    user_message = f'# Query\n{context_text}\n\n# Available skills\n{catalog}'
 
-    response = _client.messages.create(
+    response = traced_llm_call(
         model=model,
         max_tokens=512,
-        system=[
-            {
-                'type': 'text',
-                'text': _ROUTER_SYSTEM,
-                'cache_control': {'type': 'ephemeral'},
-            }
-        ],
+        messages=[{'role': 'user', 'content': user_message}],
+        system=system_with_cache(_ROUTER_SYSTEM),
         tools=[_SELECT_SKILLS_TOOL],
         tool_choice={'type': 'any'},
-        messages=[{'role': 'user', 'content': user_message}],
+        tracer=tracer,
+        trace_name='skill-lookup',
+        parent_span=parent_span,
     )
 
-    if tracer is not None:
-        tracer.llm_call(
-            model=model,
-            prompt=[{'role': 'user', 'content': user_message}],
-            response=[b.model_dump() for b in response.content],
-            name='skill-routing',
-            parent=parent_span,
-            usage=response.usage,
-        )
-
-    for block in response.content:
-        if block.type == 'tool_use' and block.name == 'select_skills':
-            return block.input.get('selected_folders', [])
+    tool_input = extract_tool_call(response, 'select_skills')
+    if tool_input is not None:
+        return tool_input.get('selected_folders', [])
 
     return []
-
-
-# ---------------------------------------------------------------------------
-# Loading helpers
-# ---------------------------------------------------------------------------
-
-
-def _read_md(path: Path) -> str:
-    """Read a markdown skill file.  Returns empty string if missing."""
-    try:
-        return path.read_text(encoding='utf-8').strip()
-    except FileNotFoundError:
-        logger.warning('Skill file not found: %s', path)
-        return ''
-
-
-# ---------------------------------------------------------------------------
-# Rule-based skill selection (replaces LLM routing for discover_and_load)
-# ---------------------------------------------------------------------------
-
-_STOP_WORDS = frozenset(
-    {
-        'the',
-        'and',
-        'for',
-        'with',
-        'that',
-        'this',
-        'from',
-        'task',
-        'requires',
-        'are',
-        'has',
-        'have',
-        'been',
-        'not',
-        'any',
-        'all',
-        'its',
-        'but',
-        'into',
-        'use',
-        'used',
-        'using',
-        'when',
-        'must',
-        'may',
-        'can',
-        'does',
-        'did',
-        'should',
-        'will',
-        'would',
-        'could',
-        'also',
-        'about',
-        'than',
-    }
-)
-
-_cached_activation_rules: dict[str, list[str]] | None = None
-
-
-def _parse_activation_signals() -> dict[str, list[str]]:
-    """Parse 'When to Activate' sections from ``_overview.md`` files.
-
-    Returns a dict mapping folder name to a list of lowercased signal
-    phrases extracted from the bullet points.  Cached after first call.
-    """
-    global _cached_activation_rules  # noqa: PLW0603
-    if _cached_activation_rules is not None:
-        return _cached_activation_rules
-
-    rules: dict[str, list[str]] = {}
-    for folder_path in sorted(_SKILLS_DIR.iterdir()):
-        if not folder_path.is_dir() or folder_path.name.startswith('_'):
-            continue
-        if folder_path.name == 'system':
-            continue  # infrastructure, not a task skill
-
-        overview_text = _read_md(folder_path / '_overview.md')
-        if not overview_text:
-            continue
-
-        # Extract "When to Activate" or "Activation signals" section
-        activate_match = _re_module.search(
-            r'##\s*(?:When to Activate|Activation signals)\s*\n(.*?)(?=\n##|\Z)',
-            overview_text,
-            _re_module.DOTALL,
-        )
-        if not activate_match:
-            continue
-
-        keywords: list[str] = []
-        for raw_line in activate_match.group(1).strip().split('\n'):
-            cleaned = raw_line.strip().lstrip('- ')
-            if cleaned:
-                keywords.append(cleaned.lower())
-
-        if keywords:
-            rules[folder_path.name] = keywords
-
-    _cached_activation_rules = rules
-    return rules
-
-
-def _select_skills_by_rules(context_text: str) -> list[dict[str, Any]]:
-    """Score skill folders using keyword matching against activation signals.
-
-    Returns a list of ``{"folder": str, "confidence": float, "skills": list}``
-    sorted by confidence descending.
-    """
-    rules = _parse_activation_signals()
-    context_lower = context_text.lower()
-
-    scores: list[dict[str, Any]] = []
-    for folder, signal_phrases in rules.items():
-        if not signal_phrases:
-            continue
-
-        match_count = 0
-        for phrase in signal_phrases:
-            _min_word_len = 3
-            significant_words = [
-                w
-                for w in phrase.split()
-                if len(w) >= _min_word_len and w not in _STOP_WORDS
-            ]
-            if not significant_words:
-                continue
-            word_hits = sum(1 for w in significant_words if w in context_lower)
-            if word_hits >= max(1, len(significant_words) // 2):
-                match_count += 1
-
-        if match_count > 0:
-            # Proportional: fraction of signal phrases matched.
-            # Old formula (denominator * 0.3) saturated at ~2 matches
-            # regardless of signal-phrase count, collapsing ranking into
-            # a binary pass/fail instead of a meaningful gradient.
-            confidence = round(match_count / max(1, len(signal_phrases)), 2)
-            scores.append(
-                {
-                    'folder': folder,
-                    'confidence': confidence,
-                    'skills': ['ALL'],
-                }
-            )
-
-    scores.sort(key=lambda e: e['confidence'], reverse=True)
-    return scores
-
-
-# ---------------------------------------------------------------------------
-# Context text builder
-# ---------------------------------------------------------------------------
-
-
-def _build_context_text(task_description: str, input_context: dict[str, Any]) -> str:
-    """Flatten task info into a single string for routing."""
-    parts = [task_description]
-    for v in input_context.values():
-        if isinstance(v, str):
-            parts.append(v)
-        elif isinstance(v, list):
-            for item in v:
-                if isinstance(item, str):
-                    parts.append(item)
-    return ' '.join(parts)
 
 
 # ---------------------------------------------------------------------------
@@ -442,12 +333,10 @@ def load_folder(
     folder:
         Folder name (e.g. ``"excel"``, ``"research"``).
     all_skills:
-        If True, load every ``.md`` file in the folder (used for role-based
-        activation).
+        If True, load every ``.md`` file in the folder.
     selected_skills:
-        Explicit list of sub-skill names to load (from the LLM router).
-        When set, only these ``.md`` files are loaded. Ignored if
-        *all_skills* is True.
+        Explicit list of sub-skill names to load. When set, only these
+        ``.md`` files are loaded. Ignored if *all_skills* is True.
 
     Returns
     -------
@@ -460,15 +349,13 @@ def load_folder(
 
     parts: list[str] = []
 
-    # Always load the overview
     overview_content = _read_md(folder_path / '_overview.md')
     if overview_content:
         parts.append(overview_content)
 
-    # Load individual skills
     for md_file in sorted(folder_path.glob('*.md')):
         if md_file.name.startswith('_'):
-            continue  # skip _overview.md and other private files
+            continue
 
         if all_skills or (
             selected_skills is not None and md_file.stem in selected_skills
@@ -480,115 +367,39 @@ def load_folder(
     return '\n\n---\n\n'.join(parts)
 
 
-def discover_and_load(
-    task_description: str,
-    input_context: dict[str, Any],
-    *,
-    allowed_tools: list[str] | None = None,
-    tracer: AgentTracer | None = None,  # noqa: ARG001 — kept for API compat
-    parent_span: Any | None = None,  # noqa: ARG001 — kept for API compat
-) -> tuple[str, list[str]]:
-    """Discover relevant skills and compose full instructions.
+def discover_and_load() -> str:
+    """Compose the base instructions plus the full skill catalog summary.
 
-    This is the main entry point. It:
-    1. Always loads ``_base.md``
-    2. Uses rule-based keyword matching to activate folders
-    3. Keeps top-N folders above min confidence
-    4. Returns ``(composed_instructions, activated_folder_names)``
-
-    Parameters
-    ----------
-    task_description:
-        The user-facing task description.
-    input_context:
-        The task's input context dict.
-    allowed_tools:
-        Optional list of allowed tool names. Included in the context text
-        as an additional signal for rule matching.
+    Returns the markdown blob to inject into the agent system prompt.
+    No routing, no scoping, no per-task filtering — every skill name and
+    its 250-char preview ends up in the prompt.
     """
-    context_text = _build_context_text(task_description, input_context)
-
-    # Add tool names to context for the LLM router
-    if allowed_tools:
-        context_text += ' ' + ' '.join(allowed_tools)
-
     sections: list[str] = []
 
-    # 1. Base — always loaded
     base_content = load_base()
     if base_content:
         sections.append(base_content)
 
-    # 2. Determine which folders to activate (rule-based keyword matching)
-    activated_folders: dict[str, tuple[bool, list[str] | None]] = {}
-
-    selected = _select_skills_by_rules(context_text)
-
-    # 2b. Keep top-N folders by confidence — avoids context pollution from
-    # union-loading all folders when a single low score appears.
-    if selected:
-        selected_sorted = sorted(
-            selected, key=lambda e: e.get('confidence', 0.0), reverse=True
-        )
-        selected = [
-            e
-            for e in selected_sorted[:_TOP_N_SKILLS]
-            if e.get('confidence', 0.0) >= _MIN_CONFIDENCE
-        ]
-        if not selected:
-            # Safety: if nothing passes minimum threshold, keep the top 1
-            selected = selected_sorted[:1]
-            logger.info(
-                'All skill scores below %.1f — keeping top-1: %s',
-                _MIN_CONFIDENCE,
-                selected[0].get('folder', '?'),
-            )
-
-    for entry in selected:
-        folder = entry.get('folder', '')
-        skill_names = entry.get('skills', [])
-        if not folder:
-            continue
-        if skill_names == ['ALL']:
-            activated_folders[folder] = (True, None)
-        else:
-            activated_folders[folder] = (False, skill_names)
-
-    logger.info(
-        'Rule-based skill activation: folders=%s',
-        {f: s for f, (_, s) in activated_folders.items()},
-    )
-
-    # 3. Load activated folders
-    for folder, (all_skills, selected_skills) in activated_folders.items():
-        content = load_folder(
-            folder,
-            all_skills=all_skills,
-            selected_skills=selected_skills,
-        )
-        if content:
-            sections.append(content)
+    sections.append(build_skill_catalog_summary())
 
     composed = '\n\n---\n\n'.join(sections)
-
     logger.info(
-        'Composed skill instructions: %d sections, %d chars, folders=%s',
+        'Composed skill instructions: %d sections, %d chars',
         len(sections),
         len(composed),
-        list(activated_folders),
     )
-
-    return composed, list(activated_folders)
+    return composed
 
 
 def lookup_skill(query: str) -> str:
     """Find and return skill content matching a free-text query.
 
-    Uses Haiku to match the query against the skill catalog, then loads
-    and returns the matched skill documents.  Called by the ``lookup_skill``
-    tool during execution so the agent can discover guidance on demand.
+    Uses Haiku to match the query against the full skill catalog, then
+    loads and returns the matched skill documents.  Called by the
+    ``lookup_skill`` tool during execution so the agent can pull in full
+    skill bodies on demand.
     """
-    catalog = _build_skill_catalog()
+    catalog = _build_full_catalog()
     cache_key = _cache_key(catalog, query)
     cached = _cache_get(cache_key)
 
@@ -603,7 +414,6 @@ def lookup_skill(query: str) -> str:
             return ''
 
     parts: list[str] = []
-
     for entry in selected:
         folder = entry.get('folder', '')
         skill_names = entry.get('skills', [])
@@ -618,7 +428,6 @@ def lookup_skill(query: str) -> str:
             parts.append(content)
 
     composed = '\n\n---\n\n'.join(parts)
-
     logger.info(
         'lookup_skill query=%r → %d sections, %d chars',
         query[:80],
@@ -626,22 +435,3 @@ def lookup_skill(query: str) -> str:
         len(composed),
     )
     return composed
-
-
-def list_available_skills() -> dict[str, list[str]]:
-    """List all available skill folders and their skill files.
-
-    Returns
-    -------
-    Dict mapping folder names to lists of skill file names (excluding _overview.md).
-    """
-    result: dict[str, list[str]] = {}
-    for folder_path in sorted(_SKILLS_DIR.iterdir()):
-        if folder_path.is_dir() and not folder_path.name.startswith('_'):
-            skills = [
-                f.stem
-                for f in sorted(folder_path.glob('*.md'))
-                if not f.name.startswith('_')
-            ]
-            result[folder_path.name] = skills
-    return result

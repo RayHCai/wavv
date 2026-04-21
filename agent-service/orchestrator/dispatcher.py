@@ -7,14 +7,10 @@ from abc import ABC, abstractmethod
 
 import redis as redis_lib
 
+from shared.constants import QUEUE_KEY
 from shared.types import TaskRequest
 
 logger = logging.getLogger(__name__)
-
-QUEUE_KEY = 'wavv:tasks'
-RESULT_KEY_PREFIX = 'wavv:result:'
-STATUS_KEY_PREFIX = 'wavv:status:'
-STATUS_TTL = 86_400  # 24 h, matches agent-runtime RESULT_TTL
 
 
 class TaskQueue(ABC):

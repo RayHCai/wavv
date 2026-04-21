@@ -19,7 +19,7 @@
 
 ### Evidence-First Synthesis
 
-The evidence ledger is the PRIMARY source for output synthesis. Step summaries are secondary. Every value in the output must trace back to a recorded evidence entry.
+The scratch pad `extracted_values` section is the PRIMARY source for output synthesis. Step summaries are secondary. Every value in the output must trace back to a recorded scratch pad entry.
 
 ### Grounded Citations Only
 

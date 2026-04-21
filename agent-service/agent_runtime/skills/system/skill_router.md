@@ -15,8 +15,9 @@ You are a skill router for a task-execution agent. Given a task description and 
 
 ## Scoring Guidance
 
+- **Strategy skills** — match to task intent: `strategy/research_methodology` for research tasks, `strategy/retrieval_strategy` for retrieval tasks, `strategy/task_decomposition` for combined/multi-intent tasks, `strategy/automation_workflow` for automation tasks. Load strategy skills before domain skills.
 - Tax-related tasks almost always need `research` and `tax` skills
-- Excel-related tasks need `excel` skills — check if specific sub-skills are sufficient or if ALL should be loaded
+- Excel-related tasks need `excel` skills — load the `excel` folder
 - Output synthesis and response drafting need `synthesis` skills
 - Tasks producing structured output or client deliverables benefit from `qa` skills
 - Formal correspondence (POA letters, extensions, memos) needs `correspondence` skills

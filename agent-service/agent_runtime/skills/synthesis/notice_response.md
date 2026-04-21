@@ -5,7 +5,7 @@
 ## When to Activate
 
 - The task is to respond to a tax notice (CP2000, Notice of Deficiency, state equivalent)
-- Analysis of the notice has been completed and findings are available in the evidence ledger
+- Analysis of the notice has been completed and findings are available in the scratch pad
 - Calculation trail components have been identified and recorded
 - The plan includes a drafting or synthesis step for the response letter
 
@@ -13,11 +13,11 @@
 
 ### Step 1 — Gather All Evidence
 
-Before drafting, review the full evidence ledger:
+Before drafting, review the full scratch pad:
 
-- **Resolved values**: High-confidence entries that should appear verbatim in the response
-- **Unresolved gaps**: Missing data that must be disclosed, not papered over
-- **Document references**: All source documents that support the response
+- **extracted_values**: Data points that should appear verbatim in the response
+- **open_questions**: Missing data that must be disclosed, not papered over
+- **Document references**: All source documents noted during research
 - **Calculation trail**: The component breakdown proving the challenged amount
 
 ### Step 1.5 — Classify Response Type
@@ -25,7 +25,7 @@ Before drafting, review the full evidence ledger:
 Before drafting, determine what kind of response this evidence supports:
 
 **Substantive response** — Use when:
-- The evidence ledger contains specific dollar amounts relevant to the challenged items
+- The scratch pad contains specific dollar amounts relevant to the challenged items
 - Downloaded workpapers or returns provide calculation trails
 - RAG responses returned entity-specific financial data (even partial)
 - You can trace at least one challenged amount to a source document
@@ -35,11 +35,11 @@ A substantive response includes actual numbers, calculation breakdowns, and dire
 **Procedural response** — Use ONLY when:
 - No financial data for the challenged items was found after exhaustive search (3+ query variations per item)
 - All chunk ID resolution attempts failed to produce parseable documents
-- The evidence ledger has no dollar-amount entries relevant to the challenged items
+- The scratch pad has no dollar-amount entries relevant to the challenged items
 
 A procedural response uses "we will provide" language and requests additional time to gather documentation.
 
-**Decision rule**: If the evidence ledger contains ANY dollar amounts or calculation components relevant to the challenged items — even partial data — draft a SUBSTANTIVE response. Fill gaps with `[DRAFT — REQUIRES REVIEW]` markers rather than defaulting to procedural. A response that says "the return shows $X on Line Y" with some gaps marked for review is far more valuable than one that says "we will provide this information at a later date."
+**Decision rule**: If the scratch pad contains ANY dollar amounts or calculation components relevant to the challenged items — even partial data — draft a SUBSTANTIVE response. Fill gaps with `[DRAFT — REQUIRES REVIEW]` markers rather than defaulting to procedural. A response that says "the return shows $X on Line Y" with some gaps marked for review is far more valuable than one that says "we will provide this information at a later date."
 
 #### Substantive Response Sub-Classification
 
@@ -133,7 +133,7 @@ Target length: **under 2,000 characters** (~half a page). Do NOT add Statement o
 ### Step 3 — Draft with Evidence Grounding
 
 For every factual assertion in the letter:
-1. Check that it traces to an evidence ledger entry
+1. Check that it traces to a scratch pad `extracted_values` entry
 2. Include the source reference (document ID, cell reference)
 3. If no evidence exists, mark as `[DRAFT — REQUIRES REVIEW]`
 
@@ -146,20 +146,14 @@ For dollar amounts:
 
 | Situation | Action |
 |-----------|--------|
-| Missing supporting document | List in `missing_documents`, mark section as `[DRAFT]` |
-| Unverified calculation | Note in `attorney_review_notes`, set `requires_human_review: true` |
-| Statutory question unresolved | Set `requires_attorney_review: true`, explain in notes |
-| Low confidence on position | Set `confidence_score` accordingly, flag for review |
+| Missing supporting document | List missing documents in the output text, mark section as `[DRAFT — REQUIRES REVIEW]` |
+| Unverified calculation | Note the uncertainty in the output text, mark section as `[DRAFT — REQUIRES REVIEW]` |
+| Statutory question unresolved | Note the unresolved question in the output text, mark section as `[DRAFT — REQUIRES REVIEW]` |
+| Low confidence on position | Note the low confidence in the output text, explain why |
 
 ### Step 5 — Produce Final Output
 
-Assemble the complete JSON output with all required fields:
-- `response_letter`: The full text of the drafted letter
-- `analysis`: Structured breakdown of the notice
-- `calculation_trail`: Cell-level proof of the challenged amount
-- `supporting_documents`: All referenced document IDs
-- `confidence_score`: Overall confidence (0–1)
-- Review flags and notes as appropriate
+Assemble `output_text` containing the full response letter. Embed the analysis, calculation trail, and supporting document references directly in the letter text or as clearly labeled sections within `output_text`. List all referenced document IDs in `output_docs`.
 
 ## Writing Style
 
@@ -170,15 +164,10 @@ Assemble the complete JSON output with all required fields:
 - **Dates**: Always use specific dates, never "recently" or "currently"
 - **Brevity**: For simple explanations, every sentence must earn its place. If a sentence doesn't add information the authority needs to resolve the inquiry, cut it. Do not pad with background the authority already knows (they sent the notice — they know what it says)
 
-## Tools Required
-
-- `update_evidence` — read accumulated evidence for synthesis
-- `python3` — any final calculations or formatting
-
 ## Guardrails
 
 - Never include a statutory citation that wasn't returned by an MCP research tool in this session
-- Never fabricate or estimate dollar amounts — use only values from the evidence ledger
+- Never fabricate or estimate dollar amounts — use only values from the scratch pad `extracted_values`
 - Always produce a response letter even when confidence is low — mark uncertain sections
-- Ensure every `attorney_review_notes` entry maps to a specific issue, not generic disclaimers
-- The response letter text should be self-contained — a human reviewer should understand the full argument without reading the JSON metadata
+- Ensure every review note in the output text maps to a specific issue, not generic disclaimers
+- The response letter text should be self-contained — a human reviewer should understand the full argument from `output_text` alone

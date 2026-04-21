@@ -1,228 +1,496 @@
+"""Agent lifecycle — plan → execute → evaluate → retry/finish.
+
+New architecture: the planner subsumes classification, budgeting, skill
+selection, and evaluation criteria generation.  The evaluator is hybrid
+(programmatic hard metrics first, then LLM soft metrics).  Failure mode
+classification drives retry routing.
+"""
+
 from __future__ import annotations
 
+import contextlib
 import logging
-from typing import Any
+import tempfile as _tempfile
+from pathlib import Path as _Path
+from typing import Any, Literal
 
-from agent_runtime import (
-    evaluator,
-    executor,
-    metrics_generator,
-    planner,
-    reflection,
-    skills,
-    validator,
-)
-from agent_runtime.observability import AgentTracer, get_tracer
-from agent_runtime.skill_config import merge_frontmatter
+from agent_runtime import executor, planner, skills, validator
+from agent_runtime.core_api_client import get_core_api_client
+from agent_runtime.hard_evaluator import evaluate_hard_metrics
+from agent_runtime.observability import get_tracer
+from agent_runtime.skill_config import clamp_budget
+from agent_runtime.soft_evaluator import evaluate_soft_metrics
 from agent_runtime.tools import download, mcp_client
-from shared.constants import (
-    MAX_LLM_CALLS_CEILING,
-    TaskStatus,
-    ToolName,
-)
+from shared.constants import TaskStatus, ToolName
 from shared.types import (
-    AgentPlan,
+    AgentOutput,
     BudgetExhaustedError,
     CallBudget,
-    EvidenceLedger,
-    ScratchPad,
+    EvaluationResult,
+    FailureMode,
+    GapEntry,
+    PartialResult,
+    PlanOutput,
+    PriorRunContext,
     SkillConfig,
-    SkillFrontmatter,
-    StepResult,
+    StructuredScratchPad,
     TaskRequest,
     TaskResult,
 )
 
 logger = logging.getLogger(__name__)
 
-# Internal tools that are always available regardless of skill declarations.
-_BASE_TOOLS = frozenset(
-    {
-        'update_evidence',
-        'scratch_pad',
-        'search_conversation_history',
-        'lookup_skill',
-    }
-)
-
 # ---------------------------------------------------------------------------
-# Skill-based prompt construction
-# ---------------------------------------------------------------------------
-# Prompts are now loaded from markdown files in agent_runtime/skills/.
-# The skills module handles discovery, keyword matching, and composition.
-# See agent_runtime/skills/__init__.py for details.
+# Lifecycle constants
 # ---------------------------------------------------------------------------
 
+_MAX_RETRIES: int = 2
 
-def _build_instructions(
-    task: TaskRequest,
-    tracer: AgentTracer | None = None,
-    parent_span: Any | None = None,
-) -> tuple[str, list[str]]:
-    """Build agent instructions via rule-based skill discovery.
+# All non-internal tools every agent gets access to.
+_ALL_AGENT_TOOLS: list[str] = [
+    ToolName.FILE_EXCEL,
+    ToolName.FILE_WORD,
+    ToolName.FILE_PDF,
+    ToolName.BASH,
+    ToolName.PYTHON,
+    ToolName.DOWNLOAD,
+    ToolName.MCP_CLIENT,
+    ToolName.SPAWN_SUB_AGENT,
+    ToolName.HTTP_CALL,
+    ToolName.EXCEL_INSPECT,
+    ToolName.EXCEL_READ_RANGE,
+    ToolName.WEB_SEARCH,
+    ToolName.WEB_FETCH,
+    ToolName.SITE_TRAVERSE,
+]
 
-    Both main agents and sub-agents use keyword-based routing so
-    the agent starts with relevant skills pinned upfront.  The
-    ``lookup_skill`` tool remains available for mid-run discovery of
-    skills not loaded initially.
+_AGENT_OUTPUT_SCHEMA: dict[str, Any] = AgentOutput.model_json_schema()
 
-    Returns
-    -------
-    Tuple of ``(composed_instructions, activated_folder_names)``.
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+
+def _build_instructions(task: TaskRequest) -> str:
+    """Build agent instructions: base prompt + skill catalog summary."""
+    if task.instructions_override:
+        return task.instructions_override
+    return skills.discover_and_load()
+
+
+def _build_skill(task: TaskRequest) -> SkillConfig:
+    """Build a SkillConfig for the task.
+
+    All budgets come from the planner — the skill config only carries
+    instructions, allowed tools, and the output schema.
     """
-    task_description = task.input_context.get('task_description', '')
-    return skills.discover_and_load(
-        task_description=task_description,
-        input_context=task.input_context,
-        allowed_tools=task.allowed_tools,
-        tracer=tracer,
-        parent_span=parent_span,
+    return SkillConfig(
+        allowed_tools=list(_ALL_AGENT_TOOLS),
+        instructions=_build_instructions(task),
+        output_schema=_AGENT_OUTPUT_SCHEMA,
     )
 
 
-def _parse_task_overrides(task: TaskRequest) -> dict | None:
-    """Extract optional skill config overrides from the task's input_context.
+def _serialize_final_output(final_output: Any) -> str:
+    """Coerce the agent's final output into a string for core-api submission."""
+    import json as _json
 
-    The orchestrator (or external caller) may pass a ``skill_config_overrides``
-    dict inside ``input_context`` to fine-tune execution for a specific task.
-    Returns a raw dict (validated when merged in ``skill_config.merge_frontmatter``).
-    """
-    raw = task.input_context.get('skill_config_overrides')
-    if not raw or not isinstance(raw, dict):
-        return None
-    return raw
-
-
-# Default skill config — instructions are built dynamically per task.
-
-_DEFAULT_SKILL = SkillConfig(
-    allowed_tools=[
-        ToolName.FILE_EXCEL,
-        ToolName.FILE_WORD,
-        ToolName.FILE_PDF,
-        ToolName.BASH,
-        ToolName.PYTHON,
-        ToolName.DOWNLOAD,
-        ToolName.MCP_CLIENT,
-        ToolName.SPAWN_SUB_AGENT,
-    ],
-    instructions='',  # placeholder — replaced in _load_skill()
-    output_schema={},  # populated dynamically after metrics generation
-)
+    if final_output is None:
+        return ''
+    if isinstance(final_output, str):
+        return final_output
+    try:
+        return _json.dumps(final_output, default=str)
+    except Exception:
+        return str(final_output)
 
 
-def _load_skill(
+def _push_result_to_core_api(
     task: TaskRequest,
-    tracer: AgentTracer | None = None,
-    parent_span: Any | None = None,
-) -> tuple[SkillConfig, list[str]]:
-    """Load the SkillConfig with task-level overrides and tool scoping.
+    result: TaskResult,
+) -> None:
+    """Forward a finished TaskResult to core-api (best-effort)."""
+    if not task.agent_task_id or not task.auth_token:
+        return
 
-    The merge chain for configuration:
-        global defaults → task overrides → runtime caps
+    core_api = get_core_api_client()
+    if not core_api.is_configured:
+        return
 
-    Tool scoping follows the principle of least privilege:
-        orchestrator allowed_tools & (skill required_tools | base_tools)
+    is_success = result.status == TaskStatus.COMPLETED
+    is_partial = result.status == TaskStatus.PARTIAL
+    output_str = _serialize_final_output(result.output)
 
-    Returns
-    -------
-    Tuple of ``(skill_config, activated_folder_names)``.
-    """
-    skill = _DEFAULT_SKILL
-    activated_folders: list[str] = []
-
-    # Respect the orchestrator's tool allowlist
-    if task.allowed_tools:
-        skill = skill.model_copy(
-            update={
-                'allowed_tools': [
-                    t for t in skill.allowed_tools if t in task.allowed_tools
-                ]
+    if task.streaming:
+        try:
+            event = 'done' if (is_success or is_partial) else 'error'
+            payload: dict[str, Any] = {
+                'agentTaskId': task.agent_task_id,
+                'status': result.status,
             }
-        )
+            if is_success or is_partial:
+                payload['output'] = output_str
+                if is_partial and result.partial_result:
+                    payload['partial'] = True
+                    payload['gaps'] = [
+                        g.model_dump() for g in result.partial_result.gaps
+                    ]
+                    payload['confidence'] = result.partial_result.overall_confidence
+            else:
+                payload['error'] = result.error or 'Task failed'
+            core_api.push_stream_event(
+                task.agent_task_id, task.auth_token, event, payload
+            )
+        except Exception:
+            logger.debug('Failed to push terminal stream event', exc_info=True)
 
-    # Sub-agents can override the system prompt via instructions_override
-    if task.instructions_override:
-        skill = skill.model_copy(update={'instructions': task.instructions_override})
-    else:
-        # Build instructions dynamically from the skill MD files
-        instructions, activated_folders = _build_instructions(
-            task, tracer=tracer, parent_span=parent_span
-        )
-        updates: dict[str, Any] = {'instructions': instructions}
-
-        # Parse task-level config overrides (if any)
-        task_overrides = _parse_task_overrides(task)
-        overrides_fm: SkillFrontmatter | None = None
-        if task_overrides:
-            try:
-                overrides_fm = SkillFrontmatter(**task_overrides)
-            except Exception:
-                logger.warning(
-                    'Invalid skill_config_overrides in task %s — ignoring',
-                    task.task_id,
-                    exc_info=True,
-                )
-
-        # Always merge through GLOBAL_DEFAULTS so every field is non-None.
-        # Task-level overrides (if any) are layered on top.
-        merged_fm = merge_frontmatter(overrides_fm)
-        updates['frontmatter'] = merged_fm
-
-        # Apply model routing from merged config
-        if merged_fm.models:
-            updates['model_routing'] = {
-                **skill.model_routing,
-                **merged_fm.models,
-            }
-
-        # Apply tool scoping: if overrides declare required_tools, restrict
-        if merged_fm.required_tools:
-            allowed_set = set(merged_fm.required_tools) | _BASE_TOOLS
-            updates['allowed_tools'] = [
-                t for t in skill.allowed_tools if t in allowed_set
-            ]
-
-        skill = skill.model_copy(update=updates)
-
-    return skill, activated_folders
+    try:
+        if (is_success or is_partial) and output_str:
+            core_api.submit_response(
+                task.agent_task_id, task.auth_token, output=output_str
+            )
+        else:
+            core_api.update_status(task.agent_task_id, task.auth_token, 'FAILED')
+    except Exception:
+        logger.debug('Failed to submit final response to core-api', exc_info=True)
 
 
 def _build_trace_metadata(
-    evaluation_metrics: Any | None = None,
-    evaluation: Any | None = None,
+    plan_output: PlanOutput | None = None,
+    evaluation: EvaluationResult | None = None,
 ) -> dict:
-    """Build metadata dict for Langfuse trace finalization.
-
-    Includes the evaluation rubric and the final evaluation result so
-    every LLM call's parsed output is visible in the trace.
-    """
-    import contextlib
-
     meta: dict = {}
-    if evaluation_metrics is not None:
+    if plan_output is not None:
         with contextlib.suppress(Exception):
-            meta['evaluation_metrics'] = evaluation_metrics.model_dump(mode='json')
+            meta['plan_output'] = plan_output.model_dump(mode='json')
     if evaluation is not None:
         with contextlib.suppress(Exception):
             meta['final_evaluation'] = evaluation.model_dump(mode='json')
     return meta
 
 
-def run_task(task: TaskRequest) -> TaskResult:  # noqa: PLR0915
-    """
-    Full agent lifecycle:
+def _build_partial_result(
+    task: TaskRequest,
+    final_output: Any,
+    plan_output: PlanOutput,
+    scratch_pad: StructuredScratchPad,
+    failure_mode: FailureMode,
+) -> TaskResult:
+    """Build a TaskResult with structured partial results instead of a flat FAILED.
 
-      1.  Receive task & load skill config
-      2.  Discover MCP tool catalog
-      2b. Generate evaluation metrics (pre-planning rubric)
-      3.  Plan (with context manifest + optional re-plan feedback)
-      3b. Validate plan before execution
-      4.  Execute the plan (no per-step eval — tool reasoning only)
-      5.  Evaluate final output against metrics rubric
-      6.  If evaluation fails and retries remain → re-plan (go to 3)
-          Maximum 2 retries after failed evaluation.
-      7.  Validate schema & return
+    Extracts whatever output exists, enumerates gaps from the scratch pad and
+    eval criteria, and returns PARTIAL status when the output is usable.
+    """
+    # Determine gap reason from failure mode
+    _gap_reason = Literal[
+        'data_not_found', 'tool_unavailable', 'ambiguous_input', 'low_confidence'
+    ]
+    reason_map: dict[str, _gap_reason] = {
+        'insufficient_tools': 'tool_unavailable',
+        'ambiguous_input': 'ambiguous_input',
+        'bad_plan': 'data_not_found',
+        'bad_execution': 'data_not_found',
+    }
+    gap_reason: _gap_reason = reason_map.get(failure_mode.mode, 'data_not_found')
+
+    # Build gaps from scratch pad open_questions
+    gaps: list[GapEntry] = []
+    open_qs = scratch_pad.read_section('open_questions')
+    if open_qs:
+        for raw_line in open_qs.strip().split('\n'):
+            stripped_line = raw_line.strip().lstrip('- ')
+            if stripped_line:
+                gaps.append(
+                    GapEntry(
+                        field_path='unknown',
+                        description=stripped_line,
+                        reason=gap_reason,
+                    )
+                )
+
+    # Build gaps from missing required fields (form_completeness hard metrics)
+    output_dict = (
+        final_output
+        if isinstance(final_output, dict)
+        else {'output_text': str(final_output) if final_output else ''}
+    )
+    for hm in plan_output.eval_criteria.hard_metrics:
+        if hm.metric_type == 'form_completeness':
+            for field in hm.check_params.get('required_fields', []):
+                val = output_dict.get(field)
+                if val is None or val in ('', []):
+                    gaps.append(
+                        GapEntry(
+                            field_path=field,
+                            description=f'Required field {field!r} is missing or empty',
+                            reason=gap_reason,
+                        )
+                    )
+
+    # Add specific failures as gaps
+    for sf in failure_mode.specific_failures:
+        gaps.append(
+            GapEntry(
+                field_path='unknown',
+                description=sf,
+                reason=gap_reason,
+            )
+        )
+
+    # Compute completeness from extracted values vs expected fields
+    ev_count = scratch_pad.extracted_values_count()
+    expected = max(
+        1,
+        sum(
+            len(hm.check_params.get('required_fields', []))
+            for hm in plan_output.eval_criteria.hard_metrics
+            if hm.metric_type == 'form_completeness'
+        )
+        or 5,  # default expected count
+    )
+    completeness = min(1.0, ev_count / expected)
+
+    # Confidence from completeness
+    _confidence = Literal['high', 'medium', 'low', 'very_low']
+    confidence: _confidence
+    if completeness > 0.7:  # noqa: PLR2004
+        confidence = 'medium'
+    elif completeness > 0.4:  # noqa: PLR2004
+        confidence = 'low'
+    else:
+        confidence = 'very_low'
+
+    usable = completeness > 0.3  # noqa: PLR2004
+
+    partial = PartialResult(
+        output=output_dict,
+        gaps=gaps,
+        overall_confidence=confidence,
+        completeness_ratio=round(completeness, 2),
+        usable=usable,
+    )
+
+    status = TaskStatus.PARTIAL if usable else TaskStatus.FAILED
+    error_msg = (
+        f'{failure_mode.mode}: {failure_mode.reasoning}'
+        if status == TaskStatus.FAILED
+        else None
+    )
+
+    return TaskResult(
+        task_id=task.task_id,
+        status=status,
+        output=final_output,
+        error=error_msg,
+        plan=plan_output,
+        partial_result=partial,
+    )
+
+
+def _evaluate(
+    task: TaskRequest,
+    output: Any,
+    plan_output: PlanOutput,
+    scratch_pad: StructuredScratchPad,
+    tracer: Any,
+    call_budget: CallBudget | None,
+    _parent_span: Any = None,
+    retries_remaining: int = 0,
+) -> EvaluationResult:
+    """Run hybrid evaluation: hard metrics first, then soft metrics.
+
+    When hard metrics fail and retries remain, soft eval still runs for
+    failure-mode classification (bad_plan vs bad_execution) so the retry
+    router can make an informed decision.
+    """
+    # Hard fail on empty output
+    if output is None or output in ('', {}, []):
+        return EvaluationResult(
+            passed=False,
+            score=0,
+            feedback='No output was produced by the executor.',
+            failure_mode=FailureMode(
+                mode='bad_execution',
+                reasoning='Agent produced no output.',
+                specific_failures=['no_output'],
+            ),
+            issues=['No output captured from execution.'],
+        )
+
+    output_dict = output if isinstance(output, dict) else {'output_text': str(output)}
+    eval_criteria = plan_output.eval_criteria
+
+    # Phase 1: Hard metrics (no LLM)
+    hard_results = evaluate_hard_metrics(
+        output_dict, eval_criteria.hard_metrics, scratch_pad
+    )
+    hard_failures = [r for r in hard_results if not r.passed]
+
+    if hard_failures:
+        hard_feedback = 'Hard metric checks failed: ' + '; '.join(
+            f'{r.metric_id}: {r.detail}' for r in hard_failures
+        )
+        hard_issues = [f'[{r.metric_id}] {r.detail}' for r in hard_failures]
+
+        # Default failure mode — overridden by soft eval if available
+        failure_mode = FailureMode(
+            mode='bad_execution',
+            reasoning='Programmatic checks found errors in the output.',
+            specific_failures=[r.detail for r in hard_failures],
+        )
+
+        # Run soft eval for failure mode classification IF retries remain
+        soft_results: list = []
+        if retries_remaining > 0 and eval_criteria.soft_metrics:
+            try:
+                soft_results, soft_failure_mode = evaluate_soft_metrics(
+                    task,
+                    output_dict,
+                    eval_criteria.soft_metrics,
+                    scratch_pad,
+                    tracer,
+                    call_budget,
+                )
+                if soft_failure_mode is not None:
+                    failure_mode = FailureMode(
+                        mode=soft_failure_mode.mode,
+                        reasoning=soft_failure_mode.reasoning,
+                        specific_failures=(
+                            [r.detail for r in hard_failures]
+                            + soft_failure_mode.specific_failures
+                        ),
+                    )
+                    logger.info(
+                        'Hard failure with soft classification: %s',
+                        soft_failure_mode.mode,
+                    )
+            except Exception:
+                logger.warning(
+                    'Soft eval for hard failure classification failed — '
+                    'using default bad_execution',
+                    exc_info=True,
+                )
+
+        return EvaluationResult(
+            passed=False,
+            score=3,
+            feedback=hard_feedback,
+            hard_metric_results=hard_results,
+            soft_metric_results=soft_results,
+            failure_mode=failure_mode,
+            issues=hard_issues,
+        )
+
+    # Phase 2: Soft metrics (LLM)
+    soft_results, soft_failure = evaluate_soft_metrics(
+        task,
+        output_dict,
+        eval_criteria.soft_metrics,
+        scratch_pad,
+        tracer,
+        call_budget,
+    )
+    soft_failures = [r for r in soft_results if not r.passed and not r.bypass_accepted]
+
+    passed = len(soft_failures) == 0
+    score = 10 - len(soft_failures) * 2
+    score = max(1, min(10, score))
+
+    issues = [f'[{r.metric_id}] {r.reasoning}' for r in soft_failures]
+
+    return EvaluationResult(
+        passed=passed,
+        score=score,
+        feedback='All checks passed.' if passed else 'Soft metric failures detected.',
+        hard_metric_results=hard_results,
+        soft_metric_results=soft_results,
+        failure_mode=soft_failure if not passed else None,
+        issues=issues,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Public entry point
+# ---------------------------------------------------------------------------
+
+
+def run_task(task: TaskRequest) -> TaskResult:
+    """Top-level entry point: run the lifecycle and forward the result.
+
+    Sub-agent invocations share the parent's agent_task_id and must NOT
+    push to core-api.
+    """
+    is_sub_agent = bool(task.input_context.get('is_sub_agent'))
+    has_core_api_identity = bool(task.agent_task_id and task.auth_token)
+    forward_to_core_api = has_core_api_identity and not is_sub_agent
+
+    if forward_to_core_api:
+        try:
+            get_core_api_client().update_status(
+                task.agent_task_id, task.auth_token, 'IN_PROGRESS'
+            )
+        except Exception:
+            logger.debug(
+                'Task %s | failed to push IN_PROGRESS', task.task_id, exc_info=True
+            )
+
+        # Fetch conversation history for multi-turn chat
+        try:
+            conv_history = get_core_api_client().fetch_conversation_context(
+                task.agent_task_id,
+                task.auth_token,
+            )
+            if conv_history:
+                task.input_context['conversation_history'] = conv_history
+                logger.info(
+                    'Task %s | loaded %d prior conversation turns',
+                    task.task_id,
+                    len(conv_history),
+                )
+        except Exception:
+            logger.debug(
+                'Task %s | failed to fetch conversation context',
+                task.task_id,
+                exc_info=True,
+            )
+
+    result = _run_task_inner(task)
+
+    if forward_to_core_api:
+        try:
+            _push_result_to_core_api(task, result)
+        except Exception:
+            logger.warning(
+                'Task %s | failed to forward result to core-api',
+                task.task_id,
+                exc_info=True,
+            )
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Inner lifecycle
+# ---------------------------------------------------------------------------
+
+
+def _run_task_inner(task: TaskRequest) -> TaskResult:  # noqa: PLR0911, PLR0915
+    """Consolidated lifecycle:
+
+    1. Load skills + discover MCP tools
+    2. Build SkillConfig
+    3. Initialize scratch pad, download manifest, call budget
+    4. Plan → Execute → Evaluate loop (max retries with failure routing):
+       a. PLAN → PlanOutput (early exit if unsolvable)
+       b. Clamp budget
+       c. EXECUTE → (output, budget_exceeded, replan_requested)
+       d. EVALUATE → EvaluationResult (hard then soft)
+       e. Route on failure mode:
+          - bad_plan → replan (counts as retry)
+          - bad_execution → re-execute with feedback (counts as retry)
+          - insufficient_tools → early return
+          - ambiguous_input → early return with clarification
+    5. Validate and return
     """
     tracer = get_tracer(
         task_id=task.task_id,
@@ -232,175 +500,67 @@ def run_task(task: TaskRequest) -> TaskResult:  # noqa: PLR0915
         },
     )
 
-    # Pre-initialize for except paths (these may not be set if an early error occurs)
-    evaluation_metrics = None
-    evaluation = None
-    final_output = None
-    agent_plan = None
-    step_results: list[StepResult] = []
+    plan_output: PlanOutput | None = None
+    evaluation: EvaluationResult | None = None
+    final_output: Any = None
     budget_exceeded = False
-    task_category: str | None = None
 
     try:
-        # ---- 1. Receive task & load skill ----------------------------------
-        with tracer.span('skill-discovery') as skill_span:
-            skill, activated_folders = _load_skill(
-                task, tracer=tracer, parent_span=skill_span
-            )
+        # ---- 1. Load skills + build config ---------------------------------
+        with tracer.span('skill-load'):
+            skill = _build_skill(task)
 
-        # Use the primary activated folder as task category for reflection
-        # note routing.  Fall back to a named 'unsupported' bucket rather
-        # than None so out-of-scope tasks share a single named pool instead
-        # of a universal null pool that evicts useful notes across all tasks.
-        task_category = activated_folders[0] if activated_folders else 'unsupported'
+        logger.info('Task %s | tools=%s', task.task_id, skill.allowed_tools)
 
-        logger.info(
-            'Task %s | tools=%s | skill_folders=%s',
-            task.task_id,
-            skill.allowed_tools,
-            activated_folders,
-        )
-
-        # ---- 2. Compute LLM call budget (before context fetch needs it) -----
-        effective_calls = min(skill.max_llm_calls, MAX_LLM_CALLS_CEILING)
-        call_budget = CallBudget(max_calls=effective_calls)
-        logger.info(
-            'Task %s | LLM call budget: %d (cap=%d)',
-            task.task_id,
-            effective_calls,
-            MAX_LLM_CALLS_CEILING,
-        )
-
-        # ---- 2b. Discover MCP tool catalog ------------------------------------
-        # Context resolution is handled by the agent during execution.
-        # The agent receives resource IDs from input_context and resolves
-        # them via MCP tools autonomously.
+        # ---- 2. Discover MCP tools -----------------------------------------
         mcp_tools: list[dict] = []
         if ToolName.MCP_CLIENT in skill.allowed_tools and mcp_client.MCP_SERVER_URL:
             try:
                 mcp_tools = mcp_client.list_tools(task.auth_token)
                 logger.info(
-                    'Task %s | discovered %d MCP tools',
-                    task.task_id,
-                    len(mcp_tools),
+                    'Task %s | discovered %d MCP tools', task.task_id, len(mcp_tools)
                 )
             except Exception:
                 logger.warning(
-                    'Task %s | failed to list MCP tools — agent will proceed without catalog',
+                    'Task %s | MCP tool discovery failed',
                     task.task_id,
                     exc_info=True,
                 )
 
-        # ---- 2e. Load reflection notes from prior runs ---------------------
-        prior_notes = reflection.load_recent_notes(category=task_category)
-        notes_context = reflection.format_notes_for_planner(prior_notes)
-        if notes_context:
-            logger.info(
-                'Task %s | loaded %d reflection notes from prior runs',
-                task.task_id,
-                len(prior_notes),
-            )
-            skill = skill.model_copy(
-                update={'instructions': skill.instructions + '\n\n' + notes_context}
-            )
+        # ---- 3. Initialize shared state ------------------------------------
+        scratch_pad = StructuredScratchPad()
 
-        # ---- 2f. Generate evaluation metrics (pre-execution) ---------------
-        # Metrics are generated from task description + input context ONLY,
-        # before the agent runs.  This ensures the rubric is independent of
-        # what the agent actually produced — preventing the LLM from crafting
-        # rules that its own output already satisfies.
-        #
-        # Side-effects:
-        #   1. The dynamic output schema (expected_output_schema) is applied
-        #      to skill.output_schema so the agent knows what to produce.
-        #   2. T* (task-specific) rules are injected into the agent's system
-        #      prompt alongside G* (general) rules so the agent can self-
-        #      check and provide bypass reasoning before submission.
-        with tracer.span('generate-evaluation-metrics') as metrics_span:
-            evaluation_metrics = metrics_generator.generate_metrics(
-                task,
-                skill,
-                tracer,
-                parent_span=metrics_span,
-                call_budget=call_budget,
-                skill_frontmatter=skill.frontmatter,
-                # No agent_output or evidence_ledger — rubric must be blind
-                # to execution so evaluator tension is real, not circular.
-            )
-        logger.info(
-            'Task %s | evaluation metrics (pre-execution): %d rules (%s)',
-            task.task_id,
-            len(evaluation_metrics.rules),
-            evaluation_metrics.task_summary[:80],
-        )
-
-        # Apply schema so the agent knows the expected output structure
-        if evaluation_metrics.expected_output_schema:
-            skill = skill.model_copy(
-                update={'output_schema': evaluation_metrics.expected_output_schema}
-            )
-
-        # ---- 2g. Inject full rubric into agent prompt ----------------------
-        # G* rules are always included; T* rules are now available pre-
-        # execution so the agent can self-check against the real criteria.
-        from agent_runtime.metrics_generator import _GENERAL_RULES
-
-        _task_rules = [r for r in evaluation_metrics.rules if r.rule_id.startswith('T')]
-        _general_rules = _GENERAL_RULES  # deterministic, no LLM needed
-
-        _rubric_lines = [
-            f'- **[{r.rule_id}]** {r.description}' for r in _task_rules
-        ] + [f'- **[{r.rule_id}]** {r.description}' for r in _general_rules]
-        _static_rubric = (
-            '\n\n# Evaluation Criteria\n\n'
-            'Your output will be evaluated against these criteria. '
-            'If you cannot satisfy a rule, include your justification in '
-            'the `rule_bypass_reasoning` field of your output JSON '
-            '(dict mapping rule IDs to reasoning strings).\n\n'
-            + '\n'.join(_rubric_lines)
-        )
-        skill = skill.model_copy(
-            update={'instructions': skill.instructions + _static_rubric}
-        )
-
-        # ---- 3-6. Plan → Execute → Evaluate → (Retry or Finish) ----------
-        prior_eval = None
-        prior_output = None
-        downloaded_files_ctx: list[dict] = []
-        step_exec_summary: list[dict] = []
-        evidence_ledger = EvidenceLedger()  # persists across attempts via mutation
-        scratch_pad = ScratchPad()  # persists across attempts via mutation
-
-        # Persistent download manifest — survives across re-plan attempts
-        import tempfile as _tempfile
-        from pathlib import Path as _Path
-
-        from agent_runtime.tools.download import DownloadManifest
-
-        _task_workspace = str(
+        task_workspace = str(
             _Path(_tempfile.gettempdir()) / 'agent_workspace' / task.task_id
         )
-        download_manifest = DownloadManifest(
+        download_manifest = download.DownloadManifest(
             task_id=task.task_id,
-            workspace_dir=_task_workspace,
+            workspace_dir=task_workspace,
         )
 
-        max_eval_retries = skill.frontmatter.evaluation.max_eval_retries
-        for attempt in range(1 + max_eval_retries):
+        # Call budget starts with a generous default; the planner's budget
+        # allocation will be clamped by safety caps but the CallBudget
+        # tracks total LLM calls across all phases.
+        call_budget = CallBudget(max_calls=300)
+
+        # ---- 4. Plan → Execute → Evaluate loop ----------------------------
+        prior_run_context: PriorRunContext | None = None
+        max_retries = _MAX_RETRIES
+
+        for attempt in range(1 + max_retries):
             attempt_label = f'attempt-{attempt + 1}'
             logger.info('Task %s | %s', task.task_id, attempt_label)
 
-            # Verify cached downloads still exist on disk
+            # -- Verify cached downloads ---
             if download_manifest.entries:
-                missing_keys = download_manifest.verify_downloads()
-                if missing_keys:
+                missing = download_manifest.verify_downloads()
+                if missing:
                     logger.info(
-                        'Task %s | %s | %d cached files missing — re-downloading',
+                        'Task %s | %d cached files missing — re-downloading',
                         task.task_id,
-                        attempt_label,
-                        len(missing_keys),
+                        len(missing),
                     )
-                    for key in list(missing_keys):
+                    for key in list(missing):
                         entry = download_manifest.entries[key]
                         try:
                             download.download_file(
@@ -410,257 +570,221 @@ def run_task(task: TaskRequest) -> TaskResult:  # noqa: PLR0915
                                 manifest=download_manifest,
                             )
                         except Exception:
-                            logger.warning(
-                                'Task %s | re-download failed for %s',
-                                task.task_id,
-                                key,
-                            )
+                            logger.warning('Re-download failed: %s', key)
                             del download_manifest.entries[key]
 
-            # ---- 3. Plan ---------------------------------------------------
-            # First attempt: no pre-planning LLM call — agent plans inside
-            # the execution loop after inspecting actual documents.
-            # Re-plan: use the planner to generate a revised strategy.
-            if prior_eval is not None:
-                with tracer.span(f'replanning-{attempt_label}') as planning_span:
-                    agent_plan = planner.plan(
-                        task,
-                        skill,
-                        tracer,
-                        parent_span=planning_span,
-                        prior_evaluation=prior_eval,
-                        prior_output=prior_output,
-                        mcp_tools=mcp_tools,
-                        call_budget=call_budget,
-                        downloaded_files=downloaded_files_ctx,
-                        step_execution_summary=step_exec_summary,
-                        evidence_ledger=evidence_ledger,
-                        scratch_pad=scratch_pad,
-                    )
-                logger.info(
-                    'Task %s | %s | replan generated (%d chars)',
-                    task.task_id,
-                    attempt_label,
-                    len(agent_plan.plan_text),
-                )
-            else:
-                agent_plan = AgentPlan(task_id=task.task_id, plan_text='')
-                logger.info(
-                    'Task %s | %s | agent will plan-as-it-goes during execution',
-                    task.task_id,
-                    attempt_label,
+            # -- 4a. PLAN ---------------------------------------------------
+            with tracer.span(f'planning-{attempt_label}') as plan_span:
+                plan_output = planner.plan(
+                    task,
+                    skill,
+                    tracer,
+                    mcp_tools=mcp_tools,
+                    call_budget=call_budget,
+                    parent_span=plan_span,
+                    prior_run_context=prior_run_context,
+                    scratch_pad=scratch_pad,
                 )
 
-            # ---- 4. Execute ------------------------------------------------
+            logger.info(
+                'Task %s | %s | plan: type=%s complexity=%s unsolvable=%s',
+                task.task_id,
+                attempt_label,
+                plan_output.task_type,
+                plan_output.complexity,
+                plan_output.unsolvable,
+            )
+
+            # Early exit: unsolvable
+            if plan_output.unsolvable:
+                logger.warning(
+                    'Task %s | planner marked unsolvable: %s',
+                    task.task_id,
+                    plan_output.unsolvable_reason,
+                )
+                result = TaskResult(
+                    task_id=task.task_id,
+                    status=TaskStatus.FAILED,
+                    error=f'Task unsolvable: {plan_output.unsolvable_reason}',
+                    plan=plan_output,
+                )
+                tracer.finish(
+                    status=TaskStatus.FAILED,
+                    metadata=_build_trace_metadata(plan_output),
+                )
+                return result
+
+            # -- 4b. Clamp budget to safety caps ----------------------------
+            plan_output.budget = clamp_budget(
+                plan_output.budget, plan_output.complexity
+            )
+
+            # Apply sub-agent budget override (set by parent spawner)
+            _budget_override = task.input_context.get('budget_override')
+            if _budget_override:
+                from shared.types import SubAgentBudgetSlice
+
+                _bo = SubAgentBudgetSlice(**_budget_override)
+                plan_output.budget.max_tool_rounds = min(
+                    plan_output.budget.max_tool_rounds, _bo.max_tool_rounds
+                )
+                plan_output.budget.max_mcp_calls = min(
+                    plan_output.budget.max_mcp_calls, _bo.max_mcp_calls
+                )
+                plan_output.budget.max_llm_calls = min(
+                    plan_output.budget.max_llm_calls, _bo.max_llm_calls
+                )
+                plan_output.budget.timeout_seconds = min(
+                    plan_output.budget.timeout_seconds, _bo.timeout_seconds
+                )
+
+            # Apply sub-agent eval criteria override (set by parent spawner)
+            _eval_override = task.input_context.get('eval_criteria_override')
+            if _eval_override:
+                from shared.types import PlanEvalCriteria
+
+                plan_output.eval_criteria = PlanEvalCriteria(**_eval_override)
+
+            # Update call budget ceiling from planner allocation
+            call_budget.max_calls = max(
+                call_budget.max_calls,
+                plan_output.budget.max_llm_calls,
+            )
+
+            # -- 4c. EXECUTE ------------------------------------------------
             with tracer.span(f'execution-{attempt_label}') as exec_span:
-                step_results, final_output, budget_exceeded = executor.execute(
-                    agent_plan,
+                evaluator_feedback_str: str | None = None
+                if (
+                    prior_run_context is not None
+                    and prior_run_context.failure_mode is not None
+                    and prior_run_context.failure_mode.mode == 'bad_execution'
+                ):
+                    evaluator_feedback_str = '; '.join(
+                        prior_run_context.failure_reasons
+                    )
+
+                final_output, budget_exceeded, replan_requested = executor.execute(
+                    plan_output,
                     task,
                     skill,
                     tracer,
                     mcp_tools=mcp_tools,
                     call_budget=call_budget,
                     parent_span=exec_span,
-                    prior_attempt_output=prior_output,
-                    evidence_ledger=evidence_ledger,
                     download_manifest=download_manifest,
                     scratch_pad=scratch_pad,
-                    workspace_dir=_task_workspace,
+                    workspace_dir=task_workspace,
+                    evaluator_feedback=evaluator_feedback_str,
                 )
-            if budget_exceeded:
-                logger.warning(
-                    'Task %s | %s | execution budget exceeded — returning partial result',
+
+            # Replan requested by executor (trigger fired) — not a retry
+            if replan_requested:
+                logger.info(
+                    'Task %s | %s | executor requested replan',
                     task.task_id,
                     attempt_label,
                 )
-
-            # ---- 5. Evaluate final output against metrics rubric -----------
-            # Rubric was generated pre-execution (step 2f) and is reused
-            # across all attempts — independent of what the agent produced.
-            with tracer.span(f'evaluation-{attempt_label}') as eval_span:
-                evaluation = evaluator.evaluate(
-                    task,
-                    skill,
-                    final_output,
-                    step_results,
-                    tracer,
-                    parent_span=eval_span,
-                    call_budget=call_budget,
-                    _budget_exceeded=budget_exceeded,
-                    evidence_ledger=evidence_ledger,
-                    evaluation_metrics=evaluation_metrics,
-                    passing_score=skill.frontmatter.evaluation.passing_score,
+                prior_run_context = PriorRunContext(
+                    scratch_pad_state=scratch_pad.read_all(),
+                    failure_reasons=['Executor triggered replanning.'],
+                    previous_plan=plan_output,
+                    previous_output=final_output,
                 )
+                continue
+
+            # Budget exceeded — return partial
+            if budget_exceeded:
+                logger.warning(
+                    'Task %s | %s | budget exceeded — returning partial',
+                    task.task_id,
+                    attempt_label,
+                )
+                result = TaskResult(
+                    task_id=task.task_id,
+                    status=TaskStatus.COMPLETED,
+                    output=final_output,
+                    plan=plan_output,
+                    budget_exceeded=True,
+                )
+                tracer.finish(
+                    status=TaskStatus.COMPLETED,
+                    output=final_output,
+                    metadata=_build_trace_metadata(plan_output, evaluation),
+                )
+                return result
+
+            # -- 4d. EVALUATE -----------------------------------------------
+            with tracer.span(f'evaluation-{attempt_label}') as eval_span:
+                evaluation = _evaluate(
+                    task,
+                    final_output,
+                    plan_output,
+                    scratch_pad,
+                    tracer,
+                    call_budget,
+                    _parent_span=eval_span,
+                    retries_remaining=max_retries - attempt,
+                )
+
             logger.info(
-                'Task %s | %s | evaluation: passed=%s score=%d/10',
+                'Task %s | %s | evaluation: passed=%s score=%d',
                 task.task_id,
                 attempt_label,
                 evaluation.passed,
                 evaluation.score,
             )
-            if evaluation.rule_results:
-                failed_ids = [
-                    rr.rule_id
-                    for rr in evaluation.rule_results
-                    if not rr.passed and not rr.agent_bypass_accepted
-                ]
-                bypassed_ids = [
-                    rr.rule_id
-                    for rr in evaluation.rule_results
-                    if rr.agent_bypass_accepted
-                ]
-                if failed_ids:
-                    logger.info(
-                        'Task %s | %s | failed rules: %s',
-                        task.task_id,
-                        attempt_label,
-                        failed_ids,
-                    )
-                if bypassed_ids:
-                    logger.info(
-                        'Task %s | %s | bypassed rules (accepted): %s',
-                        task.task_id,
-                        attempt_label,
-                        bypassed_ids,
-                    )
-
-            # ---- 6. Decide: retry or finish --------------------------------
-
-            # No-output: allow one retry, then hard-fail
-            if getattr(evaluation, 'reason_code', None) == 'no_output_captured':
-                if attempt < 1:
-                    logger.warning(
-                        'Task %s | %s | no output captured — allowing one retry',
-                        task.task_id,
-                        attempt_label,
-                    )
-                    prior_eval = evaluation
-                    prior_output = None
-                    downloaded_files_ctx = download_manifest.to_context_list()
-                    step_exec_summary = [
-                        {
-                            'success': sr.success,
-                            'had_useful_output': (
-                                sr.output is not None and str(sr.output).strip() != ''
-                            ),
-                            'error': sr.error,
-                        }
-                        for sr in step_results
-                    ]
-                    continue
-                logger.warning(
-                    'Task %s | %s | no output captured after retry — terminating',
-                    task.task_id,
-                    attempt_label,
-                )
-                result = TaskResult(
-                    task_id=task.task_id,
-                    status=TaskStatus.FAILED,
-                    output=final_output,
-                    error=(
-                        'No output captured after execution and retry. The agent '
-                        'failed to produce any structured output despite all '
-                        'fallback capture mechanisms.'
-                    ),
-                    plan=agent_plan,
-                    step_results=step_results,
-                    budget_exceeded=budget_exceeded,
-                )
-                try:
-                    reflection.reflect(
-                        task.task_id,
-                        task.agent_task_id,
-                        agent_plan,
-                        evaluation,
-                        evaluation_metrics,
-                        tracer,
-                        call_budget,
-                        model=skill.resolve_model('reflect'),
-                        task_category=task_category,
-                    )
-                except Exception:
-                    logger.debug('Reflection failed (no-output path)', exc_info=True)
-                tracer.finish(
-                    status=TaskStatus.FAILED,
-                    output=final_output,
-                    metadata=_build_trace_metadata(evaluation_metrics, evaluation),
-                )
-                return result
 
             if evaluation.passed:
                 logger.info('Task %s | evaluation passed — finishing', task.task_id)
                 break
 
-            if attempt < max_eval_retries:
-                logger.info(
-                    'Task %s | evaluation failed — retrying (attempt %d/%d, issues: %s)',
-                    task.task_id,
-                    attempt + 1,
-                    max_eval_retries,
-                    evaluation.issues,
-                )
-
-                # Build carry-forward context for re-plan (from manifest)
-                downloaded_files_ctx = download_manifest.to_context_list()
-
-                step_exec_summary = [
-                    {
-                        'success': sr.success,
-                        'had_useful_output': (
-                            sr.output is not None and str(sr.output).strip() != ''
-                        ),
-                        'error': sr.error,
-                    }
-                    for sr in step_results
-                ]
-
-                prior_eval = evaluation
-                prior_output = final_output
-            else:
+            # -- 4e. Failure mode routing -----------------------------------
+            if attempt >= max_retries:
                 logger.warning(
-                    'Task %s | max evaluation retries reached — returning FAILED_EVALUATION',
+                    'Task %s | max retries reached — returning',
                     task.task_id,
                 )
-                result = TaskResult(
-                    task_id=task.task_id,
-                    status=TaskStatus.FAILED_EVALUATION,
-                    output=final_output,
-                    error=f'Evaluation failed after {max_eval_retries + 1} attempts: '
-                    + '; '.join(evaluation.issues[:5]),
-                    plan=agent_plan,
-                    step_results=step_results,
-                    budget_exceeded=budget_exceeded,
+                break
+
+            failure_mode = evaluation.failure_mode
+            mode = failure_mode.mode if failure_mode else 'bad_plan'
+
+            logger.info(
+                'Task %s | %s | failure mode: %s — %s',
+                task.task_id,
+                attempt_label,
+                mode,
+                evaluation.issues[:3],
+            )
+
+            if mode in ('insufficient_tools', 'ambiguous_input'):
+                result = _build_partial_result(
+                    task,
+                    final_output,
+                    plan_output,
+                    scratch_pad,
+                    failure_mode or FailureMode(mode=mode, reasoning='unknown'),
                 )
-                # Post-run reflection (non-blocking)
-                try:
-                    reflection.reflect(
-                        task.task_id,
-                        task.agent_task_id,
-                        agent_plan,
-                        evaluation,
-                        evaluation_metrics,
-                        tracer,
-                        call_budget,
-                        model=skill.resolve_model('reflect'),
-                        task_category=task_category,
-                    )
-                except Exception:
-                    logger.debug(
-                        'Reflection failed (FAILED_EVALUATION path)', exc_info=True
-                    )
+                result.plan = plan_output
                 tracer.finish(
-                    status=TaskStatus.FAILED_EVALUATION,
+                    status=result.status,
                     output=final_output,
-                    metadata=_build_trace_metadata(evaluation_metrics, evaluation),
+                    metadata=_build_trace_metadata(plan_output, evaluation),
                 )
                 return result
 
-        # ---- 7. Validate schema --------------------------------------------
-        if final_output is None:
-            msg = (
-                f'Execution produced no output for task {task.task_id!r}. '
-                'All steps may have failed or returned empty results.'
+            # bad_plan or bad_execution → build PriorRunContext and retry
+            prior_run_context = PriorRunContext(
+                scratch_pad_state=scratch_pad.read_all(),
+                failure_reasons=evaluation.issues[:10],
+                failure_mode=failure_mode,
+                previous_plan=plan_output,
+                previous_output=final_output,
             )
+
+        # ---- 5. Validate and return ----------------------------------------
+        if final_output is None:
+            msg = f'Execution produced no output for task {task.task_id!r}.'
             raise validator.OutputValidationError(msg)  # noqa: TRY301
         with tracer.span('validation'):
             validator.validate_output(final_output, skill)
@@ -671,29 +795,13 @@ def run_task(task: TaskRequest) -> TaskResult:  # noqa: PLR0915
             task_id=task.task_id,
             status=TaskStatus.COMPLETED,
             output=final_output,
-            plan=agent_plan,
-            step_results=step_results,
+            plan=plan_output,
             budget_exceeded=True,
         )
-        # Post-run reflection (non-blocking)
-        try:
-            reflection.reflect(
-                task.task_id,
-                task.agent_task_id,
-                agent_plan,
-                evaluation,
-                evaluation_metrics,
-                tracer,
-                call_budget,
-                model=skill.resolve_model('reflect'),
-                task_category=task_category,
-            )
-        except Exception:
-            logger.debug('Reflection failed (budget-exhausted path)', exc_info=True)
         tracer.finish(
             status=TaskStatus.COMPLETED,
             output=final_output,
-            metadata=_build_trace_metadata(evaluation_metrics, evaluation),
+            metadata=_build_trace_metadata(plan_output, evaluation),
         )
         return result
 
@@ -706,7 +814,7 @@ def run_task(task: TaskRequest) -> TaskResult:  # noqa: PLR0915
         )
         tracer.finish(
             status=TaskStatus.FAILED,
-            metadata=_build_trace_metadata(evaluation_metrics, evaluation),
+            metadata=_build_trace_metadata(plan_output, evaluation),
         )
         return result
 
@@ -719,37 +827,35 @@ def run_task(task: TaskRequest) -> TaskResult:  # noqa: PLR0915
         )
         tracer.finish(
             status=TaskStatus.FAILED,
-            metadata=_build_trace_metadata(evaluation_metrics, evaluation),
+            metadata=_build_trace_metadata(plan_output, evaluation),
         )
         return result
 
     else:
+        passed = evaluation.passed if evaluation else False
+        status = (
+            TaskStatus.COMPLETED
+            if passed or final_output
+            else TaskStatus.FAILED_EVALUATION
+        )
+        # Attach scratch pad state for sub-agent promotion
+        _final_out = final_output
+        if (
+            task.input_context.get('is_sub_agent')
+            and scratch_pad
+            and isinstance(_final_out, dict)
+        ):
+            _final_out['_scratch_pad_state'] = scratch_pad.read_all()
         result = TaskResult(
             task_id=task.task_id,
-            status=TaskStatus.COMPLETED,
-            output=final_output,
-            plan=agent_plan,
-            step_results=step_results,
+            status=status,
+            output=_final_out,
+            plan=plan_output,
             budget_exceeded=budget_exceeded,
         )
-        # Post-run reflection (non-blocking)
-        try:
-            reflection.reflect(
-                task.task_id,
-                task.agent_task_id,
-                agent_plan,
-                evaluation,
-                evaluation_metrics,
-                tracer,
-                call_budget,
-                model=skill.resolve_model('reflect'),
-                task_category=task_category,
-            )
-        except Exception:
-            logger.debug('Reflection failed (success path)', exc_info=True)
         tracer.finish(
-            status=TaskStatus.COMPLETED,
-            output=final_output,
-            metadata=_build_trace_metadata(evaluation_metrics, evaluation),
+            status=status,
+            output=_final_out,
+            metadata=_build_trace_metadata(plan_output, evaluation),
         )
         return result

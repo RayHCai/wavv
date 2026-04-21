@@ -7,6 +7,7 @@ import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from orchestrator.routes.tasks import dev_router as tasks_dev_router
 from orchestrator.routes.tasks import router as tasks_router
 
 logging.basicConfig(level=logging.INFO)
@@ -25,6 +26,7 @@ app.add_middleware(
 )
 
 app.include_router(tasks_router)
+app.include_router(tasks_dev_router)  # TEMPORARY: unauthenticated dev routes
 
 
 @app.get('/health')

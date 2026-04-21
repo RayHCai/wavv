@@ -8,8 +8,8 @@ from pathlib import Path
 DEFAULT_TIMEOUT_SECS = 60
 MAX_OUTPUT_BYTES = 1_024 * 512  # 512 KB
 
-# Directory containing the pre-built Excel toolkit (and future utilities)
-# that agent scripts can import via ``from excel_toolkit import ...``
+# Directory containing pre-built utilities (excel_structure, excel_helpers, etc.)
+# that agent scripts can import via ``from excel_structure import ...``
 _TOOLKIT_DIR = str(Path(__file__).resolve().parent)
 
 
@@ -50,7 +50,7 @@ def run_python(
     script_path.write_text(code, encoding='utf-8')
 
     # Prepend the toolkit directory to PYTHONPATH so agent scripts can
-    # ``from excel_toolkit import ...`` without any extra setup.
+    # ``from excel_structure import ...`` without any extra setup.
     env = os.environ.copy()
     existing = env.get('PYTHONPATH', '')
     env['PYTHONPATH'] = _TOOLKIT_DIR + (os.pathsep + existing if existing else '')

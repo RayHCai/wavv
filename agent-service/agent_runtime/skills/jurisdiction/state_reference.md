@@ -14,7 +14,7 @@
 This reference data is a STARTING POINT for analysis efficiency. For any value used in a client deliverable:
 
 1. Verify against current-year authority via MCP research tools
-2. Note the verification source in the evidence ledger
+2. Note the verification source in the scratch pad `extracted_values`
 3. If the research result conflicts with the embedded data, **use the research result**
 4. Record the discrepancy in the scratch pad for future reference
 
@@ -143,12 +143,6 @@ This reference data is a STARTING POINT for analysis efficiency. For any value u
 3. Note the effective date to determine when nexus was established
 4. Check PL 86-272 applicability for tangible personal property sellers
 5. For digital activities, verify the state's current interpretation
-
-## Tools Required
-
-- `mcp_client` — verify reference data against current-year authority before using in deliverables
-- `update_evidence` — record verified values with source citation
-- `scratch_pad` — note any discrepancies between embedded data and research results
 
 ## Guardrails
 

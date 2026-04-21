@@ -119,7 +119,7 @@ Defines scope of professional services for a tax engagement.
 6. **Confidentiality**: Data handling and privacy provisions
 7. **Termination**: How either party can end the engagement
 
-**Note:** Engagement letter content is highly firm-specific. Draft with standard provisions and set `requires_human_review: true` — the supervising professional must customize before sending.
+**Note:** Engagement letter content is highly firm-specific. Draft with standard provisions and mark `[DRAFT — REQUIRES REVIEW]` — the supervising professional must customize before sending.
 
 ### Transmittal Letter
 
@@ -142,7 +142,7 @@ Generic cover letter for document submissions.
 
 ### Step 2 — Gather Required Data
 
-1. Check the evidence ledger for entity details, tax amounts, filing references
+1. Check the scratch pad `extracted_values` for entity details, tax amounts, filing references
 2. List all required elements for the identified document type
 3. For any missing required data, check the task input context
 4. Record what is available and what is missing in the scratch pad
@@ -170,22 +170,7 @@ Mark any missing required element as `[DRAFT — REQUIRES REVIEW]` in the letter
 
 ### Step 5 — Produce Output
 
-Assemble the final output JSON:
-```json
-{
-  "correspondence": {
-    "document_type": "poa_cover_letter | extension_request | ...",
-    "letter_text": "Full text of the letter",
-    "entity_name": "...",
-    "jurisdiction": "...",
-    "tax_period": "...",
-    "enclosures": ["Form 2848", "..."]
-  },
-  "confidence_score": 0.0,
-  "requires_human_review": true,
-  "missing_elements": ["..."]
-}
-```
+Assemble the final output as `output_text` containing the full letter text. Include metadata (document type, entity, jurisdiction, tax period, enclosures list, any missing elements) at the top of the text so the reviewer has context. Mark any section with missing information as `[DRAFT — REQUIRES REVIEW]`.
 
 ## Writing Style
 
@@ -196,19 +181,12 @@ Assemble the final output JSON:
 - **Amounts**: Dollar sign, commas, two decimal places ($1,234,567.89)
 - **Closing**: "Respectfully," or "Very truly yours," — standard professional closings
 
-## Tools Required
-
-- `update_evidence` — read accumulated evidence for letter content
-- `scratch_pad` — track required elements checklist and draft notes
-- `python3` — date calculations (extension deadlines, quarterly payment due dates)
-- `mcp_client` — look up entity details, filing references, or jurisdiction-specific requirements if needed
-
 ## Guardrails
 
 - Every letter MUST include entity name, EIN/SSN, tax year, and jurisdiction (where applicable)
 - Never fabricate reference numbers, CAF numbers, PTINs, or EINs — use only values from evidence or task context
 - Required legal language (e.g., POA authorization scope) must match the jurisdiction's requirements — verify via research if unsure
 - Mark any section where required information is missing as `[DRAFT — REQUIRES REVIEW]`
-- Set `requires_human_review: true` if ANY required element is missing or any legal language is uncertain
-- Engagement letters should ALWAYS have `requires_human_review: true` — they require firm-specific customization
+- If ANY required element is missing or any legal language is uncertain, add a prominent review notice at the top of `output_text`
+- Engagement letters should ALWAYS include a `[DRAFT — REQUIRES REVIEW]` header — they require firm-specific customization
 - Never send or submit correspondence autonomously — the output is always a draft for human review

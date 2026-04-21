@@ -7,8 +7,12 @@ from datetime import datetime
 
 import redis as redis_lib
 
-from orchestrator.dispatcher import RESULT_KEY_PREFIX, STATUS_KEY_PREFIX, STATUS_TTL
-from shared.constants import TaskStatus
+from shared.constants import (
+    RESULT_KEY_PREFIX,
+    STATUS_KEY_PREFIX,
+    STATUS_TTL,
+    TaskStatus,
+)
 from shared.types import TaskResult, TaskStatusResponse
 
 logger = logging.getLogger(__name__)

@@ -9,36 +9,41 @@ import time
 from pathlib import Path as _Path
 from typing import Any
 
-import anthropic
-
+from agent_runtime.context_assembler import format_resource_ids as _format_resource_ids
+from agent_runtime.core_api_client import get_core_api_client
+from agent_runtime.json_utils import extract_json_object
+from agent_runtime.llm_utils import (
+    extract_text,
+    extract_tool_call,
+    get_client,
+    system_with_cache,
+    traced_llm_call,
+)
 from agent_runtime.observability import AgentTracer
 from agent_runtime.tools import bash, download, file_tools, mcp_client, python_tool
 from agent_runtime.tools.docling_utils import extract_docling_text, is_docling_json
-from shared.constants import ToolName
+from shared.constants import ModelName, ToolName
 from shared.types import (
-    AgentPlan,
     BudgetExhaustedError,
     CallBudget,
     EvidenceEntry,
-    EvidenceLedger,
     ExecutionBudget,
-    ScratchPad,
+    PlanOutput,
+    ProgressTracker,
     SkillConfig,
-    StepResult,
+    StructuredScratchPad,
     TaskRequest,
     UnresolvedGap,
 )
 
 logger = logging.getLogger(__name__)
-_client = anthropic.Anthropic()
 
 # ---------------------------------------------------------------------------
-# Structural constants (one-off, not duplicated in GLOBAL_DEFAULTS)
+# Structural constants (not driven by complexity)
 # ---------------------------------------------------------------------------
 
 # Conversation history persistence
 _CONVERSATION_HISTORY_SUBDIR = 'conversations'
-_CONVERSATION_CHAR_BUDGET = 50_000
 _SEARCH_MAX_RESULTS = 20
 _SEARCH_CONTEXT_CHARS = 500
 
@@ -47,6 +52,54 @@ _COMPRESS_THRESHOLD = 3000  # tool_result content above this is compressed in ol
 # Nudge heuristics (hardcoded — not per-skill configurable)
 _NUDGE_IDLE_ROUNDS = 5
 _NUDGE_COOLDOWN = 3
+
+# Loop structural constants — never scale with task complexity.
+_CHECKPOINT_INTERVAL = 5
+_ERROR_CIRCUIT_BREAKER_THRESHOLD = 5
+
+# Sufficiency gate — max times we reject a premature exit
+_MAX_SUFFICIENCY_BOUNCES = 2
+
+# Plan amendment — max lightweight plan revisions per execution
+_MAX_PLAN_AMENDMENTS = 3
+
+# Context materialization — write large tool results to workspace files
+_MATERIALIZATION_THRESHOLD = 8_000
+_MATERIALIZATION_MODEL = ModelName.HAIKU
+_MATERIALIZATION_SUBDIR = 'context'
+
+# ---------------------------------------------------------------------------
+# Tool cost tiers — used for cost-aware tool selection prompting
+# ---------------------------------------------------------------------------
+
+_TOOL_COST_TIERS: dict[str, str] = {
+    ToolName.BASH: 'cheap',
+    ToolName.DOWNLOAD: 'cheap',
+    ToolName.EXCEL_INSPECT: 'cheap',
+    ToolName.EXCEL_READ_RANGE: 'cheap',
+    ToolName.HTTP_CALL: 'medium',
+    ToolName.PYTHON: 'medium',
+    ToolName.SPAWN_SUB_AGENT: 'expensive',
+    ToolName.SPAWN_SUB_AGENTS: 'expensive',
+    ToolName.WEB_SEARCH: 'medium',
+    ToolName.WEB_FETCH: 'medium',
+    ToolName.SITE_TRAVERSE: 'expensive',
+}
+
+_MCP_CHEAP_PATTERNS = ('get_', 'download_', 'list_', 'read_')
+_MCP_EXPENSIVE_PATTERNS = ('create_', 'analyze_', 'search_')
+
+_COST_AWARENESS_PROMPT = (
+    '\n\n## Tool Cost Awareness\n\n'
+    'Tools are annotated with cost tiers: [Cost: cheap], [Cost: medium], [Cost: expensive].\n'
+    'Before calling a tool, consider what information you need and pick the cheapest tool '
+    'that provides it:\n'
+    '- Prefer direct file access over search when you know the document ID\n'
+    '- Prefer excel_inspect before excel_read_range (inspect is cheaper, gives structure)\n'
+    '- Prefer single MCP calls over sub-agent spawns for simple lookups\n'
+    '- Use sub-agents only when genuinely parallel independent work is needed\n'
+    '- Track your remaining budget — when running low, skip expensive tools entirely'
+)
 
 # ---------------------------------------------------------------------------
 # Error classification for circuit breaker
@@ -101,22 +154,6 @@ def _classify_error(error_msg: str) -> str:
     return 'unknown'
 
 
-# ---------------------------------------------------------------------------
-# Prompt caching helper
-# ---------------------------------------------------------------------------
-
-
-def _system_with_cache(text: str) -> list[dict[str, Any]]:
-    """Wrap a system prompt string in a content block list with cache_control.
-
-    Anthropic prompt caching caches the prefix of the request (system blocks,
-    tools, then messages in order).  Marking the system block as ``ephemeral``
-    means the system prompt + tool schemas are cached across repeated calls
-    with the same prefix — giving a 90% read discount on input tokens.
-    """
-    return [{'type': 'text', 'text': text, 'cache_control': {'type': 'ephemeral'}}]
-
-
 # Inner MCP tool name substrings that indicate a "fetch download URL" call.
 # When the requested document is already in the download manifest with a
 # valid file on disk, these calls are intercepted and a synthetic result
@@ -156,31 +193,21 @@ def _build_async_pairs(
 def _detect_progress_nudge(
     round_num: int,
     max_rounds: int,
-    evidence_ledger: EvidenceLedger | None,
     final_output: Any,
     idle_count: int,
     idle_threshold: int,
-    plan_text: str,  # noqa: ARG001
     *,
     time_remaining: float | None = None,
-    output_schema: dict | None = None,
 ) -> str | None:
-    """Consolidated nudge: fires on idle stagnation OR sparse midpoint.
-
-    Enhanced to include specific missing fields and concrete next-action
-    guidance based on the agent's current evidence state.
-    """
+    """Consolidated nudge: fires on idle stagnation OR sparse midpoint."""
     if final_output is not None:
         return None
 
-    entry_count = len(evidence_ledger.entries) if evidence_ledger else 0
-    populated = len(evidence_ledger.populated_fields()) if evidence_ledger else 0
-    gap_count = len(evidence_ledger.gaps) if evidence_ledger else 0
     remaining = max_rounds - round_num - 1
 
     is_idle = idle_count >= idle_threshold
     midpoint = max_rounds // 2
-    is_sparse_midpoint = round_num == midpoint and populated < 3  # noqa: PLR2004
+    is_sparse_midpoint = round_num == midpoint
 
     if not is_idle and not is_sparse_midpoint:
         return None
@@ -190,58 +217,418 @@ def _detect_progress_nudge(
     )
     reason = 'STAGNATION' if is_idle else 'MIDPOINT CHECK'
 
-    # Build specific missing-fields section from output schema
-    missing_fields_section = ''
-    if output_schema and evidence_ledger:
-        _meta_fields = {
-            'confidence_score',
-            'requires_human_review',
-            'rule_bypass_reasoning',
-        }
-        required_fields = set(output_schema.get('required', []))
-        populated_fields = evidence_ledger.populated_fields()
-        missing = required_fields - populated_fields - _meta_fields
-        if missing:
-            missing_fields_section = (
-                f'\n\nMISSING OUTPUT FIELDS ({len(missing)}):\n'
-                + '\n'.join(f'  - {f}' for f in sorted(missing))
-                + '\nThese required fields have no evidence yet. '
-                'Either gather data for them or record gaps.'
-            )
-
-    # Build recent evidence summary
-    ledger_detail = ''
-    if evidence_ledger and evidence_ledger.entries:
-        recent_entries = evidence_ledger.entries[-3:]
-        ledger_detail = '\n\nRECENT EVIDENCE:\n' + '\n'.join(
-            f'  - {e.field_path}: {str(e.value)[:80]}' for e in recent_entries
-        )
-
-    # Concrete next-action suggestion
-    if is_idle and populated == 0:
-        next_action = (
-            'Start by calling MCP tools to retrieve document content, '
-            'then record findings via update_evidence.'
-        )
-    elif missing_fields_section:
-        next_action = (
-            'Focus on the missing fields listed above. If research is '
-            'exhausted, produce your final JSON output now.'
-        )
-    else:
-        next_action = (
-            'If all research is complete, produce your final JSON output NOW. '
-            'Set requires_human_review: true for any remaining gaps.'
-        )
+    next_action = (
+        'If all research is complete, produce your final JSON output NOW. '
+        'Set requires_human_review: true for any remaining gaps.'
+    )
 
     return (
-        f'PROGRESS CHECK ({reason}): {remaining} rounds left{time_part}. '
-        f'Evidence: {entry_count} entries across {populated} fields, '
-        f'{gap_count} gaps.'
-        f'{missing_fields_section}'
-        f'{ledger_detail}\n\n'
+        f'PROGRESS CHECK ({reason}): {remaining} rounds left{time_part}.\n\n'
         f'NEXT ACTION: {next_action}'
     )
+
+
+# ---------------------------------------------------------------------------
+# Plan step injection (lightweight self-alignment, no extra LLM call)
+# ---------------------------------------------------------------------------
+
+_PLAN_ALIGNMENT_INTERVAL = 3  # inject every N rounds
+
+
+def _extract_plan_phase(plan_text: str, round_num: int, max_rounds: int) -> str:
+    """Extract the relevant phase of the plan for the current round.
+
+    Splits plan by bullet points or paragraphs and estimates which
+    section corresponds to the current progress.
+    """
+    if not plan_text:
+        return ''
+
+    # Split by bullet points, numbered items, or double newlines
+    import re as _re_plan
+
+    sections = _re_plan.split(r'\n(?=[-*•\d]\.?\s)', plan_text)
+    if len(sections) <= 1:
+        sections = plan_text.split('\n\n')
+    sections = [s.strip() for s in sections if s.strip()]
+
+    if not sections:
+        return plan_text[:500]
+
+    # Estimate which section we're in based on progress
+    progress = round_num / max(max_rounds, 1)
+    idx = min(int(progress * len(sections)), len(sections) - 1)
+
+    # Return current + next section for context
+    result = sections[idx]
+    if idx + 1 < len(sections):
+        result += '\n' + sections[idx + 1]
+
+    return result[:600]
+
+
+# ---------------------------------------------------------------------------
+# Sufficiency gate — prevent premature output
+# ---------------------------------------------------------------------------
+
+_PLACEHOLDER_PATTERNS = re.compile(
+    r'\b(TBD|TODO|PLACEHOLDER|N/?A|unknown|not\s+found|pending)\b', re.IGNORECASE
+)
+
+
+def _check_sufficiency(
+    scratch_pad: StructuredScratchPad | None,
+    plan: PlanOutput,
+    final_output: Any,
+    bounces: int,
+) -> str | None:
+    """Deterministic sufficiency gate. No LLM call.
+
+    Returns a nudge message if the output is insufficient, None if OK.
+    """
+    if bounces >= _MAX_SUFFICIENCY_BOUNCES:
+        return None  # allow exit to prevent infinite loop
+
+    issues: list[str] = []
+
+    # 1. Check open_questions in scratch pad
+    if scratch_pad is not None:
+        open_qs = scratch_pad.read_section('open_questions')
+        if open_qs:
+            unresolved = [
+                line.strip().lstrip('- ')
+                for line in open_qs.strip().split('\n')
+                if line.strip() and line.strip() != '-'
+            ]
+            if len(unresolved) > 2:  # noqa: PLR2004
+                issues.append(
+                    f'You still have {len(unresolved)} open questions: '
+                    + '; '.join(unresolved[:3])
+                )
+
+    # 2. Check extracted_values vs required fields
+    if scratch_pad is not None:
+        ev_count = scratch_pad.extracted_values_count()
+        required_count = 0
+        for hm in plan.eval_criteria.hard_metrics:
+            if hm.metric_type == 'form_completeness':
+                required_count += len(hm.check_params.get('required_fields', []))
+        if required_count > 0 and ev_count < required_count:
+            issues.append(
+                f'Only {ev_count} extracted values for {required_count} required fields'
+            )
+
+    # 3. Check for placeholder values in output
+    if final_output is not None:
+        output_str = str(final_output)
+        placeholders = _PLACEHOLDER_PATTERNS.findall(output_str)
+        if placeholders:
+            issues.append(
+                f'Output contains placeholder values: {", ".join(list(set(placeholders))[:5])}'
+            )
+
+    if not issues:
+        return None
+
+    return (
+        'SUFFICIENCY CHECK FAILED — do not produce final output yet.\n\n'
+        'Issues found:\n'
+        + '\n'.join(f'- {i}' for i in issues)
+        + '\n\nAddress these gaps before producing your final output. '
+        'If information is genuinely unavailable, record the gap in '
+        'open_questions and remove the placeholder from your output.'
+    )
+
+
+# ---------------------------------------------------------------------------
+# Lightweight plan amendment
+# ---------------------------------------------------------------------------
+
+_AMENDMENT_MODEL = ModelName.HAIKU
+
+_ALIGNMENT_CHECK_TOOL: dict = {
+    'name': 'check_alignment',
+    'description': 'Check if scratch pad state aligns with plan phase intent.',
+    'input_schema': {
+        'type': 'object',
+        'required': ['aligned', 'reason'],
+        'properties': {
+            'aligned': {
+                'type': 'boolean',
+                'description': (
+                    'True if the scratch pad state is consistent with '
+                    'the plan phase intent.'
+                ),
+            },
+            'reason': {
+                'type': 'string',
+                'description': (
+                    'Brief explanation of why alignment holds or diverges.'
+                ),
+            },
+        },
+    },
+}
+
+
+def _maybe_amend_plan(  # noqa: PLR0911
+    plan: PlanOutput,
+    scratch_pad: StructuredScratchPad | None,
+    round_num: int,
+    max_rounds: int,
+    call_budget: CallBudget | None,
+    _tracer: Any,
+) -> str | None:
+    """Attempt a lightweight plan amendment based on scratch pad divergence.
+
+    Two-tier divergence detection:
+    1. Cheap pre-filter: word overlap at 50% threshold skips obvious alignment.
+    2. Haiku semantic check: structured tool call for actual divergence signal.
+
+    If diverged, a second Haiku call rewrites the current plan phase.
+    Returns the amended phase text or None.
+    """
+    from shared.types import PlanAmendment
+
+    if scratch_pad is None:
+        return None
+    # Need budget for alignment check (1 call) + potential amendment (1 call)
+    if call_budget is not None and call_budget.remaining < 8:  # noqa: PLR2004
+        return None
+
+    # Check if scratch pad has changed since last amendment check
+    last_amendment_round = plan.amendments[-1].round_num if plan.amendments else -1
+    if not scratch_pad.has_updates_since(last_amendment_round):
+        return None
+
+    # Extract current plan phase and scratch pad state
+    current_phase = _extract_plan_phase(plan.plan_text, round_num, max_rounds)
+    if not current_phase:
+        return None
+
+    hypothesis = scratch_pad.read_section('current_hypothesis')
+    open_qs = scratch_pad.read_section('open_questions')
+    if not hypothesis and not open_qs:
+        return None
+
+    # ---- Tier 1: Cheap pre-filter (word overlap) ----
+    # If overlap is high (≤50% novel words) and few open questions,
+    # skip the Haiku call — things are obviously aligned.
+    _has_many_open_qs = bool(
+        open_qs and len(open_qs.strip().split('\n')) > 3  # noqa: PLR2004
+    )
+    if hypothesis:
+        hyp_words = set(hypothesis.lower().split())
+        phase_words = set(current_phase.lower().split())
+        novel_ratio = len(hyp_words - phase_words) / max(len(hyp_words), 1)
+        if novel_ratio <= 0.5 and not _has_many_open_qs:  # noqa: PLR2004
+            return None
+    elif not _has_many_open_qs:
+        return None
+
+    # ---- Tier 2: Haiku semantic alignment check ----
+    alignment_prompt = (
+        f'## Plan Phase\n{current_phase}\n\n'
+        f'## Current Hypothesis\n'
+        f'{hypothesis[:1000] if hypothesis else "(none)"}\n\n'
+        f'## Open Questions\n'
+        f'{open_qs[:500] if open_qs else "(none)"}\n\n'
+        "Does the agent's current working state (hypothesis + open questions) "
+        "still align with this plan phase's intent? Or has the agent discovered "
+        'information that makes this phase irrelevant or misdirected?'
+    )
+
+    try:
+        alignment_response = traced_llm_call(
+            model=_AMENDMENT_MODEL,
+            max_tokens=256,
+            messages=[{'role': 'user', 'content': alignment_prompt}],
+            tools=[_ALIGNMENT_CHECK_TOOL],
+            tool_choice={'type': 'tool', 'name': 'check_alignment'},
+            call_budget=call_budget,
+            trace_name='alignment-check',
+        )
+
+        alignment_result = extract_tool_call(alignment_response, 'check_alignment')
+
+        if alignment_result is not None:
+            is_aligned = alignment_result.get('aligned', True)
+            alignment_reason = alignment_result.get('reason', '')
+
+            logger.info(
+                'Alignment check at round %d: aligned=%s reason=%s',
+                round_num + 1,
+                is_aligned,
+                alignment_reason[:200],
+            )
+
+            if is_aligned:
+                return None
+        else:
+            logger.debug(
+                'Alignment check did not return tool call — skipping amendment'
+            )
+            return None
+
+    except Exception:
+        logger.warning(
+            'Alignment check failed at round %d — skipping amendment',
+            round_num + 1,
+            exc_info=True,
+        )
+        return None
+
+    # ---- Alignment check says diverged — amend the plan phase ----
+    sp_summary = scratch_pad.to_summary()
+    prompt = (
+        f'## Original Plan Phase\n{current_phase}\n\n'
+        f'## Agent Working Notes\n{sp_summary[:2000]}\n\n'
+        f'## Progress\nRound {round_num + 1}/{max_rounds}\n\n'
+        'Produce a revised plan phase that reflects what the agent has learned. '
+        'Keep the same structure but adjust strategy based on findings. '
+        'Be concise (max 300 words). Output ONLY the revised plan text.'
+    )
+
+    try:
+        response = traced_llm_call(
+            model=_AMENDMENT_MODEL,
+            max_tokens=512,
+            messages=[{'role': 'user', 'content': prompt}],
+            call_budget=call_budget,
+            trace_name='plan-amendment',
+        )
+
+        amended_text = extract_text(response)
+
+        if not amended_text.strip():
+            return None
+
+        # Record the amendment
+        plan.amendments.append(
+            PlanAmendment(
+                round_num=round_num,
+                original_phase=current_phase[:500],
+                amended_phase=amended_text.strip()[:500],
+                reason=f'Semantic divergence: {alignment_reason[:200]}',
+            )
+        )
+
+        # Splice amended text into plan_text
+        plan.plan_text = (
+            plan.plan_text
+            + f'\n\n[Amendment at round {round_num + 1}]\n'
+            + amended_text.strip()
+        )
+
+        logger.info(
+            'Plan amended at round %d (amendment %d/%d)',
+            round_num + 1,
+            len(plan.amendments),
+            _MAX_PLAN_AMENDMENTS,
+        )
+        return amended_text.strip()
+
+    except Exception:
+        logger.warning(
+            'Plan amendment failed at round %d', round_num + 1, exc_info=True
+        )
+        return None
+
+
+# ---------------------------------------------------------------------------
+# Replan trigger checking
+# ---------------------------------------------------------------------------
+
+
+def _check_replan_triggers(
+    triggers: list,
+    round_num: int,
+    scratch_pad: StructuredScratchPad | None,
+    messages: list[dict],
+    fire_counts: dict[str, int],
+) -> str | None:
+    """Check if any replan trigger should fire.
+
+    Returns the trigger_id that fired, or None.
+    """
+    if not triggers:
+        return None
+
+    for trigger in triggers:
+        tid = (
+            trigger.trigger_id
+            if hasattr(trigger, 'trigger_id')
+            else trigger.get('trigger_id', '')
+        )
+        condition = (
+            trigger.condition
+            if hasattr(trigger, 'condition')
+            else trigger.get('condition', '')
+        )
+        max_fires = (
+            trigger.max_fires
+            if hasattr(trigger, 'max_fires')
+            else trigger.get('max_fires', 1)
+        )
+
+        if fire_counts.get(tid, 0) >= max_fires:
+            continue
+
+        # Check condition against scratch pad and recent messages
+        if _trigger_condition_met(condition, scratch_pad, messages, round_num):
+            fire_counts[tid] = fire_counts.get(tid, 0) + 1
+            return tid
+
+    return None
+
+
+def _trigger_condition_met(
+    condition: str,
+    scratch_pad: StructuredScratchPad | None,
+    messages: list[dict],
+    _round_num: int,
+) -> bool:
+    """Evaluate a natural-language trigger condition heuristically.
+
+    Looks for keyword signals in the scratch pad and recent messages.
+    """
+    condition_lower = condition.lower()
+
+    # Check for keywords indicating the condition is about missing data
+    if (
+        any(kw in condition_lower for kw in ('missing', 'not found', 'unavailable'))
+        and scratch_pad
+    ):
+        open_q = scratch_pad.read_section('open_questions')
+        if open_q and len(open_q.strip().split('\n')) >= 3:  # noqa: PLR2004
+            return True
+
+    # Check for keywords about tool failures
+    if any(kw in condition_lower for kw in ('tool fail', 'error', 'cannot')):
+        # Look for recent error tool results
+        error_count = 0
+        for msg in messages[-6:]:
+            content = msg.get('content', [])
+            if isinstance(content, list):
+                for blk in content:
+                    if isinstance(blk, dict) and blk.get('is_error'):
+                        error_count += 1
+        if error_count >= 3:  # noqa: PLR2004
+            return True
+
+    # Check for keywords about wrong approach
+    if (
+        any(
+            kw in condition_lower
+            for kw in ('wrong approach', 'different strategy', 'replan')
+        )
+        and scratch_pad
+    ):
+        hypothesis = scratch_pad.read_section('current_hypothesis')
+        if hypothesis and 'wrong' in hypothesis.lower():
+            return True
+
+    return False
 
 
 def _extract_async_id(inputs: dict) -> str | None:
@@ -314,15 +701,26 @@ def _serialize_messages(messages: list[dict]) -> list[dict]:
                             extracted.get('type'),
                         )
                     else:
-                        items.append(str(item))
+                        items.append({'type': 'text', 'text': repr(item)})
                         logger.warning(
-                            'Content block serialized via str() fallback (type=%s): %s',
+                            'Content block serialized via repr() into text block (type=%s): %s',
                             type(item).__name__,
-                            str(item)[:200],
+                            repr(item)[:200],
                         )
             out['content'] = items
+        elif content is None:
+            out['content'] = ''
+        elif hasattr(content, 'model_dump'):
+            out['content'] = _json_mod.dumps(content.model_dump())
         else:
-            out['content'] = str(content) if content is not None else ''
+            try:
+                out['content'] = _json_mod.dumps(content)
+            except (TypeError, ValueError):
+                out['content'] = repr(content)
+                logger.warning(
+                    'Message content serialized via repr() fallback (type=%s)',
+                    type(content).__name__,
+                )
         serialized.append(out)
     return serialized
 
@@ -357,7 +755,7 @@ def _save_step_conversation(
                 'timestamp': timestamp,
                 **msg,
             }
-            f.write(_json_mod.dumps(line, default=str) + '\n')
+            f.write(_json_mod.dumps(line) + '\n')
 
     logger.debug(
         'Appended %d messages (total %d) for step %d to %s',
@@ -489,7 +887,7 @@ def _compress_old_tool_results(
             messages[i] = {**msg, 'content': new_content}
 
 
-def _extract_block_text(blk: dict) -> str:
+def _extract_block_text(blk: dict) -> str:  # noqa: PLR0911
     """Extract searchable text from a content block."""
     block_type = blk.get('type', '')
     if block_type == 'text':
@@ -500,7 +898,17 @@ def _extract_block_text(blk: dict) -> str:
             f'{_json_mod.dumps(blk.get("input", {}), default=str)}'
         )
     if block_type == 'tool_result':
-        return str(blk.get('content', ''))
+        tc = blk.get('content', '')
+        if isinstance(tc, str):
+            return tc
+        if isinstance(tc, list):
+            return ' '.join(
+                part.get('text', '') if isinstance(part, dict) else str(part)
+                for part in tc
+            )
+        if isinstance(tc, dict):
+            return _json_mod.dumps(tc, default=str)
+        return repr(tc)
     return ''
 
 
@@ -713,14 +1121,10 @@ def _search_conversation_history(
 
     if summarize and matches:
         try:
-            if call_budget is not None:
-                call_budget.consume()
-
             _summary_system = (
                 'Summarize the search results concisely. '
                 'Focus on key findings and values.'
             )
-            _summary_model = 'claude-haiku-4-5-20251001'
             _summary_messages = [
                 {
                     'role': 'user',
@@ -730,26 +1134,17 @@ def _search_conversation_history(
                     ),
                 }
             ]
-            summary_response = _client.messages.create(
-                model=_summary_model,
+            summary_response = traced_llm_call(
+                model=ModelName.HAIKU,
                 max_tokens=512,
-                system=_system_with_cache(_summary_system),
                 messages=_summary_messages,
+                system=system_with_cache(_summary_system),
+                call_budget=call_budget,
+                tracer=tracer,
+                trace_name='conversation-history-summarization',
             )
 
-            if tracer is not None:
-                tracer.llm_call(
-                    model=_summary_model,
-                    prompt=_summary_messages,
-                    response=[b.model_dump() for b in summary_response.content],
-                    name='conversation-history-summarization',
-                    usage=summary_response.usage,
-                )
-
-            summary_text = ''
-            for resp_blk in summary_response.content:
-                if resp_blk.type == 'text':
-                    summary_text += resp_blk.text
+            summary_text = extract_text(summary_response)
 
             if summary_text:
                 return (
@@ -777,8 +1172,10 @@ def _dispatch_tool(  # noqa: PLR0911
     task: TaskRequest,
     mcp_tools: list[dict] | None = None,  # noqa: ARG001
     download_manifest: Any | None = None,
+    _dispatch_ctx: dict[str, Any] | None = None,
 ) -> Any:
     """Route a tool call to the correct implementation."""
+    _dispatch_ctx = _dispatch_ctx or {}
     if tool_name == ToolName.BASH:
         return bash.run_command(**inputs)
 
@@ -804,16 +1201,15 @@ def _dispatch_tool(  # noqa: PLR0911
     if tool_name == ToolName.DOWNLOAD:
         return download.download_file(**inputs, manifest=download_manifest)
 
-    if tool_name == ToolName.EXTRACT_EXCEL:
-        from agent_runtime.tools.excel_toolkit import extract_excel_data
+    if tool_name == ToolName.EXCEL_INSPECT:
+        from agent_runtime.tools.excel_structure import inspect_workbook
 
-        result = extract_excel_data(**inputs)
-        if not result.get('has_numeric_data'):
-            result['_validation_warning'] = (
-                'No numeric data extracted. The workbook may use a different '
-                'layout or the target_identifier may not match any headers.'
-            )
-        return result
+        return inspect_workbook(**inputs)
+
+    if tool_name == ToolName.EXCEL_READ_RANGE:
+        from agent_runtime.tools.excel_structure import cell_range
+
+        return cell_range(**inputs)
 
     if tool_name in file_tools.TOOL_FUNCTIONS:
         return file_tools.TOOL_FUNCTIONS[tool_name](**inputs)
@@ -832,8 +1228,46 @@ def _dispatch_tool(  # noqa: PLR0911
         return spawn_sub_agent(
             parent_task=task,
             goal=inputs['goal'],
-            inputs=inputs.get('inputs', []),
+            inputs=inputs.get('inputs'),
+            skill_hints=inputs.get('skill_hints'),
+            eval_metric_ids=inputs.get('eval_metric_ids'),
+            budget_slice=_dispatch_ctx.get('budget_slice'),
+            parent_scratch_pad=_dispatch_ctx.get('scratch_pad'),
+            parent_eval_criteria=_dispatch_ctx.get('eval_criteria'),
         )
+
+    if tool_name == ToolName.SPAWN_SUB_AGENTS:
+        from agent_runtime.sub_agent import SubAgentSpec, spawn_sub_agents_parallel
+
+        _specs = [SubAgentSpec(**s) for s in inputs['agents']]
+        return spawn_sub_agents_parallel(
+            parent_task=task,
+            specs=_specs,
+            parent_budget=_dispatch_ctx['parent_budget'],
+            parent_remaining_rounds=_dispatch_ctx.get('remaining_rounds', 20),
+            parent_scratch_pad=_dispatch_ctx.get('scratch_pad'),
+            parent_eval_criteria=_dispatch_ctx.get('eval_criteria'),
+        )
+
+    if tool_name == ToolName.HTTP_CALL:
+        from agent_runtime.tools.http_tool import http_call as _http_call
+
+        return _http_call(**inputs)
+
+    if tool_name == ToolName.WEB_SEARCH:
+        from agent_runtime.tools.web_search import web_search as _web_search
+
+        return _web_search(**inputs)
+
+    if tool_name == ToolName.WEB_FETCH:
+        from agent_runtime.tools.web_fetch import web_fetch as _web_fetch
+
+        return _web_fetch(**inputs)
+
+    if tool_name == ToolName.SITE_TRAVERSE:
+        from agent_runtime.tools.site_traversal import site_traverse as _site_traverse
+
+        return _site_traverse(**inputs)
 
     msg = f'Unknown tool: {tool_name!r}'
     raise ValueError(msg)
@@ -980,9 +1414,117 @@ def _summarize_large_output(output_str: str, limit: int) -> str:
     )
 
 
+def _materialize_tool_result(
+    content: str,
+    tool_name: str,
+    round_num: int,
+    workspace_dir: str,
+    call_budget: CallBudget | None,
+    tracer: Any | None = None,
+) -> str:
+    """Write a large tool result to a workspace file and return a summary.
+
+    The full content is persisted as a structured JSON file under
+    ``{workspace_dir}/context/``.  A Haiku summary replaces the inline
+    content in the conversation, reducing context pressure.
+
+    Returns the replacement string for the message content.
+    """
+    content_hash = _hashlib.sha256(content.encode()).hexdigest()[:8]
+    safe_name = re.sub(r'[^a-zA-Z0-9_-]', '_', tool_name)
+    filename = f'{safe_name}_{round_num}_{content_hash}.json'
+    context_dir = _Path(workspace_dir) / _MATERIALIZATION_SUBDIR
+    context_dir.mkdir(parents=True, exist_ok=True)
+    file_path = str(context_dir / filename)
+
+    # Attempt Haiku summary
+    summary = ''
+    if call_budget is None or call_budget.remaining >= 10:  # noqa: PLR2004
+        summary_prompt = (
+            'Extract and list the key data values from this content: '
+            'identifiers (EIN, SSN, account numbers), dollar amounts, dates, '
+            'names, form numbers/types, and any other concrete values that '
+            'a downstream task might need. Format as a bullet list of '
+            '"field: value" pairs. Then in one sentence describe the '
+            'document structure.\n\n'
+            f'Content (first 6000 chars):\n{content[:6000]}'
+        )
+        try:
+            mat_response = traced_llm_call(
+                model=_MATERIALIZATION_MODEL,
+                max_tokens=512,
+                messages=[{'role': 'user', 'content': summary_prompt}],
+                call_budget=call_budget,
+                tracer=tracer,
+                trace_name='materialize_summary',
+            )
+            summary = extract_text(mat_response)
+        except Exception:
+            logger.debug(
+                'Haiku summary for materialization failed — using prefix',
+                exc_info=True,
+            )
+
+    # Fallback summary if Haiku unavailable or failed
+    if not summary.strip():
+        summary = content[:500].replace('\n', ' ')
+
+    # Detect document type heuristically
+    doc_type = 'unknown'
+    content_lower = content[:500].lower()
+    if any(kw in content_lower for kw in ('form 990', 'schedule', 'tax return')):
+        doc_type = 'tax_document'
+    elif any(kw in content_lower for kw in ('.xlsx', 'sheet', 'cell', 'row')):
+        doc_type = 'spreadsheet'
+    elif any(kw in content_lower for kw in ('<!doctype', '<html', '<div')):
+        doc_type = 'html'
+    elif any(kw in content_lower for kw in ('pdf', 'page ')):
+        doc_type = 'pdf_extract'
+
+    # Write structured JSON file
+    materialized = {
+        'source_tool': tool_name,
+        'round_num': round_num,
+        'doc_type': doc_type,
+        'content': content,
+        'summary': summary.strip(),
+    }
+    with _Path(file_path).open('w', encoding='utf-8') as f:
+        _json_mod.dump(materialized, f, indent=2)
+
+    logger.info(
+        'Materialized %s result (%d chars) to %s',
+        tool_name,
+        len(content),
+        file_path,
+    )
+
+    return (
+        f'[Materialized to file: {file_path}]\n\n'
+        f'Summary: {summary.strip()}\n\n'
+        'Use python3 to read specific sections from this file if needed.'
+    )
+
+
 # ---------------------------------------------------------------------------
 # Tool schema construction
 # ---------------------------------------------------------------------------
+
+
+def _get_tool_cost_tier(name: str) -> str:
+    """Return the cost tier for a tool by name."""
+    tier = _TOOL_COST_TIERS.get(name)
+    if tier:
+        return tier
+    # MCP tools: classify by name pattern
+    lower = name.lower()
+    for pattern in _MCP_CHEAP_PATTERNS:
+        if lower.startswith(pattern) or f'_{pattern}' in lower:
+            return 'cheap'
+    for pattern in _MCP_EXPENSIVE_PATTERNS:
+        if lower.startswith(pattern) or f'_{pattern}' in lower:
+            return 'expensive'
+    return 'medium'
 
 
 def _build_tool_schemas(
@@ -993,16 +1535,21 @@ def _build_tool_schemas(
 
     All MCP tools from the catalog are exposed to the agent — the agent
     dynamically decides which tools to call based on schema descriptions.
+    Tool descriptions are annotated with cost tiers for cost-aware selection.
     """
     schemas: list[dict] = []
     if ToolName.BASH in allowed_tools:
         schemas.append(bash.TOOL_SCHEMA)
     if ToolName.PYTHON in allowed_tools:
         schemas.append(python_tool.TOOL_SCHEMA)
-        # Also expose the deterministic Excel extraction tool
-        from agent_runtime.tools.excel_toolkit import EXTRACT_TOOL_SCHEMA
+    if ToolName.EXCEL_INSPECT in allowed_tools:
+        from agent_runtime.tools.excel_structure import (
+            INSPECT_TOOL_SCHEMA,
+            READ_RANGE_TOOL_SCHEMA,
+        )
 
-        schemas.append(EXTRACT_TOOL_SCHEMA)
+        schemas.append(INSPECT_TOOL_SCHEMA)
+        schemas.append(READ_RANGE_TOOL_SCHEMA)
     if ToolName.DOWNLOAD in allowed_tools:
         schemas.append(download.TOOL_SCHEMA)
     if any(t.startswith('file_') for t in allowed_tools):
@@ -1010,46 +1557,65 @@ def _build_tool_schemas(
     if ToolName.MCP_CLIENT in allowed_tools and mcp_tools:
         schemas.extend(mcp_client.mcp_tools_to_anthropic_schemas(mcp_tools))
     if ToolName.SPAWN_SUB_AGENT in allowed_tools:
+        from agent_runtime.sub_agent import PARALLEL_TOOL_SCHEMA
         from agent_runtime.sub_agent import (
             TOOL_SCHEMA as _sub_agent_schema,  # noqa: N811
         )
 
         schemas.append(_sub_agent_schema)
+        schemas.append(PARALLEL_TOOL_SCHEMA)
 
-    # Always include the evidence recording tool, scratch pad, history search,
-    # and skill lookup
-    schemas.append(_EVIDENCE_TOOL_SCHEMA)
+    if ToolName.HTTP_CALL in allowed_tools:
+        from agent_runtime.tools.http_tool import (
+            TOOL_SCHEMA as _HTTP_SCHEMA,
+        )
+
+        schemas.append(_HTTP_SCHEMA)
+
+    if ToolName.WEB_SEARCH in allowed_tools:
+        from agent_runtime.tools.web_search import (
+            TOOL_SCHEMA as _WS_SCHEMA,
+        )
+
+        schemas.append(_WS_SCHEMA)
+
+    if ToolName.WEB_FETCH in allowed_tools:
+        from agent_runtime.tools.web_fetch import (
+            TOOL_SCHEMA as _WF_SCHEMA,
+        )
+
+        schemas.append(_WF_SCHEMA)
+
+    if ToolName.SITE_TRAVERSE in allowed_tools:
+        from agent_runtime.tools.site_traversal import (
+            TOOL_SCHEMA as _ST_SCHEMA,
+        )
+
+        schemas.append(_ST_SCHEMA)
+
+    # Always include scratch pad, history search, skill lookup, and HIL.
+    # The HIL tool can be guarded by an environment flag, but the schema is
+    # safe to expose: if core-api isn't reachable, the dispatch returns an
+    # error tool_result and the agent continues without blocking.
     schemas.append(_SCRATCH_PAD_TOOL_SCHEMA)
     schemas.append(_SEARCH_HISTORY_TOOL_SCHEMA)
     schemas.append(_LOOKUP_SKILL_TOOL_SCHEMA)
+    schemas.append(_HUMAN_INPUT_TOOL_SCHEMA)
+
+    # Annotate each tool description with its cost tier
+    for schema in schemas:
+        name = schema.get('name', '')
+        tier = _get_tool_cost_tier(name)
+        desc = schema.get('description', '')
+        if desc and not desc.startswith('[Cost:'):
+            schema['description'] = f'[Cost: {tier}] {desc}'
+
     return schemas
 
 
 # ---------------------------------------------------------------------------
 # Context document formatting
 # ---------------------------------------------------------------------------
-
-
-def _format_resource_ids(input_context: dict) -> str:
-    """Render available resource IDs for the executor's initial message."""
-    parts: list[str] = []
-    for key, label in (
-        ('document_ids', 'Document IDs'),
-        ('task_ids', 'Task IDs'),
-        ('project_ids', 'Project IDs'),
-    ):
-        ids = input_context.get(key, [])
-        if ids:
-            parts.append(f'  - {label}: {", ".join(ids)}')
-    if not parts:
-        return ''
-    return (
-        '## Context resources to resolve\n\n'
-        'The following resource IDs are provided with this task. Use the '
-        'appropriate MCP tools to fetch their content. For documents, retrieve '
-        'the content or download URL first, then download and parse as needed.\n\n'
-        + '\n'.join(parts)
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -1157,10 +1723,11 @@ _SCRATCH_PAD_TOOL_NAME = 'scratch_pad'
 _SCRATCH_PAD_TOOL_SCHEMA: dict = {
     'name': _SCRATCH_PAD_TOOL_NAME,
     'description': (
-        'A persistent markdown scratch pad for working notes and reasoning. '
-        'Use it to organise thoughts, track hypotheses, note what has or has '
-        'not worked, and carry context across the execution. The scratch pad '
-        'persists across all re-plan attempts within a task run.'
+        'A structured key-value scratch pad with predefined sections. '
+        'Sections: "extracted_values" (data found during execution), '
+        '"open_questions" (unresolved questions), "current_hypothesis" '
+        '(working theory about the answer). You can also create custom sections. '
+        'Persists across all re-plan attempts within a task run.'
     ),
     'input_schema': {
         'type': 'object',
@@ -1168,18 +1735,28 @@ _SCRATCH_PAD_TOOL_SCHEMA: dict = {
         'properties': {
             'action': {
                 'type': 'string',
-                'enum': ['write', 'append', 'read'],
+                'enum': ['write_section', 'append_section', 'read_section', 'read_all'],
                 'description': (
-                    'write: replace the entire scratch pad content; '
-                    'append: add text to the end; '
-                    'read: return current content'
+                    'write_section: replace content of a section; '
+                    'append_section: add text to a section; '
+                    'read_section: return content of a specific section; '
+                    'read_all: return all sections'
+                ),
+            },
+            'section': {
+                'type': 'string',
+                'description': (
+                    'Section name. Predefined: "extracted_values", '
+                    '"open_questions", "current_hypothesis". '
+                    'You can create custom sections by using any name.'
                 ),
             },
             'content': {
                 'type': 'string',
                 'description': (
-                    'Markdown content to write or append. '
-                    'Required for write and append actions.'
+                    'Content to write or append. For extracted_values, use format: '
+                    '"field_name: value (source: document_id)". '
+                    'Required for write_section and append_section actions.'
                 ),
             },
         },
@@ -1231,6 +1808,54 @@ _SEARCH_HISTORY_TOOL_SCHEMA: dict = {
                 'description': (
                     'If true, use a fast LLM to summarize the search results '
                     'instead of returning raw matches. Default: false.'
+                ),
+            },
+        },
+    },
+}
+
+_HUMAN_INPUT_TOOL_NAME = 'request_human_input'
+
+_HUMAN_INPUT_TOOL_SCHEMA: dict = {
+    'name': _HUMAN_INPUT_TOOL_NAME,
+    'description': (
+        '[Cost: free] Pause execution and ask the human user a clarifying '
+        'question. Use this ONLY when you genuinely cannot proceed without '
+        'user input — e.g. ambiguous intent, missing required parameters, '
+        'or before taking a destructive/irreversible action. The agent will '
+        'block until the user responds (or the request times out). The '
+        'returned tool result contains the user reply verbatim.'
+    ),
+    'input_schema': {
+        'type': 'object',
+        'required': ['question'],
+        'properties': {
+            'question': {
+                'type': 'string',
+                'description': (
+                    'Plain-language question to display to the user. Be '
+                    'specific about what is needed.'
+                ),
+            },
+            'options': {
+                'type': 'array',
+                'items': {'type': 'string'},
+                'description': (
+                    'Optional set of suggested answers the UI can render as '
+                    'buttons. The user may still reply freely.'
+                ),
+            },
+            'context': {
+                'type': 'string',
+                'description': (
+                    'Optional short paragraph explaining why the question is '
+                    'being asked, shown above the prompt.'
+                ),
+            },
+            'timeout_seconds': {
+                'type': 'integer',
+                'description': (
+                    'Maximum number of seconds to wait for a reply. Default 300.'
                 ),
             },
         },
@@ -1319,7 +1944,7 @@ def _coerce_to_schema_type(value: Any, schema_type: str | None) -> Any:
     try:
         if schema_type in _coercions:
             target = _coercions[schema_type]
-            return value if isinstance(value, target) else target(value)  # type: ignore[arg-type]
+            return value if isinstance(value, target) else target(value)  # type: ignore[arg-type, misc]
         if schema_type == 'boolean' and not isinstance(value, bool):
             if isinstance(value, str):
                 return value.lower() in ('true', '1', 'yes')
@@ -1384,85 +2009,9 @@ def _process_evidence_action(
 # ---------------------------------------------------------------------------
 
 
-def _strip_json_fences(text: str) -> str:
-    """Strip markdown code fences (```json ... ```) if present.
-
-    Handles three cases:
-    1. Text is entirely a fenced JSON block (``\\`json\\n{...}\\n\\```)
-    2. Text contains prose followed by a fenced JSON block — extracts the block
-    3. Text contains a bare JSON object (possibly after prose) — extracts it
-    """
-    cleaned = text.strip()
-
-    # Case 1: fences at start/end
-    if cleaned.startswith('```'):
-        cleaned = re.sub(r'^```(?:json)?\s*\n?', '', cleaned)
-        cleaned = re.sub(r'\n?```\s*$', '', cleaned)
-        return cleaned.strip()
-
-    # Case 2: prose followed by a fenced JSON block — extract the fenced block
-    fence_match = re.search(r'```(?:json)?\s*\n(\{.*?\})\s*\n?```', cleaned, re.DOTALL)
-    if fence_match:
-        return fence_match.group(1).strip()
-
-    # Case 3: bare JSON object somewhere in the text (prose + JSON)
-    # Scan left-to-right so we find the OUTERMOST object first, not a nested
-    # inner brace.  rfind('{') was the old approach and it would match e.g.
-    # {"G4": "..."} inside a larger {"response_letter": ..., "rule_bypass_reasoning": {"G4": "..."}}.
-    search_start = 0
-    best: str | None = None
-    while search_start < len(cleaned):
-        brace_pos = cleaned.find('{', search_start)
-        if brace_pos < 0:
-            break
-        depth = 0
-        in_string = False
-        escape_next = False
-        end_pos = -1
-        for i in range(brace_pos, len(cleaned)):
-            ch = cleaned[i]
-            if escape_next:
-                escape_next = False
-                continue
-            if ch == '\\' and in_string:
-                escape_next = True
-                continue
-            if ch == '"' and not escape_next:
-                in_string = not in_string
-                continue
-            if in_string:
-                continue
-            if ch == '{':
-                depth += 1
-            elif ch == '}':
-                depth -= 1
-                if depth == 0:
-                    end_pos = i
-                    break
-        if end_pos > 0:
-            candidate = cleaned[brace_pos : end_pos + 1]
-            try:
-                _json_mod.loads(candidate)
-            except (ValueError, TypeError):
-                pass
-            else:
-                # Return the largest valid JSON object found (first outermost
-                # wins; if it doesn't parse, keep scanning for the next '{')
-                if best is None or len(candidate) > len(best):
-                    # The first valid parse from left is almost always the
-                    # outermost object — return immediately.
-                    return candidate
-        search_start = brace_pos + 1
-
-    if best is not None:
-        return best
-
-    return cleaned
-
-
 def _is_valid_json(text: str) -> bool:
     """Return True if *text* (possibly wrapped in markdown fences) is a valid JSON object."""
-    cleaned = _strip_json_fences(text)
+    cleaned = extract_json_object(text)
     if not cleaned.startswith('{'):
         return False
     try:
@@ -1485,35 +2034,19 @@ def _is_valid_json(text: str) -> bool:
 
 def _build_manifest_parts(
     download_manifest: Any,
-    evidence_ledger: EvidenceLedger | None,
     python_opened_paths: set[str] | None,
 ) -> list[str]:
     """Build context parts for the download manifest section."""
-    parsed_doc_ids: set[str] = set()
-    if evidence_ledger:
-        all_doc_ids = {
-            e.document_id for e in download_manifest.entries.values() if e.document_id
-        }
-        for ledger_entry in evidence_ledger.entries:
-            src = ledger_entry.source or ''
-            for doc_id in all_doc_ids:
-                if doc_id in src:
-                    parsed_doc_ids.add(doc_id)
-
-    extracted_lines = []
     available_lines = []
     opened = python_opened_paths or set()
     for manifest_entry in download_manifest.entries.values():
         size_kb = manifest_entry.size_bytes // 1024
-        is_parsed = (
-            manifest_entry.document_id in parsed_doc_ids
-            or manifest_entry.path in opened
-        )
+        is_opened = manifest_entry.path in opened
         filename = manifest_entry.filename or manifest_entry.path.rsplit('/', 1)[-1]
-        if is_parsed:
-            extracted_lines.append(
-                f'  - [EXTRACTED] {filename}  '
-                f'(doc_id: {manifest_entry.document_id}, content extracted in prior step — '
+        if is_opened:
+            available_lines.append(
+                f'  - [OPENED] {filename}  '
+                f'(doc_id: {manifest_entry.document_id}, already opened — '
                 f'do NOT re-open or re-download)'
             )
         else:
@@ -1523,12 +2056,6 @@ def _build_manifest_parts(
             )
 
     parts: list[str] = []
-    if extracted_lines:
-        parts.append(
-            'EXTRACTED DOCUMENTS (fields already in RESOLVED VALUES above — '
-            'do NOT re-read, re-download, or re-open these files):\n'
-            + '\n'.join(extracted_lines)
-        )
     if available_lines:
         parts.append(
             'DOWNLOADED FILES (already on disk — use local path directly, '
@@ -1539,44 +2066,19 @@ def _build_manifest_parts(
 
 
 def _format_resolved_context(
-    evidence_ledger: EvidenceLedger | None,
     download_manifest: Any | None,
     python_opened_paths: set[str] | None = None,
 ) -> str:
     """Build an 'ESTABLISHED CONTEXT' preamble for prompts.
 
-    Pulls high-confidence evidence entries from the ledger and the list of
-    already-downloaded files from the manifest, then formats them as concrete
-    resolved facts.  Injecting this at the top of each prompt makes it
-    architecturally impossible for the LLM to conclude it needs to re-download
-    or re-parse a document that is already available.
+    Lists already-downloaded files from the manifest so the LLM
+    knows not to re-download them.
     """
     parts: list[str] = []
 
-    # -- High-confidence ledger entries → resolved facts -----------------------
-    if evidence_ledger and evidence_ledger.entries:
-        high_conf = [
-            e
-            for e in evidence_ledger.entries
-            if e.confidence == 'high' and not e.field_path.startswith('_')
-        ]
-        if high_conf:
-            lines = [
-                f'  - {e.field_path}: {e.value!r}  (source: {e.source})'
-                for e in high_conf
-            ]
-            parts.append(
-                'RESOLVED VALUES (already extracted — do NOT re-read source docs '
-                'to get these):\n' + '\n'.join(lines)
-            )
-
     # -- Download manifest → available local files ----------------------------
     if download_manifest is not None and getattr(download_manifest, 'entries', None):
-        parts.extend(
-            _build_manifest_parts(
-                download_manifest, evidence_ledger, python_opened_paths
-            )
-        )
+        parts.extend(_build_manifest_parts(download_manifest, python_opened_paths))
 
     if not parts:
         return ''
@@ -1601,12 +2103,80 @@ def _capture_output_fallback(final_output: Any) -> Any:
     return None
 
 
-def _recover_json_output(
+def _build_output_from_scratch_pad(
+    scratch_pad: StructuredScratchPad,
+) -> dict | None:
+    """Attempt to build a valid output dict from scratch pad extracted values.
+
+    Returns a dict with ``output_text`` and ``output_docs`` if the scratch pad
+    contains enough data, otherwise ``None``.
+    """
+    ev_section = scratch_pad.read_section('extracted_values')
+    hypothesis = scratch_pad.read_section('current_hypothesis')
+
+    # Need at least some extracted data to build a meaningful output
+    if not ev_section and not hypothesis:
+        return None
+
+    parts = []
+    if hypothesis:
+        parts.append(hypothesis.strip())
+    if ev_section:
+        parts.append(ev_section.strip())
+
+    if not parts:
+        return None
+
+    return {
+        'output_text': '\n\n'.join(parts),
+        'output_docs': [],
+    }
+
+
+def _extract_recent_tool_results(
+    messages: list[dict],
+    *,
+    limit: int = 3,
+) -> str:
+    """Extract text from the most recent tool_result blocks in messages.
+
+    Returns a concatenated string of the last *limit* tool results.
+    """
+    results: list[str] = []
+    for msg in reversed(messages):
+        if len(results) >= limit:
+            break
+        content = msg.get('content')
+        if not isinstance(content, list):
+            continue
+        for blk in content:
+            if len(results) >= limit:
+                break
+            if isinstance(blk, dict) and blk.get('type') == 'tool_result':
+                tc = blk.get('content', '')
+                if isinstance(tc, str) and tc.strip():
+                    results.append(tc[:1000])
+                elif isinstance(tc, list):
+                    text_parts = [
+                        p.get('text', '')
+                        for p in tc
+                        if isinstance(p, dict) and p.get('type') == 'text'
+                    ]
+                    joined = ' '.join(text_parts).strip()
+                    if joined:
+                        results.append(joined[:1000])
+    results.reverse()
+    return '\n---\n'.join(results)
+
+
+def _recover_json_output(  # noqa: PLR0911
     raw_text: Any,
     *,
     output_schema: dict | None = None,
     call_budget: CallBudget | None = None,
     tracer: AgentTracer | None = None,
+    scratch_pad: StructuredScratchPad | None = None,
+    messages: list[dict] | None = None,
 ) -> dict | None:
     """Multi-stage JSON output recovery pipeline.
 
@@ -1614,7 +2184,9 @@ def _recover_json_output(
     1. Already a dict — return directly
     2. Parse as raw JSON string
     3. Strip fenced code blocks and parse
-    4. One Haiku LLM call to reformat (last resort)
+    3b. Build output from scratch pad extracted values (if available)
+    4. One Haiku LLM call to reformat (last resort, enriched with
+       scratch pad summary and recent tool results)
 
     Returns a non-empty dict or ``None``.
     """
@@ -1622,6 +2194,12 @@ def _recover_json_output(
         return raw_text
 
     if not isinstance(raw_text, str) or not raw_text.strip():
+        # Even with no raw text, try scratch pad extraction
+        if scratch_pad is not None and scratch_pad.extracted_values_count() > 0:
+            sp_output = _build_output_from_scratch_pad(scratch_pad)
+            if sp_output:
+                logger.info('Output recovered from scratch pad (no raw text)')
+                return sp_output
         return None
 
     text = raw_text.strip()
@@ -1635,7 +2213,7 @@ def _recover_json_output(
         pass
 
     # Stage 3: strip fences and parse
-    cleaned = _strip_json_fences(text)
+    cleaned = extract_json_object(text)
     try:
         parsed = _json_mod.loads(cleaned)
         if isinstance(parsed, dict) and parsed:
@@ -1643,7 +2221,15 @@ def _recover_json_output(
     except (ValueError, TypeError):
         pass
 
+    # Stage 3b: build output from scratch pad extracted values
+    if scratch_pad is not None and scratch_pad.extracted_values_count() > 0:
+        sp_output = _build_output_from_scratch_pad(scratch_pad)
+        if sp_output:
+            logger.info('Output recovered from scratch pad extracted values')
+            return sp_output
+
     # Stage 4: LLM reformat (one cheap Haiku call)
+    # Enrich input with scratch pad summary and recent tool results
     if call_budget is not None and call_budget.remaining > 0:
         try:
             schema_hint = ''
@@ -1651,46 +2237,200 @@ def _recover_json_output(
                 required = output_schema.get('required', [])
                 schema_hint = f'\n\nRequired fields: {required}'
 
-            reformat_response = _client.messages.create(
-                model='claude-haiku-4-5-20251001',
+            # Build enriched context for Haiku
+            reformat_parts = []
+            reformat_parts.append(f'Agent last message:\n{text[:4000]}')
+
+            if scratch_pad is not None:
+                sp_summary = scratch_pad.to_summary()
+                if sp_summary and sp_summary != '(scratch pad is empty)':
+                    reformat_parts.append(
+                        f'Agent scratch pad (working notes):\n{sp_summary[:3000]}'
+                    )
+
+            if messages:
+                recent_tool_results = _extract_recent_tool_results(messages, limit=3)
+                if recent_tool_results:
+                    reformat_parts.append(
+                        f'Recent tool results:\n{recent_tool_results[:3000]}'
+                    )
+
+            enriched_input = '\n\n---\n\n'.join(reformat_parts)
+
+            reformat_response = traced_llm_call(
+                model=ModelName.HAIKU,
                 max_tokens=4096,
+                messages=[{'role': 'user', 'content': enriched_input[:8000]}],
                 system=[
                     {
                         'type': 'text',
                         'text': (
                             'Extract the structured data from the following agent '
-                            'output and return it as a valid JSON object. Return '
-                            'ONLY the JSON object, no commentary.' + schema_hint
+                            'output and return it as a valid JSON object. Use ALL '
+                            'available context (agent message, scratch pad notes, '
+                            'and tool results) to populate the output fields. '
+                            'Return ONLY the JSON object, no commentary.' + schema_hint
                         ),
                     }
                 ],
-                messages=[{'role': 'user', 'content': text[:8000]}],
+                call_budget=call_budget,
+                tracer=tracer,
+                trace_name='output-recovery-reformat',
             )
-            call_budget.consume()
 
-            if tracer is not None:
-                tracer.llm_call(
-                    model='claude-haiku-4-5-20251001',
-                    prompt=[{'role': 'user', 'content': text[:200] + '...'}],
-                    response=[b.model_dump() for b in reformat_response.content],
-                    name='output-recovery-reformat',
-                    usage=reformat_response.usage,
-                )
-
-            for blk in reformat_response.content:
-                if blk.type == 'text':
-                    reformatted = _strip_json_fences(blk.text)
-                    try:
-                        parsed = _json_mod.loads(reformatted)
-                        if isinstance(parsed, dict) and parsed:
-                            logger.info('Output recovered via LLM reformat')
-                            return parsed
-                    except (ValueError, TypeError):
-                        pass
+            reformatted = extract_json_object(extract_text(reformat_response))
+            try:
+                parsed = _json_mod.loads(reformatted)
+                if isinstance(parsed, dict) and parsed:
+                    logger.info('Output recovered via LLM reformat')
+                    return parsed
+            except (ValueError, TypeError):
+                pass
         except Exception:
             logger.warning('LLM output recovery failed', exc_info=True)
 
     return None
+
+
+# ---------------------------------------------------------------------------
+# Streaming LLM call helper
+# ---------------------------------------------------------------------------
+
+
+# Throttle: only push at most one content_delta per N text deltas to avoid
+# hammering core-api when the model emits many tiny tokens.
+_CONTENT_DELTA_FLUSH_CHARS = 32
+
+
+def _stream_llm_call(  # noqa: PLR0915
+    *,
+    model: str,
+    max_tokens: int,
+    system: list[dict[str, Any]],
+    tools: list[dict[str, Any]],
+    messages: list[dict[str, Any]],
+    task: TaskRequest,
+) -> Any:
+    """Call ``client.messages.stream`` and forward events to core-api.
+
+    Returns the same ``Message`` object the non-streaming ``create`` call
+    would return so the rest of the executor pipeline (block iteration,
+    tool dispatch, etc.) is unchanged.
+
+    Streaming events forwarded to core-api:
+
+    * ``thinking``       — emitted once at stream start
+    * ``content_delta``  — emitted for batches of streamed text
+    * ``tool_use``       — emitted when the model commits to a tool call
+    """
+    core_api = get_core_api_client()
+    agent_task_id = task.agent_task_id
+    auth_token = task.auth_token
+
+    # Signal that the model has started thinking — useful for UI feedback
+    # while the cached prefix is being processed.
+    core_api.push_stream_event(agent_task_id, auth_token, 'thinking', {'model': model})
+
+    text_buffer: list[str] = []
+    text_buffer_len = 0
+    reasoning_buffer: list[str] = []
+    reasoning_buffer_len = 0
+
+    def _flush_text() -> None:
+        nonlocal text_buffer_len
+        if not text_buffer:
+            return
+        chunk = ''.join(text_buffer)
+        text_buffer.clear()
+        text_buffer_len = 0
+        core_api.push_stream_event(
+            agent_task_id, auth_token, 'content_delta', {'text': chunk}
+        )
+
+    def _flush_reasoning() -> None:
+        nonlocal reasoning_buffer_len
+        if not reasoning_buffer:
+            return
+        chunk = ''.join(reasoning_buffer)
+        reasoning_buffer.clear()
+        reasoning_buffer_len = 0
+        core_api.push_stream_event(
+            agent_task_id, auth_token, 'reasoning', {'text': chunk}
+        )
+
+    with get_client().messages.stream(
+        model=model,
+        max_tokens=max_tokens,
+        system=system,
+        tools=tools,
+        messages=messages,
+    ) as stream:
+        for event in stream:
+            etype = getattr(event, 'type', None)
+
+            if etype == 'content_block_start':
+                # If a tool_use block is opening, push a tool_use event so
+                # the UI can render the tool name immediately.  Tool input
+                # arguments stream as input_json deltas — we forward only
+                # the tool name + id here; final args are visible in the
+                # done event submitted at task end.
+                block = getattr(event, 'content_block', None)
+                if block is not None and getattr(block, 'type', None) == 'tool_use':
+                    # Flush any pending text before announcing a tool call
+                    _flush_text()
+                    core_api.push_stream_event(
+                        agent_task_id,
+                        auth_token,
+                        'tool_use',
+                        {
+                            'tool_name': getattr(block, 'name', None),
+                            'tool_use_id': getattr(block, 'id', None),
+                        },
+                    )
+
+            elif etype == 'content_block_delta':
+                delta = getattr(event, 'delta', None)
+                if delta is None:
+                    continue
+                dtype = getattr(delta, 'type', None)
+                if dtype == 'text_delta':
+                    text = getattr(delta, 'text', '') or ''
+                    if text:
+                        # Flushing reasoning before visible text keeps the
+                        # event order coherent for the UI.
+                        _flush_reasoning()
+                        text_buffer.append(text)
+                        text_buffer_len += len(text)
+                        if text_buffer_len >= _CONTENT_DELTA_FLUSH_CHARS:
+                            _flush_text()
+                elif dtype == 'thinking_delta':
+                    # Extended-thinking deltas — forward as 'reasoning' events
+                    # so the UI can render the model's internal monologue
+                    # alongside the visible output.
+                    rtext = getattr(delta, 'thinking', '') or ''
+                    if rtext:
+                        _flush_text()
+                        reasoning_buffer.append(rtext)
+                        reasoning_buffer_len += len(rtext)
+                        if reasoning_buffer_len >= _CONTENT_DELTA_FLUSH_CHARS:
+                            _flush_reasoning()
+                # input_json_delta is intentionally not forwarded — the final
+                # values are present in the completed Message returned below.
+
+            elif etype == 'content_block_stop':
+                # End of a block — make sure any buffered text/reasoning
+                # is delivered before the next block starts.
+                _flush_text()
+                _flush_reasoning()
+
+        # Make sure any trailing buffered text/reasoning is sent.
+        _flush_text()
+        _flush_reasoning()
+
+        # get_final_message() returns the same Message structure that
+        # messages.create() would have produced, so the caller can keep
+        # using `response.content`, `response.stop_reason`, etc.
+        return stream.get_final_message()
 
 
 # ---------------------------------------------------------------------------
@@ -1699,7 +2439,7 @@ def _recover_json_output(
 
 
 def execute(  # noqa: PLR0915
-    plan: AgentPlan,
+    plan: PlanOutput,
     task: TaskRequest,
     skill: SkillConfig,
     tracer: AgentTracer,
@@ -1707,40 +2447,35 @@ def execute(  # noqa: PLR0915
     call_budget: CallBudget | None = None,
     parent_span: Any | None = None,
     prior_attempt_output: Any | None = None,
-    evidence_ledger: EvidenceLedger | None = None,
     download_manifest: Any | None = None,
-    scratch_pad: ScratchPad | None = None,
+    scratch_pad: StructuredScratchPad | None = None,
     workspace_dir: str | None = None,
-) -> tuple[list[StepResult], Any, bool]:
+    evaluator_feedback: str | None = None,
+) -> tuple[Any, bool, bool]:
     """Execute the plan autonomously in a single continuous conversation.
 
     The agent receives the plan text and task context, then runs tool calls
     in a loop until it decides it's done (produces a text response with no
-    tool calls).  Conversation history is checkpointed periodically to JSON
-    and truncated when the context window fills up.  The agent can use
-    ``search_conversation_history`` to recover truncated information.
+    tool calls), budget is exceeded, or a replanning trigger fires.
 
-    Returns ``(step_results, final_output, budget_exceeded)``.
+    Returns ``(final_output, budget_exceeded, replan_requested)``.
     """
     budget: ExecutionBudget = skill.execution_budget
     budget_exceeded = False
+    replan_requested = False
     step_number = 1  # single execution — always step 1
 
-    # ---- Resolve execution limits from skill config -------------------------
-    # All fields are guaranteed non-None after merge_frontmatter() in lifecycle.
-    fm = skill.frontmatter
-    max_tool_rounds = fm.execution.max_tool_rounds
-    execution_timeout = fm.execution.timeout_seconds
-    max_mcp_calls = fm.execution.max_mcp_calls
-    context_budget = fm.execution.context_budget_chars
-    checkpoint_interval = fm.execution.checkpoint_interval
-    tool_result_limit = fm.execution.tool_result_limit
-    reasoning_summary_limit = fm.execution.reasoning_summary_limit
-    execute_max_tokens = fm.execution.max_tokens
-    error_cb_threshold = fm.execution.error_circuit_breaker_threshold
-    max_unproductive = fm.execution.max_unproductive_rounds
+    # ---- Resolve execution limits from PlanOutput --------------------------
+    max_tool_rounds = plan.budget.max_tool_rounds
+    execution_timeout = plan.budget.timeout_seconds
+    max_mcp_calls = plan.budget.max_mcp_calls
+    context_budget = plan.budget.context_budget_chars
+    tool_result_limit = plan.budget.tool_result_limit
+    execute_max_tokens = plan.budget.execute_max_tokens
+    reasoning_summary_limit = 8_000  # default
 
-    # Nudge config: hardcoded, not per-skill configurable
+    checkpoint_interval = _CHECKPOINT_INTERVAL
+    error_cb_threshold = _ERROR_CIRCUIT_BREAKER_THRESHOLD
 
     tool_schemas = _build_tool_schemas(skill.allowed_tools, mcp_tools)
     _async_get_tools, _async_create_tools = _build_async_pairs(mcp_tools)
@@ -1750,7 +2485,8 @@ def execute(  # noqa: PLR0915
     # Pre-compute cached system blocks — the static portion is identical
     # across all loop iterations so we cache it once and append dynamic
     # suffixes (pinned skills, budget warning) as separate uncached blocks.
-    _static_system_blocks = _system_with_cache(system)
+    system += _COST_AWARENESS_PROMPT
+    _static_system_blocks = system_with_cache(system)
 
     # ---- Build initial user message -----------------------------------------
     user_parts: list[str] = []
@@ -1758,10 +2494,25 @@ def execute(  # noqa: PLR0915
     # Resolved context preamble (FIRST so LLM sees it before anything else)
     python_opened_paths: set[str] = set()
     resolved_ctx = _format_resolved_context(
-        evidence_ledger, download_manifest, python_opened_paths=python_opened_paths
+        download_manifest, python_opened_paths=python_opened_paths
     )
     if resolved_ctx:
         user_parts.append(resolved_ctx)
+
+    # Conversation history for multi-turn chat (pop so it doesn't appear
+    # in the raw "Input context:" dump later)
+    conv_history = task.input_context.pop('conversation_history', None)
+    if conv_history:
+        history_parts = [
+            '## Prior Conversation\n\n'
+            'This task is part of an ongoing conversation. '
+            'Below are the prior completed turns for context:\n'
+        ]
+        for turn in conv_history:
+            history_parts.append(
+                f'**User:** {turn["prompt"]}\n\n**Assistant:** {turn["response"]}'
+            )
+        user_parts.append('\n\n---\n\n'.join(history_parts))
 
     # Plan text (or plan-as-you-go instruction)
     if plan.plan_text:
@@ -1794,44 +2545,36 @@ def execute(  # noqa: PLR0915
     if resource_id_text:
         user_parts.append(resource_id_text)
 
-    # Evidence ledger
-    if evidence_ledger is not None and (
-        evidence_ledger.entries or evidence_ledger.gaps
-    ):
-        ledger_text = evidence_ledger.to_summary()
-        user_parts.append(
-            '## Full evidence ledger\n\n'
-            'Complete record of all findings and gaps across prior attempts. '
-            'Focus on filling the gaps — do NOT re-extract values already '
-            'listed in the ESTABLISHED CONTEXT block above.\n\n' + ledger_text
-        )
-
     # Scratch pad
-    if scratch_pad is not None and scratch_pad.content:
-        user_parts.append(
-            '## Scratch Pad\n\n'
-            'Your working notes from prior attempts:\n\n' + scratch_pad.content
-        )
+    if scratch_pad is not None:
+        sp_summary = scratch_pad.to_summary()
+        if sp_summary and sp_summary != '(scratch pad is empty)':
+            user_parts.append(
+                '## Scratch Pad\n\n'
+                'Your working notes from prior attempts:\n\n' + sp_summary
+            )
 
-    # Retry directive: when this is attempt 2+, the agent already has evidence —
-    # skip research and go straight to output assembly.
-    if prior_attempt_output is not None:
-        entry_count = len(evidence_ledger.entries) if evidence_ledger else 0
-        gap_count = len(evidence_ledger.gaps) if evidence_ledger else 0
+    # Evaluator feedback for retry with same plan
+    if evaluator_feedback:
+        ev_count = 0
+        if scratch_pad is not None:
+            ev_count = scratch_pad.extracted_values_count()
+        user_parts.append(
+            '## RETRY ATTEMPT — FOCUS ON EVALUATOR FEEDBACK\n\n'
+            '**This is a retry attempt.** You already have data in your '
+            f'scratch pad ({ev_count} extracted values). Review the '
+            'evaluator feedback below and address the specific issues.\n\n'
+            f'Evaluator feedback:\n{evaluator_feedback}'
+        )
+    elif prior_attempt_output is not None:
+        sp_count = scratch_pad.extracted_values_count() if scratch_pad else 0
         user_parts.append(
             '## RETRY ATTEMPT — SKIP RESEARCH\n\n'
-            '**This is a retry attempt.** You already have substantial evidence '
-            f'from the prior attempt ({entry_count} evidence entries, '
-            f'{gap_count} gaps recorded). Do NOT repeat research.\n\n'
-            'MANDATORY PROTOCOL FOR RETRY ATTEMPTS:\n'
-            '1. Do NOT call any search, conversation, or document retrieval MCP '
-            'tools. Your evidence ledger already contains the research findings.\n'
-            '2. If any specific gaps remain, you may make at most 2 targeted MCP '
-            'calls to fill them — no exploratory searching.\n'
-            '3. Proceed DIRECTLY to assembling and emitting your final JSON output '
-            'using the evidence ledger and scratch pad as your data sources.\n'
-            '4. Write the JSON directly as your message text — do NOT use python3 '
-            'or bash to construct it.'
+            '**This is a retry attempt.** You already have substantial data '
+            f'from the prior attempt ({sp_count} extracted values). '
+            'Do NOT repeat research.\n\n'
+            'Proceed DIRECTLY to assembling and emitting your final JSON output '
+            'using the scratch pad as your data source.'
         )
 
     # Output schema requirement
@@ -1868,15 +2611,44 @@ def execute(  # noqa: PLR0915
     last_tool_output: Any = None
     _seen_tool_calls: dict[str, Any] = {}
     _mcp_calls = 0
-    _mcp_skipped = False
-    step_ledger_entries: list[EvidenceEntry] = []
-    step_ledger_gaps: list[UnresolvedGap] = []
+    # Legacy evidence accumulators — kept because the update_evidence tool
+    # handler still references them; data is discarded at end of loop.
+    step_ledger_entries: list = []
+    step_ledger_gaps: list = []
     sub_agent_counter: dict = {'count': 0}
     python_call_cache: dict[str, Any] = {}
     download_call_cache: dict[str, Any] = {}
     _last_checkpointed_count = 0  # tracks JSONL incremental append progress
     _last_nudge_rounds: dict[str, int] = {}  # nudge_type → last round fired
     _pinned_skills: list[str] = []  # skills discovered mid-run via lookup_skill
+    _cheap_calls_used = 0  # cost-aware budget tracking
+    _expensive_calls_used = 0
+    _sufficiency_bounces = 0  # sufficiency gate rejection count
+
+    # Pre-load skills from planner's skill_load_order (PlanOutput only)
+    if plan.skill_load_order:
+        from agent_runtime.skills import load_folder as _load_folder
+
+        for skill_ref in plan.skill_load_order:
+            parts = skill_ref.split('/', 1)
+            folder = parts[0]
+            selected = [parts[1]] if len(parts) > 1 else None
+            try:
+                content = _load_folder(
+                    folder,
+                    all_skills=(selected is None),
+                    selected_skills=selected,
+                )
+                if content:
+                    _pinned_skills.append(content)
+                    logger.info(
+                        'Pre-loaded skill from plan: %s (%d chars)',
+                        skill_ref,
+                        len(content),
+                    )
+            except Exception:
+                logger.warning('Failed to pre-load skill: %s', skill_ref, exc_info=True)
+
     _async_poll_counts: dict[str, int] = {}  # "get_tool:id" → poll count
     _async_create_rounds: dict[str, int] = {}  # async resource "id" → round created
 
@@ -1885,10 +2657,14 @@ def execute(  # noqa: PLR0915
     _disabled_tools: set[str] = set()
     _disabled_this_round: set[str] = set()  # tools disabled during current round
 
-    # Stagnation detector state
+    # Stagnation detector state — driven by ProgressTracker
     _consecutive_unproductive = 0
-    _prev_evidence_count = len(evidence_ledger.entries) if evidence_ledger else 0
-    _prev_gap_count = len(evidence_ledger.gaps) if evidence_ledger else 0
+    progress_tracker = ProgressTracker()
+    if scratch_pad is not None:
+        scratch_pad.set_progress_tracker(progress_tracker)
+
+    # Replan trigger state
+    _replan_fire_counts: dict[str, int] = {}
 
     exec_model = skill.resolve_model('execute')
     deadline = time.monotonic() + execution_timeout
@@ -1904,6 +2680,38 @@ def execute(  # noqa: PLR0915
 
             # Reset per-round state
             _disabled_this_round.clear()
+
+            # ---- Plan step injection (with optional plan amendment) -----
+            if (
+                round_num > 0
+                and round_num % _PLAN_ALIGNMENT_INTERVAL == 0
+                and plan.plan_text
+            ):
+                phase_text = None
+                # Attempt lightweight plan amendment if budget allows
+                if len(plan.amendments) < _MAX_PLAN_AMENDMENTS:
+                    phase_text = _maybe_amend_plan(
+                        plan,
+                        scratch_pad,
+                        round_num,
+                        max_tool_rounds,
+                        call_budget,
+                        tracer,
+                    )
+                if phase_text is None:
+                    phase_text = _extract_plan_phase(
+                        plan.plan_text, round_num, max_tool_rounds
+                    )
+                if phase_text:
+                    messages.append(
+                        {
+                            'role': 'user',
+                            'content': (
+                                f'[Plan alignment check — round {round_num + 1}/'
+                                f'{max_tool_rounds}]\n{phase_text}'
+                            ),
+                        }
+                    )
 
             # ---- Progressive tool result compression -------------------------
             # Compress large tool results from old rounds BEFORE measuring
@@ -1965,23 +2773,52 @@ def execute(  # noqa: PLR0915
                     + '\n\n---\n\n'.join(_pinned_skills)
                 )
             if call_budget is not None and call_budget.at_warning_threshold:
+                _cheap_remaining = plan.budget.cheap_call_budget - _cheap_calls_used
+                _expensive_remaining = (
+                    plan.budget.expensive_call_budget - _expensive_calls_used
+                )
                 dynamic_parts.append(
                     f'\n\nBUDGET WARNING: You have {call_budget.remaining} LLM calls '
-                    'remaining. Produce output with available information rather than '
-                    'performing additional searches. Set requires_human_review: true '
-                    'for any gaps.'
+                    f'remaining (cheap tools: {_cheap_remaining}, expensive tools: '
+                    f'{_expensive_remaining}). Produce output with available information '
+                    'rather than performing additional searches. Set '
+                    'requires_human_review: true for any gaps.'
                 )
             if dynamic_parts:
                 system_blocks.append({'type': 'text', 'text': ''.join(dynamic_parts)})
 
             # ---- LLM call ---------------------------------------------------
-            response = _client.messages.create(
-                model=exec_model,
-                max_tokens=execute_max_tokens,
-                system=system_blocks,
-                tools=tool_schemas,
-                messages=messages,
+            # When the task requested streaming AND the agent task is wired
+            # to core-api, use messages.stream() and forward incremental
+            # content_delta / tool_use events to the core-api SSE endpoint.
+            # Otherwise fall back to a single non-streaming create() call.
+            # Sub-agent invocations are excluded so they don't push events
+            # under their parent's agent_task_id.
+            _streaming_enabled = bool(
+                getattr(task, 'streaming', True)
+                and task.agent_task_id
+                and task.auth_token
+                and not task.input_context.get('is_sub_agent')
+                and get_core_api_client().is_configured
             )
+
+            if _streaming_enabled:
+                response = _stream_llm_call(
+                    model=exec_model,
+                    max_tokens=execute_max_tokens,
+                    system=system_blocks,
+                    tools=tool_schemas,
+                    messages=messages,
+                    task=task,
+                )
+            else:
+                response = get_client().messages.create(
+                    model=exec_model,
+                    max_tokens=execute_max_tokens,
+                    system=system_blocks,
+                    tools=tool_schemas,
+                    messages=messages,
+                )
 
             if call_budget is not None:
                 call_budget.consume()
@@ -2128,56 +2965,77 @@ def execute(  # noqa: PLR0915
                     # --- Scratch pad tool (handled locally) ---
                     if block.name == _SCRATCH_PAD_TOOL_NAME:
                         sp_action = block.input.get('action')
-                        if sp_action == 'write' and scratch_pad is not None:
-                            sp_content = block.input.get('content', '')
-                            sp_ver = scratch_pad.write(sp_content, step_number)
+                        sp_section = block.input.get('section', '')
+                        sp_content = block.input.get('content', '')
+
+                        if sp_action == 'write_section' and scratch_pad is not None:
+                            scratch_pad.write_section(sp_section, sp_content, round_num)
+                            result_text = f'Section "{sp_section}" written ({len(sp_content)} chars).'
                             tracer.tool_call(
                                 tool='scratch_pad',
                                 inputs=block.input,
-                                output={
-                                    'version': sp_ver,
-                                    'content': scratch_pad.content,
-                                    'char_count': len(scratch_pad.content),
-                                },
+                                output={'result': result_text},
                                 parent=parent_span,
                             )
                             tool_results.append(
                                 {
                                     'type': 'tool_result',
                                     'tool_use_id': block.id,
-                                    'content': (
-                                        f'Scratch pad updated (v{sp_ver}). '
-                                        f'{len(scratch_pad.content)} chars.'
-                                    ),
+                                    'content': result_text,
                                 }
                             )
-                        elif sp_action == 'append' and scratch_pad is not None:
-                            sp_content = block.input.get('content', '')
-                            sp_ver = scratch_pad.append(sp_content, step_number)
+
+                        elif sp_action == 'append_section' and scratch_pad is not None:
+                            scratch_pad.append_section(
+                                sp_section, sp_content, round_num
+                            )
+                            total = len(scratch_pad.read_section(sp_section))
+                            result_text = (
+                                f'Appended to "{sp_section}" ({total} chars total).'
+                            )
                             tracer.tool_call(
                                 tool='scratch_pad',
                                 inputs=block.input,
-                                output={
-                                    'version': sp_ver,
-                                    'content': scratch_pad.content,
-                                    'char_count': len(scratch_pad.content),
-                                },
+                                output={'result': result_text},
                                 parent=parent_span,
                             )
                             tool_results.append(
                                 {
                                     'type': 'tool_result',
                                     'tool_use_id': block.id,
-                                    'content': (
-                                        f'Scratch pad appended (v{sp_ver}). '
-                                        f'{len(scratch_pad.content)} chars total.'
-                                    ),
+                                    'content': result_text,
                                 }
                             )
-                        elif sp_action == 'read':
-                            sp_text = (
-                                scratch_pad.read() if scratch_pad is not None else ''
+
+                        elif sp_action == 'read_section':
+                            if scratch_pad is not None:
+                                sp_text = scratch_pad.read_section(sp_section)
+                            elif scratch_pad is not None:
+                                sp_text = scratch_pad.read()
+                            else:
+                                sp_text = ''
+                            tracer.tool_call(
+                                tool='scratch_pad',
+                                inputs=block.input,
+                                output={'content': sp_text},
+                                parent=parent_span,
                             )
+                            tool_results.append(
+                                {
+                                    'type': 'tool_result',
+                                    'tool_use_id': block.id,
+                                    'content': sp_text
+                                    or f'(section "{sp_section}" is empty)',
+                                }
+                            )
+
+                        elif sp_action == 'read_all':
+                            if scratch_pad is not None:
+                                sp_text = scratch_pad.to_summary()
+                            elif scratch_pad is not None:
+                                sp_text = scratch_pad.read()
+                            else:
+                                sp_text = ''
                             tracer.tool_call(
                                 tool='scratch_pad',
                                 inputs=block.input,
@@ -2191,6 +3049,45 @@ def execute(  # noqa: PLR0915
                                     'content': sp_text or '(scratch pad is empty)',
                                 }
                             )
+
+                        # Legacy compatibility: support old write/append/read actions
+                        elif sp_action == 'write' and scratch_pad is not None:
+                            scratch_pad.write_section(
+                                'current_hypothesis', sp_content, round_num
+                            )
+                            tool_results.append(
+                                {
+                                    'type': 'tool_result',
+                                    'tool_use_id': block.id,
+                                    'content': f'Written ({len(sp_content)} chars).',
+                                }
+                            )
+                        elif sp_action == 'append' and scratch_pad is not None:
+                            scratch_pad.append_section(
+                                'current_hypothesis', sp_content, round_num
+                            )
+                            tool_results.append(
+                                {
+                                    'type': 'tool_result',
+                                    'tool_use_id': block.id,
+                                    'content': f'Appended ({len(sp_content)} chars).',
+                                }
+                            )
+                        elif sp_action == 'read':
+                            if scratch_pad is not None:
+                                sp_text = scratch_pad.to_summary()
+                            elif scratch_pad is not None:
+                                sp_text = scratch_pad.read()
+                            else:
+                                sp_text = ''
+                            tool_results.append(
+                                {
+                                    'type': 'tool_result',
+                                    'tool_use_id': block.id,
+                                    'content': sp_text or '(scratch pad is empty)',
+                                }
+                            )
+
                         else:
                             tool_results.append(
                                 {
@@ -2200,11 +3097,9 @@ def execute(  # noqa: PLR0915
                                     'is_error': True,
                                 }
                             )
+
                         tool_calls_summary.append(
-                            {
-                                'tool': block.name,
-                                'result': f'{sp_action}',
-                            }
+                            {'tool': block.name, 'result': f'{sp_action}: {sp_section}'}
                         )
                         continue
 
@@ -2285,9 +3180,159 @@ def execute(  # noqa: PLR0915
                         )
                         continue
 
+                    # --- Human-In-the-Loop tool (handled locally, BLOCKING) ---
+                    # Pauses the executor until the user replies via the
+                    # core-api HIL endpoints (or the timeout elapses). The
+                    # actual SSE broadcast to the user is handled by core-api;
+                    # the agent only sees the final reply.
+                    if block.name == _HUMAN_INPUT_TOOL_NAME:
+                        _hil_question = block.input.get('question', '')
+                        _hil_options = block.input.get('options') or None
+                        _hil_context = block.input.get('context') or None
+                        _hil_timeout = block.input.get('timeout_seconds') or 300
+
+                        _hil_metadata: dict | None = None
+                        if _hil_context:
+                            _hil_metadata = {'context': _hil_context}
+
+                        # Sub-agents can't safely block on a user reply because
+                        # they share the parent's agent_task_id; surface a clear
+                        # error so the LLM falls back to producing a partial.
+                        if (
+                            not task.agent_task_id
+                            or not task.auth_token
+                            or task.input_context.get('is_sub_agent')
+                            or not get_core_api_client().is_configured
+                        ):
+                            _hil_msg = (
+                                'HIL_UNAVAILABLE: human_input is not available '
+                                'in this run (sub-agent or core-api not '
+                                'configured). Proceed with available '
+                                'information and record any gaps.'
+                            )
+                            tool_results.append(
+                                {
+                                    'type': 'tool_result',
+                                    'tool_use_id': block.id,
+                                    'content': _hil_msg,
+                                    'is_error': True,
+                                }
+                            )
+                            tool_calls_summary.append(
+                                {
+                                    'tool': block.name,
+                                    'result': 'BLOCKED: HIL unavailable',
+                                }
+                            )
+                            continue
+
+                        try:
+                            _hil_result = get_core_api_client().request_human_input(
+                                agent_task_id=task.agent_task_id,
+                                auth_token=task.auth_token,
+                                question=_hil_question,
+                                options=_hil_options,
+                                metadata=_hil_metadata,
+                                timeout_seconds=float(_hil_timeout),
+                            )
+                        except Exception as _hil_exc:
+                            logger.warning(
+                                'HIL request failed for task %s: %s',
+                                task.task_id,
+                                _hil_exc,
+                                exc_info=True,
+                            )
+                            tool_results.append(
+                                {
+                                    'type': 'tool_result',
+                                    'tool_use_id': block.id,
+                                    'content': f'HIL_ERROR: {_hil_exc}',
+                                    'is_error': True,
+                                }
+                            )
+                            tool_calls_summary.append(
+                                {'tool': block.name, 'result': 'HIL_ERROR'}
+                            )
+                            continue
+
+                        _hil_status = _hil_result.get('status')
+                        if _hil_status == 'resolved':
+                            _hil_reply = _hil_result.get('response', '')
+                            _hil_text = (
+                                f'USER_REPLY: {_hil_reply}'
+                                if _hil_reply
+                                else 'USER_REPLY: (empty)'
+                            )
+                            tool_results.append(
+                                {
+                                    'type': 'tool_result',
+                                    'tool_use_id': block.id,
+                                    'content': _hil_text,
+                                }
+                            )
+                            tool_calls_summary.append(
+                                {
+                                    'tool': block.name,
+                                    'result': f'reply: {_hil_reply[:120]}',
+                                }
+                            )
+                        elif _hil_status == 'timeout':
+                            tool_results.append(
+                                {
+                                    'type': 'tool_result',
+                                    'tool_use_id': block.id,
+                                    'content': (
+                                        'HIL_TIMEOUT: The user did not respond '
+                                        'within the requested window. Proceed with '
+                                        'sensible defaults or return a partial '
+                                        'result describing what is missing.'
+                                    ),
+                                    'is_error': True,
+                                }
+                            )
+                            tool_calls_summary.append(
+                                {
+                                    'tool': block.name,
+                                    'result': 'TIMEOUT',
+                                }
+                            )
+                        else:
+                            _hil_err = _hil_result.get('error', 'unknown')
+                            tool_results.append(
+                                {
+                                    'type': 'tool_result',
+                                    'tool_use_id': block.id,
+                                    'content': f'HIL_ERROR: {_hil_err}',
+                                    'is_error': True,
+                                }
+                            )
+                            tool_calls_summary.append(
+                                {
+                                    'tool': block.name,
+                                    'result': f'ERROR: {_hil_err}',
+                                }
+                            )
+
+                        tracer.tool_call(
+                            tool=_HUMAN_INPUT_TOOL_NAME,
+                            inputs=block.input,
+                            output={'status': _hil_status},
+                            parent=parent_span,
+                        )
+                        continue
+
                     # --- Sub-agent budget guard ---
-                    if block.name == ToolName.SPAWN_SUB_AGENT:
-                        if sub_agent_counter['count'] >= budget.max_sub_agents:
+                    if block.name in (
+                        ToolName.SPAWN_SUB_AGENT,
+                        ToolName.SPAWN_SUB_AGENTS,
+                    ):
+                        _agent_count = 1
+                        if block.name == ToolName.SPAWN_SUB_AGENTS:
+                            _agent_count = len(block.input.get('agents', []))
+                        if (
+                            sub_agent_counter['count'] + _agent_count
+                            > budget.max_sub_agents
+                        ):
                             tool_results.append(
                                 {
                                     'type': 'tool_result',
@@ -2307,7 +3352,7 @@ def execute(  # noqa: PLR0915
                                 }
                             )
                             continue
-                        sub_agent_counter['count'] += 1
+                        sub_agent_counter['count'] += _agent_count
 
                     # --- Per-execution MCP call safety net ---
                     if mcp_client.is_mcp_tool(block.name):
@@ -2559,6 +3604,23 @@ def execute(  # noqa: PLR0915
 
                     # --- Dispatch non-MCP tools immediately (sequential) ---
                     try:
+                        # Build sub-agent context for dispatch
+                        from agent_runtime.sub_agent import (
+                            slice_budget as _slice_budget,
+                        )
+
+                        _sub_ctx: dict[str, Any] = {
+                            'budget_slice': _slice_budget(
+                                plan.budget,
+                                fraction=0.3,
+                                remaining_rounds=max_tool_rounds - round_num,
+                            ),
+                            'parent_budget': plan.budget,
+                            'remaining_rounds': max_tool_rounds - round_num,
+                            'scratch_pad': scratch_pad,
+                            'eval_criteria': plan.eval_criteria,
+                        }
+
                         with tracer.tool_span(
                             block.name, block.input, parent=parent_span
                         ) as _ts:
@@ -2568,6 +3630,7 @@ def execute(  # noqa: PLR0915
                                 task=task,
                                 mcp_tools=mcp_tools,
                                 download_manifest=download_manifest,
+                                _dispatch_ctx=_sub_ctx,
                             )
                             _ts.set_output(output)
 
@@ -2576,9 +3639,21 @@ def execute(  # noqa: PLR0915
                             _seen_tool_calls[_call_key] = output
                         _tool_error_streak.pop(block.name, None)
 
+                        # Emit progress events
+                        progress_tracker.record_event(
+                            'tool_result_processed',
+                            round_num,
+                            detail=block.name,
+                        )
+
                         # Store result in download cache
                         if block.name == ToolName.DOWNLOAD:
                             download_call_cache[_call_key] = output
+                            progress_tracker.record_event(
+                                'document_identified',
+                                round_num,
+                                detail=block.input.get('filename', ''),
+                            )
 
                         # Store result in python cache
                         if block.name == ToolName.PYTHON:
@@ -2606,15 +3681,34 @@ def execute(  # noqa: PLR0915
                         last_tool_output = output
                         output_str = str(output)
 
-                        result_content = _summarize_large_output(
-                            output_str, tool_result_limit
-                        )
-                        if len(output_str) > tool_result_limit:
-                            result_content = (
-                                f'[TRUNCATED: tool response was {len(output_str):,} chars, '
-                                f'showing first {tool_result_limit:,}]\n'
-                                + result_content
+                        # Materialize large results to workspace files
+                        if (
+                            workspace_dir
+                            and len(output_str) > _MATERIALIZATION_THRESHOLD
+                            and block.name
+                            not in (
+                                _SCRATCH_PAD_TOOL_NAME,
+                                _SEARCH_HISTORY_TOOL_NAME,
                             )
+                        ):
+                            result_content = _materialize_tool_result(
+                                content=output_str,
+                                tool_name=block.name,
+                                round_num=round_num,
+                                workspace_dir=workspace_dir,
+                                call_budget=call_budget,
+                                tracer=tracer,
+                            )
+                        else:
+                            result_content = _summarize_large_output(
+                                output_str, tool_result_limit
+                            )
+                            if len(output_str) > tool_result_limit:
+                                result_content = (
+                                    f'[TRUNCATED: tool response was {len(output_str):,} chars, '
+                                    f'showing first {tool_result_limit:,}]\n'
+                                    + result_content
+                                )
 
                         tool_results.append(
                             {
@@ -2709,7 +3803,6 @@ def execute(  # noqa: PLR0915
                             error=str(err),
                             parent=parent_span,
                         )
-                        _mcp_skipped = True
                         tool_results.append(
                             {
                                 'type': 'tool_result',
@@ -2767,6 +3860,11 @@ def execute(  # noqa: PLR0915
                     # Don't cache empty MCP results — allows retry/polling
                     if not _is_empty_tool_output(output):
                         _seen_tool_calls[ck] = output
+                    progress_tracker.record_event(
+                        'tool_result_processed',
+                        round_num,
+                        detail=blk.name,
+                    )
                     _tool_error_streak.pop(blk.name, None)
                     # Track async creation IDs for poll limiting
                     _batch_inner = mcp_client.strip_mcp_prefix(blk.name)
@@ -2791,14 +3889,26 @@ def execute(  # noqa: PLR0915
                     last_tool_output = output
                     output_str = str(output)
 
-                    result_content = _summarize_large_output(
-                        output_str, tool_result_limit
-                    )
-                    if len(output_str) > tool_result_limit:
-                        result_content = (
-                            f'[TRUNCATED: tool response was {len(output_str):,} chars, '
-                            f'showing first {tool_result_limit:,}]\n' + result_content
+                    # Materialize large MCP results to workspace files
+                    if workspace_dir and len(output_str) > _MATERIALIZATION_THRESHOLD:
+                        result_content = _materialize_tool_result(
+                            content=output_str,
+                            tool_name=blk.name,
+                            round_num=round_num,
+                            workspace_dir=workspace_dir,
+                            call_budget=call_budget,
+                            tracer=tracer,
                         )
+                    else:
+                        result_content = _summarize_large_output(
+                            output_str, tool_result_limit
+                        )
+                        if len(output_str) > tool_result_limit:
+                            result_content = (
+                                f'[TRUNCATED: tool response was {len(output_str):,} chars, '
+                                f'showing first {tool_result_limit:,}]\n'
+                                + result_content
+                            )
                     tool_results.append(
                         {
                             'type': 'tool_result',
@@ -2818,6 +3928,27 @@ def execute(  # noqa: PLR0915
                 _pending_mcp.clear()
 
             if not has_tool_use:
+                # Sufficiency gate: reject premature exit if output is incomplete
+                _insufficiency = _check_sufficiency(
+                    scratch_pad,
+                    plan,
+                    final_output,
+                    _sufficiency_bounces,
+                )
+                if _insufficiency:
+                    _sufficiency_bounces += 1
+                    logger.info(
+                        'Sufficiency gate rejected premature exit at round %d',
+                        round_num + 1,
+                    )
+                    messages.append(
+                        {
+                            'role': 'assistant',
+                            'content': [b.model_dump() for b in response.content],
+                        }
+                    )
+                    messages.append({'role': 'user', 'content': _insufficiency})
+                    continue
                 break
 
             # Feed tool results back into conversation
@@ -2828,6 +3959,52 @@ def execute(  # noqa: PLR0915
                 }
             )
             messages.append({'role': 'user', 'content': tool_results})
+
+            # Broadcast tool_result events so the UI sees progressive output
+            # mirroring the assistant ↔ tool ping-pong. We only stream when
+            # the task is configured for live streaming (skip sub-agents and
+            # offline runs to avoid noise / mis-attribution).
+            if (
+                getattr(task, 'streaming', True)
+                and task.agent_task_id
+                and task.auth_token
+                and not task.input_context.get('is_sub_agent')
+                and get_core_api_client().is_configured
+            ):
+                _stream_client = get_core_api_client()
+                for _tr in tool_results:
+                    if not isinstance(_tr, dict):
+                        continue
+                    _content = _tr.get('content', '')
+                    if isinstance(_content, list):
+                        # Anthropic content blocks — flatten to text
+                        _content = ''.join(
+                            (b.get('text', '') if isinstance(b, dict) else str(b))
+                            for b in _content
+                        )
+                    _content_str = str(_content)
+                    _preview = _content_str[:1200]
+                    _truncated = len(_content_str) > len(_preview)
+                    try:
+                        _stream_client.push_stream_event(
+                            task.agent_task_id,
+                            task.auth_token,
+                            'tool_result',
+                            {
+                                'tool_use_id': _tr.get('tool_use_id'),
+                                'is_error': bool(_tr.get('is_error')),
+                                'content_preview': _preview,
+                                'truncated': _truncated,
+                                'round': round_num + 1,
+                            },
+                        )
+                    except Exception:
+                        # Best-effort — never let a streaming failure abort
+                        # the executor.
+                        logger.debug(
+                            'Failed to push tool_result event',
+                            exc_info=True,
+                        )
 
             # ---- Mid-execution nudge detection ------------------------------
             nudge_msg = None
@@ -2850,13 +4027,10 @@ def execute(  # noqa: PLR0915
                 nudge_msg = _detect_progress_nudge(
                     round_num,
                     max_tool_rounds,
-                    evidence_ledger,
                     final_output,
                     _consecutive_unproductive,
                     _NUDGE_IDLE_ROUNDS,
-                    plan.plan_text,
                     time_remaining=deadline - time.monotonic(),
-                    output_schema=skill.output_schema,
                 )
                 if nudge_msg:
                     _last_nudge_rounds['progress'] = round_num
@@ -2869,30 +4043,74 @@ def execute(  # noqa: PLR0915
                 )
                 messages.append({'role': 'user', 'content': nudge_msg})
 
-            # ---- Stagnation detection ----------------------------------------
-            _cur_ev_count = len(evidence_ledger.entries) if evidence_ledger else 0
-            _cur_gap_count = len(evidence_ledger.gaps) if evidence_ledger else 0
+            # ---- Progress tracking (feeds the progress nudge detector) -----
             _made_progress = (
-                _cur_ev_count > _prev_evidence_count
-                or _cur_gap_count > _prev_gap_count
+                progress_tracker.has_progress_since(round_num - 1)
                 or final_output is not None
             )
             if _made_progress:
                 _consecutive_unproductive = 0
-                _prev_evidence_count = _cur_ev_count
-                _prev_gap_count = _cur_gap_count
             else:
                 _consecutive_unproductive += 1
 
-            if _consecutive_unproductive >= max_unproductive:
-                logger.warning(
-                    'Stagnation detected: %d consecutive unproductive rounds '
-                    '— terminating execution early at round %d/%d',
-                    _consecutive_unproductive,
-                    round_num + 1,
+            # ---- Periodic scratch pad validation ---
+            if scratch_pad is not None and (round_num + 1) % 5 == 0:
+                sp_warnings = scratch_pad.validate_sections()
+                for w in sp_warnings:
+                    logger.info('Scratch pad validation: %s', w)
+
+            # ---- Mid-execution checkpoint ---
+            if (
+                scratch_pad is not None
+                and plan.checkpoint_interval > 0
+                and round_num > 0
+                and (round_num + 1) % plan.checkpoint_interval == 0
+            ):
+                from agent_runtime.checkpoint_evaluator import run_checkpoint
+
+                _checkpoint = run_checkpoint(
+                    task,
+                    plan,
+                    scratch_pad,
+                    round_num,
                     max_tool_rounds,
+                    call_budget,
+                    tracer,
                 )
-                break
+                if _checkpoint and not _checkpoint.on_track:
+                    _concerns = (
+                        '; '.join(_checkpoint.concerns)
+                        if _checkpoint.concerns
+                        else 'trajectory unclear'
+                    )
+                    _suggestion = _checkpoint.suggestion or 'Reassess your approach.'
+                    messages.append(
+                        {
+                            'role': 'user',
+                            'content': (
+                                f'CHECKPOINT (round {round_num + 1}/{max_tool_rounds}): '
+                                f'Concerns: {_concerns}. Suggestion: {_suggestion}'
+                            ),
+                        }
+                    )
+
+            # ---- Replan trigger checking ---
+            if plan.replan_triggers:
+                fired_id = _check_replan_triggers(
+                    plan.replan_triggers,
+                    round_num,
+                    scratch_pad if scratch_pad is not None else None,
+                    messages,
+                    _replan_fire_counts,
+                )
+                if fired_id:
+                    logger.info(
+                        'Replan trigger %s fired at round %d',
+                        fired_id,
+                        round_num + 1,
+                    )
+                    replan_requested = True
+                    break
 
             # Periodic checkpoint
             if (round_num + 1) % checkpoint_interval == 0 and workspace_dir:
@@ -2923,13 +4141,6 @@ def execute(  # noqa: PLR0915
                 )
             except Exception:
                 logger.warning('Failed to save final conversation', exc_info=True)
-
-        # ---- Merge evidence into the shared ledger --------------------------
-        if evidence_ledger is not None:
-            for entry in step_ledger_entries:
-                evidence_ledger.add_entry(entry)
-            for gap in step_ledger_gaps:
-                evidence_ledger.add_gap(gap)
 
         # ---- Capture self-generated plan for auditability -------------------
         # When no pre-plan was provided, extract the agent's strategy from
@@ -2967,7 +4178,32 @@ def execute(  # noqa: PLR0915
             import contextlib
 
             with contextlib.suppress(ValueError, TypeError):
-                final_output = _json_mod.loads(_strip_json_fences(final_output))
+                final_output = _json_mod.loads(extract_json_object(final_output))
+
+        # ---- Critique-revise cycle -------------------------------------------
+        # Run a generate→critique→revise cycle on the output before evaluation.
+        if (
+            isinstance(final_output, dict)
+            and call_budget is not None
+            and call_budget.remaining >= 3  # noqa: PLR2004
+        ):
+            from agent_runtime.output_refiner import critique_and_revise
+
+            final_output = critique_and_revise(
+                final_output,
+                task,
+                plan,
+                scratch_pad,
+                call_budget,
+                tracer,
+            )
+
+        # ---- Citation normalization ------------------------------------------
+        # Convert verbose (source: chunk ...) refs to [N] markers + citations array.
+        if isinstance(final_output, dict):
+            from agent_runtime.validator import normalize_citations
+
+            final_output = normalize_citations(final_output)
 
         # ---- Disabled-submission-tool fallback --------------------------------
         # If a tool with "submit" in its name was disabled (e.g. circuit-broken
@@ -3026,6 +4262,8 @@ def execute(  # noqa: PLR0915
                 output_schema=skill.output_schema,
                 call_budget=call_budget,
                 tracer=tracer,
+                scratch_pad=scratch_pad,
+                messages=messages,
             )
             if recovered is not None:
                 logger.info('Output recovered from non-dict final output')
@@ -3041,13 +4279,13 @@ def execute(  # noqa: PLR0915
         logger.warning('LLM call budget exhausted during execution')
         budget_exceeded = True
 
-    step_result = StepResult(
-        step_number=step_number,
-        success=True,
-        output=final_output,
-        skipped_mcp=_mcp_skipped,
-        ledger_entries=step_ledger_entries,
-        ledger_gaps=step_ledger_gaps,
-    )
+    # Budget exceeded: return intermediary message with scratch pad state
+    if budget_exceeded and final_output is None and scratch_pad is not None:
+        final_output = {
+            'output_text': 'Budget exceeded. Partial progress in scratch pad.',
+            'output_docs': [],
+            '_scratch_pad_state': scratch_pad.read_all(),
+            '_partial': True,
+        }
 
-    return [step_result], final_output, budget_exceeded
+    return final_output, budget_exceeded, replan_requested

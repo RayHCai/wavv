@@ -1,15 +1,60 @@
 from __future__ import annotations
 
-import logging
-import re as _re
 import threading
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, PrivateAttr
 
-from shared.constants import TaskStatus
+from shared.constants import ModelName, TaskStatus
+
+# ---------------------------------------------------------------------------
+# Task classification (produced by the pre-execution Haiku classifier)
+# ---------------------------------------------------------------------------
+
+TaskType = Literal['research', 'retrieval', 'automation', 'combined', 'undefined']
+TaskComplexity = Literal['easy', 'medium', 'hard', 'complex']
+
+
+# ---------------------------------------------------------------------------
+# Final agent output (Pydantic-enforced, never LLM-defined)
+# ---------------------------------------------------------------------------
+
+
+class AgentOutput(BaseModel):
+    """The fixed shape every agent run must produce.
+
+    Hard output contract: {"output_text": str, "output_docs": str[], "citations": str[]}.
+
+    ``citations`` is an ordered list of source IDs or URLs.  The item at
+    index ``i`` is the source for the inline marker ``[i+1]`` that appears in
+    ``output_text``.  Every chunk ID or website URL cited in the text MUST
+    have a corresponding entry here.  Example::
+
+        {
+            "output_text": "The rate is 21% [1] as confirmed by the IRS [2].",
+            "citations": ["chunk_abc123", "https://www.irs.gov/..."],
+            "output_docs": ["chunk_abc123"]
+        }
+    """
+
+    output_text: str = Field(
+        description='Free-form natural-language answer for the caller'
+    )
+    output_docs: list[str] = Field(
+        default_factory=list,
+        description='Document IDs / URIs produced or referenced by the run',
+    )
+    citations: list[str] = Field(
+        default_factory=list,
+        description=(
+            'Ordered citation sources. citations[i] is the chunk ID or URL '
+            'for the inline marker [i+1] in output_text. Every source cited '
+            'in output_text must have an entry here.'
+        ),
+    )
+
 
 # Core task envelope (orchestrator → agent-runtime)
 
@@ -32,6 +77,15 @@ class TaskRequest(BaseModel):
     instructions_override: str | None = Field(
         default=None,
         description='If set, overrides the skill instructions (used by sub-agent spawning)',
+    )
+    streaming: bool = Field(
+        default=True,
+        description=(
+            'When True, the agent runtime pushes incremental progress events '
+            '(thinking / tool_use / content_delta) to the core API stream-events '
+            'endpoint as the run progresses. The final response is always '
+            'submitted to the core API regardless of this flag.'
+        ),
     )
 
 
@@ -86,132 +140,16 @@ class BudgetExhaustedError(RuntimeError):
     """Raised when the LLM call budget is exhausted."""
 
 
-# Context resolution manifest
-
-
-class ContextManifestEntry(BaseModel):
-    """One entry in the context resolution manifest."""
-
-    resource_id: str
-    resource_type: str
-    status: str = Field(description="'ok' or 'error'")
-    content_length: int = 0
-    error: str | None = None
-    download_url: str | None = Field(
-        default=None,
-        description='Pre-signed download URL if the resource is a downloadable file',
-    )
-    downloadable: bool = Field(
-        default=False,
-        description='True if the resource has a download URL and can be fetched via download_file',
-    )
-
-
 # Default model routing map — keyed by phase.
 
 DEFAULT_MODEL_ROUTING: dict[str, str] = {
     'plan': 'claude-opus-4-6',
-    'execute': 'claude-sonnet-4-6',
-    'analyze': 'claude-sonnet-4-6',
-    'draft': 'claude-sonnet-4-6',
-    'evaluate': 'claude-sonnet-4-6',
+    'execute': ModelName.SONNET,
+    'analyze': ModelName.SONNET,
+    'draft': ModelName.SONNET,
+    'evaluate': ModelName.SONNET,
     'replan': 'claude-opus-4-6',
 }
-
-
-# ---------------------------------------------------------------------------
-# Skill runtime configuration models
-# ---------------------------------------------------------------------------
-# These types represent per-skill configuration overrides.  All fields are
-# Optional so the merge chain can distinguish "not set" from "set to a
-# value".  See agent_runtime/skill_config.py for the merge logic.
-
-
-class ExecutionLimits(BaseModel):
-    """Execution limit overrides declared by a skill."""
-
-    max_tool_rounds: int | None = None
-    timeout_seconds: int | None = None
-    max_mcp_calls: int | None = None
-    context_budget_chars: int | None = None
-    checkpoint_interval: int | None = None
-    tool_result_limit: int | None = None
-    reasoning_summary_limit: int | None = None
-    max_tokens: int | None = None
-    error_circuit_breaker_threshold: int | None = None
-    max_unproductive_rounds: int | None = None
-
-
-class EvaluationConfig(BaseModel):
-    """Per-skill evaluation overrides."""
-
-    passing_score: int | None = None
-    exclude_base_rules: list[str] = Field(
-        default_factory=list,
-        description='General rule IDs to disable (e.g. ["G1"] to skip citation check)',
-    )
-    additional_rules: list[dict[str, Any]] = Field(
-        default_factory=list,
-        description='Extra skill-specific evaluation rules',
-    )
-    max_eval_retries: int | None = None
-
-
-class PlannerConfig(BaseModel):
-    """Per-skill planner token budgets."""
-
-    plan_max_tokens: int | None = None
-    replan_max_tokens: int | None = None
-    prior_output_truncation: int | None = None
-
-
-class NudgeConfig(BaseModel):
-    """Per-skill nudge heuristics.
-
-    idle_rounds: fire a nudge when the agent goes N rounds without
-    adding evidence or producing output.
-    cooldown: minimum rounds between nudge injections.
-    """
-
-    idle_rounds: int | None = None
-    cooldown: int | None = None
-
-
-class OutputSchemaConfig(BaseModel):
-    """Per-skill output schema overrides."""
-
-    exclude_base: list[str] = Field(
-        default_factory=list,
-        description='Base fields to exclude from output schema (e.g. ["confidence_score"])',
-    )
-
-
-class ToolDeclaration(BaseModel):
-    """Tool metadata declared by a skill."""
-
-    name: str
-    primary_input: str | None = None
-    capabilities: list[str] = Field(default_factory=list)
-
-
-class SkillFrontmatter(BaseModel):
-    """Unified skill runtime configuration.
-
-    All fields are optional — missing fields inherit from defaults via the
-    merge chain (global defaults → task overrides → runtime caps).
-    """
-
-    execution: ExecutionLimits = Field(default_factory=ExecutionLimits)
-    models: dict[str, str] = Field(
-        default_factory=dict,
-        description='Per-phase model overrides (plan, execute, evaluate, classify, etc.)',
-    )
-    evaluation: EvaluationConfig = Field(default_factory=EvaluationConfig)
-    planner: PlannerConfig = Field(default_factory=PlannerConfig)
-    nudge: NudgeConfig = Field(default_factory=NudgeConfig)
-    output_schema: OutputSchemaConfig = Field(default_factory=OutputSchemaConfig)
-    tools: list[ToolDeclaration] = Field(default_factory=list)
-    required_tools: list[str] = Field(default_factory=list)
 
 
 # Skill configuration (loaded by agent-runtime)
@@ -230,111 +168,16 @@ class SkillConfig(BaseModel):
         description='JSON Schema that the agent output must satisfy',
     )
     max_steps: int = 10
-    model: str = 'claude-sonnet-4-6'
+    model: str = ModelName.SONNET
     model_routing: dict[str, str] = Field(
         default_factory=lambda: dict(DEFAULT_MODEL_ROUTING),
         description='Model selection map keyed by phase (plan/execute/analyze/draft/evaluate/replan)',
     )
     execution_budget: ExecutionBudget = Field(default_factory=ExecutionBudget)
-    max_llm_calls: int = Field(
-        default=100,
-        description='LLM call budget for this skill',
-    )
-    frontmatter: SkillFrontmatter = Field(
-        default_factory=SkillFrontmatter,
-        description='Merged runtime configuration (global defaults + task overrides)',
-    )
 
     def resolve_model(self, phase: str) -> str:
         """Return the model ID for a given phase."""
         return self.model_routing.get(phase, self.model)
-
-
-# Plan produced by the planning step
-
-
-class PlanStep(BaseModel):
-    step_number: int
-    description: str
-    tool: str | None = None
-    inputs: dict[str, Any] = Field(default_factory=dict)
-    depends_on: list[int] = Field(
-        default_factory=list,
-        description=(
-            'Step numbers this step depends on. A step will not execute '
-            'until all its dependencies have completed. Empty = no dependencies.'
-        ),
-    )
-    mcp_required: bool = Field(
-        default=True,
-        description=(
-            'Whether this step requires MCP connectivity. If False, '
-            'MCP failures will be annotated as skipped rather than failing the step.'
-        ),
-    )
-    timeout_seconds: int | None = Field(
-        default=None,
-        description='Per-step timeout override in seconds. If None, a heuristic default is used.',
-    )
-    max_llm_calls: int | None = Field(
-        default=None,
-        description='Maximum LLM calls allowed for this step. If None, no per-step limit.',
-    )
-    expected_output: dict[str, Any] | None = Field(
-        default=None,
-        description=(
-            'Expected output contract for this step. Keys: '
-            '"type" (e.g. "numeric_data", "document_text", "structured_json", '
-            '"file_path", "search_results", "draft_text"), '
-            '"required_fields" (list of field names that must be present), '
-            '"min_numeric_values" (minimum count of numeric values expected). '
-            'Used by reassess to validate step output programmatically.'
-        ),
-    )
-
-
-class AgentPlan(BaseModel):
-    task_id: str
-    plan_text: str = Field(default='', description='Free-form execution strategy')
-
-
-# Step execution result
-
-
-class StepAssessment(BaseModel):
-    """Result of the re-reasoning step after each plan step execution."""
-
-    assessment: str = Field(description="'sufficient', 'insufficient', or 'unexpected'")
-    reasoning: str = Field(description='Why the agent reached this assessment')
-    revised_steps: list[PlanStep] | None = Field(
-        default=None,
-        description='Replacement steps for the remainder of the plan, or null if no change',
-    )
-    next_step: str = Field(
-        default='', description='Description of the immediate next action'
-    )
-
-
-class PlanRevision(BaseModel):
-    """Advisory plan revision suggested by tool-level reasoning."""
-
-    added_steps: list[str] = Field(default_factory=list)
-    removed_steps: list[str] = Field(default_factory=list)
-
-
-class ToolReasoningStep(BaseModel):
-    """Structured reasoning inserted after each tool call result."""
-
-    step: int = Field(description='Current step number')
-    type: str = Field(default='reasoning')
-    assessment: str = Field(description="'sufficient', 'insufficient', or 'unexpected'")
-    reasoning: str = Field(
-        description='What was learned and why the plan does or does not need revision'
-    )
-    plan_revision: PlanRevision | None = Field(
-        default=None,
-        description='Suggested plan changes if assessment is insufficient or unexpected',
-    )
 
 
 class StepResult(BaseModel):
@@ -345,16 +188,6 @@ class StepResult(BaseModel):
     skipped_mcp: bool = Field(
         default=False,
         description='True if an MCP call failed but the step continued (non-required MCP)',
-    )
-    assessment: StepAssessment | None = None
-    reasoning_steps: list[ToolReasoningStep] = Field(default_factory=list)
-    ledger_entries: list[EvidenceEntry] = Field(
-        default_factory=list,
-        description='Evidence entries extracted during this step',
-    )
-    ledger_gaps: list[UnresolvedGap] = Field(
-        default_factory=list,
-        description='Unresolved gaps identified during this step',
     )
 
 
@@ -398,457 +231,475 @@ class UnresolvedGap(BaseModel):
     step_number: int = Field(description='Step that recorded the gap')
 
 
-class LedgerConflict(BaseModel):
-    """Records a merge conflict when two ledger entries share the same field_path."""
-
-    field_path: str
-    kept_value: Any
-    discarded_value: Any
-    kept_source: str
-    discarded_source: str
+# Graceful degradation — structured partial results
 
 
-_CONFIDENCE_RANK: dict[str, int] = {'high': 3, 'medium': 2, 'low': 1}
+class GapEntry(BaseModel):
+    """A specific gap in the agent's output."""
 
-_EIN_PATTERN = _re.compile(r'^\d{2}-?\d{7}$')
-_MAX_DOLLAR_AMOUNT = 1_000_000_000_000  # $1 trillion sanity cap
-_DOLLAR_KEYWORDS = frozenset(
-    ('amount', 'total', 'tax', 'penalty', 'liability', 'payment', 'balance')
-)
-_ledger_logger = logging.getLogger(__name__ + '.ledger')
-
-
-def _validate_entry(entry: EvidenceEntry) -> list[str]:
-    """Lightweight sanity checks on ledger entries. Returns warnings (not errors)."""
-    warnings: list[str] = []
-    fp = entry.field_path.lower()
-    val = entry.value
-
-    # EIN format check
-    if 'ein' in fp and isinstance(val, str):
-        cleaned = val.replace('-', '').replace(' ', '')
-        if cleaned.isdigit() and not _EIN_PATTERN.match(val.replace(' ', '')):
-            warnings.append(f'EIN format suspect: {val!r} (expected XX-XXXXXXX)')
-
-    # Dollar amount sanity
-    if (
-        any(kw in fp for kw in _DOLLAR_KEYWORDS)
-        and isinstance(val, (int, float))
-        and abs(val) > _MAX_DOLLAR_AMOUNT
-    ):
-        warnings.append(f'Dollar amount out of range: {val} for {entry.field_path}')
-
-    return warnings
+    field_path: str = Field(description='Output field this gap relates to')
+    description: str = Field(description='What is missing or uncertain')
+    reason: Literal[
+        'data_not_found', 'tool_unavailable', 'ambiguous_input', 'low_confidence'
+    ]
+    attempted_sources: list[str] = Field(default_factory=list)
 
 
-class EvidenceLedger(BaseModel):
-    """Structured evidence accumulator carried across steps and attempts."""
+class PartialResult(BaseModel):
+    """Structured partial output with explicit gaps and confidence."""
 
-    entries: list[EvidenceEntry] = Field(default_factory=list)
-    gaps: list[UnresolvedGap] = Field(default_factory=list)
-    document_refs: list[str] = Field(
+    output: dict[str, Any] = Field(
+        default_factory=dict,
+        description='Best-effort output with available information',
+    )
+    gaps: list[GapEntry] = Field(
         default_factory=list,
-        description='Document IDs / file paths referenced during execution',
+        description='Explicit gaps in the output',
+    )
+    overall_confidence: Literal['high', 'medium', 'low', 'very_low'] = 'low'
+    completeness_ratio: float = Field(
+        default=0.0,
+        description='Estimated fraction of task completed (0.0 to 1.0)',
+    )
+    usable: bool = Field(
+        default=False,
+        description='True if the partial output has actionable content',
     )
 
-    def add_entry(self, entry: EvidenceEntry) -> None:
-        warnings = _validate_entry(entry)
-        for w in warnings:
-            _ledger_logger.warning('Ledger entry validation: %s', w)
-        self.entries.append(entry)
 
-    def add_gap(self, gap: UnresolvedGap) -> None:
-        self.gaps.append(gap)
+# ---------------------------------------------------------------------------
+# New architecture models (v2 — planner-driven lifecycle)
+# ---------------------------------------------------------------------------
 
-    def add_document_ref(self, ref: str) -> None:
-        if ref not in self.document_refs:
-            self.document_refs.append(ref)
 
-    def get_entries_for_field(self, field_path: str) -> list[EvidenceEntry]:
-        return [e for e in self.entries if e.field_path == field_path]
+class ExecutionBudgetAllocation(BaseModel):
+    """Token-weighted budget produced by the planner.
 
-    def get_gaps_for_field(self, field_path: str) -> list[UnresolvedGap]:
-        return [g for g in self.gaps if g.field_path == field_path]
+    Distinguishes cheap tool calls (MCP lookups, file reads) from
+    expensive synthesis calls (LLM reasoning).
+    """
 
-    def has_entry(self, field_path: str) -> bool:
-        """Return True if any non-internal entry exists for this field."""
-        return any(
-            e.field_path == field_path
-            for e in self.entries
-            if not e.field_path.startswith('_')
-        )
+    max_tool_rounds: int
+    max_mcp_calls: int
+    max_llm_calls: int
+    timeout_seconds: int
+    context_budget_chars: int = 50_000
+    tool_result_limit: int = 12_000
+    execute_max_tokens: int = 16_384
+    cheap_call_budget: int = Field(
+        description='Budget for lightweight tool calls (MCP reads, file access)'
+    )
+    expensive_call_budget: int = Field(
+        description='Budget for expensive synthesis/reasoning LLM calls'
+    )
 
-    def best_value(self, field_path: str) -> Any | None:
-        """Return the highest-confidence value for a field, or None."""
-        best: EvidenceEntry | None = None
-        for e in self.entries:
-            if e.field_path != field_path or e.field_path.startswith('_'):
-                continue
-            if (
-                best is None
-                or _CONFIDENCE_RANK.get(e.confidence, 0)
-                > _CONFIDENCE_RANK.get(best.confidence, 0)
-                or (
-                    _CONFIDENCE_RANK.get(e.confidence, 0)
-                    == _CONFIDENCE_RANK.get(best.confidence, 0)
-                    and e.step_number > best.step_number
+
+class HardMetric(BaseModel):
+    """A programmatic check that requires no LLM call."""
+
+    metric_id: str
+    metric_type: Literal[
+        'math_check',
+        'form_completeness',
+        'cross_reference',
+        'source_traceability',
+        'citation_integrity',
+    ]
+    description: str
+    check_params: dict[str, Any] = Field(default_factory=dict)
+
+
+class SoftMetric(BaseModel):
+    """An LLM-evaluated quality criterion."""
+
+    metric_id: str
+    description: str
+    check_instruction: str
+    severity: Literal['required', 'advisory'] = 'required'
+    breakable_with_reasoning: bool = Field(
+        default=True,
+        description='Can be bypassed if agent provides sufficient reasoning',
+    )
+
+
+class PlanEvalCriteria(BaseModel):
+    """Evaluation criteria produced by the planner, applied by the evaluator."""
+
+    task_summary: str
+    hard_metrics: list[HardMetric] = Field(default_factory=list)
+    soft_metrics: list[SoftMetric] = Field(default_factory=list)
+
+
+class ReplanTrigger(BaseModel):
+    """A condition that should cause the executor to break back to planning."""
+
+    trigger_id: str
+    condition: str = Field(
+        description='Natural language description of when to trigger replan'
+    )
+    max_fires: int = Field(
+        default=1,
+        description='How many times this trigger can fire before being ignored',
+    )
+
+
+class PlanAmendment(BaseModel):
+    """Record of an incremental plan revision during execution."""
+
+    round_num: int
+    original_phase: str = ''
+    amended_phase: str = ''
+    reason: str = ''
+
+
+class CheckpointResult(BaseModel):
+    """Result of a mid-execution quality checkpoint."""
+
+    round_num: int
+    on_track: bool
+    confidence: Literal['high', 'medium', 'low'] = 'medium'
+    concerns: list[str] = Field(default_factory=list)
+    suggestion: str = ''
+
+
+class PlanOutput(BaseModel):
+    """Full structured output of the planning step.
+
+    Subsumes classification, complexity assessment, budget, skill loading
+    order, evaluation criteria, and replanning triggers.
+    """
+
+    task_id: str
+    task_type: TaskType
+    complexity: TaskComplexity
+    classification_reasoning: str = ''
+    plan_text: str
+    skill_load_order: list[str] = Field(
+        default_factory=list,
+        description='Skill names to load in order, e.g. ["excel/excel", "tax/document_retrieval"]',
+    )
+    budget: ExecutionBudgetAllocation
+    eval_criteria: PlanEvalCriteria
+    replan_triggers: list[ReplanTrigger] = Field(default_factory=list)
+    progress_definition: str = Field(
+        default='',
+        description='Task-type-dependent progress signal for nudge detection',
+    )
+    checkpoint_interval: int = Field(
+        default=0,
+        description='Rounds between mid-execution quality checkpoints. 0 = disabled.',
+    )
+    amendments: list[PlanAmendment] = Field(
+        default_factory=list,
+        description='Incremental plan amendments recorded during execution',
+    )
+    unsolvable: bool = False
+    unsolvable_reason: str = ''
+
+
+class FailureMode(BaseModel):
+    """Evaluator's classification of why a run failed."""
+
+    mode: Literal['bad_plan', 'bad_execution', 'insufficient_tools', 'ambiguous_input']
+    reasoning: str
+    specific_failures: list[str] = Field(default_factory=list)
+
+
+class PriorRunContext(BaseModel):
+    """Context passed to planner on re-runs (replanning or retry)."""
+
+    scratch_pad_state: dict[str, str] = Field(default_factory=dict)
+    previous_messages_summary: str = ''
+    failure_reasons: list[str] = Field(default_factory=list)
+    failure_mode: FailureMode | None = None
+    previous_plan: PlanOutput | None = None
+    previous_output: Any = None
+
+
+class HardMetricResult(BaseModel):
+    """Result of a single hard metric evaluation."""
+
+    metric_id: str
+    passed: bool
+    detail: str
+
+
+class SoftMetricResult(BaseModel):
+    """Result of a single soft metric evaluation."""
+
+    metric_id: str
+    passed: bool
+    reasoning: str
+    bypass_accepted: bool = False
+
+
+class EvaluationResult(BaseModel):
+    """Result from the hybrid evaluator (replaces SelfEvaluation)."""
+
+    passed: bool
+    score: int = 0
+    feedback: str = ''
+    hard_metric_results: list[HardMetricResult] = Field(default_factory=list)
+    soft_metric_results: list[SoftMetricResult] = Field(default_factory=list)
+    failure_mode: FailureMode | None = None
+    issues: list[str] = Field(default_factory=list)
+
+
+# Structured scratch pad — key-value store for agent working memory
+
+
+class ScratchPadSection(BaseModel):
+    """A single named section of the structured scratch pad."""
+
+    key: str
+    content: str = ''
+    last_updated_round: int = 0
+
+
+class StructuredScratchPad(BaseModel):
+    """Key-value store with predefined sections.
+
+    Sections: extracted_values, open_questions, current_hypothesis.
+    Additional arbitrary sections can be added by the agent.
+    Thread-safe via internal lock.
+    """
+
+    sections: dict[str, ScratchPadSection] = Field(default_factory=dict)
+    _lock: threading.Lock = PrivateAttr(default_factory=threading.Lock)
+    _progress_tracker: Any = PrivateAttr(default=None)
+
+    def model_post_init(self, __context: Any) -> None:
+        for key in ('extracted_values', 'open_questions', 'current_hypothesis'):
+            if key not in self.sections:
+                self.sections[key] = ScratchPadSection(key=key)
+
+    def set_progress_tracker(self, tracker: ProgressTracker) -> None:
+        """Attach a progress tracker for implicit event emission."""
+        self._progress_tracker = tracker
+
+    def write_section(self, key: str, content: str, round_num: int) -> None:
+        """Replace content of a section (creates it if needed)."""
+        with self._lock:
+            old_section = self.sections.get(key)
+            self.sections[key] = ScratchPadSection(
+                key=key, content=content, last_updated_round=round_num
+            )
+        # Emit progress events outside the lock to avoid lock inversion
+        if self._progress_tracker is not None:
+            if key == 'extracted_values':
+                self._progress_tracker.record_event(
+                    'new_value_extracted', round_num, detail=f'write:{key}'
                 )
-            ):
-                best = e
-        return best.value if best is not None else None
+            elif key == 'current_hypothesis':
+                self._progress_tracker.record_event(
+                    'hypothesis_updated', round_num, detail=f'write:{key}'
+                )
+            elif key == 'open_questions' and old_section is not None:
+                old_lines = (
+                    len(
+                        [
+                            ln
+                            for ln in old_section.content.strip().split('\n')
+                            if ln.strip()
+                        ]
+                    )
+                    if old_section.content.strip()
+                    else 0
+                )
+                new_lines = (
+                    len([ln for ln in content.strip().split('\n') if ln.strip()])
+                    if content.strip()
+                    else 0
+                )
+                if new_lines < old_lines:
+                    self._progress_tracker.record_event(
+                        'open_question_resolved',
+                        round_num,
+                        detail=f'reduced from {old_lines} to {new_lines} questions',
+                    )
 
-    def populated_fields(self) -> set[str]:
-        return {e.field_path for e in self.entries if not e.field_path.startswith('_')}
-
-    def gap_fields(self) -> set[str]:
-        return {g.field_path for g in self.gaps}
-
-    def to_field_map(self) -> dict[str, Any]:
-        """Return dict mapping field_path to the best (highest confidence) entry value."""
-        best: dict[str, EvidenceEntry] = {}
-        for e in self.entries:
-            if e.field_path.startswith('_'):
-                continue
-            existing = best.get(e.field_path)
-            if existing is None or _CONFIDENCE_RANK.get(
-                e.confidence, 0
-            ) > _CONFIDENCE_RANK.get(existing.confidence, 0):
-                best[e.field_path] = e
-        return {k: v.value for k, v in best.items()}
-
-    def partition(self, field_prefixes: list[str]) -> EvidenceLedger:
-        """Return a new ledger containing only entries matching any of the given prefixes.
-
-        Also includes entries from the ``_document_refs`` internal field and
-        gaps whose field_path matches any prefix.
-        """
-        filtered_entries = [
-            e
-            for e in self.entries
-            if e.field_path.startswith('_')
-            or any(e.field_path.startswith(p) for p in field_prefixes)
-        ]
-        filtered_gaps = [
-            g
-            for g in self.gaps
-            if any(g.field_path.startswith(p) for p in field_prefixes)
-        ]
-        return EvidenceLedger(
-            entries=list(filtered_entries),
-            gaps=list(filtered_gaps),
-            document_refs=list(self.document_refs),
-        )
-
-    def merge(
-        self,
-        other: EvidenceLedger,
-    ) -> list[LedgerConflict]:
-        """Merge *other* ledger into self using last-write-wins by confidence.
-
-        For entries sharing the same ``field_path``, keeps the one with higher
-        confidence; ties broken by higher step_number.  Returns a list of
-        conflicts where values were discarded.
-
-        Gaps are unioned (deduplicated by field_path).  Document refs are unioned.
-        """
-        conflicts: list[LedgerConflict] = []
-
-        # Build a map of our best entries by field_path
-        self_best: dict[str, EvidenceEntry] = {}
-        for e in self.entries:
-            if e.field_path.startswith('_'):
-                continue
-            existing = self_best.get(e.field_path)
-            if existing is None or _CONFIDENCE_RANK.get(
-                e.confidence, 0
-            ) > _CONFIDENCE_RANK.get(existing.confidence, 0):
-                self_best[e.field_path] = e
-
-        for e in other.entries:
-            if e.field_path.startswith('_'):
-                # Internal entries always merge without conflict
-                self.add_entry(e)
-                continue
-
-            existing = self_best.get(e.field_path)
-            if existing is None:
-                # No conflict — add directly
-                self.add_entry(e)
-                self_best[e.field_path] = e
+    def append_section(self, key: str, content: str, round_num: int) -> None:
+        """Append content to a section (creates it if needed)."""
+        with self._lock:
+            if key in self.sections:
+                existing = self.sections[key].content
+                new_content = existing + '\n' + content if existing else content
+                self.sections[key] = ScratchPadSection(
+                    key=key, content=new_content, last_updated_round=round_num
+                )
             else:
-                e_rank = _CONFIDENCE_RANK.get(e.confidence, 0)
-                ex_rank = _CONFIDENCE_RANK.get(existing.confidence, 0)
-                if e_rank > ex_rank or (
-                    e_rank == ex_rank and e.step_number > existing.step_number
-                ):
-                    # Incoming wins
-                    conflicts.append(
-                        LedgerConflict(
-                            field_path=e.field_path,
-                            kept_value=e.value,
-                            discarded_value=existing.value,
-                            kept_source=e.source,
-                            discarded_source=existing.source,
-                        )
-                    )
-                    self.add_entry(e)
-                    self_best[e.field_path] = e
-                elif e.value != existing.value:
-                    # Existing wins but record the conflict
-                    conflicts.append(
-                        LedgerConflict(
-                            field_path=e.field_path,
-                            kept_value=existing.value,
-                            discarded_value=e.value,
-                            kept_source=existing.source,
-                            discarded_source=e.source,
-                        )
-                    )
+                self.sections[key] = ScratchPadSection(
+                    key=key, content=content, last_updated_round=round_num
+                )
+        # Emit progress events outside the lock
+        if self._progress_tracker is not None:
+            if key == 'extracted_values':
+                self._progress_tracker.record_event(
+                    'new_value_extracted', round_num, detail=f'append:{key}'
+                )
+            elif key == 'current_hypothesis':
+                self._progress_tracker.record_event(
+                    'hypothesis_updated', round_num, detail=f'append:{key}'
+                )
 
-        # Merge gaps (deduplicate by field_path)
-        existing_gap_fields = {g.field_path for g in self.gaps}
-        for g in other.gaps:
-            if g.field_path not in existing_gap_fields:
-                self.add_gap(g)
-                existing_gap_fields.add(g.field_path)
+    def read_section(self, key: str) -> str:
+        """Return content of a section (empty string if not found)."""
+        sec = self.sections.get(key)
+        return sec.content if sec else ''
 
-        # Merge document refs
-        for ref in other.document_refs:
-            self.add_document_ref(ref)
-
-        return conflicts
+    def read_all(self) -> dict[str, str]:
+        """Return all sections as a dict."""
+        return {k: v.content for k, v in self.sections.items()}
 
     def to_summary(self) -> str:
-        """Render a text summary suitable for injection into LLM prompts."""
-        parts: list[str] = ['## Evidence Ledger\n']
-        if self.entries:
-            parts.append('### Findings\n')
-            for e in self.entries:
-                if e.field_path.startswith('_'):
-                    continue
-                parts.append(
-                    f'- **{e.field_path}** = {e.value!r} '
-                    f'(source: {e.source}, step {e.step_number}, '
-                    f'confidence: {e.confidence})'
+        """Render all sections as a text summary for prompt injection."""
+        parts: list[str] = []
+        for key, sec in self.sections.items():
+            if sec.content:
+                parts.append(f'### {key}\n{sec.content}')
+        return '\n\n'.join(parts) if parts else '(scratch pad is empty)'
+
+    def validate_sections(self) -> list[str]:
+        """Periodic validation: dedup entries, flag schema drift.
+
+        Returns list of warning strings (empty if all clean).
+        """
+        warnings: list[str] = []
+        ev = self.sections.get('extracted_values')
+        if ev and ev.content:
+            lines = ev.content.strip().split('\n')
+            seen: set[str] = set()
+            dupes = 0
+            for line in lines:
+                key_part = line.split(':')[0].strip() if ':' in line else line.strip()
+                if key_part in seen:
+                    dupes += 1
+                seen.add(key_part)
+            if dupes > 0:
+                warnings.append(
+                    f'extracted_values has {dupes} duplicate key(s) — consider deduplicating'
                 )
-        if self.gaps:
-            parts.append('\n### Unresolved Gaps\n')
-            for g in self.gaps:
-                queries = ', '.join(f'"{q}"' for q in g.queries_tried) or 'none'
-                parts.append(
-                    f'- **{g.field_path}**: {g.description} '
-                    f'(queries tried: {queries}, step {g.step_number})'
-                )
-        if self.document_refs:
-            parts.append('\n### Referenced Documents\n')
-            for ref in self.document_refs:
-                parts.append(f'- {ref}')
-        return '\n'.join(parts)
+        return warnings
 
-    def to_compact_summary(self) -> str:
-        """Render a compact summary for re-plan prompts, including values and source."""
-        lines: list[str] = []
-        if self.entries:
-            lines.append('EXTRACTED VALUES:')
-            for e in self.entries:
-                if e.field_path.startswith('_'):
-                    continue
-                src_short = (e.source or 'unknown')[:50]
-                lines.append(
-                    f'  {e.field_path}={e.value!r} [conf:{e.confidence}, src:{src_short}]'
-                )
-        if self.gaps:
-            lines.append('GAPS TO FILL:')
-            for g in self.gaps:
-                queries = '; '.join(f'"{q}"' for q in g.queries_tried[:3]) or 'none'
-                lines.append(
-                    f'  {g.field_path}=MISSING — {g.description} (tried: {queries})'
-                )
-        return '\n'.join(lines) if lines else '(no evidence recorded)'
+    def has_updates_since(self, round_num: int) -> bool:
+        """Check if any section was updated after the given round."""
+        return any(sec.last_updated_round > round_num for sec in self.sections.values())
+
+    def extracted_values_count(self) -> int:
+        """Count the number of extracted value entries."""
+        ev = self.sections.get('extracted_values')
+        if not ev or not ev.content.strip():
+            return 0
+        return len([ln for ln in ev.content.strip().split('\n') if ln.strip()])
 
 
-# Scratch pad — free-form markdown workspace for agent reasoning
+# Progress event tracking — richer stagnation detection
 
 
-class ScratchPadVersion(BaseModel):
-    """A single versioned snapshot of the scratch pad content."""
+class ProgressEvent(BaseModel):
+    """A single progress event emitted during execution."""
 
-    version: int = Field(description='Auto-incrementing version number')
-    content: str = Field(description='Full scratch pad content at this version')
-    step_number: int = Field(description='Step that produced this version')
-    timestamp: datetime = Field(default_factory=datetime.utcnow)
+    event_type: str
+    round_num: int
+    weight: float = 1.0
+    detail: str = ''
 
 
-class ScratchPad(BaseModel):
-    """Persistent markdown scratch pad for agent reasoning and working notes.
+PROGRESS_WEIGHTS: dict[str, float] = {
+    'open_question_resolved': 3.0,
+    'hypothesis_updated': 2.0,
+    'new_value_extracted': 1.5,
+    'document_identified': 1.0,
+    'tool_result_processed': 0.5,
+}
 
-    Thread-safe: ``write()`` and ``append()`` use an internal lock so parallel
-    steps can safely share a single scratch pad instance.
+
+class ProgressTracker(BaseModel):
+    """Lightweight progress event tracker with weighted scoring.
+
+    Thread-safe via internal lock.  Intended to be shared between
+    the executor and scratch pad for implicit event emission.
     """
 
-    content: str = Field(default='', description='Current scratch pad markdown content')
-    versions: list[ScratchPadVersion] = Field(
-        default_factory=list,
-        description='Full version history — every write/append creates a snapshot',
-    )
-    _version_counter: int = PrivateAttr(default=0)
+    events: list[ProgressEvent] = Field(default_factory=list)
     _lock: threading.Lock = PrivateAttr(default_factory=threading.Lock)
 
-    def write(self, content: str, step_number: int) -> int:
-        """Replace entire scratch pad content. Returns version number."""
+    def record_event(
+        self,
+        event_type: str,
+        round_num: int,
+        detail: str = '',
+    ) -> None:
+        """Record a progress event with auto-weight lookup."""
+        weight = PROGRESS_WEIGHTS.get(event_type, 0.5)
         with self._lock:
-            self._version_counter += 1
-            self.content = content
-            self.versions.append(
-                ScratchPadVersion(
-                    version=self._version_counter,
-                    content=content,
-                    step_number=step_number,
+            self.events.append(
+                ProgressEvent(
+                    event_type=event_type,
+                    round_num=round_num,
+                    weight=weight,
+                    detail=detail,
                 )
             )
-            return self._version_counter
 
-    def append(self, text: str, step_number: int) -> int:
-        """Append text to the scratch pad. Returns version number."""
-        with self._lock:
-            self._version_counter += 1
-            self.content = self.content + '\n' + text if self.content else text
-            self.versions.append(
-                ScratchPadVersion(
-                    version=self._version_counter,
-                    content=self.content,
-                    step_number=step_number,
-                )
-            )
-            return self._version_counter
+    def has_progress_since(self, round_num: int) -> bool:
+        """True if any events were recorded after the given round."""
+        return any(e.round_num > round_num for e in self.events)
 
-    def read(self) -> str:
-        """Return current scratch pad content."""
-        return self.content
+    def weighted_score_since(self, round_num: int) -> float:
+        """Sum of weighted events recorded after the given round."""
+        return sum(e.weight for e in self.events if e.round_num > round_num)
+
+    def events_in_round(self, round_num: int) -> list[ProgressEvent]:
+        """Return all events for a specific round."""
+        return [e for e in self.events if e.round_num == round_num]
 
 
-# Evaluation metrics — generated pre-planning to define success criteria
+# Sub-agent models — budget slicing, specs, and results
 
 
-class EvaluationRule(BaseModel):
-    """A single evaluation rule or success criterion."""
+class SubAgentBudgetSlice(BaseModel):
+    """Budget carved from parent's remaining allocation for a sub-agent."""
 
-    rule_id: str = Field(
-        description='Short unique identifier for this rule (e.g. "R1")'
-    )
-    category: str = Field(
-        description=(
-            'Category: "task_specific" for rules derived from the task prompt, '
-            '"plan_derived" for rules derived from the execution plan, '
-            'or "general" for universal quality mandates'
-        )
-    )
-    description: str = Field(
-        description='Human-readable description of what this rule checks'
-    )
-    check_instruction: str = Field(
-        description='Precise instruction for the evaluator LLM on how to verify this rule'
-    )
-    severity: str = Field(
-        default='required',
-        description=(
-            '"required" (must pass unless agent provides reasoning) or '
-            '"advisory" (should pass but lower weight)'
-        ),
-    )
+    max_tool_rounds: int
+    max_mcp_calls: int
+    max_llm_calls: int
+    timeout_seconds: int
 
 
-class EvaluationMetrics(BaseModel):
-    """Pre-computed success criteria generated before planning begins.
+class SubAgentSpec(BaseModel):
+    """Specification for a single sub-agent in a parallel fan-out."""
 
-    Contains task-specific expectations and general quality mandates.
-    The evaluator uses these as the scoring rubric for the final output.
-    """
-
-    task_summary: str = Field(
-        description='One-sentence summary of what a correct output looks like'
-    )
-    rules: list[EvaluationRule] = Field(
+    goal: str
+    inputs: list[Any] = Field(default_factory=list)
+    skill_hints: list[str] = Field(
         default_factory=list,
-        description='Ordered list of evaluation rules (task-specific + general)',
+        description='Skill paths to pre-load (e.g. "excel/excel")',
     )
-    expected_output_schema: dict[str, Any] = Field(
+    eval_metric_ids: list[str] = Field(
+        default_factory=list,
+        description='Parent metric IDs this sub-agent is responsible for',
+    )
+    budget_fraction: float = Field(
+        default=0.0,
+        description='Fraction of remaining parent budget (0 = auto-split)',
+    )
+
+
+class SubAgentResult(BaseModel):
+    """Result from a completed sub-agent, including promoted scratch pad values."""
+
+    goal: str
+    success: bool
+    output: Any = None
+    error: str | None = None
+    promoted_values: dict[str, str] = Field(
         default_factory=dict,
-        description=(
-            'Dynamically generated JSON Schema describing the expected output '
-            'structure for this task. Produced by the metrics generator LLM '
-            'based on the task description and context.'
-        ),
+        description='Key-value pairs promoted from sub-agent scratch pad to parent',
     )
-
-    def to_prompt(self) -> str:
-        """Render the metrics as a prompt block for the evaluator."""
-        lines = [f'## Evaluation Rubric\n\nExpected output: {self.task_summary}\n']
-        if self.expected_output_schema:
-            import json
-
-            lines.append('### Expected Output Schema\n')
-            lines.append(
-                f'```json\n{json.dumps(self.expected_output_schema, indent=2)}\n```\n'
-            )
-        lines.append('### Rules\n')
-        for r in self.rules:
-            tag = 'REQUIRED' if r.severity == 'required' else 'ADVISORY'
-            lines.append(
-                f'- **[{r.rule_id}]** ({tag} — {r.category}): {r.description}\n'
-                f'  Check: {r.check_instruction}'
-            )
-        return '\n'.join(lines)
-
-
-class RuleResult(BaseModel):
-    """Evaluation result for a single rule."""
-
-    rule_id: str = Field(description='The rule ID being evaluated')
-    passed: bool = Field(description='Whether the output satisfies this rule')
-    reasoning: str = Field(description='Why this rule passed or failed')
-    agent_bypass_accepted: bool = Field(
-        default=False,
-        description=(
-            'True if the rule technically failed but the agent provided '
-            'acceptable reasoning for bypassing it'
-        ),
-    )
-
-
-# Self-evaluation result (produced by the evaluator after execution)
-
-
-class SelfEvaluation(BaseModel):
-    passed: bool = Field(description='Whether the output meets the task requirements')
-    score: int = Field(description='Quality score from 1 to 10')
-    feedback: str = Field(description='Detailed feedback on the output quality')
-    issues: list[str] = Field(
-        default_factory=list,
-        description='Specific issues that should be addressed in a re-plan',
-    )
-    step_feedback: list[str] = Field(
-        default_factory=list,
-        description='Per-step execution details for re-planning context',
-    )
-    rule_results: list[RuleResult] = Field(
-        default_factory=list,
-        description='Per-rule evaluation results from the metrics-based evaluation',
-    )
-    skill_gaps: list[dict] = Field(
-        default_factory=list,
-        description=(
-            'Missing capabilities or tools that limited output quality. '
-            'Each entry has: gap_description, impact (high/medium/low), '
-            'affected_rules (list of rule IDs), suggested_capability.'
-        ),
-    )
-    reason_code: str | None = Field(
+    evaluation_passed: bool | None = Field(
         default=None,
-        description=(
-            'Machine-readable reason code for infrastructure failures '
-            '(e.g. no_output_captured). When set, re-planning is unlikely to help.'
-        ),
+        description='Result of sub-rubric self-evaluation (None if skipped)',
     )
 
 
@@ -860,11 +711,15 @@ class TaskResult(BaseModel):
     status: str = TaskStatus.COMPLETED
     output: Any = None
     error: str | None = None
-    plan: AgentPlan | None = None
+    plan: PlanOutput | None = None
     step_results: list[StepResult] = Field(default_factory=list)
     budget_exceeded: bool = Field(
         default=False,
         description='True when execution stopped early due to budget limits',
+    )
+    partial_result: PartialResult | None = Field(
+        default=None,
+        description='Structured partial result when task cannot be fully completed',
     )
     completed_at: datetime = Field(default_factory=datetime.utcnow)
 
