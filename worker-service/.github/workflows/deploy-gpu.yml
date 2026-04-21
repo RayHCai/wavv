@@ -164,8 +164,9 @@ jobs:
             --query "Parameter.Value" --output text --region "$REGION")
           IAM_PROFILE=$(aws ssm get-parameter --name "/${ENV_NAME}/gpu-worker/iam-profile" \
             --query "Parameter.Value" --output text --region "$REGION")
-          USER_DATA_B64=$(aws ssm get-parameter --name "/${ENV_NAME}/gpu-worker/user-data" \
+          USER_DATA_BUCKET=$(aws ssm get-parameter --name "/${ENV_NAME}/gpu-worker/user-data-bucket" \
             --query "Parameter.Value" --output text --region "$REGION")
+          USER_DATA_B64=$(aws s3 cp "s3://${USER_DATA_BUCKET}/user-data.b64" - --region "$REGION")
 
           # Get latest Deep Learning AMI
           AMI_ID=$(aws ec2 describe-images --owners amazon \
