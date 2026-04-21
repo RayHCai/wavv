@@ -201,4 +201,11 @@ router.get(
     asyncHandler(ActionController.getWorkspaceActions),
 );
 
+// ── Crawl Trigger ──────────────────────────────────────────────────
+router.post(
+    '/crawl-sources/:sourceId/trigger',
+    guard,
+    asyncHandler(AdminController.triggerCrawl),
+);
+
 export default router;

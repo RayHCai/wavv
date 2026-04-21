@@ -8,6 +8,7 @@ import { DocumentService } from '@/services/document.service';
 import { SuperAdminService } from '@/services/superAdmin.service';
 import { s3Service } from '@/services/s3.service';
 import { SQSService } from '@/services/sqs.service';
+import { CrawlerService } from '@/services/crawler.service';
 
 export class AdminController {
     /**
@@ -501,6 +502,71 @@ export class AdminController {
                 'Failed to fetch idempotency tokens',
                 500,
             );
+        }
+    }
+
+    /**
+     * POST /api/v1/admin-dashboard/crawl-sources/:sourceId/trigger
+     * Manually trigger a crawl for a given source.
+     */
+    static async triggerCrawl(req: ServiceAuthRequest, res: Response) {
+        const { sourceId } = req.params;
+        const { overrideUrls } = req.body || {};
+
+        if (!sourceId) {
+            return ResponseUtil.error(res, 'sourceId is required', 400);
+        }
+
+        try {
+            const source = await prisma.crawlSource.findUnique({
+                where: { id: sourceId },
+                select: { id: true, name: true, domain: true, suspended: true },
+            });
+
+            if (!source) {
+                return ResponseUtil.error(res, 'Crawl source not found', 404);
+            }
+
+            if (source.suspended) {
+                return ResponseUtil.error(
+                    res,
+                    'Crawl source is suspended',
+                    400,
+                );
+            }
+
+            if (!config.crawlerService.baseUrl) {
+                return ResponseUtil.error(
+                    res,
+                    'Crawler service is not configured',
+                    503,
+                );
+            }
+
+            const result = await CrawlerService.triggerCrawl(sourceId, {
+                overrideUrls,
+            });
+
+            return ResponseUtil.success(
+                res,
+                {
+                    cycleId: result.cycle_id,
+                    sourceId: result.source_id,
+                    taskId: result.task_id,
+                    triggeredBy: result.triggered_by,
+                    status: result.status,
+                    source: {
+                        id: source.id,
+                        name: source.name,
+                        domain: source.domain,
+                    },
+                },
+                201,
+            );
+        }
+        catch (error) {
+            logger.error('Admin trigger crawl error', { error, sourceId });
+            return ResponseUtil.error(res, 'Failed to trigger crawl', 500);
         }
     }
 }

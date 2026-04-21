@@ -192,6 +192,10 @@ export const config = {
         baseUrl: env.AGENT_ORCHESTRATOR_SERVICE_URL,
         serviceSecret: env.AGENT_ORCHESTRATOR_SERVICE_SECRET,
     },
+    crawlerService: {
+        baseUrl: process.env.CRAWLER_SERVICE_BASE_URL || '',
+        serviceSecret: process.env.CRAWLER_SERVICE_SECRET || '',
+    },
     adminDashboard: {
         password: process.env.ADMIN_DASHBOARD_PASSWORD || '',
     },
