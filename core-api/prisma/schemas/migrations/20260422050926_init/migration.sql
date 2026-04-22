@@ -56,6 +56,12 @@ CREATE TYPE "RenderMode" AS ENUM ('HTTP', 'HEADLESS');
 CREATE TYPE "CrawlCycleStatus" AS ENUM ('RUNNING', 'COMPLETED', 'FAILED', 'CANCELLED');
 
 -- CreateEnum
+CREATE TYPE "DiscoverySource" AS ENUM ('SITEMAP', 'FEED', 'BFS', 'MANUAL');
+
+-- CreateEnum
+CREATE TYPE "CrawlStrategy" AS ENUM ('SITEMAP_FEED', 'BFS', 'HYBRID', 'FEED_ONLY');
+
+-- CreateEnum
 CREATE TYPE "OrganizationRole" AS ENUM ('ADMIN', 'MEMBER', 'GUEST');
 
 -- CreateEnum
@@ -185,7 +191,7 @@ CREATE TABLE "documents" (
     "mimeType" TEXT NOT NULL,
     "fileHash" TEXT NOT NULL,
     "s3Key" TEXT,
-    "organizationId" TEXT NOT NULL,
+    "organizationId" TEXT,
     "createdById" TEXT,
     "ownerType" "DocumentOwnerType" NOT NULL DEFAULT 'USER',
     "version" INTEGER NOT NULL DEFAULT 1,
@@ -286,7 +292,7 @@ CREATE TABLE "service_jobs" (
     "triggeredBy" TEXT NOT NULL,
     "documentStatusPhase" "DocumentStatusPhase",
     "parentJobId" TEXT,
-    "organizationId" TEXT NOT NULL,
+    "organizationId" TEXT,
     "documentId" TEXT,
     "sharepointSiteId" TEXT,
     "failureReason" TEXT,
@@ -397,6 +403,7 @@ CREATE TABLE "UrlRegistry" (
     "pathParts" TEXT[],
     "urlType" "UrlType" NOT NULL DEFAULT 'UNKNOWN',
     "sourceId" TEXT NOT NULL,
+    "discoverySource" "DiscoverySource",
     "discoveredFromId" TEXT,
     "anchorText" TEXT,
     "discoveryDepth" INTEGER NOT NULL DEFAULT 0,
@@ -438,6 +445,10 @@ CREATE TABLE "CrawlSource" (
     "userAgentPool" TEXT[],
     "feedUrls" TEXT[],
     "sitemapUrl" TEXT,
+    "sitemapNotAvailable" BOOLEAN NOT NULL DEFAULT false,
+    "sitemapNotAvailableSetAt" TIMESTAMP(3),
+    "sitemapCoverageRatio" DOUBLE PRECISION,
+    "sitemapLastmodReliable" BOOLEAN,
     "cyclesWithoutChange" INTEGER NOT NULL DEFAULT 0,
     "lastChangeDetectedAt" TIMESTAMP(3),
     "lastCrawlCycleAt" TIMESTAMP(3),
@@ -458,6 +469,7 @@ CREATE TABLE "CrawlCycle" (
     "endedAt" TIMESTAMP(3),
     "durationMs" INTEGER,
     "triggeredBy" TEXT NOT NULL,
+    "crawlStrategy" "CrawlStrategy",
     "budgetMaxPages" INTEGER NOT NULL,
     "pagesVisited" INTEGER NOT NULL DEFAULT 0,
     "pagesSkipped" INTEGER NOT NULL DEFAULT 0,

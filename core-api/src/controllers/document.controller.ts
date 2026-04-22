@@ -15,7 +15,7 @@ import { generateS3Key } from '@/utils/s3-keys';
 
 import { config } from '@/config/env';
 import { ServiceAuthRequest } from '@/types';
-import { DocumentSource } from '@prisma/client';
+import { DocumentOwnerType, DocumentSource } from '@prisma/client';
 
 export class DocumentController {
     static async createDocument(
@@ -108,11 +108,14 @@ export class DocumentController {
         }
     }
 
+    /**
+     * User upload handler — validates user auth context, resolves user-specific
+     * params, and delegates to shared helper.
+     */
     static async uploadDocument(
         req: ServiceAuthRequest,
         res: Response,
     ): Promise<void> {
-        // Get filenames, organizationId, and source
         const files = req.body.files as string[];
         const organizationId = req.body.organizationId as string;
         const requestSource = req.body.source as string;
@@ -153,20 +156,123 @@ export class DocumentController {
             );
         }
 
+        const userId = req.authContext!.userId;
+
+        // Map request source to DocumentSource
+        const sourceMap: Record<string, DocumentSource> = {
+            chat: 'USER_UPLOAD',
+            task: 'USER_UPLOAD',
+            library: 'TAX_LIBRARY',
+            organization: 'USER_UPLOAD',
+        };
+
+        await DocumentController._handleDocumentUpload(
+            {
+                files,
+                organizationId,
+                source: sourceMap[requestSource] || 'USER_UPLOAD',
+                ownerType: 'USER',
+                createdById: userId,
+                triggeredBy: userId,
+                requestSourceLabel: requestSource,
+                skipDuplicateCheck: false,
+            },
+            res,
+        );
+    }
+
+    /**
+     * Service upload handler — for WAVV-owned documents.
+     * No user context needed; sets ownerType to WAVV.
+     */
+    static async serviceUploadDocument(
+        req: ServiceAuthRequest,
+        res: Response,
+    ): Promise<void> {
+        const files = req.body.files as string[];
+        const previousDocumentId = req.body.previousDocumentId as
+            | string
+            | undefined;
+
+        if (!files || !Array.isArray(files) || files.length === 0) {
+            ResponseUtil.error(res, 'No files provided for upload', 400);
+            return;
+        }
+
+        await DocumentController._handleDocumentUpload(
+            {
+                files,
+                source: DocumentSource.WAVV,
+                ownerType: 'WAVV',
+                createdById: null,
+                triggeredBy: 'system',
+                requestSourceLabel: 'service',
+                skipDuplicateCheck: true,
+                previousDocumentId,
+            },
+            res,
+        );
+    }
+
+    /**
+     * Shared upload helper — creates document records, generates S3 keys,
+     * returns pre-signed upload URLs.
+     */
+    private static async _handleDocumentUpload(
+        params: {
+            files: string[];
+            organizationId?: string;
+            source: DocumentSource;
+            ownerType: DocumentOwnerType;
+            createdById: string | null;
+            triggeredBy: string;
+            requestSourceLabel: string;
+            skipDuplicateCheck: boolean;
+            previousDocumentId?: string;
+        },
+        res: Response,
+    ): Promise<void> {
+        const {
+            files,
+            organizationId,
+            source,
+            ownerType,
+            createdById,
+            triggeredBy,
+            requestSourceLabel,
+            skipDuplicateCheck,
+            previousDocumentId,
+        } = params;
+
         try {
-            // Get database user ID from auth context (not Clerk ID)
-            const userId = req.authContext!.userId;
+            // Derive versioning fields from the previous document, if provided.
+            let versioningFields:
+                | {
+                      versionGroupId: string;
+                      version: number;
+                      previousVersionId: string;
+                  }
+                | undefined;
 
-            // Map request source to DocumentSource
-            const sourceMap: Record<string, DocumentSource> = {
-                chat: 'USER_UPLOAD',
-                task: 'USER_UPLOAD',
-                library: 'TAX_LIBRARY',
-                organization: 'USER_UPLOAD',
-            };
-            const documentSource = sourceMap[requestSource] || 'USER_UPLOAD';
+            if (previousDocumentId) {
+                const prevDoc = await prisma.document.findUnique({
+                    where: { id: previousDocumentId },
+                    select: { versionGroupId: true, version: true },
+                });
 
-            // TODO: Validate filenames (proper MIME types, size limits, etc)
+                if (prevDoc) {
+                    versioningFields = {
+                        versionGroupId: prevDoc.versionGroupId,
+                        version: prevDoc.version + 1,
+                        previousVersionId: previousDocumentId,
+                    };
+                }
+                else {
+                    logger.warn('Previous document not found for versioning', {
+                        previousDocumentId,
+                    });
+                }
+            }
 
             // Generate pre-signed URLS for each file
             // Creates a document and a parent job per file
@@ -174,32 +280,36 @@ export class DocumentController {
             const uploadUrls = await Promise.all(
                 files.map(async (filename) => {
                     // Check if document already exists with this filename for this user
-                    const existingDocument =
-                        await DocumentService.findDocumentByFilename(
-                            filename,
-                            userId,
-                        );
+                    if (!skipDuplicateCheck && createdById) {
+                        const existingDocument =
+                            await DocumentService.findDocumentByFilename(
+                                filename,
+                                createdById,
+                            );
 
-                    // If document exists, return existing document info
-                    // TODO: Figure out what to do here: versioning, send message to frontend asking to rename, etc
-                    if (existingDocument) {
-                        logger.info('Document already exists for user', {
-                            userId,
-                        });
+                        // If document exists, return existing document info
+                        // TODO: Figure out what to do here: versioning, send message to frontend asking to rename, etc
+                        if (existingDocument) {
+                            logger.info('Document already exists for user', {
+                                userId: createdById,
+                            });
 
-                        // TODO: If we do want to send access to the document, we need to generate pre-signed access URL
-                        return {
-                            key: existingDocument.s3Key,
-                            documentId: existingDocument.id,
-                            existing: true,
-                        };
+                            // TODO: If we do want to send access to the document, we need to generate pre-signed access URL
+                            return {
+                                key: existingDocument.s3Key,
+                                documentId: existingDocument.id,
+                                existing: true,
+                            };
+                        }
                     }
 
                     // Create document record first (s3Key generated after using document ID)
                     // File details will be updated after successful upload
                     const temporaryHash = crypto
                         .createHash('sha256')
-                        .update(`${filename}-${organizationId}-${Date.now()}`)
+                        .update(
+                            `${filename}-${organizationId || 'wavv'}-${Date.now()}`,
+                        )
                         .digest('hex');
 
                     const result = await DocumentService.createDocument({
@@ -208,14 +318,16 @@ export class DocumentController {
                         filesize: BigInt(0), // Will be updated after upload
                         mimeType: 'application/octet-stream', // Will be updated after upload
                         fileHash: temporaryHash,
-                        createdById: userId,
+                        createdById: createdById ?? undefined,
                         organizationId,
-                        source: documentSource,
+                        source,
+                        ownerType,
+                        ...versioningFields,
                     });
 
                     // Generate S3 key using the document's ID
                     const key = generateS3Key({
-                        source: documentSource,
+                        source,
                         documentId: result.document.id,
                         organizationId,
                         filename,
@@ -235,9 +347,9 @@ export class DocumentController {
                     // Create a parent job for this file
                     const parentJobResult =
                         await ServiceJobService.createServiceJob({
-                            jobName: `Document Upload: ${requestSource}`,
-                            description: `Uploading ${filename} from ${requestSource} for organization`,
-                            triggeredBy: userId,
+                            jobName: `Document Upload: ${requestSourceLabel}`,
+                            description: `Uploading ${filename} from ${requestSourceLabel} for organization`,
+                            triggeredBy,
                             organizationId,
                             documentId: result.document.id,
                         });
@@ -246,7 +358,7 @@ export class DocumentController {
                         parentJobId: parentJobResult.job.id,
                         documentId: result.document.id,
                         filename,
-                        source: requestSource,
+                        source: requestSourceLabel,
                     });
 
                     return {
@@ -271,7 +383,7 @@ export class DocumentController {
             logger.error('Error generating upload URLs', {
                 error,
                 organizationId,
-                source: requestSource,
+                source: requestSourceLabel,
             });
             ResponseUtil.error(res, 'Error generating upload URLs', 500);
         }

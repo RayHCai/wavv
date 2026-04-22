@@ -109,7 +109,7 @@ export interface CreateServiceJobParams {
     jobName: string;
     description: string;
     triggeredBy: string; // User ID or system identifier
-    organizationId: string;
+    organizationId?: string;
     parentJobId?: string;
     documentId?: string;
     sharepointSiteId?: string; // Optional - for parent jobs

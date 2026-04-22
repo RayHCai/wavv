@@ -15,9 +15,9 @@ model ServiceJob {
   parentJob   ServiceJob?  @relation("JobHierarchy", fields: [parentJobId], references: [id], onDelete: Cascade)
   childJobs   ServiceJob[] @relation("JobHierarchy")
 
-  // Organization relation (required)
-  organizationId String
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  // Organization relation (optional — null for WAVV-owned jobs)
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   // Document relation (nullable - for child jobs)
   documentId String?

@@ -23,6 +23,14 @@ router.post(
     asyncHandler(DocumentController.uploadDocument),
 );
 
+// Service upload for WAVV-owned documents
+router.post(
+    '/upload/service',
+    authenticate,
+    requireAuth('service'),
+    asyncHandler(DocumentController.serviceUploadDocument),
+);
+
 // Service routes for orchestrator
 router.post(
     '/process',

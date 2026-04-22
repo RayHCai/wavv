@@ -95,6 +95,7 @@ export class CrawlerController {
                 'errorLog',
                 'endedAt',
                 'durationMs',
+                'crawlStrategy',
             ];
 
             const data: Record<string, any> = {
@@ -240,6 +241,7 @@ export class CrawlerController {
                 'discoveredInCycleId',
                 'classifierConfidence',
                 'contentDocumentId',
+                'discoverySource',
             ];
 
             const data: Record<string, any> = {
@@ -446,6 +448,7 @@ export class CrawlerController {
             'anchorText',
             'discoveryDepth',
             'discoveredInCycleId',
+            'discoverySource',
         ];
 
         const data: Record<string, any> = {};
@@ -512,6 +515,7 @@ export class CrawlerController {
             'robotsTxtViolations',
             'failureReason',
             'errorLog',
+            'crawlStrategy',
         ];
 
         const data: Record<string, any> = {};
@@ -572,6 +576,11 @@ export class CrawlerController {
             // Feeds
             'feedUrls',
             'sitemapUrl',
+            // Sitemap reliability state
+            'sitemapNotAvailable',
+            'sitemapNotAvailableSetAt',
+            'sitemapCoverageRatio',
+            'sitemapLastmodReliable',
         ];
 
         const data: Record<string, any> = {};

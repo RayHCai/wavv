@@ -4,7 +4,6 @@ import {
     DeleteObjectCommand,
     DeleteObjectsCommand,
     HeadObjectCommand,
-    ListObjectsV2Command,
 } from '@aws-sdk/client-s3';
 
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
@@ -90,32 +89,6 @@ export class S3Service {
             }
 
             logger.error(`Error checking file existence in S3: ${key}`, error);
-            throw error;
-        }
-    }
-
-    /**
-     * List files in S3 with optional prefix
-     */
-    async listFiles(prefix?: string, maxKeys: number = 1000) {
-        // TODO: Add pagination support
-        // TODO: Consider if we even need this route
-
-        try {
-            const command = new ListObjectsV2Command({
-                Bucket: S3_BUCKET_NAME,
-                Prefix: prefix,
-                MaxKeys: maxKeys,
-            });
-
-            const response = await s3Client.send(command);
-            return response.Contents || [];
-        }
-        catch (error) {
-            logger.error(
-                `Error listing files in S3 with prefix: ${prefix}`,
-                error,
-            );
             throw error;
         }
     }

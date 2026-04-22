@@ -29,6 +29,20 @@ enum CrawlCycleStatus {
   CANCELLED // manual kill or budget exhausted
 }
 
+enum DiscoverySource {
+  SITEMAP
+  FEED
+  BFS
+  MANUAL
+}
+
+enum CrawlStrategy {
+  SITEMAP_FEED // Sitemap and/or feed driven
+  BFS          // Full BFS traversal
+  HYBRID       // Baseline or audit: both sitemap + BFS
+  FEED_ONLY    // Feed URLs as primary, shallow BFS supplement
+}
+
 model UrlRegistry {
   id String @id @default(cuid())
 
@@ -43,6 +57,9 @@ model UrlRegistry {
   // ── Source linkage ────────────────────────────────────────────────────
   sourceId String
   source   CrawlSource @relation(fields: [sourceId], references: [id])
+
+  // ── Discovery source ─────────────────────────────────────────────────
+  discoverySource DiscoverySource? // How this URL was first discovered
 
   // ── Discovery context ─────────────────────────────────────────────────
   discoveredFromId    String?
@@ -115,6 +132,12 @@ model CrawlSource {
   feedUrls   String[] // RSS, Atom, JSON feed endpoints
   sitemapUrl String?
 
+  // ── Sitemap reliability state ──────────────────────────────────────────
+  sitemapNotAvailable      Boolean   @default(false) // true if discovery found no sitemap
+  sitemapNotAvailableSetAt DateTime?                  // when sitemapNotAvailable was last set
+  sitemapCoverageRatio     Float?                     // 0.0–1.0 sitemap / BFS URL overlap
+  sitemapLastmodReliable   Boolean?                   // null=untested, true/false=verified
+
   // ── Adaptive tiering state ────────────────────────────────────────────
   cyclesWithoutChange  Int       @default(0)
   lastChangeDetectedAt DateTime?
@@ -141,11 +164,12 @@ model CrawlCycle {
   source   CrawlSource @relation(fields: [sourceId], references: [id])
 
   // ── Lifecycle ─────────────────────────────────────────────────────────
-  status      CrawlCycleStatus @default(RUNNING)
-  startedAt   DateTime         @default(now())
-  endedAt     DateTime?
-  durationMs  Int? // wall-clock duration
-  triggeredBy String // "scheduler:daily" | "scheduler:weekly" | "manual:<user>" | "feed_delta"
+  status        CrawlCycleStatus @default(RUNNING)
+  startedAt     DateTime         @default(now())
+  endedAt       DateTime?
+  durationMs    Int? // wall-clock duration
+  triggeredBy   String // "scheduler:daily" | "scheduler:weekly" | "manual:<user>" | "feed_delta"
+  crawlStrategy CrawlStrategy? // which strategy was used for this cycle
 
   // ── Budget tracking ───────────────────────────────────────────────────
   budgetMaxPages  Int // ceiling for this cycle (from source config)

@@ -569,4 +569,45 @@ export class AdminController {
             return ResponseUtil.error(res, 'Failed to trigger crawl', 500);
         }
     }
+
+    /**
+     * POST /api/v1/admin-dashboard/crawl/trigger-all
+     * Trigger a general crawl across all eligible sources.
+     */
+    static async triggerGeneralCrawl(_req: ServiceAuthRequest, res: Response) {
+        try {
+            if (!config.crawlerService.baseUrl) {
+                return ResponseUtil.error(
+                    res,
+                    'Crawler service is not configured',
+                    503,
+                );
+            }
+
+            const result = await CrawlerService.triggerGeneralCrawl();
+
+            return ResponseUtil.success(
+                res,
+                {
+                    dispatched: result.dispatched,
+                    cycles: result.cycles.map((c) => ({
+                        cycleId: c.cycle_id,
+                        sourceId: c.source_id,
+                        taskId: c.task_id,
+                        triggeredBy: c.triggered_by,
+                        status: c.status,
+                    })),
+                },
+                201,
+            );
+        }
+        catch (error) {
+            logger.error('Admin trigger general crawl error', { error });
+            return ResponseUtil.error(
+                res,
+                'Failed to trigger general crawl',
+                500,
+            );
+        }
+    }
 }

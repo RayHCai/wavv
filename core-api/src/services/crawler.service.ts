@@ -13,6 +13,11 @@ export interface TriggerCrawlResponse {
     status: string;
 }
 
+export interface TriggerGeneralCrawlResponse {
+    dispatched: number;
+    cycles: TriggerCrawlResponse[];
+}
+
 export class CrawlerService {
     private static baseUrl = config.crawlerService.baseUrl;
 
@@ -57,6 +62,42 @@ export class CrawlerService {
             sourceId,
             cycleId: data.cycle_id,
             taskId: data.task_id,
+        });
+
+        return data;
+    }
+
+    /**
+     * Trigger a general crawl across all eligible sources.
+     */
+    static async triggerGeneralCrawl(): Promise<TriggerGeneralCrawlResponse> {
+        const url = `${this.baseUrl}/api/v1/crawl/trigger-all`;
+
+        logger.info('Triggering general crawl');
+
+        const response = await fetch(url, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Service-Secret': config.crawlerService.serviceSecret,
+            },
+        });
+
+        if (!response.ok) {
+            const errorText = await response.text();
+            logger.error('Crawler service general trigger failed', {
+                status: response.status,
+                error: errorText,
+            });
+            throw new Error(
+                `Crawler service returned ${response.status}: ${errorText}`,
+            );
+        }
+
+        const data = (await response.json()) as TriggerGeneralCrawlResponse;
+
+        logger.info('General crawl triggered successfully', {
+            dispatched: data.dispatched,
         });
 
         return data;

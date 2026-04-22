@@ -208,4 +208,10 @@ router.post(
     asyncHandler(AdminController.triggerCrawl),
 );
 
+router.post(
+    '/crawl/trigger-all',
+    guard,
+    asyncHandler(AdminController.triggerGeneralCrawl),
+);
+
 export default router;

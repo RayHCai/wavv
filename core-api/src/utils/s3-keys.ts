@@ -13,7 +13,7 @@ import { DocumentSource } from '@prisma/client';
 export function generateS3Key(params: {
     source: DocumentSource;
     documentId: string;
-    organizationId: string;
+    organizationId?: string;
     filename: string;
 }): string {
     const { source, documentId, organizationId, filename } = params;

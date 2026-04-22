@@ -15,11 +15,16 @@ export interface CreateDocumentParams {
     fileHash: string;
     s3Key?: string;
     createdById?: string;
-    organizationId: string;
+    organizationId?: string;
     sharepointSiteId?: string;
     metadata?: Record<string, any>;
     upsertOnHash?: boolean;
     source: DocumentSource;
+    ownerType?: 'USER' | 'WAVV';
+    // Versioning (optional — omit for brand-new documents)
+    versionGroupId?: string;
+    version?: number;
+    previousVersionId?: string;
 }
 
 export class DocumentService {
@@ -252,7 +257,16 @@ export class DocumentService {
                                 metadata: params.metadata,
                                 source: params.source,
                                 status: 'UPLOADING',
-                                versionGroupId: crypto.randomUUID(),
+                                versionGroupId:
+                                    params.versionGroupId ??
+                                    crypto.randomUUID(),
+                                version: params.version ?? 1,
+                                ...(params.previousVersionId && {
+                                    previousVersionId: params.previousVersionId,
+                                }),
+                                ...(params.ownerType && {
+                                    ownerType: params.ownerType,
+                                }),
                             },
                             include: {
                                 createdBy: params.createdById
@@ -328,7 +342,15 @@ export class DocumentService {
                         metadata: params.metadata,
                         source: params.source,
                         status: 'UPLOADING',
-                        versionGroupId: crypto.randomUUID(),
+                        versionGroupId:
+                            params.versionGroupId ?? crypto.randomUUID(),
+                        version: params.version ?? 1,
+                        ...(params.previousVersionId && {
+                            previousVersionId: params.previousVersionId,
+                        }),
+                        ...(params.ownerType && {
+                            ownerType: params.ownerType,
+                        }),
                     },
                     include: {
                         createdBy: params.createdById

@@ -33,9 +33,9 @@ model Document {
   // S3 storage information (optional - documents can be from SharePoint)
   s3Key String? @unique
 
-  // Organization (required)
-  organizationId String
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  // Organization (optional — null for WAVV-owned documents)
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   createdById String?
   createdBy   User?   @relation(fields: [createdById], references: [id], onDelete: SetNull)

@@ -8,9 +8,6 @@ export {
     requireOrgMember,
     requireProjectNotLocked,
     requireProjectNotArchived,
-    resolveWorkspaceParam,
     resolveProjectParam,
     resolveTaskParam,
-    getProjectAccess,
-    hasProjectAccess,
 } from './permissions';
