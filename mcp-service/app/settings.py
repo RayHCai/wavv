@@ -12,9 +12,8 @@ class Settings(BaseSettings):
         'localhost:*',
         '[::1]:*',
         'host.docker.internal:*',
-        # Railway private-network and public hostnames
-        '*.up.railway.app',
-        '*.railway.internal',
+        # Railway public hostname (SDK only supports exact match, not globs)
+        'mcp-service-development-d85a.up.railway.app',
     ]
 
     model_config = {'env_file': '.env', 'extra': 'ignore'}
