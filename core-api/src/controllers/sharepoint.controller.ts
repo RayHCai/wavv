@@ -1,10 +1,10 @@
 import { Response } from 'express';
 
 import { SharePointService } from '@/services/sharepoint.service';
-import { UserService } from '@/services/user.service';
 import { ResponseUtil } from '@/utils/response';
 import { ServiceAuthRequest } from '@/types';
 import { logger } from '@/utils/logger';
+import { requireUser } from '@/utils/controller-helpers';
 
 export class SharePointController {
     /**
@@ -14,16 +14,8 @@ export class SharePointController {
     static async getSites(req: ServiceAuthRequest, res: Response) {
         try {
             // Find user by Clerk ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             // Fetch SharePoint sites
             const sitesResponse = await SharePointService.getUserSites(user.id);
@@ -49,16 +41,8 @@ export class SharePointController {
     static async saveSelectedSites(req: ServiceAuthRequest, res: Response) {
         try {
             // Find user by Clerk ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             if (!user.organizationId) {
                 return ResponseUtil.error(
@@ -138,16 +122,8 @@ export class SharePointController {
     static async getSelectedSites(req: ServiceAuthRequest, res: Response) {
         try {
             // Find user by Clerk ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             if (!user.organizationId) {
                 return ResponseUtil.error(

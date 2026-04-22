@@ -1,10 +1,9 @@
 import { Response } from 'express';
 
 import { WorkspaceService } from '@/services/workspace.service';
-import { UserService } from '@/services/user.service';
 import { ResponseUtil } from '@/utils/response';
 import { ServiceAuthRequest } from '@/types';
-import { logger } from '@/utils/logger';
+import { requireUser, handleControllerError } from '@/utils/controller-helpers';
 
 /**
  * Format a workspace response: transform nested workspaceProjects so each
@@ -55,16 +54,8 @@ export class WorkspaceController {
 
         try {
             // Get the user's database ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             if (!user.organizationId) {
                 return ResponseUtil.error(
@@ -94,18 +85,9 @@ export class WorkspaceController {
             return ResponseUtil.success(res, formatWorkspace(workspace), 201);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to create workspace', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'create workspace', {
                 clerkUserId: req.clerkUserId!,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to create workspace: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -118,16 +100,8 @@ export class WorkspaceController {
 
         try {
             // Get the user's database ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const workspace = await WorkspaceService.getWorkspaceById(id);
 
@@ -153,19 +127,10 @@ export class WorkspaceController {
             return ResponseUtil.success(res, formatWorkspace(workspace));
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to get workspace', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'get workspace', {
                 workspaceId: id,
                 clerkUserId: req.clerkUserId!,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to get workspace: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -176,16 +141,8 @@ export class WorkspaceController {
     static async getUserWorkspaces(req: ServiceAuthRequest, res: Response) {
         try {
             // Get the user's database ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const workspaces = await WorkspaceService.getUserWorkspaces(
                 user.id,
@@ -194,18 +151,9 @@ export class WorkspaceController {
             return ResponseUtil.success(res, workspaces.map(formatWorkspace));
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to get user workspaces', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'get user workspaces', {
                 clerkUserId: req.clerkUserId!,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to get user workspaces: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -227,15 +175,8 @@ export class WorkspaceController {
         }
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             // Only the owner can update the workspace
             const isOwner = await WorkspaceService.isUserOwner(id, user.id);
@@ -257,19 +198,10 @@ export class WorkspaceController {
             return ResponseUtil.success(res, formatWorkspace(workspace));
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to update workspace', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'update workspace', {
                 workspaceId: id,
                 clerkUserId: req.clerkUserId!,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to update workspace: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -282,15 +214,8 @@ export class WorkspaceController {
 
         try {
             // Get the user's database ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             // Check if workspace exists and user is owner
             const workspace = await WorkspaceService.getWorkspaceById(id);
@@ -324,19 +249,10 @@ export class WorkspaceController {
             });
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to delete workspace', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'delete workspace', {
                 workspaceId: id,
                 clerkUserId: req.clerkUserId!,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to delete workspace: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -359,16 +275,8 @@ export class WorkspaceController {
 
         try {
             // Get the authenticated user's database ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             // Only the owner can reorder their workspaces
             const isOwner = await WorkspaceService.isUserOwner(id, user.id);
@@ -390,20 +298,11 @@ export class WorkspaceController {
             return ResponseUtil.success(res, formatWorkspace(workspace));
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to reorder workspace', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'reorder workspace', {
                 workspaceId: id,
                 order,
                 clerkUserId: req.clerkUserId!,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to reorder workspace: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -425,16 +324,8 @@ export class WorkspaceController {
         }
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const workspaceProject =
                 await WorkspaceService.addProjectToWorkspace(
@@ -446,19 +337,11 @@ export class WorkspaceController {
             return ResponseUtil.success(res, workspaceProject, 201);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to add project to workspace', {
-                error: errorMessage,
-                workspaceId: id,
-                projectId,
-                clerkUserId: req.clerkUserId!,
-            });
-            return ResponseUtil.error(
+            return handleControllerError(
                 res,
-                `Failed to add project to workspace: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
+                error,
+                'add project to workspace',
+                { workspaceId: id, projectId, clerkUserId: req.clerkUserId! },
             );
         }
     }
@@ -474,16 +357,8 @@ export class WorkspaceController {
         const { id, projectId } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             await WorkspaceService.removeProjectFromWorkspace(
                 id,
@@ -498,19 +373,11 @@ export class WorkspaceController {
             });
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to remove project from workspace', {
-                error: errorMessage,
-                workspaceId: id,
-                projectId,
-                clerkUserId: req.clerkUserId!,
-            });
-            return ResponseUtil.error(
+            return handleControllerError(
                 res,
-                `Failed to remove project from workspace: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
+                error,
+                'remove project from workspace',
+                { workspaceId: id, projectId, clerkUserId: req.clerkUserId! },
             );
         }
     }

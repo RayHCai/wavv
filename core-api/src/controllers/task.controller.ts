@@ -3,13 +3,16 @@ import { CustomField } from '@prisma/client';
 import { ServiceAuthRequest } from '../types';
 import { TaskService } from '../services/task.service';
 import { ProjectService } from '../services/project.service';
-import { UserService } from '../services/user.service';
 import { CustomFieldService } from '../services/customField.service';
 import { ApprovalService } from '../services/approval.service';
 import { ResponseUtil } from '../utils/response';
 import { logger } from '../utils/logger';
-import { triggerNotification } from '../lib/knock';
 import { prisma } from '../lib/prisma';
+import {
+    requireUser,
+    handleControllerError,
+    notifyMembers,
+} from '../utils/controller-helpers';
 
 /**
  * Parse a date-only string (YYYY-MM-DD) or ISO datetime string into a Date at noon UTC.
@@ -39,15 +42,8 @@ export class TaskController {
         }
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const project = await ProjectService.getProjectById(projectId);
             if (!project) {
@@ -135,41 +131,24 @@ export class TaskController {
                 createdById: user.id,
             });
 
-            const allUsers = ((project as any).memberships ?? []).map(
-                (m: any) => m.user,
+            notifyMembers(
+                (project as any).memberships ?? [],
+                'task-created',
+                {
+                    clerkId: req.clerkUserId!,
+                    name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
+                },
+                { taskName: task.name, projectName: project.name },
             );
-            const recipients = [
-                ...new Set(allUsers.map((u: any) => u.clerkId)),
-            ].filter((id) => id !== req.clerkUserId!) as string[];
-            if (recipients.length > 0) {
-                triggerNotification(
-                    'task-created',
-                    {
-                        id: req.clerkUserId!,
-                        name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
-                    },
-                    recipients,
-                    { taskName: task.name, projectName: project.name },
-                );
-            }
 
             return ResponseUtil.success(res, task, 201);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to create task', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'create task', {
                 clerkUserId: req.clerkUserId!,
                 projectId,
                 name,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to create task: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -231,20 +210,11 @@ export class TaskController {
             return ResponseUtil.success(res, { ...task, approvalChain });
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to fetch task', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'fetch task', {
                 userId,
                 projectId,
                 taskId: id,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to fetch task: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -304,19 +274,10 @@ export class TaskController {
             return ResponseUtil.success(res, tasksWithChains);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to fetch tasks by project', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'fetch tasks', {
                 userId,
                 projectId,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to fetch tasks: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -329,15 +290,8 @@ export class TaskController {
         const { name, description, dueAt, sectionId, customFields } = req.body;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const existingTask = await TaskService.getTaskById(id);
             if (!existingTask) {
@@ -398,43 +352,26 @@ export class TaskController {
             if (name || description) {
                 const proj = await ProjectService.getProjectById(projectId);
                 if (proj) {
-                    const allUsers = ((proj as any).memberships ?? []).map(
-                        (m: any) => m.user,
+                    notifyMembers(
+                        (proj as any).memberships ?? [],
+                        'task-updated',
+                        {
+                            clerkId: req.clerkUserId!,
+                            name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
+                        },
+                        { taskName: task.name, projectName: proj.name },
                     );
-                    const recipients = [
-                        ...new Set(allUsers.map((u: any) => u.clerkId)),
-                    ].filter((id) => id !== req.clerkUserId!) as string[];
-                    if (recipients.length > 0) {
-                        triggerNotification(
-                            'task-updated',
-                            {
-                                id: req.clerkUserId!,
-                                name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
-                            },
-                            recipients,
-                            { taskName: task.name, projectName: proj.name },
-                        );
-                    }
                 }
             }
 
             return ResponseUtil.success(res, task);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to update task', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'update task', {
                 clerkUserId: req.clerkUserId!,
                 projectId,
                 taskId: id,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to update task: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -446,15 +383,8 @@ export class TaskController {
         const { projectId, id } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const existingTask = await TaskService.getTaskById(id);
             if (!existingTask) {
@@ -498,23 +428,15 @@ export class TaskController {
             });
 
             if (proj) {
-                const allUsers = ((proj as any).memberships ?? []).map(
-                    (m: any) => m.user,
+                notifyMembers(
+                    (proj as any).memberships ?? [],
+                    'task-deleted',
+                    {
+                        clerkId: req.clerkUserId!,
+                        name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
+                    },
+                    { taskName, projectName: proj.name },
                 );
-                const recipients = [
-                    ...new Set(allUsers.map((u: any) => u.clerkId)),
-                ].filter((id) => id !== req.clerkUserId!) as string[];
-                if (recipients.length > 0) {
-                    triggerNotification(
-                        'task-deleted',
-                        {
-                            id: req.clerkUserId!,
-                            name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
-                        },
-                        recipients,
-                        { taskName, projectName: proj.name },
-                    );
-                }
             }
 
             return ResponseUtil.success(res, {
@@ -522,20 +444,11 @@ export class TaskController {
             });
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to delete task', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'delete task', {
                 clerkUserId: req.clerkUserId!,
                 projectId,
                 taskId: id,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to delete task: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -569,18 +482,9 @@ export class TaskController {
             });
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to reorder tasks', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'reorder tasks', {
                 projectId,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to reorder tasks: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -602,15 +506,8 @@ export class TaskController {
         }
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const existingTask = await TaskService.getTaskById(id);
             if (!existingTask) {
@@ -657,21 +554,12 @@ export class TaskController {
             return ResponseUtil.success(res, task);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to attach file to task', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'attach file to task', {
                 clerkUserId: req.clerkUserId!,
                 projectId,
                 taskId: id,
                 documentId,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to attach file to task: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -683,15 +571,8 @@ export class TaskController {
         const { projectId, id, documentId } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const existingTask = await TaskService.getTaskById(id);
             if (!existingTask) {
@@ -738,21 +619,12 @@ export class TaskController {
             return ResponseUtil.success(res, task);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to remove file from task', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'remove file from task', {
                 clerkUserId: req.clerkUserId!,
                 projectId,
                 taskId: id,
                 documentId,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to remove file from task: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -765,15 +637,8 @@ export class TaskController {
         const { dueAt } = req.body;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const existingTask = await TaskService.getTaskById(id);
             if (!existingTask) {
@@ -821,21 +686,12 @@ export class TaskController {
             return ResponseUtil.success(res, task);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to change task due date', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'change task due date', {
                 clerkUserId: req.clerkUserId!,
                 projectId,
                 taskId: id,
                 dueAt,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to change task due date: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -847,15 +703,8 @@ export class TaskController {
         const { projectId, id } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const existingTask = await TaskService.getTaskById(id);
             if (!existingTask) {
@@ -902,20 +751,11 @@ export class TaskController {
             return ResponseUtil.success(res, copiedTask, 201);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to copy task', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'copy task', {
                 clerkUserId: req.clerkUserId!,
                 projectId,
                 taskId: id,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to copy task: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 

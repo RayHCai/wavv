@@ -8,6 +8,11 @@ import { DataType } from '@prisma/client';
 import { ResponseUtil } from '../utils/response';
 import { logger } from '../utils/logger';
 import { triggerNotification } from '../lib/knock';
+import {
+    requireUser,
+    handleControllerError,
+    notifyMembers,
+} from '../utils/controller-helpers';
 
 function formatProject(project: any) {
     const { memberships = [], ...rest } = project;
@@ -42,15 +47,8 @@ export class ProjectController {
 
         try {
             // Get user database ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             if (!user.organizationId) {
                 return ResponseUtil.error(
@@ -88,41 +86,24 @@ export class ProjectController {
                 createdById: user.id,
             });
 
-            const allUsers = (project.memberships ?? []).map(
-                (m: any) => m.user,
+            notifyMembers(
+                (project.memberships ?? []) as Array<{
+                    user: { clerkId: string };
+                }>,
+                'project-created',
+                {
+                    clerkId: req.clerkUserId!,
+                    name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
+                },
+                { projectName: project.name },
             );
-            const recipients = [
-                ...new Set(allUsers.map((u: any) => u.clerkId)),
-            ].filter((id) => id !== req.clerkUserId!) as string[];
-            if (recipients.length > 0) {
-                triggerNotification(
-                    'project-created',
-                    {
-                        id: req.clerkUserId!,
-                        name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
-                    },
-                    recipients,
-                    {
-                        projectName: project.name,
-                    },
-                );
-            }
 
             return ResponseUtil.success(res, formatProject(project), 201);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to create project', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'create project', {
                 clerkUserId: req.clerkUserId!,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to create project: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -171,19 +152,10 @@ export class ProjectController {
             return ResponseUtil.success(res, formatProject(project));
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to fetch project', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'fetch project', {
                 userId,
                 projectId: id,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to fetch project: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -199,15 +171,8 @@ export class ProjectController {
 
         try {
             // Get user database ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             // Get projects
             const projects =
@@ -216,18 +181,11 @@ export class ProjectController {
             return ResponseUtil.success(res, projects.map(formatProject));
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to fetch projects by workspace', {
-                error: errorMessage,
-                clerkUserId: req.clerkUserId!,
-                workspaceId,
-            });
-            return ResponseUtil.error(
+            return handleControllerError(
                 res,
-                `Failed to fetch projects: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
+                error,
+                'fetch projects by workspace',
+                { clerkUserId: req.clerkUserId!, workspaceId },
             );
         }
     }
@@ -245,15 +203,8 @@ export class ProjectController {
             | undefined;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             if (!user.organizationId) {
                 return ResponseUtil.error(
@@ -272,18 +223,9 @@ export class ProjectController {
             return ResponseUtil.success(res, projects.map(formatProject));
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to fetch projects', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'fetch projects', {
                 clerkUserId: req.clerkUserId!,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to fetch projects: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -297,15 +239,8 @@ export class ProjectController {
 
         try {
             // Get user database ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             // Check if project exists
             const existingProject = await ProjectService.getProjectById(id);
@@ -347,43 +282,26 @@ export class ProjectController {
             );
 
             if (project && (name || description)) {
-                const allUsers = ((project as any).memberships ?? []).map(
-                    (m: any) => m.user,
+                notifyMembers(
+                    ((project as any).memberships ?? []) as Array<{
+                        user: { clerkId: string };
+                    }>,
+                    'project-updated',
+                    {
+                        clerkId: req.clerkUserId!,
+                        name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
+                    },
+                    { projectName: project.name },
                 );
-                const recipients = [
-                    ...new Set(allUsers.map((u: any) => u.clerkId)),
-                ].filter((id) => id !== req.clerkUserId!) as string[];
-                if (recipients.length > 0) {
-                    triggerNotification(
-                        'project-updated',
-                        {
-                            id: req.clerkUserId!,
-                            name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
-                        },
-                        recipients,
-                        {
-                            projectName: project.name,
-                        },
-                    );
-                }
             }
 
             return ResponseUtil.success(res, project);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to update project', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'update project', {
                 clerkUserId: req.clerkUserId!,
                 projectId: id,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to update project: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -396,15 +314,8 @@ export class ProjectController {
 
         try {
             // Get user database ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             // Check if project exists
             const existingProject = await ProjectService.getProjectById(id);
@@ -429,12 +340,6 @@ export class ProjectController {
             }
 
             // Capture members before deletion for notification
-            const allUsers = ((existingProject as any).memberships ?? []).map(
-                (m: any) => m.user,
-            );
-            const recipients = [
-                ...new Set(allUsers.map((u: any) => u.clerkId)),
-            ].filter((cid) => cid !== req.clerkUserId!) as string[];
             const projectName = existingProject.name;
 
             // Delete project
@@ -443,36 +348,27 @@ export class ProjectController {
                 organizationId: user.organizationId,
             });
 
-            if (recipients.length > 0) {
-                triggerNotification(
-                    'project-deleted',
-                    {
-                        id: req.clerkUserId!,
-                        name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
-                    },
-                    recipients,
-                    { projectName },
-                );
-            }
+            notifyMembers(
+                ((existingProject as any).memberships ?? []) as Array<{
+                    user: { clerkId: string };
+                }>,
+                'project-deleted',
+                {
+                    clerkId: req.clerkUserId!,
+                    name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
+                },
+                { projectName },
+            );
 
             return ResponseUtil.success(res, {
                 message: 'Project deleted successfully',
             });
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to delete project', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'delete project', {
                 clerkUserId: req.clerkUserId!,
                 projectId: id,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to delete project: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -484,15 +380,8 @@ export class ProjectController {
         const { id } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const existingProject = await ProjectService.getProjectById(id);
             if (!existingProject) {
@@ -521,18 +410,9 @@ export class ProjectController {
             return ResponseUtil.success(res, project);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to archive project', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'archive project', {
                 projectId: id,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to archive project: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -555,15 +435,8 @@ export class ProjectController {
 
         try {
             // Get user database ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             // Check if project exists
             const existingProject = await ProjectService.getProjectById(id);
@@ -624,20 +497,11 @@ export class ProjectController {
             return ResponseUtil.success(res, project);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to add member to project', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'add member to project', {
                 clerkUserId: req.clerkUserId!,
                 projectId: id,
                 userId,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to add member: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -650,15 +514,8 @@ export class ProjectController {
 
         try {
             // Get user database ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             // Check if project exists
             const existingProject = await ProjectService.getProjectById(id);
@@ -691,19 +548,11 @@ export class ProjectController {
             return ResponseUtil.success(res, project);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to remove member from project', {
-                error: errorMessage,
-                clerkUserId: req.clerkUserId!,
-                projectId: id,
-                userId,
-            });
-            return ResponseUtil.error(
+            return handleControllerError(
                 res,
-                `Failed to remove member: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
+                error,
+                'remove member from project',
+                { clerkUserId: req.clerkUserId!, projectId: id, userId },
             );
         }
     }
@@ -720,19 +569,10 @@ export class ProjectController {
             return ResponseUtil.success(res, members);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to get project members', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'get project members', {
                 clerkUserId: req.clerkUserId!,
                 projectId: id,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to get project members: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -754,15 +594,8 @@ export class ProjectController {
         }
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const project = await ProjectService.updateMemberRole(
                 id,
@@ -833,20 +666,11 @@ export class ProjectController {
             return ResponseUtil.success(res, project);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to reorder project', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'reorder project', {
                 clerkUserId: req.clerkUserId!,
                 projectId: id,
                 order,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to reorder project: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -858,15 +682,8 @@ export class ProjectController {
         const { id } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             // Note: Permission check (PROJECT_EDIT) is handled by middleware
             const copiedProject = await ProjectService.copyProject(id, {
@@ -886,19 +703,10 @@ export class ProjectController {
             return ResponseUtil.success(res, copiedProject, 201);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to copy project', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'copy project', {
                 clerkUserId: req.clerkUserId!,
                 projectId: id,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to copy project: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -910,15 +718,8 @@ export class ProjectController {
         const { id } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const project = await ProjectService.lockProject(id, {
                 userId: user.id,
@@ -928,18 +729,9 @@ export class ProjectController {
             return ResponseUtil.success(res, formatProject(project));
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to lock project', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'lock project', {
                 projectId: id,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to lock project: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -951,15 +743,8 @@ export class ProjectController {
         const { id } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const project = await ProjectService.unlockProject(id, {
                 userId: user.id,
@@ -969,18 +754,9 @@ export class ProjectController {
             return ResponseUtil.success(res, formatProject(project));
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to unlock project', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'unlock project', {
                 projectId: id,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to unlock project: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 }

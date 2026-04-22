@@ -6,11 +6,11 @@ import { AgentTaskService } from '@/services/agent-task.service';
 import { AgentTaskEventService } from '@/services/agent-task-event.service';
 import { AgentOrchestratorService } from '@/services/agent-orchestrator.service';
 import { ChatService } from '@/services/chat.service';
-import { UserService } from '@/services/user.service';
 import { ResponseUtil } from '@/utils/response';
 import { logger } from '@/utils/logger';
 import { sseManager } from '@/lib/sse-manager';
 import { hilManager } from '@/lib/hil-manager';
+import { requireUser } from '@/utils/controller-helpers';
 
 const TERMINAL_STATUSES: ReadonlySet<AgentTaskStatus> = new Set([
     AgentTaskStatus.COMPLETED,
@@ -144,15 +144,8 @@ export class AgentTaskController {
         }
         else {
             // User auth: derive from Clerk JWT
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             createdById = user.id;
             organizationId = user.organizationId;
@@ -206,10 +199,8 @@ export class AgentTaskController {
      * Auth: requireUserAuth
      */
     static async getAgentTasks(req: ServiceAuthRequest, res: Response) {
-        const user = await UserService.findUserByClerkId(req.clerkUserId!);
-        if (!user) {
-            return ResponseUtil.error(res, 'User not found', 404, 'NOT_FOUND');
-        }
+        const user = await requireUser(req, res);
+        if (!user) return;
 
         const agentTasks = await AgentTaskService.getAgentTasksByOrganization(
             user.organizationId,
@@ -241,15 +232,8 @@ export class AgentTaskController {
 
         // User auth: verify same organization
         if (!req.isServiceAuth) {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             if (agentTask.organizationId !== user.organizationId) {
                 return ResponseUtil.error(
@@ -465,10 +449,8 @@ export class AgentTaskController {
     ): Promise<Response | void> {
         const { id } = req.params;
 
-        const user = await UserService.findUserByClerkId(req.clerkUserId!);
-        if (!user) {
-            return ResponseUtil.error(res, 'User not found', 404, 'NOT_FOUND');
-        }
+        const user = await requireUser(req, res);
+        if (!user) return;
 
         try {
             const agentTask = await AgentTaskService.getAgentTaskById(id);
@@ -884,15 +866,8 @@ export class AgentTaskController {
         // user must be in the same organization as the agent task.
         let respondedBy = 'service';
         if (!req.isServiceAuth) {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const agentTask = await AgentTaskService.getAgentTaskById(id);
             if (!agentTask) {
@@ -954,10 +929,8 @@ export class AgentTaskController {
         const { id } = req.params;
         const { reason } = req.body ?? {};
 
-        const user = await UserService.findUserByClerkId(req.clerkUserId!);
-        if (!user) {
-            return ResponseUtil.error(res, 'User not found', 404, 'NOT_FOUND');
-        }
+        const user = await requireUser(req, res);
+        if (!user) return;
 
         const agentTask = await AgentTaskService.getAgentTaskById(id);
         if (!agentTask) {
@@ -1023,10 +996,8 @@ export class AgentTaskController {
     static async getEvents(req: ServiceAuthRequest, res: Response) {
         const { id } = req.params;
 
-        const user = await UserService.findUserByClerkId(req.clerkUserId!);
-        if (!user) {
-            return ResponseUtil.error(res, 'User not found', 404, 'NOT_FOUND');
-        }
+        const user = await requireUser(req, res);
+        if (!user) return;
 
         const agentTask = await AgentTaskService.getAgentTaskById(id);
         if (!agentTask) {

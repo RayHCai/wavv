@@ -3,11 +3,14 @@ import { ServiceAuthRequest } from '../types';
 import { TaskCommentService } from '../services/task-comment.service';
 import { TaskService } from '../services/task.service';
 import { ProjectService } from '../services/project.service';
-import { UserService } from '../services/user.service';
 import { ResponseUtil } from '../utils/response';
 import { logger } from '../utils/logger';
 import { triggerNotification } from '../lib/knock';
 import { prisma } from '../lib/prisma';
+import {
+    requireUser,
+    handleControllerError,
+} from '../utils/controller-helpers';
 
 export class TaskCommentController {
     /**
@@ -28,15 +31,8 @@ export class TaskCommentController {
         }
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const task = await TaskService.getTaskById(taskId);
             if (!task) {
@@ -149,20 +145,11 @@ export class TaskCommentController {
             return ResponseUtil.success(res, newComment, 201);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to create comment', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'create comment', {
                 clerkUserId: req.clerkUserId!,
                 projectId,
                 taskId,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to create comment: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -174,15 +161,8 @@ export class TaskCommentController {
         const { projectId, taskId } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const task = await TaskService.getTaskById(taskId);
             if (!task) {
@@ -226,20 +206,11 @@ export class TaskCommentController {
             return ResponseUtil.success(res, comments);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to fetch comments', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'fetch comments', {
                 clerkUserId: req.clerkUserId!,
                 projectId,
                 taskId,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to fetch comments: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -251,15 +222,8 @@ export class TaskCommentController {
         const { projectId, taskId, id } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const comment = await TaskCommentService.getCommentById(id);
             if (!comment) {
@@ -320,21 +284,12 @@ export class TaskCommentController {
             return ResponseUtil.success(res, comment);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to fetch comment', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'fetch comment', {
                 clerkUserId: req.clerkUserId!,
                 projectId,
                 taskId,
                 commentId: id,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to fetch comment: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -356,15 +311,8 @@ export class TaskCommentController {
         }
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const existingComment = await TaskCommentService.getCommentById(id);
             if (!existingComment) {
@@ -429,21 +377,12 @@ export class TaskCommentController {
             return ResponseUtil.success(res, updatedComment);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to update comment', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'update comment', {
                 clerkUserId: req.clerkUserId!,
                 projectId,
                 taskId,
                 commentId: id,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to update comment: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -455,15 +394,8 @@ export class TaskCommentController {
         const { projectId, taskId, id } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const existingComment = await TaskCommentService.getCommentById(id);
             if (!existingComment) {
@@ -529,21 +461,12 @@ export class TaskCommentController {
             });
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to delete comment', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'delete comment', {
                 clerkUserId: req.clerkUserId!,
                 projectId,
                 taskId,
                 commentId: id,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to delete comment: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -565,15 +488,8 @@ export class TaskCommentController {
         }
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const existingComment = await TaskCommentService.getCommentById(id);
             if (!existingComment) {
@@ -641,20 +557,16 @@ export class TaskCommentController {
             return ResponseUtil.success(res, updatedComment);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to set comment resolved status', {
-                error: errorMessage,
-                clerkUserId: req.clerkUserId!,
-                projectId,
-                taskId,
-                commentId: id,
-            });
-            return ResponseUtil.error(
+            return handleControllerError(
                 res,
-                `Failed to set comment resolved status: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
+                error,
+                'set comment resolved status',
+                {
+                    clerkUserId: req.clerkUserId!,
+                    projectId,
+                    taskId,
+                    commentId: id,
+                },
             );
         }
     }
@@ -677,15 +589,8 @@ export class TaskCommentController {
         }
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const existingComment = await TaskCommentService.getCommentById(id);
             if (!existingComment) {
@@ -752,21 +657,12 @@ export class TaskCommentController {
             return ResponseUtil.success(res, updatedComment);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to link files to comment', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'link files to comment', {
                 clerkUserId: req.clerkUserId!,
                 projectId,
                 taskId,
                 commentId: id,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to link files to comment: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -778,15 +674,8 @@ export class TaskCommentController {
         const { projectId, taskId, id, documentId } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const existingComment = await TaskCommentService.getCommentById(id);
             if (!existingComment) {
@@ -852,21 +741,17 @@ export class TaskCommentController {
             return ResponseUtil.success(res, updatedComment);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to unlink file from comment', {
-                error: errorMessage,
-                clerkUserId: req.clerkUserId!,
-                projectId,
-                taskId,
-                commentId: id,
-                documentId,
-            });
-            return ResponseUtil.error(
+            return handleControllerError(
                 res,
-                `Failed to unlink file from comment: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
+                error,
+                'unlink file from comment',
+                {
+                    clerkUserId: req.clerkUserId!,
+                    projectId,
+                    taskId,
+                    commentId: id,
+                    documentId,
+                },
             );
         }
     }
@@ -889,15 +774,8 @@ export class TaskCommentController {
         }
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const existingComment = await TaskCommentService.getCommentById(id);
             if (!existingComment) {

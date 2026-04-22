@@ -3,9 +3,9 @@ import { ServiceAuthRequest } from '@/types';
 import { ChatService } from '@/services/chat.service';
 import { AgentTaskService } from '@/services/agent-task.service';
 import { AgentOrchestratorService } from '@/services/agent-orchestrator.service';
-import { UserService } from '@/services/user.service';
 import { ResponseUtil } from '@/utils/response';
 import { logger } from '@/utils/logger';
+import { requireUser } from '@/utils/controller-helpers';
 
 /**
  * Chat persistence.
@@ -137,15 +137,8 @@ export class ChatController {
         }
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const normalizedPreviousTaskId =
                 await ChatController.validatePreviousTaskId(
@@ -212,15 +205,8 @@ export class ChatController {
         }
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const conversation = await ChatService.getConversationById(
                 id,
@@ -288,15 +274,8 @@ export class ChatController {
      */
     static async listConversations(req: ServiceAuthRequest, res: Response) {
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const conversations = await ChatService.listConversationsByUser(
                 user.id,
@@ -325,15 +304,8 @@ export class ChatController {
         const { id } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const conversation = await ChatService.getConversationById(
                 id,
@@ -377,15 +349,8 @@ export class ChatController {
         const { id } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const conversation = await ChatService.getConversationById(
                 id,

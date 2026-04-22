@@ -2,10 +2,12 @@ import { Response } from 'express';
 import { ServiceAuthRequest } from '../types';
 import { CustomFieldService } from '../services/customField.service';
 import { ProjectService } from '../services/project.service';
-import { UserService } from '../services/user.service';
 import { ResponseUtil } from '../utils/response';
-import { logger } from '../utils/logger';
 import { DataType } from '@prisma/client';
+import {
+    requireUser,
+    handleControllerError,
+} from '../utils/controller-helpers';
 
 export class CustomFieldController {
     /**
@@ -80,15 +82,8 @@ export class CustomFieldController {
         }
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const project = await ProjectService.getProjectById(projectId);
             if (!project) {
@@ -121,20 +116,11 @@ export class CustomFieldController {
             return ResponseUtil.success(res, customField, 201);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to create custom field', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'create custom field', {
                 clerkUserId: req.clerkUserId!,
                 projectId,
                 name,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to create custom field: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -146,15 +132,8 @@ export class CustomFieldController {
         const { projectId, id } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const customField = await CustomFieldService.getCustomFieldById(id);
             if (!customField) {
@@ -178,20 +157,11 @@ export class CustomFieldController {
             return ResponseUtil.success(res, customField);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to fetch custom field', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'fetch custom field', {
                 clerkUserId: req.clerkUserId!,
                 projectId,
                 customFieldId: id,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to fetch custom field: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -206,15 +176,8 @@ export class CustomFieldController {
         const { projectId } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const project = await ProjectService.getProjectById(projectId);
             if (!project) {
@@ -232,18 +195,11 @@ export class CustomFieldController {
             return ResponseUtil.success(res, customFields);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to fetch custom fields by project', {
-                error: errorMessage,
-                clerkUserId: req.clerkUserId!,
-                projectId,
-            });
-            return ResponseUtil.error(
+            return handleControllerError(
                 res,
-                `Failed to fetch custom fields: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
+                error,
+                'fetch custom fields by project',
+                { clerkUserId: req.clerkUserId!, projectId },
             );
         }
     }
@@ -298,15 +254,8 @@ export class CustomFieldController {
         }
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const existingCustomField =
                 await CustomFieldService.getCustomFieldById(id);
@@ -348,20 +297,11 @@ export class CustomFieldController {
             return ResponseUtil.success(res, customField);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to update custom field', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'update custom field', {
                 clerkUserId: req.clerkUserId!,
                 projectId,
                 customFieldId: id,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to update custom field: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -373,15 +313,8 @@ export class CustomFieldController {
         const { projectId, id } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const existingCustomField =
                 await CustomFieldService.getCustomFieldById(id);
@@ -413,20 +346,11 @@ export class CustomFieldController {
             });
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to delete custom field', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'delete custom field', {
                 clerkUserId: req.clerkUserId!,
                 projectId,
                 customFieldId: id,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to delete custom field: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 }

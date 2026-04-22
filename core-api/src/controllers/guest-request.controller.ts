@@ -2,10 +2,10 @@ import { Response } from 'express';
 import { GuestRequestStatus } from '@prisma/client';
 
 import { GuestRequestService } from '@/services/guest-request.service';
-import { UserService } from '@/services/user.service';
 import { ResponseUtil } from '@/utils/response';
 import { ServiceAuthRequest } from '@/types';
 import { logger } from '@/utils/logger';
+import { requireUser } from '@/utils/controller-helpers';
 
 export class GuestRequestController {
     /**
@@ -35,15 +35,8 @@ export class GuestRequestController {
         }
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const guestRequest = await GuestRequestService.createGuestRequest({
                 email,
@@ -156,15 +149,8 @@ export class GuestRequestController {
         const { id } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const guestRequest = await GuestRequestService.approveGuestRequest(
                 id,
@@ -209,15 +195,8 @@ export class GuestRequestController {
         const { id } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const guestRequest = await GuestRequestService.rejectGuestRequest(
                 id,

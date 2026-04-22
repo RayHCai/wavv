@@ -4,11 +4,14 @@ import { ApprovalService } from '../services/approval.service';
 import { TaskService } from '../services/task.service';
 import { TaskCommentService } from '../services/task-comment.service';
 import { ProjectService } from '../services/project.service';
-import { UserService } from '../services/user.service';
 import { ResponseUtil } from '../utils/response';
 import { logger } from '../utils/logger';
 import { triggerNotification } from '../lib/knock';
 import { prisma } from '../lib/prisma';
+import {
+    requireUser,
+    handleControllerError,
+} from '../utils/controller-helpers';
 
 export class ApprovalController {
     /**
@@ -19,15 +22,8 @@ export class ApprovalController {
         const { projectId } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const project = await ProjectService.getProjectById(projectId);
             if (!project) {
@@ -60,18 +56,9 @@ export class ApprovalController {
             return ResponseUtil.success(res, steps);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to get approval workflow', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'get approval workflow', {
                 projectId,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to get approval workflow: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -96,15 +83,8 @@ export class ApprovalController {
         }
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const isOwner = await ProjectService.isUserOwner(
                 projectId,
@@ -159,18 +139,9 @@ export class ApprovalController {
             return ResponseUtil.success(res, result);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to set approval workflow', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'set approval workflow', {
                 projectId,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to set approval workflow: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -185,15 +156,8 @@ export class ApprovalController {
         const { projectId, id } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const task = await TaskService.getTaskById(id);
             if (!task) {
@@ -332,19 +296,10 @@ export class ApprovalController {
             return ResponseUtil.success(res, updatedTask);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to submit task', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'submit task', {
                 projectId,
                 taskId: id,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to submit task: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -359,15 +314,8 @@ export class ApprovalController {
         const { note } = req.body;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const task = await TaskService.getTaskById(id);
             if (!task) {
@@ -470,19 +418,10 @@ export class ApprovalController {
             return ResponseUtil.success(res, updatedTask);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to reject task', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'reject task', {
                 projectId,
                 taskId: id,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to reject task: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -494,15 +433,8 @@ export class ApprovalController {
         const { projectId, id } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const task = await TaskService.getTaskById(id);
             if (!task) {
@@ -594,19 +526,10 @@ export class ApprovalController {
             return ResponseUtil.success(res, updatedTask);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to reopen task', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'reopen task', {
                 projectId,
                 taskId: id,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to reopen task: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -618,32 +541,16 @@ export class ApprovalController {
         const { id } = req.params;
 
         try {
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const actions = await ApprovalService.getApprovalActions(id);
             return ResponseUtil.success(res, actions);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to get approval actions', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'get approval actions', {
                 taskId: id,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to get approval actions: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 }

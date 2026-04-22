@@ -1,8 +1,8 @@
 import { Response } from 'express';
 import { ServiceAuthRequest } from '../types';
 import { SectionService } from '../services/section.service';
-import { UserService } from '../services/user.service';
 import { ResponseUtil } from '../utils/response';
+import { requireUser } from '../utils/controller-helpers';
 
 export class SectionController {
     /**
@@ -30,10 +30,8 @@ export class SectionController {
             );
         }
 
-        const user = await UserService.findUserByClerkId(req.clerkUserId!);
-        if (!user) {
-            return ResponseUtil.error(res, 'User not found', 404, 'NOT_FOUND');
-        }
+        const user = await requireUser(req, res);
+        if (!user) return;
 
         const section = await SectionService.createSection({
             name,
