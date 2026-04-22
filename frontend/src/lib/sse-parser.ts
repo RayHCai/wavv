@@ -53,7 +53,14 @@ export function parseSSEStream(
             }
 
             if (data) {
-                onEvent(eventType, data, id);
+                // Capture loop variables before the async dispatch.
+                const _event = eventType;
+                const _data = data;
+                const _id = id;
+                // Dispatch each SSE event in its own macrotask so React 18
+                // doesn't batch all updates from a replay burst into a
+                // single render (which would skip every intermediate state).
+                setTimeout(() => onEvent(_event, _data, _id), 0);
             }
         }
     }

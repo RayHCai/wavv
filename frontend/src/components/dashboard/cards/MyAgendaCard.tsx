@@ -85,7 +85,7 @@ const STATUS_ICON_MAP: Record<
 
 const DEFAULT_STATUS = {
     icon: <Circle className="w-3 h-3" />,
-    color: 'text-dashboard-text-muted',
+    color: 'text-[color:var(--ink-muted)]',
 };
 
 export function MyAgendaCard({
@@ -133,27 +133,27 @@ export function MyAgendaCard({
     return (
         <div
             className={cn(
-                'bg-dashboard-surface rounded-xl border border-dashboard-border',
-                'overflow-hidden flex flex-col',
-                'transition-shadow duration-200 hover:shadow-[0_2px_16px_rgba(90,127,154,0.05)]',
+                'bg-[var(--surface-raised)] rounded-lg border border-[color:var(--border)]',
+                'overflow-hidden flex flex-col shadow-sm',
+                'transition-shadow duration-200 hover:shadow-[0_2px_16px_rgba(12,74,110,0.06)]',
                 className,
             )}
         >
             {/* Header */}
-            <div className="flex items-center justify-between px-4.5 py-3 border-b border-dashboard-border">
-                <h2 className="text-[14px] font-semibold tracking-tight text-dashboard-text-primary">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-[color:var(--border)]">
+                <h2 className="font-serif font-semibold tracking-[-0.02em] text-[14px] text-[color:var(--ink)]">
                     My Agenda
                 </h2>
 
                 {/* Day / Week toggle */}
-                <div className="flex items-center bg-muted/40 rounded-md p-0.5 gap-0.5">
+                <div className="flex items-center bg-[var(--surface-subtle)] rounded-md p-0.5 gap-0.5">
                     <button
                         onClick={() => setViewMode('day')}
                         className={cn(
-                            'px-2 py-0.5 rounded text-[10px] font-medium transition-colors cursor-pointer',
+                            'px-2 py-0.5 rounded text-[11px] font-medium transition-colors cursor-pointer',
                             viewMode === 'day'
-                                ? 'bg-background shadow-sm text-dashboard-text-primary'
-                                : 'text-dashboard-text-muted hover:text-dashboard-text-primary',
+                                ? 'bg-[var(--surface-raised)] shadow-sm text-[color:var(--ink)]'
+                                : 'text-[color:var(--ink-muted)] hover:text-[color:var(--ink)]',
                         )}
                     >
                         Day
@@ -161,10 +161,10 @@ export function MyAgendaCard({
                     <button
                         onClick={() => setViewMode('week')}
                         className={cn(
-                            'px-2 py-0.5 rounded text-[10px] font-medium transition-colors cursor-pointer',
+                            'px-2 py-0.5 rounded text-[11px] font-medium transition-colors cursor-pointer',
                             viewMode === 'week'
-                                ? 'bg-background shadow-sm text-dashboard-text-primary'
-                                : 'text-dashboard-text-muted hover:text-dashboard-text-primary',
+                                ? 'bg-[var(--surface-raised)] shadow-sm text-[color:var(--ink)]'
+                                : 'text-[color:var(--ink-muted)] hover:text-[color:var(--ink)]',
                         )}
                     >
                         Week
@@ -173,26 +173,26 @@ export function MyAgendaCard({
             </div>
 
             {/* Date navigation */}
-            <div className="flex items-center justify-between px-4.5 py-2 border-b border-dashboard-border">
+            <div className="flex items-center justify-between px-4 py-2 border-b border-[color:var(--border)]">
                 <button
                     onClick={() => navigate('prev')}
                     className={cn(
-                        'p-1 rounded-md border border-dashboard-border',
-                        'bg-dashboard-surface text-dashboard-text-muted',
-                        'transition-colors hover:bg-accent-row-hover cursor-pointer',
+                        'p-1 rounded-md border border-[color:var(--border)]',
+                        'bg-[var(--surface-raised)] text-[color:var(--ink-muted)]',
+                        'transition-colors hover:bg-[var(--surface-subtle)] cursor-pointer',
                     )}
                 >
                     <ChevronLeft className="w-3.5 h-3.5" />
                 </button>
-                <span className="text-[10px] font-medium text-dashboard-text-muted">
+                <span className="text-[11px] font-medium text-[color:var(--ink-muted)] tabular-nums">
                     {dateLabel}
                 </span>
                 <button
                     onClick={() => navigate('next')}
                     className={cn(
-                        'p-1 rounded-md border border-dashboard-border',
-                        'bg-dashboard-surface text-dashboard-text-muted',
-                        'transition-colors hover:bg-accent-row-hover cursor-pointer',
+                        'p-1 rounded-md border border-[color:var(--border)]',
+                        'bg-[var(--surface-raised)] text-[color:var(--ink-muted)]',
+                        'transition-colors hover:bg-[var(--surface-subtle)] cursor-pointer',
                     )}
                 >
                     <ChevronRight className="w-3.5 h-3.5" />
@@ -203,11 +203,11 @@ export function MyAgendaCard({
             <div className="flex-1 overflow-y-auto">
                 {filteredTasks.length === 0 ? (
                     <div className="flex flex-col items-center justify-center py-12 text-center">
-                        <CalendarDays className="w-5 h-5 text-dashboard-text-muted mb-2 opacity-40" />
-                        <p className="font-sans text-[12px] text-dashboard-text-muted">
+                        <CalendarDays className="w-5 h-5 text-[color:var(--ink-muted)] mb-2 opacity-40" />
+                        <p className="font-sans text-[13px] text-[color:var(--ink-muted)]">
                             No upcoming events
                         </p>
-                        <p className="font-sans text-[10px] text-dashboard-text-faint mt-0.5">
+                        <p className="font-sans text-[11px] text-[color:var(--ink-muted)] opacity-60 mt-0.5">
                             {viewMode === 'day'
                                 ? 'Nothing scheduled for this day'
                                 : 'Nothing scheduled for this week'}
@@ -228,9 +228,9 @@ export function MyAgendaCard({
                                     <button
                                         onClick={() => onTaskClick?.(task)}
                                         className={cn(
-                                            'flex items-center gap-2.5 w-full text-left px-4.5 py-2.5',
+                                            'flex items-center gap-2.5 w-full text-left px-4 py-2.5',
                                             'transition-colors duration-150 cursor-pointer',
-                                            'hover:bg-accent-row-hover',
+                                            'hover:bg-[var(--surface-subtle)]',
                                         )}
                                     >
                                         <span
@@ -242,17 +242,17 @@ export function MyAgendaCard({
                                             {statusInfo.icon}
                                         </span>
                                         <div className="flex-1 min-w-0">
-                                            <p className="font-sans text-[12px] font-[450] text-dashboard-text-primary truncate">
+                                            <p className="font-sans text-[13px] font-medium text-[color:var(--ink)] truncate">
                                                 {task.name}
                                             </p>
                                             {task.project?.name && (
-                                                <p className="font-sans text-[10px] text-dashboard-text-muted truncate">
+                                                <p className="font-sans text-[11px] text-[color:var(--ink-muted)] truncate">
                                                     {task.project.name}
                                                 </p>
                                             )}
                                         </div>
                                         {dueDate && (
-                                            <span className="font-sans text-[9px] text-dashboard-text-faint shrink-0 whitespace-nowrap">
+                                            <span className="font-sans text-[11px] text-[color:var(--ink-muted)] opacity-60 shrink-0 whitespace-nowrap tabular-nums">
                                                 {dueDate.toLocaleDateString(
                                                     'en-US',
                                                     {
@@ -264,7 +264,7 @@ export function MyAgendaCard({
                                         )}
                                     </button>
                                     {index < filteredTasks.length - 1 && (
-                                        <Separator className="bg-dashboard-border-light" />
+                                        <Separator className="bg-[color:var(--border-light)]" />
                                     )}
                                 </React.Fragment>
                             );

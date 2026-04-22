@@ -197,6 +197,7 @@ export function GlobalChatPanel() {
         respondToHil,
         thinkingStartedAt,
         reasoningComplete,
+        thinkingDuration,
     } = useAgentTaskSSE({
         taskId: activeTaskId ?? '',
         enabled: Boolean(activeTaskId),
@@ -595,6 +596,7 @@ export function GlobalChatPanel() {
                                     isInterrupted={isInterrupted}
                                     thinkingStartedAt={thinkingStartedAt}
                                     reasoningComplete={reasoningComplete}
+                                    thinkingDuration={thinkingDuration}
                                     toolUses={toolUses}
                                     pendingHil={pendingHil}
                                     error={error}

@@ -18,12 +18,13 @@ import { Field } from '@/components/ui/field';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Separator } from '@/components/ui/separator';
 import { Spinner } from '@/components/ui/spinner';
-import { Badge } from '@/components/ui/badge';
 import { signupRequestApi } from '@/lib/api';
 import { RetroWaterAnimation } from '@/components/landing/RetroWaterAnimation';
 import { AppBar } from '@/components/AppBar';
 import { Footer } from '@/components/Footer';
 import { toast } from 'sonner';
+
+const EASING = [0.22, 0.8, 0.26, 1] as const;
 
 const NAV_ITEMS = [
     { name: 'Features', href: '/#features' },
@@ -79,7 +80,7 @@ export default function ContactClient() {
     };
 
     return (
-        <div className="min-h-screen text-steel-950 overflow-x-hidden bg-white">
+        <div className="min-h-screen text-[color:var(--ink)] overflow-x-hidden bg-[var(--paper-bg)]">
             <div className="fixed inset-0 z-0 pointer-events-none">
                 <RetroWaterAnimation intensity="medium" />
             </div>
@@ -88,19 +89,23 @@ export default function ContactClient() {
 
             <section className="relative pt-20 pb-16 min-h-screen flex items-center justify-center z-10">
                 <div className="max-w-6xl mx-auto px-6 w-full">
-                    <div className="rounded-2xl p-6 md:p-10 scale-[0.85] bg-white/95 backdrop-blur-sm">
+                    <div className="rounded-2xl p-6 md:p-10 scale-[0.85] bg-[var(--surface-raised)]/95 backdrop-blur-sm">
                         <div className="grid lg:grid-cols-2 gap-16 items-center">
                             {/* Left Column */}
                             <div>
                                 <motion.div
                                     initial={{ opacity: 0, x: -20 }}
                                     animate={{ opacity: 1, x: 0 }}
-                                    transition={{ duration: 0.5 }}
+                                    transition={{
+                                        duration: 0.5,
+                                        ease: EASING,
+                                        delay: 0.15,
+                                    }}
                                 >
                                     <Button
                                         variant="ghost"
                                         size="sm"
-                                        className="mb-8 -ml-2 text-muted-foreground hover:text-foreground"
+                                        className="mb-8 -ml-2 text-[color:var(--ink-muted)] hover:text-[color:var(--ink)]"
                                         asChild
                                     >
                                         <Link href="/">
@@ -113,24 +118,25 @@ export default function ContactClient() {
                                 <motion.div
                                     initial={{ opacity: 0, y: 20 }}
                                     animate={{ opacity: 1, y: 0 }}
-                                    transition={{ duration: 0.5, delay: 0.1 }}
+                                    transition={{
+                                        duration: 0.5,
+                                        ease: EASING,
+                                        delay: 0.21,
+                                    }}
                                 >
-                                    <Badge
-                                        variant="secondary"
-                                        className="mb-4 text-xs font-medium"
-                                    >
+                                    <div className="section-label mb-4">
                                         Request Access
-                                    </Badge>
-                                    <h1 className="text-4xl md:text-5xl lg:text-6xl font-bold tracking-tight mb-6 text-steel-950">
-                                        Let's talk about <br />
-                                        <span className="italic text-steel-600">
+                                    </div>
+                                    <h1 className="text-4xl md:text-5xl lg:text-6xl font-serif font-semibold tracking-[-0.02em] leading-[1.12] mb-6 text-[color:var(--ink)]">
+                                        Let&apos;s talk about <br />
+                                        <span className="italic text-[color:var(--ink-muted)]">
                                             your firm.
                                         </span>
                                     </h1>
-                                    <p className="text-lg max-w-md leading-relaxed text-steel-600">
+                                    <p className="text-[17px] max-w-md leading-[1.7] text-[color:var(--ink-muted)]">
                                         Ready to transform how your team works?
-                                        Fill out the form and we'll be in touch
-                                        within 24 hours to schedule a
+                                        Fill out the form and we&apos;ll be in
+                                        touch within 24 hours to schedule a
                                         personalized demo.
                                     </p>
                                 </motion.div>
@@ -138,7 +144,11 @@ export default function ContactClient() {
                                 <motion.div
                                     initial={{ opacity: 0, y: 20 }}
                                     animate={{ opacity: 1, y: 0 }}
-                                    transition={{ duration: 0.5, delay: 0.25 }}
+                                    transition={{
+                                        duration: 0.5,
+                                        ease: EASING,
+                                        delay: 0.27,
+                                    }}
                                     className="mt-10 space-y-4"
                                 >
                                     <Separator />
@@ -149,9 +159,9 @@ export default function ContactClient() {
                                     ].map((item) => (
                                         <div
                                             key={item}
-                                            className="flex items-center gap-3 text-sm text-steel-600"
+                                            className="flex items-center gap-3 text-[15px] text-[color:var(--ink-muted)]"
                                         >
-                                            <CheckCircle2 className="w-4 h-4 text-steel-800 shrink-0" />
+                                            <CheckCircle2 className="w-4 h-4 text-[color:var(--accent-teal)] shrink-0" />
                                             {item}
                                         </div>
                                     ))}
@@ -162,11 +172,15 @@ export default function ContactClient() {
                             <motion.div
                                 initial={{ opacity: 0, y: 40 }}
                                 animate={{ opacity: 1, y: 0 }}
-                                transition={{ duration: 0.5, delay: 0.3 }}
+                                transition={{
+                                    duration: 0.5,
+                                    ease: EASING,
+                                    delay: 0.33,
+                                }}
                             >
-                                <Card className="border-steel-200 shadow-2xl">
+                                <Card className="border-[color:var(--border)] shadow-2xl">
                                     <CardHeader>
-                                        <CardTitle className="text-xl text-steel-950">
+                                        <CardTitle className="text-xl font-serif font-semibold tracking-[-0.02em] text-[color:var(--ink)]">
                                             Get in touch
                                         </CardTitle>
                                         <CardDescription>
@@ -185,16 +199,17 @@ export default function ContactClient() {
                                                     opacity: 1,
                                                     scale: 1,
                                                 }}
+                                                transition={{ ease: EASING }}
                                                 className="py-12 text-center space-y-4"
                                             >
-                                                <div className="w-16 h-16 rounded-full bg-steel-100 flex items-center justify-center mx-auto">
-                                                    <Send className="w-8 h-8 text-steel-800" />
+                                                <div className="w-16 h-16 rounded-full bg-[var(--surface-subtle)] flex items-center justify-center mx-auto">
+                                                    <Send className="w-8 h-8 text-[color:var(--primary)]" />
                                                 </div>
-                                                <h3 className="text-2xl font-bold text-steel-950">
+                                                <h3 className="text-2xl font-serif font-semibold tracking-[-0.02em] text-[color:var(--ink)]">
                                                     Thank you!
                                                 </h3>
-                                                <p className="text-muted-foreground">
-                                                    We'll be in touch soon.
+                                                <p className="text-[15px] text-[color:var(--ink-muted)]">
+                                                    We&apos;ll be in touch soon.
                                                 </p>
                                             </motion.div>
                                         ) : (

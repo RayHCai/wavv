@@ -63,8 +63,8 @@ export default function ProjectSettingsPage() {
 
     if (isLoading) {
         return (
-            <div className="flex items-center justify-center h-full bg-dashboard-bg">
-                <Loader2 className="h-6 w-6 animate-spin text-dashboard-text-muted" />
+            <div className="flex items-center justify-center h-full bg-[var(--paper-bg)]">
+                <Loader2 className="h-6 w-6 animate-spin text-[color:var(--ink-muted)]" />
             </div>
         );
     }
@@ -95,9 +95,9 @@ export default function ProjectSettingsPage() {
     ];
 
     return (
-        <div className="h-full overflow-auto bg-dashboard-bg dark:bg-gray-950 relative">
+        <div className="h-full overflow-auto bg-[var(--paper-bg)] relative">
             {/* Top Tab Bar */}
-            <header className="sticky top-0 z-10 flex items-center h-[43px] bg-[rgba(245,245,243,0.85)] dark:bg-gray-900/95 backdrop-blur-xl border-b border-dashboard-border dark:border-gray-800/60 px-5">
+            <header className="sticky top-0 z-10 flex items-center h-[43px] bg-[var(--paper-bg)]/90 backdrop-blur-xl border-b border-[color:var(--border)] px-5">
                 <Button
                     variant="ghost"
                     size="icon-sm"
@@ -109,10 +109,10 @@ export default function ProjectSettingsPage() {
 
                 <div className="flex items-center gap-3 mr-6 shrink-0">
                     <div className="flex flex-col">
-                        <span className="text-[9px] text-dashboard-text-muted dark:text-gray-400 uppercase tracking-wider font-medium leading-none mb-0.5">
+                        <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)] leading-none mb-0.5">
                             Project Settings
                         </span>
-                        <span className="text-[13px] font-semibold text-dashboard-text-primary dark:text-gray-100 leading-tight">
+                        <span className="text-[13px] font-semibold text-[color:var(--ink)] leading-tight">
                             {project.name}
                         </span>
                     </div>
@@ -128,8 +128,8 @@ export default function ProjectSettingsPage() {
                             onClick={() => setActiveTab(tab.key)}
                             className={`relative flex items-center gap-2 px-5 py-2 text-[11px] font-medium transition-all duration-300 ease-out cursor-pointer rounded-lg ${
                                 activeTab === tab.key
-                                    ? 'text-dashboard-text-primary dark:text-gray-50 bg-dashboard-bg/50 dark:bg-gray-800/50'
-                                    : 'text-dashboard-text-muted dark:text-gray-400 hover:text-dashboard-text-body dark:hover:text-gray-300 hover:bg-dashboard-bg/30 dark:hover:bg-gray-800/30'
+                                    ? 'text-[color:var(--ink)] bg-[var(--surface-subtle)]/50'
+                                    : 'text-[color:var(--ink-muted)] hover:text-[color:var(--ink-soft)] hover:bg-[var(--surface-subtle)]/30'
                             }`}
                         >
                             <span
@@ -142,7 +142,7 @@ export default function ProjectSettingsPage() {
                     ))}
                     {/* Sliding active indicator */}
                     <div
-                        className="absolute bottom-0 h-[2px] bg-linear-to-r from-accent to-dashboard-text-primary dark:from-gray-100 dark:to-gray-50 rounded-full transition-all duration-500 ease-out shadow-[0_0_12px_rgba(90,127,154,0.35)] dark:shadow-[0_0_12px_rgba(255,255,255,0.25)]"
+                        className="absolute bottom-0 h-[2px] bg-gradient-to-r from-[var(--primary)] to-[var(--accent-teal)] rounded-full transition-all duration-500 ease-out"
                         style={{
                             left: `${indicatorStyle.left + indicatorStyle.width * 0.15}px`,
                             width: `${indicatorStyle.width * 0.7}px`,
@@ -179,34 +179,34 @@ export default function ProjectSettingsPage() {
 
 function ProjectGeneralTab({ project }: { project: Project }) {
     return (
-        <div className="bg-dashboard-surface dark:bg-gray-900 rounded-2xl shadow-[0_1px_3px_rgba(14,17,23,0.04),0_4px_16px_rgba(14,17,23,0.03)] overflow-hidden p-5">
-            <h3 className="text-[13px] font-semibold text-dashboard-text-primary dark:text-gray-100 mb-3">
+        <div className="bg-[var(--surface-raised)] rounded-2xl shadow-sm overflow-hidden p-5 border border-[color:var(--border)]">
+            <h3 className="font-serif font-semibold tracking-[-0.02em] text-[15px] text-[color:var(--ink)] mb-3">
                 Project Details
             </h3>
             <div className="space-y-3">
                 <div>
-                    <div className="text-[10px] text-dashboard-text-muted dark:text-gray-400 uppercase tracking-wide font-medium mb-1">
+                    <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)] mb-1">
                         Name
                     </div>
-                    <div className="text-[12px] text-dashboard-text-primary dark:text-gray-100">
+                    <div className="text-[13px] text-[color:var(--ink)]">
                         {project.name}
                     </div>
                 </div>
                 {project.description && (
                     <div>
-                        <div className="text-[10px] text-dashboard-text-muted dark:text-gray-400 uppercase tracking-wide font-medium mb-1">
+                        <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)] mb-1">
                             Description
                         </div>
-                        <div className="text-[12px] text-dashboard-text-primary dark:text-gray-100">
+                        <div className="text-[13px] text-[color:var(--ink)]">
                             {project.description}
                         </div>
                     </div>
                 )}
                 <div>
-                    <div className="text-[10px] text-dashboard-text-muted dark:text-gray-400 uppercase tracking-wide font-medium mb-1">
+                    <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)] mb-1">
                         Created
                     </div>
-                    <div className="text-[12px] text-dashboard-text-primary dark:text-gray-100">
+                    <div className="text-[13px] text-[color:var(--ink)] tabular-nums">
                         {new Date(project.createdAt).toLocaleDateString()}
                     </div>
                 </div>

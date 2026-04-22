@@ -33,10 +33,10 @@ export function AdminNav() {
     };
 
     return (
-        <header className="sticky top-0 z-50 border-b bg-white">
+        <header className="sticky top-0 z-50 border-b border-[color:var(--border)] bg-[var(--paper-bg)]/95 backdrop-blur-sm">
             <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-6">
                 <div className="flex items-center gap-6">
-                    <span className="text-lg font-semibold tracking-tight">
+                    <span className="font-serif text-[20px] font-semibold tracking-[-0.02em] text-[color:var(--ink)]">
                         WAVV Admin
                     </span>
                     <nav className="flex items-center gap-1">
@@ -49,7 +49,11 @@ export function AdminNav() {
                                             : 'ghost'
                                     }
                                     size="sm"
-                                    className="gap-2"
+                                    className={`gap-2 ${
+                                        link.match(pathname || '')
+                                            ? 'bg-[var(--surface-subtle)] text-[color:var(--ink)]'
+                                            : 'text-[color:var(--ink-muted)] hover:text-[color:var(--ink)] hover:bg-[var(--surface-subtle)]'
+                                    }`}
                                 >
                                     <link.icon className="h-4 w-4" />
                                     {link.label}
@@ -62,7 +66,7 @@ export function AdminNav() {
                     variant="ghost"
                     size="sm"
                     onClick={handleLogout}
-                    className="gap-2 text-muted-foreground"
+                    className="gap-2 text-[color:var(--ink-muted)] hover:text-[color:var(--ink)] hover:bg-[var(--surface-subtle)]"
                 >
                     <LogOut className="h-4 w-4" />
                     Logout

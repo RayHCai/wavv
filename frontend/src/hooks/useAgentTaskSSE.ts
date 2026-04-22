@@ -72,6 +72,8 @@ interface UseAgentTaskSSEReturn {
     thinkingStartedAt: number | null;
     /** True once reasoning is done (tools or content have started). */
     reasoningComplete: boolean;
+    /** Total seconds spent thinking/reasoning (captured when reasoning completes). */
+    thinkingDuration: number;
 }
 
 export function useAgentTaskSSE({
@@ -99,6 +101,8 @@ export function useAgentTaskSSE({
         null,
     );
     const [reasoningComplete, setReasoningComplete] = useState(false);
+    const [thinkingDuration, setThinkingDuration] = useState(0);
+    const thinkingStartedAtRef = useRef<number | null>(null);
     const cleanupRef = useRef<(() => void) | null>(null);
     const onDoneRef = useRef(onDone);
     const onErrorRef = useRef(onError);
@@ -112,6 +116,27 @@ export function useAgentTaskSSE({
     onDoneRef.current = onDone;
     onErrorRef.current = onError;
     onInterruptedRef.current = onInterrupted;
+
+    /** Mark thinking start and track it in the ref for duration calc. */
+    const markThinkingStart = useCallback(() => {
+        setThinkingStartedAt((prev) => {
+            const ts = prev ?? Date.now();
+            thinkingStartedAtRef.current = ts;
+            return ts;
+        });
+    }, []);
+
+    /** Clear thinking start and capture duration. */
+    const finalizeThinking = useCallback(() => {
+        const start = thinkingStartedAtRef.current;
+        if (start) {
+            setThinkingDuration(
+                Math.max(1, Math.round((Date.now() - start) / 1000)),
+            );
+        }
+        thinkingStartedAtRef.current = null;
+        setThinkingStartedAt(null);
+    }, []);
 
     useEffect(() => {
         if (!enabled || !taskId) return;
@@ -135,6 +160,8 @@ export function useAgentTaskSSE({
                 setPendingHil(null);
                 setError(null);
                 setThinkingStartedAt(null);
+                thinkingStartedAtRef.current = null;
+                setThinkingDuration(0);
                 setReasoningComplete(false);
                 lastEventSeqRef.current = 0;
                 seenEventIdsRef.current = new Set();
@@ -171,9 +198,7 @@ export function useAgentTaskSSE({
                                 break;
                             case 'thinking':
                                 setIsThinking(true);
-                                setThinkingStartedAt(
-                                    (prev) => prev ?? Date.now(),
-                                );
+                                markThinkingStart();
                                 setThinkingSteps((prev) => [
                                     ...prev,
                                     payload as unknown as ThinkingStep,
@@ -185,15 +210,14 @@ export function useAgentTaskSSE({
                                 // distinct stream so the UI can show it
                                 // separately from the final answer.
                                 setIsThinking(true);
-                                setThinkingStartedAt(
-                                    (prev) => prev ?? Date.now(),
-                                );
+                                markThinkingStart();
                                 setReasoningText(
                                     (prev) =>
                                         prev + ((payload.text as string) || ''),
                                 );
                                 break;
                             case 'tool_use':
+                                finalizeThinking();
                                 setReasoningComplete(true);
                                 setToolUses((prev) => [
                                     ...prev,
@@ -201,7 +225,10 @@ export function useAgentTaskSSE({
                                         tool_use_id: payload.tool_use_id as
                                             | string
                                             | undefined,
-                                        tool: payload.tool as string,
+                                        // Agent sends `tool_name`; tolerate legacy `tool` too.
+                                        tool:
+                                            ((payload.tool_name ??
+                                                payload.tool) as string) || '',
                                         input: payload.input,
                                         timestamp:
                                             (payload.timestamp as string) ||
@@ -228,8 +255,10 @@ export function useAgentTaskSSE({
                                         return {
                                             ...t,
                                             result: {
+                                                // Agent sends `content_preview`; tolerate `content` too.
                                                 content:
-                                                    (payload.content as string) ||
+                                                    ((payload.content_preview ??
+                                                        payload.content) as string) ||
                                                     '',
                                                 is_error: Boolean(
                                                     payload.is_error,
@@ -249,7 +278,7 @@ export function useAgentTaskSSE({
                                 // (full text so far) — prefer it when present.
                                 setIsThinking(false);
                                 setIsStreaming(true);
-                                setThinkingStartedAt(null);
+                                finalizeThinking();
                                 setReasoningComplete(true);
                                 if (typeof payload.accumulated === 'string') {
                                     setStreamedText(
@@ -312,7 +341,7 @@ export function useAgentTaskSSE({
                                 setIsStreaming(false);
                                 setIsDone(true);
                                 setPendingHil(null);
-                                setThinkingStartedAt(null);
+                                finalizeThinking();
                                 setReasoningComplete(true);
                                 setStreamedText(
                                     (payload.output as string) || '',
@@ -413,5 +442,6 @@ export function useAgentTaskSSE({
         respondToHil,
         thinkingStartedAt,
         reasoningComplete,
+        thinkingDuration,
     };
 }

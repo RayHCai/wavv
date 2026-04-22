@@ -7,8 +7,9 @@
 @theme inline {
     --color-background: var(--background);
     --color-foreground: var(--foreground);
-    /* ── Global font switch ── Linear uses Inter */
+    /* ── Fonts: Inter (sans) + Source Serif 4 (serif) ── */
     --font-sans: var(--font-inter);
+    --font-serif: var(--font-source-serif-4);
     --color-chart-5: var(--chart-5);
     --color-chart-4: var(--chart-4);
     --color-chart-3: var(--chart-3);
@@ -65,6 +66,24 @@
     --color-steel-alt-200: var(--steel-alt-200);
     --color-steel-alt-100: var(--steel-alt-100);
     --color-steel-alt-50: var(--steel-alt-50);
+
+    /* ── Wavv Ocean + Newsprint color tokens ── */
+    --color-surface: var(--surface);
+    --color-surface-subtle: var(--surface-subtle);
+    --color-surface-raised: var(--surface-raised);
+    --color-paper-bg: var(--paper-bg);
+    --color-paper-bg-deep: var(--paper-bg-deep);
+    --color-ink: var(--ink);
+    --color-ink-soft: var(--ink-soft);
+    --color-ink-muted: var(--ink-muted);
+    --color-border-light: var(--border-light);
+    --color-primary-hover: var(--primary-hover);
+    --color-primary-light: var(--primary-light);
+    --color-accent-teal: var(--accent-teal);
+    --color-accent-sky: var(--accent-sky);
+    --color-wave-start: var(--wave-gradient-start);
+    --color-wave-end: var(--wave-gradient-end);
+    --color-success: var(--success);
 
     /* Pure Steel Light Dashboard Tokens */
     --color-dashboard-bg: var(--dashboard-bg);
@@ -129,32 +148,32 @@
     --steel-alt-50: #f8f9fa;
 
     /* Semantic Token Mapping */
-    --background: #ffffff;
-    --foreground: var(--steel-950);
+    --background: #f8f7f4;
+    --foreground: #1a1a1a;
 
-    --card: #ffffff;
-    --card-foreground: var(--steel-950);
+    --card: #faf9f6;
+    --card-foreground: #1a1a1a;
 
-    --popover: #ffffff;
-    --popover-foreground: var(--steel-950);
+    --popover: #faf9f6;
+    --popover-foreground: #1a1a1a;
 
-    --primary: var(--steel-800); /* NO brown */
-    --primary-foreground: var(--steel-50);
+    --primary: #0c4a6e; /* Ocean navy */
+    --primary-foreground: #faf9f6;
 
     --secondary: var(--steel-200);
     --secondary-foreground: var(--steel-800);
 
     --muted: var(--steel-100);
-    --muted-foreground: var(--steel-600);
+    --muted-foreground: #6b7280;
 
     --accent: var(--steel-600); /* "Unleashed" only */
-    --accent-foreground: var(--steel-50);
+    --accent-foreground: #faf9f6;
 
-    --destructive: #ef4444; /* Modern red */
-    --destructive-foreground: #ffffff;
+    --destructive: #b91c1c;
+    --destructive-foreground: #faf9f6;
     --destructive-border: #fca5a5; /* Light red border */
 
-    --border: var(--steel-200);
+    --border: #d6d3cd;
     --input: var(--steel-100);
     --ring: var(--steel-500);
 
@@ -169,7 +188,7 @@
     --sidebar: #f5f5f7; /* Subtle gray tint — contrast against white content area */
     --sidebar-foreground: var(--dashboard-text-primary);
     --sidebar-primary: var(--accent); /* Steel blue accent */
-    --sidebar-primary-foreground: #ffffff;
+    --sidebar-primary-foreground: #faf9f6;
     --sidebar-accent: var(--accent-subtle); /* Steel blue tinted bg */
     --sidebar-accent-foreground: var(--accent); /* Steel blue text */
     --sidebar-border: var(--dashboard-border);
@@ -177,8 +196,8 @@
 
     /* ============ PURE STEEL LIGHT - DASHBOARD SYSTEM ============ */
     /* Base Palette */
-    --dashboard-bg: #ffffff; /* Clean white - page background */
-    --dashboard-surface: #ffffff; /* Pure white - card backgrounds */
+    --dashboard-bg: #f8f7f4; /* Warm newsprint - page background */
+    --dashboard-surface: #faf9f6; /* Slightly lifted - card backgrounds */
     --dashboard-border: #e4e4e7; /* Clean borders */
     --dashboard-border-light: #f0f0f2; /* Subtle inner borders, dividers */
 
@@ -211,6 +230,41 @@
     --status-urgent-bg: rgba(224, 82, 82, 0.08);
     --status-urgent-text: #c53030; /* Darker urgent text */
 
+    /* ============ WAVV OCEAN + NEWSPRINT TOKENS ============ */
+    /* Surfaces */
+    --surface: #f2f0ec;
+    --surface-subtle: #edeae5;
+    --paper-bg: #f8f7f4;
+    --paper-bg-deep: #edeae5;
+    --surface-raised: #faf9f6;
+
+    /* Text */
+    --ink: #1a1a1a;
+    --ink-soft: #2d2d2d;
+    --ink-muted: #6b7280;
+
+    /* Borders */
+    --border-light: #e5e2dc;
+
+    /* Brand / Accent (Ocean) */
+    --primary-hover: #083854;
+    --primary-light: #0369a1;
+    --accent-teal: #0d9488;
+    --accent-sky: #0284c7;
+    --wave-gradient-start: #0c4a6e;
+    --wave-gradient-end: #0d9488;
+    --success: #0d9488;
+
+    /* Dot palette */
+    --dot-1: #0c4a6e;
+    --dot-2: #0d9488;
+    --dot-3: #0284c7;
+    --dot-4: #0369a1;
+    --dot-5: #06b6d4;
+    --dot-6: #475569;
+    --dot-7: #0e7490;
+    --dot-8: #164e63;
+
     /* Scrollbar Styling */
     --scrollbar-thumb: #d0d0cd;
 }
@@ -237,8 +291,8 @@
     --accent: var(--steel-800);
     --accent-foreground: var(--steel-200);
 
-    --destructive: #ef4444; /* Modern red */
-    --destructive-foreground: #ffffff;
+    --destructive: #ef4444; /* Brighter red for dark contrast */
+    --destructive-foreground: #faf9f6;
     --destructive-border: #f87171; /* Light red border for dark mode */
 
     --border: var(--steel-800);
@@ -267,6 +321,11 @@
     * {
         border-color: var(--border);
         outline-color: hsl(var(--ring) / 0.5);
+    }
+
+    /* Lucide icon stroke-width convention: 1.75 */
+    svg.lucide {
+        stroke-width: 1.75;
     }
 
     /* Ensure all clickable elements show pointer cursor */
@@ -410,7 +469,7 @@
     .pure-steel-ripple {
         position: absolute;
         border-radius: 50%;
-        background: rgba(255, 255, 255, 0.6);
+        background: rgba(250, 249, 246, 0.6);
         transform: scale(0);
         animation: pure-steel-ripple-animation 600ms
             cubic-bezier(0.4, 0, 0.2, 1);
@@ -456,23 +515,6 @@
     animation: blink-cursor 1s steps(2) infinite;
 }
 
-/* Thinking indicator pulse glow */
-@keyframes thinking-glow {
-    0%,
-    100% {
-        border-left-color: var(--accent);
-        opacity: 0.7;
-    }
-    50% {
-        border-left-color: var(--accent-light);
-        opacity: 1;
-    }
-}
-
-.thinking-glow {
-    animation: thinking-glow 2s ease-in-out infinite;
-}
-
 /* Reasoning shimmer mask - fading bottom edge while streaming */
 .reasoning-shimmer {
     mask-image: linear-gradient(
@@ -490,8 +532,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .streaming-cursor,
-    .thinking-glow {
+    .streaming-cursor {
         animation: none !important;
         opacity: 1;
     }
@@ -684,5 +725,76 @@ a[href*="signUp"] {
 
     body {
         @apply bg-background text-foreground;
+    }
+}
+
+@layer utilities {
+    /* ── Typography scale (Source Serif 4 headings) ── */
+    .text-hero {
+        font-size: 56px;
+    }
+    .text-section-xl {
+        font-size: 42px;
+    }
+    .text-section-lg {
+        font-size: 32px;
+    }
+    .text-sub-xl {
+        font-size: 24px;
+    }
+    .text-sub-lg {
+        font-size: 20px;
+    }
+
+    /* ── Typography scale (Inter body) ── */
+    .text-body-feature {
+        font-size: 17px;
+    }
+    .text-body {
+        font-size: 15px;
+    }
+    .text-secondary {
+        font-size: 14px;
+    }
+    .text-meta {
+        font-size: 13px;
+    }
+    .text-data {
+        font-size: 12px;
+    }
+    .text-label {
+        font-size: 11px;
+    }
+
+    /* ── Leading presets ── */
+    .leading-hero {
+        line-height: 1.12;
+    }
+    .leading-section {
+        line-height: 1.25;
+    }
+    .leading-body {
+        line-height: 1.7;
+    }
+    .leading-meta {
+        line-height: 1.45;
+    }
+
+    /* ── Tracking presets ── */
+    .tracking-heading {
+        letter-spacing: -0.02em;
+    }
+    .tracking-label {
+        letter-spacing: 0.2em;
+    }
+
+    /* ── Section label ── */
+    .section-label {
+        font-size: 11px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.2em;
+        color: var(--ink-muted);
+        font-family: var(--font-sans);
     }
 }

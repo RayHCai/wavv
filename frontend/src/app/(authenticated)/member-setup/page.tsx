@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useAuth, useUser } from '@clerk/nextjs';
 import { useRouter } from 'next/navigation';
+import { motion } from 'framer-motion';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -19,6 +20,8 @@ import { Spinner } from '@/components/ui/spinner';
 import { User } from 'lucide-react';
 import { userApi } from '@/lib/api';
 import { toast } from 'sonner';
+
+const EASING = [0.22, 0.8, 0.26, 1] as const;
 
 export default function MemberSetupPage() {
     const { isLoaded, isSignedIn, getToken, userId } = useAuth();
@@ -97,104 +100,117 @@ export default function MemberSetupPage() {
         `${firstName[0] || ''}${lastName[0] || ''}`.toUpperCase() || undefined;
 
     return (
-        <div className="min-h-screen bg-dashboard-bg flex flex-col items-center justify-center p-6">
+        <div className="min-h-screen bg-[var(--paper-bg)] flex flex-col items-center justify-center p-6">
             <div className="w-full max-w-md space-y-6">
                 {/* Brand */}
-                <div className="text-center">
-                    <div className="w-9 h-9 rounded bg-steel-800 flex items-center justify-center mx-auto mb-3">
-                        <span className="text-white font-serif italic text-base">
+                <motion.div
+                    className="text-center"
+                    initial={{ opacity: 0, y: 12 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.5, delay: 0.15, ease: EASING }}
+                >
+                    <div className="w-9 h-9 rounded bg-[var(--primary)] flex items-center justify-center mx-auto mb-3">
+                        <span className="text-[#faf9f6] font-serif italic text-base">
                             w
                         </span>
                     </div>
-                    <p className="text-xs text-muted-foreground tracking-widest uppercase">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
                         wavv
                     </p>
-                </div>
+                </motion.div>
 
-                <Card className="border-dashboard-border shadow-[0_2px_16px_rgba(90,127,154,0.08)]">
-                    <CardHeader className="text-center pb-4">
-                        <div className="flex justify-center mb-4">
-                            <Avatar className="h-16 w-16">
-                                <AvatarFallback className="bg-linear-to-br from-[#3d4a52] to-[#2e3b44] text-white text-lg font-semibold">
-                                    {initials || <User className="h-7 w-7" />}
-                                </AvatarFallback>
-                            </Avatar>
-                        </div>
-                        <CardTitle className="text-xl text-dashboard-text-primary">
-                            Complete Your Profile
-                        </CardTitle>
-                        <CardDescription>
-                            Please provide your name to continue to your
-                            dashboard
-                        </CardDescription>
-                    </CardHeader>
-
-                    <Separator />
-
-                    <CardContent className="pt-6">
-                        <form onSubmit={handleSubmit} className="space-y-5">
-                            <div className="grid grid-cols-2 gap-4">
-                                <Field
-                                    label="First Name"
-                                    htmlFor="firstName"
-                                    required
-                                >
-                                    <Input
-                                        id="firstName"
-                                        type="text"
-                                        placeholder="First name"
-                                        value={firstName}
-                                        onChange={(e) =>
-                                            setFirstName(e.target.value)
-                                        }
-                                        required
-                                        autoFocus
-                                        className="h-10"
-                                    />
-                                </Field>
-                                <Field
-                                    label="Last Name"
-                                    htmlFor="lastName"
-                                    required
-                                >
-                                    <Input
-                                        id="lastName"
-                                        type="text"
-                                        placeholder="Last name"
-                                        value={lastName}
-                                        onChange={(e) =>
-                                            setLastName(e.target.value)
-                                        }
-                                        required
-                                        className="h-10"
-                                    />
-                                </Field>
+                <motion.div
+                    initial={{ opacity: 0, y: 16 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.5, delay: 0.21, ease: EASING }}
+                >
+                    <Card className="border-[color:var(--border)] shadow-sm">
+                        <CardHeader className="text-center pb-4">
+                            <div className="flex justify-center mb-4">
+                                <Avatar className="h-16 w-16">
+                                    <AvatarFallback className="bg-[var(--surface-subtle)] text-[color:var(--primary)] text-lg font-semibold">
+                                        {initials || (
+                                            <User className="h-7 w-7" />
+                                        )}
+                                    </AvatarFallback>
+                                </Avatar>
                             </div>
+                            <CardTitle className="font-serif font-semibold tracking-[-0.02em] text-[color:var(--ink)] text-xl">
+                                Complete Your Profile
+                            </CardTitle>
+                            <CardDescription className="text-[15px] leading-[1.7] text-[color:var(--ink-muted)]">
+                                Please provide your name to continue to your
+                                dashboard
+                            </CardDescription>
+                        </CardHeader>
 
-                            <Button
-                                type="submit"
-                                className="w-full h-11"
-                                disabled={
-                                    isSubmitting ||
-                                    !firstName.trim() ||
-                                    !lastName.trim()
-                                }
-                            >
-                                {isSubmitting ? (
-                                    <span className="flex items-center gap-2">
-                                        <Spinner
-                                            size="sm"
-                                            className="text-current"
+                        <Separator />
+
+                        <CardContent className="pt-6">
+                            <form onSubmit={handleSubmit} className="space-y-5">
+                                <div className="grid grid-cols-2 gap-4">
+                                    <Field
+                                        label="First Name"
+                                        htmlFor="firstName"
+                                        required
+                                    >
+                                        <Input
+                                            id="firstName"
+                                            type="text"
+                                            placeholder="First name"
+                                            value={firstName}
+                                            onChange={(e) =>
+                                                setFirstName(e.target.value)
+                                            }
+                                            required
+                                            autoFocus
+                                            className="h-10"
                                         />
-                                        Saving...
-                                    </span>
-                                ) : (
-                                    'Continue to Dashboard'
-                                )}
-                            </Button>
-                        </form>
-                    </CardContent>
-                </Card>
+                                    </Field>
+                                    <Field
+                                        label="Last Name"
+                                        htmlFor="lastName"
+                                        required
+                                    >
+                                        <Input
+                                            id="lastName"
+                                            type="text"
+                                            placeholder="Last name"
+                                            value={lastName}
+                                            onChange={(e) =>
+                                                setLastName(e.target.value)
+                                            }
+                                            required
+                                            className="h-10"
+                                        />
+                                    </Field>
+                                </div>
+
+                                <Button
+                                    type="submit"
+                                    className="w-full h-11"
+                                    disabled={
+                                        isSubmitting ||
+                                        !firstName.trim() ||
+                                        !lastName.trim()
+                                    }
+                                >
+                                    {isSubmitting ? (
+                                        <span className="flex items-center gap-2">
+                                            <Spinner
+                                                size="sm"
+                                                className="text-current"
+                                            />
+                                            Saving...
+                                        </span>
+                                    ) : (
+                                        'Continue to Dashboard'
+                                    )}
+                                </Button>
+                            </form>
+                        </CardContent>
+                    </Card>
+                </motion.div>
             </div>
         </div>
     );

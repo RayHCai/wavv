@@ -21,6 +21,7 @@ interface AssistantResponseProps {
     isStreaming: boolean;
     thinkingStartedAt: number | null;
     reasoningComplete: boolean;
+    thinkingDuration: number;
     toolUses: ToolUseEvent[];
     pendingHil: PendingHilRequest | null;
     error: string | null;
@@ -40,6 +41,7 @@ export function AssistantResponse({
     isStreaming,
     thinkingStartedAt,
     reasoningComplete,
+    thinkingDuration,
     toolUses,
     pendingHil,
     error,
@@ -77,7 +79,7 @@ export function AssistantResponse({
             </div>
 
             {/* Timeline phases */}
-            <div className="flex-1 min-w-0 space-y-2 border-l-2 border-dashboard-border-light pl-3 -ml-0.5">
+            <div className="flex-1 min-w-0 space-y-2">
                 <AnimatePresence mode="sync">
                     {/* 1. Thinking indicator */}
                     {showThinking && (
@@ -94,6 +96,7 @@ export function AssistantResponse({
                             key="reasoning"
                             text={reasoningText}
                             isComplete={reasoningComplete}
+                            thinkingDuration={thinkingDuration}
                             reduceMotion={reduceMotion}
                         />
                     )}

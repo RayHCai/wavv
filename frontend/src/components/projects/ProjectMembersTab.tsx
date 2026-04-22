@@ -132,10 +132,10 @@ export function ProjectMembersTab({ project }: ProjectMembersTabProps) {
             {/* Header with add button */}
             <div className="flex items-center justify-between mb-4">
                 <div>
-                    <h3 className="text-[13px] font-semibold text-dashboard-text-primary dark:text-gray-100">
+                    <h3 className="font-serif font-semibold tracking-[-0.02em] text-[15px] text-[color:var(--ink)]">
                         Project Members
                     </h3>
-                    <p className="text-[11px] text-dashboard-text-muted dark:text-gray-400 mt-0.5">
+                    <p className="text-[12px] text-[color:var(--ink-muted)] mt-0.5">
                         Manage who has access to this project
                     </p>
                 </div>
@@ -151,15 +151,15 @@ export function ProjectMembersTab({ project }: ProjectMembersTabProps) {
             </div>
 
             {/* Members list */}
-            <div className="bg-dashboard-surface dark:bg-gray-900 rounded-2xl shadow-[0_1px_3px_rgba(14,17,23,0.04),0_4px_16px_rgba(14,17,23,0.03)] overflow-hidden">
+            <div className="bg-[var(--surface-raised)] rounded-2xl shadow-sm overflow-hidden border border-[color:var(--border)]">
                 {isLoading ? (
                     <div className="flex items-center justify-center py-12">
-                        <Loader2 className="h-5 w-5 animate-spin text-dashboard-text-muted" />
+                        <Loader2 className="h-5 w-5 animate-spin text-[color:var(--ink-muted)]" />
                     </div>
                 ) : members.length === 0 ? (
-                    <div className="text-center py-12 text-dashboard-text-muted dark:text-gray-400">
+                    <div className="text-center py-12 text-[color:var(--ink-muted)]">
                         <Users className="h-10 w-10 mx-auto mb-2.5 opacity-40" />
-                        <p className="text-[11px]">
+                        <p className="text-[12px]">
                             No members in this project yet.
                         </p>
                     </div>
@@ -180,30 +180,30 @@ export function ProjectMembersTab({ project }: ProjectMembersTabProps) {
                             return (
                                 <div
                                     key={member.id}
-                                    className="flex items-center justify-between p-4 rounded-xl hover:bg-accent-hover/50 dark:hover:bg-gray-800/30 transition-colors"
+                                    className="flex items-center justify-between p-4 rounded-xl hover:bg-[var(--surface-subtle)] transition-colors"
                                 >
                                     <div className="flex items-center gap-3 flex-1 min-w-0">
-                                        <div className="h-10 w-10 rounded-full bg-dashboard-text-primary dark:bg-gray-700 flex items-center justify-center shrink-0">
-                                            <span className="text-[11px] font-bold text-white dark:text-gray-200">
+                                        <div className="h-10 w-10 rounded-full bg-[var(--primary)] flex items-center justify-center shrink-0">
+                                            <span className="text-[11px] font-bold text-[#faf9f6]">
                                                 {initials}
                                             </span>
                                         </div>
 
                                         <div className="flex-1 min-w-0">
                                             <div className="flex items-center gap-2 mb-1">
-                                                <div className="text-[12px] font-semibold text-dashboard-text-primary dark:text-gray-100 truncate">
+                                                <div className="text-[13px] font-semibold text-[color:var(--ink)] truncate">
                                                     {member.firstName &&
                                                     member.lastName
                                                         ? `${member.firstName} ${member.lastName}`
                                                         : member.email}
                                                 </div>
                                                 {isMe && (
-                                                    <span className="inline-flex items-center px-2 py-0.5 rounded text-[9px] font-bold bg-accent-subtle text-dashboard-text-muted dark:bg-gray-800 dark:text-gray-400 uppercase">
+                                                    <span className="inline-flex items-center px-2 py-0.5 rounded text-[9px] font-bold bg-[var(--surface-subtle)] text-[color:var(--ink-muted)] uppercase">
                                                         YOU
                                                     </span>
                                                 )}
                                             </div>
-                                            <div className="text-[11px] text-dashboard-text-muted dark:text-gray-400 truncate">
+                                            <div className="text-[11px] text-[color:var(--ink-muted)] truncate">
                                                 {member.email}
                                             </div>
                                         </div>
@@ -220,7 +220,7 @@ export function ProjectMembersTab({ project }: ProjectMembersTabProps) {
                                             }
                                             disabled={isUpdating}
                                         >
-                                            <SelectTrigger className="w-[120px] h-8 rounded-lg border-dashboard-border dark:border-gray-700 text-[11px]">
+                                            <SelectTrigger className="w-[120px] h-8 rounded-lg border-[color:var(--border)] text-[11px]">
                                                 <SelectValue>
                                                     {isUpdating ? (
                                                         <div className="flex items-center gap-1.5">
@@ -230,7 +230,7 @@ export function ProjectMembersTab({ project }: ProjectMembersTabProps) {
                                                             </span>
                                                         </div>
                                                     ) : (
-                                                        <span className="text-[11px] font-medium text-dashboard-text-primary dark:text-gray-100">
+                                                        <span className="text-[11px] font-medium text-[color:var(--ink)]">
                                                             {getRoleLabel(
                                                                 member.projectRole,
                                                             )}
@@ -258,7 +258,7 @@ export function ProjectMembersTab({ project }: ProjectMembersTabProps) {
                                                 setMemberToRemove(member)
                                             }
                                             title="Remove member"
-                                            className="rounded-lg hover:bg-accent-subtle dark:hover:bg-gray-800 h-8 w-8 cursor-pointer"
+                                            className="rounded-lg hover:bg-[var(--surface-subtle)] h-8 w-8 cursor-pointer"
                                         >
                                             <Trash2 className="h-3.5 w-3.5" />
                                         </Button>

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import { Brain, ChevronRight } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { phaseEntrance, collapseTransition, noMotion } from './chat-animations';
 import { cn } from '@/lib/utils';
@@ -10,12 +10,15 @@ interface ReasoningBlockProps {
     text: string;
     /** Whether reasoning tokens are still arriving */
     isComplete: boolean;
+    /** Total seconds the model spent thinking (shown in the toggle label). */
+    thinkingDuration: number;
     reduceMotion?: boolean;
 }
 
 export function ReasoningBlock({
     text,
     isComplete,
+    thinkingDuration,
     reduceMotion = false,
 }: ReasoningBlockProps) {
     const [expanded, setExpanded] = useState(true);
@@ -39,23 +42,33 @@ export function ReasoningBlock({
         }
     }, [text, isComplete, expanded]);
 
+    const label =
+        isComplete && thinkingDuration > 0
+            ? `Thought for ${thinkingDuration}s`
+            : 'Thinking…';
+
     return (
         <motion.div {...entrance}>
             <button
                 type="button"
                 onClick={() => setExpanded((v) => !v)}
-                className="flex items-center gap-1.5 font-sans text-[11px] font-medium text-dashboard-text-muted hover:text-dashboard-text-body cursor-pointer mb-1"
+                className={cn(
+                    'group flex items-center gap-1 py-0.5',
+                    'font-sans text-xs text-dashboard-text-muted/70',
+                    'hover:text-dashboard-text-muted cursor-pointer',
+                    'transition-colors duration-150',
+                )}
             >
-                <Brain className="h-3 w-3 text-(--accent)" />
                 <motion.span
                     animate={{ rotate: expanded ? 90 : 0 }}
-                    transition={{ duration: 0.2 }}
+                    transition={{ duration: 0.15 }}
                     className="inline-flex"
                 >
                     <ChevronRight className="h-3 w-3" />
                 </motion.span>
-                {expanded ? 'Hide reasoning' : 'Show reasoning'}
+                {label}
             </button>
+
             <AnimatePresence initial={false}>
                 {expanded && (
                     <motion.div
@@ -69,11 +82,11 @@ export function ReasoningBlock({
                     >
                         <div
                             className={cn(
-                                'rounded-lg bg-accent-subtle/20 border border-dashboard-border-light p-3 max-h-48 overflow-y-auto',
+                                'pl-4 border-l border-dashboard-border-light max-h-48 overflow-y-auto mt-1',
                                 !isComplete && 'reasoning-shimmer',
                             )}
                         >
-                            <pre className="whitespace-pre-wrap break-words font-sans text-[11px] leading-relaxed text-dashboard-text-muted">
+                            <pre className="whitespace-pre-wrap break-words font-sans text-xs leading-relaxed text-dashboard-text-muted/70">
                                 {text}
                             </pre>
                             <div ref={textEndRef} />

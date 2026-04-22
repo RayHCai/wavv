@@ -13,17 +13,17 @@ const Toaster = ({ errorClassName, ...props }: ToasterProps) => {
             closeButton
             toastOptions={{
                 classNames: {
-                    toast: 'group toast group-[.toaster]:bg-dashboard-surface group-[.toaster]:text-dashboard-text-body group-[.toaster]:border-dashboard-border group-[.toaster]:shadow-lg',
-                    description: 'group-[.toast]:text-dashboard-text-muted',
+                    toast: 'group toast group-[.toaster]:bg-[var(--surface-raised)] group-[.toaster]:text-[var(--ink)] group-[.toaster]:border-[var(--border)] group-[.toaster]:shadow-lg',
+                    description: 'group-[.toast]:text-[var(--ink-muted)]',
                     actionButton:
-                        'group-[.toast]:bg-accent-blue group-[.toast]:text-white',
+                        'group-[.toast]:bg-[var(--primary)] group-[.toast]:text-[#faf9f6]',
                     cancelButton:
-                        'group-[.toast]:bg-dashboard-surface group-[.toast]:text-dashboard-text-muted',
+                        'group-[.toast]:bg-[var(--surface-subtle)] group-[.toast]:text-[var(--ink-muted)]',
                     closeButton:
-                        'group-[.toaster]:!bg-transparent group-[.toaster]:!border-none group-[.toaster]:!text-current group-[.toaster]:hover:!bg-black/5',
+                        'group-[.toaster]:!bg-transparent group-[.toaster]:!border-none group-[.toaster]:!text-current group-[.toaster]:hover:!bg-[#1a1a1a]/5',
                     error:
                         errorClassName ||
-                        'group-[.toaster]:!bg-[#fef2f2] group-[.toaster]:!text-[#dc2626] group-[.toaster]:!border-[#fecaca]',
+                        'group-[.toaster]:!bg-[#fef2f2] group-[.toaster]:!text-[#b91c1c] group-[.toaster]:!border-[#fecaca]',
                 },
             }}
             {...props}

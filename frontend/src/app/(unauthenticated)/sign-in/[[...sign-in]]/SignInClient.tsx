@@ -7,71 +7,56 @@ import { RetroWaterAnimation } from '@/components/landing/RetroWaterAnimation';
 import { AppBar } from '@/components/AppBar';
 import { Footer } from '@/components/Footer';
 
+const EASING = [0.22, 0.8, 0.26, 1] as const;
+
 export default function SignInClient() {
     return (
-        <div
-            className="min-h-screen text-[var(--mono-black)] overflow-x-hidden"
-            style={{ backgroundColor: 'var(--mono-white)' }}
-        >
-            {/* Retro Water Animation Background */}
+        <div className="min-h-screen bg-[var(--paper-bg)] text-[color:var(--ink)] overflow-x-hidden">
             <div className="fixed inset-0 z-0 pointer-events-none">
                 <RetroWaterAnimation intensity="medium" />
             </div>
 
-            {/* Navigation */}
             <AppBar variant="simple" backLinkText="Back to Home" />
 
-            {/* Sign In Section - Better Vertical Centering */}
             <section className="relative flex items-center justify-center min-h-screen py-24 z-10">
                 <div className="max-w-[480px] mx-auto px-6 w-full">
                     <motion.div
                         initial={{ opacity: 0, y: 30 }}
                         animate={{ opacity: 1, y: 0 }}
-                        transition={{ duration: 0.3, ease: 'easeOut' }}
+                        transition={{
+                            duration: 0.5,
+                            ease: EASING,
+                            delay: 0.15,
+                        }}
                         className="relative"
                     >
-                        {/* Subtle glow effect behind card */}
+                        {/* Subtle glow behind card */}
                         <div
                             className="absolute -inset-8 rounded-3xl blur-3xl"
                             style={{
                                 background:
-                                    'radial-gradient(circle at center, rgba(139, 94, 60, 0.08), transparent 70%)',
+                                    'radial-gradient(circle at center, rgba(12, 74, 110, 0.08), transparent 70%)',
                                 opacity: 0.4,
                             }}
                         />
 
-                        {/* Card Container - Modern & Sleek */}
-                        <div
-                            className="relative bg-white/90 backdrop-blur-md border rounded-3xl shadow-2xl shadow-black/5 overflow-hidden"
-                            style={{
-                                borderColor: 'var(--mono-border-gray)',
-                            }}
-                        >
-                            {/* Header Section */}
-                            <div
-                                className="px-8 pt-8 pb-6 text-center border-b"
-                                style={{
-                                    borderColor: 'var(--mono-border-gray)',
-                                }}
-                            >
+                        <div className="relative bg-[var(--surface-raised)]/90 backdrop-blur-md border border-[color:var(--border)] rounded-2xl shadow-2xl shadow-black/5 overflow-hidden">
+                            {/* Header */}
+                            <div className="px-8 pt-8 pb-6 text-center border-b border-[color:var(--border)]">
                                 <motion.div
                                     initial={{ opacity: 0, y: 10 }}
                                     animate={{ opacity: 1, y: 0 }}
-                                    transition={{ duration: 0.3, delay: 0.05 }}
+                                    transition={{
+                                        duration: 0.4,
+                                        delay: 0.21,
+                                        ease: EASING,
+                                    }}
                                     className="mb-1"
                                 >
-                                    <h1
-                                        className="text-2xl font-bold tracking-tight mb-2"
-                                        style={{ color: 'var(--mono-black)' }}
-                                    >
+                                    <h1 className="text-2xl font-serif font-semibold tracking-[-0.02em] mb-2 text-[color:var(--ink)]">
                                         Welcome Back
                                     </h1>
-                                    <p
-                                        className="text-sm leading-relaxed"
-                                        style={{
-                                            color: 'var(--mono-secondary-gray)',
-                                        }}
-                                    >
+                                    <p className="text-[14px] leading-[1.7] text-[color:var(--ink-muted)]">
                                         Sign in to access your intelligent tax
                                         workspace
                                     </p>
@@ -82,7 +67,11 @@ export default function SignInClient() {
                             <motion.div
                                 initial={{ opacity: 0 }}
                                 animate={{ opacity: 1 }}
-                                transition={{ duration: 0.3, delay: 0.1 }}
+                                transition={{
+                                    duration: 0.4,
+                                    delay: 0.27,
+                                    ease: EASING,
+                                }}
                                 className="px-8 py-6 flex flex-col items-center"
                             >
                                 <div className="w-full">
@@ -102,9 +91,8 @@ export default function SignInClient() {
                                                 main__body:
                                                     '!bg-transparent w-full !p-0 !flex !flex-col !items-center',
 
-                                                // Social Buttons - styled to match landing page
                                                 socialButtonsBlockButton:
-                                                    '!relative !overflow-visible !border !bg-white/50 !w-full !flex !items-center !justify-center !gap-2 !h-10 !rounded-lg !mb-0 !shadow-sm transition-all hover:!shadow-md hover:!scale-[1.01] !px-4',
+                                                    '!relative !overflow-visible !border !bg-[var(--surface-raised)]/50 !w-full !flex !items-center !justify-center !gap-2 !h-10 !rounded-lg !mb-0 !shadow-sm transition-all hover:!shadow-md hover:!scale-[1.01] !px-4',
                                                 socialButtonsBlockButtonText:
                                                     '!font-medium !text-sm',
                                                 socialButtons:
@@ -112,31 +100,26 @@ export default function SignInClient() {
                                                 socialButtonsProviderIcon:
                                                     '!mr-2 !h-5',
 
-                                                // Divider
                                                 dividerRow:
                                                     '!flex !items-center !justify-between !my-4 !w-full',
                                                 dividerLine: '!h-px !flex-grow',
                                                 dividerText:
                                                     '!text-xs !uppercase !tracking-wider !bg-transparent !px-4',
 
-                                                // Form Fields - styled to match landing page aesthetic
                                                 form: '!w-full !gap-3 !mt-0 !flex !flex-col !items-center',
                                                 formFieldRow: '!w-full',
                                                 formField: '!w-full !mb-0',
                                                 formFieldLabel:
                                                     '!text-sm !font-medium !mb-2 !text-left !block !w-full',
                                                 formFieldInput:
-                                                    '!w-full !h-10 !rounded-lg !border !bg-white/50 !px-4 !text-sm focus:!ring-2 transition-all !box-border',
+                                                    '!w-full !h-10 !rounded-lg !border !bg-[var(--surface-raised)]/50 !px-4 !text-sm focus:!ring-2 transition-all !box-border',
 
-                                                // Primary Button - styled to match landing page CTA
                                                 formButtonPrimary:
                                                     '!w-full !h-11 !rounded-lg !text-base !font-medium hover:!shadow-lg transition-all hover:!scale-[1.02] hover:!brightness-95 !shadow-sm !mt-2 !px-4',
 
-                                                // Footer/Links
                                                 footerAction: 'hidden',
                                                 footer: 'hidden',
 
-                                                // Other
                                                 identityPreview:
                                                     '!border !rounded-lg !p-3 !mb-3 !w-full',
                                                 identityPreviewText: '!text-sm',
@@ -152,14 +135,14 @@ export default function SignInClient() {
                                                 showOptionalFields: false,
                                             },
                                             variables: {
-                                                colorPrimary: '#8B5E3C', // accent-brown
-                                                colorText: '#1A1A1A', // mono-black
-                                                colorTextSecondary: '#6B6B6B', // mono-secondary-gray
+                                                colorPrimary: '#0c4a6e',
+                                                colorText: '#1a1a1a',
+                                                colorTextSecondary: '#6b7280',
                                                 colorBackground:
-                                                    'rgba(255, 255, 255, 0.5)',
+                                                    'rgba(248, 247, 244, 0.5)',
                                                 colorInputBackground:
-                                                    'rgba(255, 255, 255, 0.5)',
-                                                colorInputText: '#1A1A1A',
+                                                    'rgba(250, 249, 246, 0.5)',
+                                                colorInputText: '#1a1a1a',
                                                 borderRadius: '0.5rem',
                                                 fontFamily: 'inherit',
                                                 fontSize: '0.875rem',
@@ -167,27 +150,12 @@ export default function SignInClient() {
                                         }}
                                     />
 
-                                    {/* Footer Link */}
-                                    <div
-                                        className="mt-5 pt-4 border-t w-full"
-                                        style={{
-                                            borderColor:
-                                                'var(--mono-border-gray)',
-                                        }}
-                                    >
-                                        <p
-                                            className="text-sm text-center"
-                                            style={{
-                                                color: 'var(--mono-secondary-gray)',
-                                            }}
-                                        >
+                                    <div className="mt-5 pt-4 border-t border-[color:var(--border)] w-full">
+                                        <p className="text-[14px] text-center text-[color:var(--ink-muted)]">
                                             Don&apos;t have an account?{' '}
                                             <Link
                                                 href="/contact"
-                                                className="font-medium transition-colors hover:underline"
-                                                style={{
-                                                    color: 'var(--accent-brown)',
-                                                }}
+                                                className="font-medium text-[color:var(--primary-light)] transition-colors hover:underline"
                                             >
                                                 Request access
                                             </Link>
@@ -200,7 +168,6 @@ export default function SignInClient() {
                 </div>
             </section>
 
-            {/* Footer */}
             <div className="relative z-10">
                 <Footer />
             </div>

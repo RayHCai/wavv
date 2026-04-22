@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
+import { motion } from 'framer-motion';
 import { useAuth, useUser } from '@clerk/nextjs';
 import { dashboardApi, type RecentItem, type DashboardTask } from '@/lib/api';
 import { DashboardHeader } from '@/components/dashboard/pure-steel/DashboardHeader';
@@ -9,6 +10,8 @@ import { NewsCard } from '@/components/dashboard/cards/NewsCard';
 import { MyAgendaCard } from '@/components/dashboard/cards/MyAgendaCard';
 import { MyTasksDueSoonCard } from '@/components/dashboard/cards/MyTasksDueSoonCard';
 import { getCached, setCached } from '@/lib/pageCache';
+
+const EASING = [0.22, 0.8, 0.26, 1] as const;
 
 type DashboardData = {
     recents: RecentItem[];
@@ -86,22 +89,40 @@ export default function HomePage() {
             <div className="flex-1 overflow-y-auto p-6">
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 max-w-350 mx-auto">
                     {/* Left column */}
-                    <div className="flex flex-col gap-6">
+                    <motion.div
+                        className="flex flex-col gap-6"
+                        initial={{ opacity: 0, y: 12 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{
+                            duration: 0.45,
+                            ease: EASING,
+                            delay: 0.27,
+                        }}
+                    >
                         <NewsCard />
                         <MyTasksDueSoonCard
                             tasks={data.tasks}
                             onTaskClick={handleTaskClick}
                         />
-                    </div>
+                    </motion.div>
 
                     {/* Right column — MyAgenda spans full height */}
-                    <div className="flex flex-col">
+                    <motion.div
+                        className="flex flex-col"
+                        initial={{ opacity: 0, y: 12 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{
+                            duration: 0.45,
+                            ease: EASING,
+                            delay: 0.33,
+                        }}
+                    >
                         <MyAgendaCard
                             calendarTasks={data.calendar}
                             onTaskClick={handleTaskClick}
                             className="flex-1"
                         />
-                    </div>
+                    </motion.div>
                 </div>
             </div>
         </div>

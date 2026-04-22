@@ -7,8 +7,8 @@ export function Footer() {
                 <div className="flex flex-col md:flex-row justify-between items-center gap-6">
                     {/* Logo */}
                     <div className="flex items-center gap-2">
-                        <div className="w-7 h-7 rounded flex items-center justify-center bg-steel-800">
-                            <span className="text-white font-serif italic text-sm">
+                        <div className="w-7 h-7 rounded flex items-center justify-center bg-[var(--primary)]">
+                            <span className="text-[#faf9f6] font-serif italic text-sm">
                                 w
                             </span>
                         </div>

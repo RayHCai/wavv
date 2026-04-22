@@ -598,8 +598,8 @@ export function AppSidebar() {
                 {/* Expanded layout */}
                 <div className="flex items-center justify-between group-data-[collapsible=icon]:hidden">
                     <div className="flex items-center gap-2 min-w-0">
-                        <div className="w-7 h-7 rounded flex items-center justify-center shrink-0 bg-steel-800">
-                            <span className="text-white font-serif italic text-sm">
+                        <div className="w-7 h-7 rounded flex items-center justify-center shrink-0 bg-[var(--primary)]">
+                            <span className="text-[#faf9f6] font-serif italic text-sm">
                                 w
                             </span>
                         </div>
@@ -664,7 +664,7 @@ export function AppSidebar() {
                     <SidebarGroupLabel className="h-auto py-1.5 px-1">
                         <button
                             onClick={() => router.push('/workspaces')}
-                            className="text-[11px] font-semibold text-sidebar-foreground/50 hover:text-sidebar-foreground/80 transition-colors cursor-pointer"
+                            className="text-[11px] font-semibold uppercase tracking-[0.2em] text-sidebar-foreground/50 hover:text-sidebar-foreground/80 transition-colors cursor-pointer"
                         >
                             Workspaces
                         </button>
@@ -1010,7 +1010,7 @@ export function AppSidebar() {
                 <SidebarGroup className="group-data-[collapsible=icon]:hidden flex-1 px-2">
                     <SidebarGroupLabel className="h-auto py-1.5 px-1">
                         <div className="flex items-center justify-between w-full">
-                            <span className="text-[11px] font-semibold text-sidebar-foreground/50">
+                            <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-sidebar-foreground/50">
                                 Conversations
                             </span>
                             <button

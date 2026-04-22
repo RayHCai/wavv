@@ -50,7 +50,7 @@ function ResizeHandle({
             {/* Wider hit area */}
             <div className="absolute inset-y-0 -left-1.5 -right-1.5" />
             {/* Grip indicator */}
-            <div className="absolute z-10 flex h-6 w-3.5 items-center justify-center rounded-sm border border-dashboard-border bg-white opacity-0 group-hover:opacity-100 transition-opacity">
+            <div className="absolute z-10 flex h-6 w-3.5 items-center justify-center rounded-sm border border-dashboard-border bg-[var(--surface-raised)] opacity-0 group-hover:opacity-100 transition-opacity">
                 <GripVertical className="h-3 w-3 text-dashboard-text-muted" />
             </div>
         </div>

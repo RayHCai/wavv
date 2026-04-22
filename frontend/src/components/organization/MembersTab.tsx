@@ -284,28 +284,28 @@ export function MembersTab({ organizationId }: MembersTabProps) {
         switch (status) {
             case 'pending':
                 return (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-medium bg-amber-50 text-amber-600 dark:bg-amber-900/20 dark:text-amber-400">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-medium bg-amber-50 text-amber-600">
                         <Clock className="h-2.5 w-2.5" />
                         Pending
                     </span>
                 );
             case 'accepted':
                 return (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-medium bg-green-50 text-green-600 dark:bg-green-900/20 dark:text-green-400">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-medium bg-[var(--surface-subtle)] text-[color:var(--accent-teal)]">
                         <CheckCircle2 className="h-2.5 w-2.5" />
                         Accepted
                     </span>
                 );
             case 'expired':
                 return (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-medium bg-red-50 text-red-600 dark:bg-red-900/20 dark:text-red-400">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-medium bg-[var(--surface-subtle)] text-[color:var(--destructive)]">
                         <XCircle className="h-2.5 w-2.5" />
                         Expired
                     </span>
                 );
             case 'archived':
                 return (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-medium bg-gray-50 text-gray-500 dark:bg-gray-800 dark:text-gray-400">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-medium bg-[var(--surface-subtle)] text-[color:var(--ink-muted)]">
                         Revoked
                     </span>
                 );
@@ -317,13 +317,13 @@ export function MembersTab({ organizationId }: MembersTabProps) {
     return (
         <>
             {/* Sub-tabs: Members | Invites */}
-            <div className="flex items-center gap-1 mb-4 bg-dashboard-surface dark:bg-gray-900 rounded-xl p-1 shadow-[0_1px_3px_rgba(14,17,23,0.04)]">
+            <div className="flex items-center gap-1 mb-4 bg-[var(--surface-subtle)] rounded-lg p-1 shadow-sm">
                 <button
                     onClick={() => setActiveSubTab('members')}
                     className={`flex-1 px-4 py-2 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
                         activeSubTab === 'members'
-                            ? 'bg-dashboard-bg dark:bg-gray-800 text-dashboard-text-primary dark:text-gray-100 shadow-sm'
-                            : 'text-dashboard-text-muted dark:text-gray-400 hover:text-dashboard-text-primary'
+                            ? 'bg-[var(--surface-raised)] text-[color:var(--ink)] shadow-sm'
+                            : 'text-[color:var(--ink-muted)] hover:text-[color:var(--ink)]'
                     }`}
                 >
                     Members ({members.length})
@@ -332,13 +332,13 @@ export function MembersTab({ organizationId }: MembersTabProps) {
                     onClick={() => setActiveSubTab('invites')}
                     className={`flex-1 px-4 py-2 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
                         activeSubTab === 'invites'
-                            ? 'bg-dashboard-bg dark:bg-gray-800 text-dashboard-text-primary dark:text-gray-100 shadow-sm'
-                            : 'text-dashboard-text-muted dark:text-gray-400 hover:text-dashboard-text-primary'
+                            ? 'bg-[var(--surface-raised)] text-[color:var(--ink)] shadow-sm'
+                            : 'text-[color:var(--ink-muted)] hover:text-[color:var(--ink)]'
                     }`}
                 >
                     Invites{' '}
                     {pendingInvites.length > 0 && (
-                        <span className="ml-1 px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 text-[9px] font-bold">
+                        <span className="ml-1 px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700 text-[9px] font-bold">
                             {pendingInvites.length}
                         </span>
                     )}
@@ -348,30 +348,30 @@ export function MembersTab({ organizationId }: MembersTabProps) {
             {activeSubTab === 'members' ? (
                 <>
                     {/* Team Members Card */}
-                    <div className="bg-dashboard-surface dark:bg-gray-900 rounded-2xl shadow-[0_1px_3px_rgba(14,17,23,0.04),0_4px_16px_rgba(14,17,23,0.03)] overflow-hidden animate-fade-up animate-delay-100">
+                    <div className="bg-[var(--surface-raised)] rounded-lg border border-[color:var(--border)] shadow-sm overflow-hidden">
                         {/* Search Bar */}
-                        <div className="px-5 py-4 border-b border-dashboard-border-light dark:border-gray-800">
+                        <div className="px-5 py-4 border-b border-[color:var(--border-light)]">
                             <div className="relative">
-                                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-dashboard-text-muted" />
+                                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[color:var(--ink-muted)]" />
                                 <Input
                                     placeholder="Search members..."
                                     value={memberSearch}
                                     onChange={(e) =>
                                         setMemberSearch(e.target.value)
                                     }
-                                    className="pl-9 h-9 rounded-xl border-[1.5px] border-dashboard-border dark:border-gray-700 text-[11px] focus:border-dashboard-text-faint focus:ring-1 focus:ring-dashboard-text-faint/20"
+                                    className="pl-9 h-9 rounded-lg border-[1.5px] border-[color:var(--border)] text-[11px] focus:border-[var(--primary)] focus:ring-1 focus:ring-[rgba(12,74,110,0.2)]"
                                 />
                             </div>
                         </div>
 
                         {/* Card Content */}
                         {!organizationId ? (
-                            <div className="text-center py-12 text-dashboard-text-muted dark:text-gray-400 text-[11px]">
+                            <div className="text-center py-12 text-[color:var(--ink-muted)] text-[11px]">
                                 <p>Unable to load organization information.</p>
                             </div>
                         ) : isLoadingMembers ? null : filteredMembers.length ===
                           0 ? (
-                            <div className="text-center py-12 text-dashboard-text-muted dark:text-gray-400">
+                            <div className="text-center py-12 text-[color:var(--ink-muted)]">
                                 <Users className="h-10 w-10 mx-auto mb-2.5 opacity-40" />
                                 <p className="text-[11px]">
                                     {memberSearch
@@ -397,43 +397,43 @@ export function MembersTab({ organizationId }: MembersTabProps) {
                                     return (
                                         <div
                                             key={member.id}
-                                            className="flex items-center justify-between p-4 rounded-xl hover:bg-accent-hover/50 dark:hover:bg-gray-800/30 transition-colors"
+                                            className="flex items-center justify-between p-4 rounded-lg hover:bg-[var(--surface-subtle)] transition-colors"
                                         >
                                             <div className="flex items-center gap-3 flex-1 min-w-0">
-                                                <div className="h-10 w-10 rounded-full bg-dashboard-text-primary dark:bg-gray-700 flex items-center justify-center shrink-0">
-                                                    <span className="text-[11px] font-bold text-white dark:text-gray-200">
+                                                <div className="h-10 w-10 rounded-full bg-[var(--primary)] flex items-center justify-center shrink-0">
+                                                    <span className="text-[11px] font-bold text-[#faf9f6]">
                                                         {initials}
                                                     </span>
                                                 </div>
 
                                                 <div className="flex-1 min-w-0">
                                                     <div className="flex items-center gap-2 mb-1">
-                                                        <div className="text-[12px] font-semibold text-dashboard-text-primary dark:text-gray-100 truncate">
+                                                        <div className="text-[12px] font-semibold text-[color:var(--ink)] truncate">
                                                             {member.firstName &&
                                                             member.lastName
                                                                 ? `${member.firstName} ${member.lastName}`
                                                                 : member.email}
                                                         </div>
                                                         {isMe && (
-                                                            <span className="inline-flex items-center px-2 py-0.5 rounded text-[9px] font-bold bg-accent-subtle text-dashboard-text-muted dark:bg-gray-800 dark:text-gray-400 uppercase">
+                                                            <span className="inline-flex items-center px-2 py-0.5 rounded text-[9px] font-bold bg-[var(--surface-subtle)] text-[color:var(--ink-muted)] uppercase">
                                                                 YOU
                                                             </span>
                                                         )}
                                                     </div>
-                                                    <div className="text-[11px] text-dashboard-text-muted dark:text-gray-400 truncate">
+                                                    <div className="text-[11px] text-[color:var(--ink-muted)] truncate">
                                                         {member.email}
                                                     </div>
                                                     <div className="flex items-center gap-2 mt-1.5">
                                                         <div className="flex items-center gap-1.5">
-                                                            <span className="w-1.5 h-1.5 rounded-full bg-green-500"></span>
-                                                            <span className="text-[10px] text-dashboard-text-muted dark:text-gray-400">
+                                                            <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent-teal)]"></span>
+                                                            <span className="text-[10px] text-[color:var(--ink-muted)]">
                                                                 Active
                                                             </span>
                                                         </div>
-                                                        <span className="text-dashboard-border dark:text-gray-700">
+                                                        <span className="text-[color:var(--border)]">
                                                             &bull;
                                                         </span>
-                                                        <span className="text-[10px] text-dashboard-text-muted dark:text-gray-400">
+                                                        <span className="text-[10px] text-[color:var(--ink-muted)] tabular-nums">
                                                             {new Date(
                                                                 member.createdAt,
                                                             ).toLocaleDateString()}
@@ -455,7 +455,7 @@ export function MembersTab({ organizationId }: MembersTabProps) {
                                                         isMe || isUpdating
                                                     }
                                                 >
-                                                    <SelectTrigger className="w-[140px] h-8 rounded-lg border-dashboard-border dark:border-gray-700 text-[11px]">
+                                                    <SelectTrigger className="w-[140px] h-8 rounded-lg border-[color:var(--border)] text-[11px]">
                                                         <SelectValue>
                                                             {isUpdating ? (
                                                                 <div className="flex items-center gap-1.5">
@@ -465,7 +465,7 @@ export function MembersTab({ organizationId }: MembersTabProps) {
                                                                     </span>
                                                                 </div>
                                                             ) : (
-                                                                <span className="text-[11px] font-medium text-dashboard-text-primary dark:text-gray-100">
+                                                                <span className="text-[11px] font-medium text-[color:var(--ink)]">
                                                                     {memberRole ===
                                                                     'ADMIN'
                                                                         ? 'Admin'
@@ -504,7 +504,7 @@ export function MembersTab({ organizationId }: MembersTabProps) {
                                                             ? 'You cannot remove yourself'
                                                             : 'Remove member'
                                                     }
-                                                    className="rounded-lg hover:bg-accent-subtle dark:hover:bg-gray-800 h-8 w-8 cursor-pointer"
+                                                    className="rounded-lg hover:bg-[var(--surface-subtle)] h-8 w-8 cursor-pointer"
                                                 >
                                                     <Trash2 className="h-3.5 w-3.5" />
                                                 </Button>
@@ -517,32 +517,32 @@ export function MembersTab({ organizationId }: MembersTabProps) {
                     </div>
 
                     {/* Invite Members Card */}
-                    <div className="bg-dashboard-surface dark:bg-gray-900 rounded-2xl shadow-[0_1px_3px_rgba(14,17,23,0.04),0_4px_16px_rgba(14,17,23,0.03)] overflow-hidden animate-fade-up animate-delay-140 mt-4">
+                    <div className="bg-[var(--surface-raised)] rounded-lg border border-[color:var(--border)] shadow-sm overflow-hidden mt-4">
                         <div className="p-5">
                             {inviteSuccess && (
-                                <div className="mb-3 p-2.5 rounded-xl bg-green-50 dark:bg-green-900/20 text-green-600 dark:text-green-400 text-[11px] flex items-center gap-1.5">
+                                <div className="mb-3 p-2.5 rounded-lg bg-[var(--surface-subtle)] text-[color:var(--accent-teal)] text-[11px] flex items-center gap-1.5">
                                     <CheckCircle2 className="h-3 w-3" />
                                     {inviteSuccess}
                                 </div>
                             )}
 
                             {!organizationId ? (
-                                <div className="text-center py-10 text-dashboard-text-muted dark:text-gray-400 text-[11px]">
+                                <div className="text-center py-10 text-[color:var(--ink-muted)] text-[11px]">
                                     <p>
                                         Unable to load organization information.
                                     </p>
                                 </div>
                             ) : (
                                 <div className="flex items-start gap-4">
-                                    <div className="w-12 h-12 rounded-xl bg-dashboard-bg dark:bg-gray-800 flex items-center justify-center shrink-0">
-                                        <Mail className="h-5 w-5 text-dashboard-text-muted dark:text-gray-400" />
+                                    <div className="w-12 h-12 rounded-lg bg-[var(--surface-subtle)] flex items-center justify-center shrink-0">
+                                        <Mail className="h-5 w-5 text-[color:var(--ink-muted)]" />
                                     </div>
 
                                     <div className="flex-1 min-w-0">
-                                        <h3 className="text-[13px] font-semibold text-dashboard-text-primary dark:text-gray-100 mb-1">
+                                        <h3 className="font-serif font-semibold tracking-[-0.02em] text-[13px] text-[color:var(--ink)] mb-1">
                                             Invite a team member
                                         </h3>
-                                        <p className="text-[11px] text-dashboard-text-muted dark:text-gray-400 mb-3">
+                                        <p className="text-[11px] text-[color:var(--ink-muted)] mb-3">
                                             They&apos;ll receive a link to join
                                             your organization
                                         </p>
@@ -558,7 +558,7 @@ export function MembersTab({ organizationId }: MembersTabProps) {
                                                             e.target.value,
                                                         )
                                                     }
-                                                    className="flex-1 h-9 rounded-xl border-[1.5px] border-dashboard-border dark:border-gray-700 text-[11px]"
+                                                    className="flex-1 h-9 rounded-lg border-[1.5px] border-[color:var(--border)] text-[11px]"
                                                 />
                                                 <Input
                                                     type="text"
@@ -569,7 +569,7 @@ export function MembersTab({ organizationId }: MembersTabProps) {
                                                             e.target.value,
                                                         )
                                                     }
-                                                    className="flex-1 h-9 rounded-xl border-[1.5px] border-dashboard-border dark:border-gray-700 text-[11px]"
+                                                    className="flex-1 h-9 rounded-lg border-[1.5px] border-[color:var(--border)] text-[11px]"
                                                 />
                                             </div>
                                             <div className="flex items-center gap-2">
@@ -582,7 +582,7 @@ export function MembersTab({ organizationId }: MembersTabProps) {
                                                             e.target.value,
                                                         )
                                                     }
-                                                    className="flex-1 h-9 rounded-xl border-[1.5px] border-dashboard-border dark:border-gray-700 text-[11px]"
+                                                    className="flex-1 h-9 rounded-lg border-[1.5px] border-[color:var(--border)] text-[11px]"
                                                     required
                                                 />
                                                 <Button
@@ -593,7 +593,7 @@ export function MembersTab({ organizationId }: MembersTabProps) {
                                                         isInviting ||
                                                         !inviteEmail.trim()
                                                     }
-                                                    className="rounded-xl h-9 text-[11px] px-4 cursor-pointer"
+                                                    className="rounded-lg h-9 text-[11px] px-4 cursor-pointer"
                                                 >
                                                     {isInviting ? (
                                                         <>
@@ -614,25 +614,25 @@ export function MembersTab({ organizationId }: MembersTabProps) {
                 </>
             ) : (
                 /* Invites Tab */
-                <div className="bg-dashboard-surface dark:bg-gray-900 rounded-2xl shadow-[0_1px_3px_rgba(14,17,23,0.04),0_4px_16px_rgba(14,17,23,0.03)] overflow-hidden animate-fade-up animate-delay-100">
+                <div className="bg-[var(--surface-raised)] rounded-lg border border-[color:var(--border)] shadow-sm overflow-hidden">
                     {isLoadingInvites ? (
                         <div className="flex items-center justify-center py-12">
-                            <Loader2 className="h-5 w-5 animate-spin text-dashboard-text-muted" />
+                            <Loader2 className="h-5 w-5 animate-spin text-[color:var(--ink-muted)]" />
                         </div>
                     ) : invites.length === 0 ? (
-                        <div className="text-center py-12 text-dashboard-text-muted dark:text-gray-400">
+                        <div className="text-center py-12 text-[color:var(--ink-muted)]">
                             <Mail className="h-10 w-10 mx-auto mb-2.5 opacity-40" />
                             <p className="text-[11px]">
                                 No invitations sent yet.
                             </p>
                         </div>
                     ) : (
-                        <div className="divide-y divide-dashboard-border-light dark:divide-gray-800">
+                        <div className="divide-y divide-[color:var(--border-light)]">
                             {/* Pending invites first */}
                             {pendingInvites.length > 0 && (
                                 <div>
-                                    <div className="px-5 py-3 bg-amber-50/50 dark:bg-amber-900/10">
-                                        <h4 className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 uppercase tracking-wide">
+                                    <div className="px-5 py-3 bg-amber-50/50">
+                                        <h4 className="text-[11px] font-semibold uppercase tracking-[0.2em] text-amber-700">
                                             Pending ({pendingInvites.length})
                                         </h4>
                                     </div>
@@ -657,8 +657,8 @@ export function MembersTab({ organizationId }: MembersTabProps) {
                             {/* Other invites */}
                             {otherInvites.length > 0 && (
                                 <div>
-                                    <div className="px-5 py-3 bg-dashboard-bg/50 dark:bg-gray-800/30">
-                                        <h4 className="text-[10px] font-semibold text-dashboard-text-muted dark:text-gray-400 uppercase tracking-wide">
+                                    <div className="px-5 py-3 bg-[var(--surface-subtle)]/50">
+                                        <h4 className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
                                             History ({otherInvites.length})
                                         </h4>
                                     </div>
@@ -756,45 +756,45 @@ function InviteRow({
             : invite.createdBy?.email;
 
     return (
-        <div className="flex items-center justify-between p-4 rounded-xl hover:bg-accent-hover/50 dark:hover:bg-gray-800/30 transition-colors">
+        <div className="flex items-center justify-between p-4 rounded-lg hover:bg-[var(--surface-subtle)] transition-colors">
             <div className="flex items-center gap-3 flex-1 min-w-0">
-                <div className="h-10 w-10 rounded-full bg-dashboard-bg dark:bg-gray-800 flex items-center justify-center shrink-0">
-                    <Send className="h-4 w-4 text-dashboard-text-muted dark:text-gray-400" />
+                <div className="h-10 w-10 rounded-full bg-[var(--surface-subtle)] flex items-center justify-center shrink-0">
+                    <Send className="h-4 w-4 text-[color:var(--ink-muted)]" />
                 </div>
 
                 <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-1">
-                        <div className="text-[12px] font-semibold text-dashboard-text-primary dark:text-gray-100 truncate">
+                        <div className="text-[12px] font-semibold text-[color:var(--ink)] truncate">
                             {invite.email}
                         </div>
                         {getStatusBadge(invite.status)}
                     </div>
                     {name && (
-                        <div className="text-[11px] text-dashboard-text-muted dark:text-gray-400 truncate">
+                        <div className="text-[11px] text-[color:var(--ink-muted)] truncate">
                             {name}
                         </div>
                     )}
                     <div className="flex items-center gap-2 mt-1">
-                        <span className="text-[10px] text-dashboard-text-muted dark:text-gray-400">
+                        <span className="text-[10px] text-[color:var(--ink-muted)] tabular-nums">
                             Sent{' '}
                             {new Date(invite.createdAt).toLocaleDateString()}
                         </span>
                         {inviterName && (
                             <>
-                                <span className="text-dashboard-border dark:text-gray-700">
+                                <span className="text-[color:var(--border)]">
                                     &bull;
                                 </span>
-                                <span className="text-[10px] text-dashboard-text-muted dark:text-gray-400">
+                                <span className="text-[10px] text-[color:var(--ink-muted)]">
                                     by {inviterName}
                                 </span>
                             </>
                         )}
                         {invite.expiresAt && (
                             <>
-                                <span className="text-dashboard-border dark:text-gray-700">
+                                <span className="text-[color:var(--border)]">
                                     &bull;
                                 </span>
-                                <span className="text-[10px] text-dashboard-text-muted dark:text-gray-400">
+                                <span className="text-[10px] text-[color:var(--ink-muted)] tabular-nums">
                                     Expires{' '}
                                     {new Date(
                                         invite.expiresAt,
@@ -814,7 +814,7 @@ function InviteRow({
                         onClick={() => onResend(invite.id)}
                         disabled={resendingLinkId === invite.id}
                         title="Resend invitation"
-                        className="rounded-lg hover:bg-accent-subtle dark:hover:bg-gray-800 h-8 w-8 cursor-pointer"
+                        className="rounded-lg hover:bg-[var(--surface-subtle)] h-8 w-8 cursor-pointer"
                     >
                         {resendingLinkId === invite.id ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -828,7 +828,7 @@ function InviteRow({
                         onClick={() => onRevoke(invite.id)}
                         disabled={revokingLinkId === invite.id}
                         title="Revoke invitation"
-                        className="rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 text-red-500 h-8 w-8 cursor-pointer"
+                        className="rounded-lg hover:bg-[var(--surface-subtle)] text-[color:var(--destructive)] h-8 w-8 cursor-pointer"
                     >
                         {revokingLinkId === invite.id ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />

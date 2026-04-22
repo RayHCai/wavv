@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
+import { motion } from 'framer-motion';
 import { useAdminAuth } from '@/contexts/AdminAuthContext';
 import { AdminNav } from '@/components/admin-dashboard/AdminNav';
 import {
@@ -57,6 +58,8 @@ function formatBytes(bytes: number | string): string {
     const i = Math.floor(Math.log(n) / Math.log(k));
     return `${parseFloat((n / Math.pow(k, i)).toFixed(1))} ${sizes[i]}`;
 }
+
+const EASING = [0.22, 0.8, 0.26, 1] as const;
 
 export default function SystemPage() {
     const { token } = useAdminAuth();
@@ -287,604 +290,116 @@ export default function SystemPage() {
     );
 
     return (
-        <div className="min-h-screen bg-gray-50">
+        <div className="min-h-screen bg-[var(--paper-bg)]">
             <AdminNav />
             <main className="mx-auto max-w-7xl px-6 py-6">
-                <h1 className="mb-6 text-2xl font-semibold">System</h1>
+                <motion.h1
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.5, delay: 0.15, ease: EASING }}
+                    className="mb-6 font-serif text-[24px] font-semibold tracking-[-0.02em] text-[color:var(--ink)]"
+                >
+                    System
+                </motion.h1>
 
-                <Tabs value={activeTab} onValueChange={setActiveTab}>
-                    <TabsList>
-                        <TabsTrigger value="service-jobs">
-                            Service Jobs
-                        </TabsTrigger>
-                        <TabsTrigger value="wavv-docs">
-                            WAVV Documents
-                        </TabsTrigger>
-                        <TabsTrigger value="crawling">Crawling</TabsTrigger>
-                        <TabsTrigger value="url-registry">
-                            URL Registry
-                        </TabsTrigger>
-                        <TabsTrigger value="idempotency">
-                            Idempotency
-                        </TabsTrigger>
-                    </TabsList>
+                <motion.div
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.5, delay: 0.21, ease: EASING }}
+                >
+                    <Tabs value={activeTab} onValueChange={setActiveTab}>
+                        <TabsList>
+                            <TabsTrigger value="service-jobs">
+                                Service Jobs
+                            </TabsTrigger>
+                            <TabsTrigger value="wavv-docs">
+                                WAVV Documents
+                            </TabsTrigger>
+                            <TabsTrigger value="crawling">Crawling</TabsTrigger>
+                            <TabsTrigger value="url-registry">
+                                URL Registry
+                            </TabsTrigger>
+                            <TabsTrigger value="idempotency">
+                                Idempotency
+                            </TabsTrigger>
+                        </TabsList>
 
-                    {/* ── Service Jobs Tab ─────────────────────────────── */}
-                    <TabsContent value="service-jobs">
-                        <Card>
-                            <CardContent className="pt-6">
-                                {loading['service-jobs'] ? (
-                                    <LoadingSkeleton />
-                                ) : (
-                                    <Table>
-                                        <TableHeader>
-                                            <TableRow>
-                                                <TableHead>Job Name</TableHead>
-                                                <TableHead>
-                                                    Organization
-                                                </TableHead>
-                                                <TableHead>Status</TableHead>
-                                                <TableHead>Document</TableHead>
-                                                <TableHead className="text-right">
-                                                    Sub-jobs
-                                                </TableHead>
-                                                <TableHead>Created</TableHead>
-                                            </TableRow>
-                                        </TableHeader>
-                                        <TableBody>
-                                            {jobs.length === 0 ? (
-                                                <TableRow>
-                                                    <TableCell
-                                                        colSpan={6}
-                                                        className="text-center text-muted-foreground"
-                                                    >
-                                                        No service jobs
-                                                    </TableCell>
-                                                </TableRow>
-                                            ) : (
-                                                jobs.map((job) => (
-                                                    <TableRow key={job.id}>
-                                                        <TableCell className="font-medium">
-                                                            {job.jobName}
-                                                        </TableCell>
-                                                        <TableCell className="text-muted-foreground">
-                                                            {
-                                                                job.organization
-                                                                    .name
-                                                            }
-                                                        </TableCell>
-                                                        <TableCell>
-                                                            <Badge
-                                                                variant={statusVariant(
-                                                                    job.status,
-                                                                )}
-                                                            >
-                                                                {job.status}
-                                                            </Badge>
-                                                        </TableCell>
-                                                        <TableCell className="text-muted-foreground">
-                                                            {job.document
-                                                                ?.originalName ??
-                                                                '—'}
-                                                        </TableCell>
-                                                        <TableCell className="text-right">
-                                                            {
-                                                                job._count
-                                                                    .childJobs
-                                                            }
-                                                        </TableCell>
-                                                        <TableCell className="text-muted-foreground">
-                                                            {new Date(
-                                                                job.createdAt,
-                                                            ).toLocaleDateString()}
-                                                        </TableCell>
-                                                    </TableRow>
-                                                ))
-                                            )}
-                                        </TableBody>
-                                    </Table>
-                                )}
-                            </CardContent>
-                        </Card>
-                    </TabsContent>
-
-                    {/* ── WAVV Documents Tab ───────────────────────────── */}
-                    <TabsContent value="wavv-docs">
-                        <Card>
-                            <CardContent className="pt-6">
-                                {loading['wavv-docs'] ? (
-                                    <LoadingSkeleton />
-                                ) : (
-                                    <Table>
-                                        <TableHeader>
-                                            <TableRow>
-                                                <TableHead>Name</TableHead>
-                                                <TableHead>Status</TableHead>
-                                                <TableHead>Source</TableHead>
-                                                <TableHead>
-                                                    Organization
-                                                </TableHead>
-                                                <TableHead className="text-right">
-                                                    Size
-                                                </TableHead>
-                                                <TableHead>Created</TableHead>
-                                                <TableHead className="text-right">
-                                                    Actions
-                                                </TableHead>
-                                            </TableRow>
-                                        </TableHeader>
-                                        <TableBody>
-                                            {wavvDocs.length === 0 ? (
-                                                <TableRow>
-                                                    <TableCell
-                                                        colSpan={7}
-                                                        className="text-center text-muted-foreground"
-                                                    >
-                                                        No WAVV documents
-                                                    </TableCell>
-                                                </TableRow>
-                                            ) : (
-                                                wavvDocs.map((doc) => (
-                                                    <TableRow key={doc.id}>
-                                                        <TableCell className="font-medium">
-                                                            {renamingDoc ===
-                                                            doc.id ? (
-                                                                <div className="flex items-center gap-1">
-                                                                    <Input
-                                                                        value={
-                                                                            renameValue
-                                                                        }
-                                                                        onChange={(
-                                                                            e,
-                                                                        ) =>
-                                                                            setRenameValue(
-                                                                                e
-                                                                                    .target
-                                                                                    .value,
-                                                                            )
-                                                                        }
-                                                                        className="h-7 w-48 text-sm"
-                                                                        onKeyDown={(
-                                                                            e,
-                                                                        ) =>
-                                                                            e.key ===
-                                                                                'Enter' &&
-                                                                            handleWavvDocRename(
-                                                                                doc.id,
-                                                                            )
-                                                                        }
-                                                                    />
-                                                                    <Button
-                                                                        size="sm"
-                                                                        variant="ghost"
-                                                                        className="h-7 px-2"
-                                                                        onClick={() =>
-                                                                            handleWavvDocRename(
-                                                                                doc.id,
-                                                                            )
-                                                                        }
-                                                                    >
-                                                                        Save
-                                                                    </Button>
-                                                                    <Button
-                                                                        size="sm"
-                                                                        variant="ghost"
-                                                                        className="h-7 px-2"
-                                                                        onClick={() =>
-                                                                            setRenamingDoc(
-                                                                                null,
-                                                                            )
-                                                                        }
-                                                                    >
-                                                                        Cancel
-                                                                    </Button>
-                                                                </div>
-                                                            ) : (
-                                                                <span className="flex items-center gap-1">
-                                                                    {
-                                                                        doc.originalName
-                                                                    }
-                                                                    <Button
-                                                                        size="sm"
-                                                                        variant="ghost"
-                                                                        className="h-6 w-6 p-0"
-                                                                        onClick={() => {
-                                                                            setRenamingDoc(
-                                                                                doc.id,
-                                                                            );
-                                                                            setRenameValue(
-                                                                                doc.originalName,
-                                                                            );
-                                                                        }}
-                                                                    >
-                                                                        <Pencil className="h-3 w-3" />
-                                                                    </Button>
-                                                                </span>
-                                                            )}
-                                                        </TableCell>
-                                                        <TableCell>
-                                                            <Badge
-                                                                variant={statusVariant(
-                                                                    doc.status,
-                                                                )}
-                                                            >
-                                                                {doc.status}
-                                                            </Badge>
-                                                        </TableCell>
-                                                        <TableCell className="text-muted-foreground">
-                                                            {doc.source}
-                                                        </TableCell>
-                                                        <TableCell className="text-muted-foreground">
-                                                            {doc.organization
-                                                                ?.name ?? '—'}
-                                                        </TableCell>
-                                                        <TableCell className="text-right text-muted-foreground">
-                                                            {formatBytes(
-                                                                doc.filesize,
-                                                            )}
-                                                        </TableCell>
-                                                        <TableCell className="text-muted-foreground">
-                                                            {new Date(
-                                                                doc.createdAt,
-                                                            ).toLocaleDateString()}
-                                                        </TableCell>
-                                                        <TableCell className="text-right">
-                                                            <div className="flex items-center justify-end gap-1">
-                                                                <Button
-                                                                    size="sm"
-                                                                    variant="ghost"
-                                                                    className="h-7 px-2 text-xs"
-                                                                    onClick={() =>
-                                                                        handleWavvDocAction(
-                                                                            doc.id,
-                                                                            'reEmbed',
-                                                                        )
-                                                                    }
-                                                                    disabled={
-                                                                        actionLoading ===
-                                                                        `reEmbed-${doc.id}`
-                                                                    }
-                                                                >
-                                                                    {actionLoading ===
-                                                                    `reEmbed-${doc.id}` ? (
-                                                                        <Loader2 className="h-3 w-3 animate-spin" />
-                                                                    ) : (
-                                                                        <RotateCcw className="mr-1 h-3 w-3" />
-                                                                    )}
-                                                                    Re-embed
-                                                                </Button>
-                                                                <Button
-                                                                    size="sm"
-                                                                    variant="ghost"
-                                                                    className="h-7 px-2 text-xs"
-                                                                    onClick={() =>
-                                                                        handleWavvDocAction(
-                                                                            doc.id,
-                                                                            'reProcess',
-                                                                        )
-                                                                    }
-                                                                    disabled={
-                                                                        actionLoading ===
-                                                                        `reProcess-${doc.id}`
-                                                                    }
-                                                                >
-                                                                    {actionLoading ===
-                                                                    `reProcess-${doc.id}` ? (
-                                                                        <Loader2 className="h-3 w-3 animate-spin" />
-                                                                    ) : (
-                                                                        <RotateCcw className="mr-1 h-3 w-3" />
-                                                                    )}
-                                                                    Re-process
-                                                                </Button>
-                                                                <Button
-                                                                    size="sm"
-                                                                    variant="ghost"
-                                                                    className="h-7 px-2 text-xs text-destructive hover:text-destructive"
-                                                                    onClick={() =>
-                                                                        handleWavvDocAction(
-                                                                            doc.id,
-                                                                            'delete',
-                                                                        )
-                                                                    }
-                                                                    disabled={
-                                                                        actionLoading ===
-                                                                        `delete-${doc.id}`
-                                                                    }
-                                                                >
-                                                                    {actionLoading ===
-                                                                    `delete-${doc.id}` ? (
-                                                                        <Loader2 className="h-3 w-3 animate-spin" />
-                                                                    ) : (
-                                                                        <Trash2 className="h-3 w-3" />
-                                                                    )}
-                                                                </Button>
-                                                            </div>
-                                                        </TableCell>
-                                                    </TableRow>
-                                                ))
-                                            )}
-                                        </TableBody>
-                                    </Table>
-                                )}
-                            </CardContent>
-                        </Card>
-                    </TabsContent>
-
-                    {/* ── Crawling Tab ─────────────────────────────────── */}
-                    <TabsContent value="crawling">
-                        <div className="space-y-6">
-                            {/* Trigger Crawl */}
+                        {/* ── Service Jobs Tab ─────────────────────────────── */}
+                        <TabsContent value="service-jobs">
                             <Card>
-                                <CardHeader>
-                                    <CardTitle className="text-base">
-                                        Trigger Crawl
-                                    </CardTitle>
-                                </CardHeader>
-                                <CardContent>
-                                    <div className="flex flex-col gap-4">
-                                        {/* General crawl */}
-                                        <div className="flex items-center gap-2">
-                                            <Button
-                                                size="sm"
-                                                variant="outline"
-                                                onClick={
-                                                    handleTriggerGeneralCrawl
-                                                }
-                                                disabled={
-                                                    actionLoading ===
-                                                    'trigger-general-crawl'
-                                                }
-                                            >
-                                                {actionLoading ===
-                                                'trigger-general-crawl' ? (
-                                                    <Loader2 className="mr-1 h-3 w-3 animate-spin" />
-                                                ) : (
-                                                    <Play className="mr-1 h-3 w-3" />
-                                                )}
-                                                Crawl All Sources
-                                            </Button>
-                                            <span className="text-xs text-muted-foreground">
-                                                Triggers all eligible
-                                                (non-suspended) sources
-                                            </span>
-                                        </div>
-
-                                        <div className="border-t pt-4">
-                                            <p className="mb-2 text-xs font-medium text-muted-foreground">
-                                                Or trigger a specific source:
-                                            </p>
-                                            <div className="flex items-center gap-2">
-                                                <select
-                                                    value={triggerSourceId}
-                                                    onChange={(e) =>
-                                                        setTriggerSourceId(
-                                                            e.target.value,
-                                                        )
-                                                    }
-                                                    className="h-9 rounded-md border bg-background px-3 text-sm"
-                                                >
-                                                    <option value="">
-                                                        Select crawl source...
-                                                    </option>
-                                                    {crawlSources.map((src) => (
-                                                        <option
-                                                            key={src.id}
-                                                            value={src.id}
-                                                        >
-                                                            {src.name} (
-                                                            {src.domain})
-                                                        </option>
-                                                    ))}
-                                                </select>
-                                                <Button
-                                                    size="sm"
-                                                    onClick={handleTriggerCrawl}
-                                                    disabled={
-                                                        !triggerSourceId ||
-                                                        actionLoading ===
-                                                            'trigger-crawl'
-                                                    }
-                                                >
-                                                    {actionLoading ===
-                                                    'trigger-crawl' ? (
-                                                        <Loader2 className="mr-1 h-3 w-3 animate-spin" />
-                                                    ) : (
-                                                        <Play className="mr-1 h-3 w-3" />
-                                                    )}
-                                                    Trigger
-                                                </Button>
-                                            </div>
-                                            <textarea
-                                                placeholder="Optional: override URLs (one per line)"
-                                                value={triggerOverrideUrls}
-                                                onChange={(e) =>
-                                                    setTriggerOverrideUrls(
-                                                        e.target.value,
-                                                    )
-                                                }
-                                                className="mt-2 h-20 w-full rounded-md border bg-background px-3 py-2 text-sm"
-                                            />
-                                        </div>
-                                    </div>
-                                </CardContent>
-                            </Card>
-
-                            {/* Crawl Sources */}
-                            <Card>
-                                <CardHeader>
-                                    <CardTitle className="text-base">
-                                        Crawl Sources
-                                    </CardTitle>
-                                </CardHeader>
-                                <CardContent>
-                                    {loading['crawling'] ? (
-                                        <LoadingSkeleton count={3} />
+                                <CardContent className="pt-6">
+                                    {loading['service-jobs'] ? (
+                                        <LoadingSkeleton />
                                     ) : (
                                         <Table>
                                             <TableHeader>
                                                 <TableRow>
-                                                    <TableHead>Name</TableHead>
-                                                    <TableHead>
-                                                        Domain
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                        Job Name
                                                     </TableHead>
-                                                    <TableHead>Tier</TableHead>
-                                                    <TableHead>
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                        Organization
+                                                    </TableHead>
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
                                                         Status
                                                     </TableHead>
-                                                    <TableHead className="text-right">
-                                                        URLs
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                        Document
                                                     </TableHead>
-                                                    <TableHead className="text-right">
-                                                        Cycles
+                                                    <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                        Sub-jobs
+                                                    </TableHead>
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                        Created
                                                     </TableHead>
                                                 </TableRow>
                                             </TableHeader>
                                             <TableBody>
-                                                {crawlSources.length === 0 ? (
+                                                {jobs.length === 0 ? (
                                                     <TableRow>
                                                         <TableCell
                                                             colSpan={6}
-                                                            className="text-center text-muted-foreground"
+                                                            className="text-center text-[color:var(--ink-muted)]"
                                                         >
-                                                            No crawl sources
+                                                            No service jobs
                                                         </TableCell>
                                                     </TableRow>
                                                 ) : (
-                                                    crawlSources.map((src) => (
-                                                        <TableRow key={src.id}>
-                                                            <TableCell className="font-medium">
-                                                                {src.name}
+                                                    jobs.map((job) => (
+                                                        <TableRow key={job.id}>
+                                                            <TableCell className="font-medium text-[14px] text-[color:var(--ink)]">
+                                                                {job.jobName}
                                                             </TableCell>
-                                                            <TableCell className="text-muted-foreground">
-                                                                {src.domain}
-                                                            </TableCell>
-                                                            <TableCell>
-                                                                <Badge variant="outline">
-                                                                    {
-                                                                        src.crawlTier
-                                                                    }
-                                                                </Badge>
-                                                            </TableCell>
-                                                            <TableCell>
-                                                                <Badge
-                                                                    variant={
-                                                                        src.suspended
-                                                                            ? 'destructive'
-                                                                            : 'default'
-                                                                    }
-                                                                >
-                                                                    {src.suspended
-                                                                        ? 'Suspended'
-                                                                        : 'Active'}
-                                                                </Badge>
-                                                            </TableCell>
-                                                            <TableCell className="text-right">
-                                                                {src._count.urls.toLocaleString()}
-                                                            </TableCell>
-                                                            <TableCell className="text-right">
+                                                            <TableCell className="text-[13px] text-[color:var(--ink-muted)]">
                                                                 {
-                                                                    src._count
-                                                                        .cycles
-                                                                }
-                                                            </TableCell>
-                                                        </TableRow>
-                                                    ))
-                                                )}
-                                            </TableBody>
-                                        </Table>
-                                    )}
-                                </CardContent>
-                            </Card>
-
-                            {/* Crawl Cycles */}
-                            <Card>
-                                <CardHeader>
-                                    <CardTitle className="text-base">
-                                        Recent Crawl Cycles
-                                    </CardTitle>
-                                </CardHeader>
-                                <CardContent>
-                                    {loading['crawling'] ? (
-                                        <LoadingSkeleton count={3} />
-                                    ) : (
-                                        <Table>
-                                            <TableHeader>
-                                                <TableRow>
-                                                    <TableHead>
-                                                        Source
-                                                    </TableHead>
-                                                    <TableHead>
-                                                        Domain
-                                                    </TableHead>
-                                                    <TableHead>
-                                                        Status
-                                                    </TableHead>
-                                                    <TableHead>
-                                                        Triggered By
-                                                    </TableHead>
-                                                    <TableHead className="text-right">
-                                                        Pages
-                                                    </TableHead>
-                                                    <TableHead>
-                                                        Started
-                                                    </TableHead>
-                                                </TableRow>
-                                            </TableHeader>
-                                            <TableBody>
-                                                {crawlCycles.length === 0 ? (
-                                                    <TableRow>
-                                                        <TableCell
-                                                            colSpan={6}
-                                                            className="text-center text-muted-foreground"
-                                                        >
-                                                            No crawl cycles
-                                                        </TableCell>
-                                                    </TableRow>
-                                                ) : (
-                                                    crawlCycles.map((cycle) => (
-                                                        <TableRow
-                                                            key={cycle.id}
-                                                        >
-                                                            <TableCell className="font-medium">
-                                                                {
-                                                                    cycle.source
+                                                                    job
+                                                                        .organization
                                                                         .name
-                                                                }
-                                                            </TableCell>
-                                                            <TableCell className="text-muted-foreground">
-                                                                {
-                                                                    cycle.source
-                                                                        .domain
                                                                 }
                                                             </TableCell>
                                                             <TableCell>
                                                                 <Badge
                                                                     variant={statusVariant(
-                                                                        cycle.status,
+                                                                        job.status,
                                                                     )}
                                                                 >
-                                                                    {
-                                                                        cycle.status
-                                                                    }
+                                                                    {job.status}
                                                                 </Badge>
                                                             </TableCell>
-                                                            <TableCell className="text-muted-foreground">
+                                                            <TableCell className="text-[13px] text-[color:var(--ink-muted)]">
+                                                                {job.document
+                                                                    ?.originalName ??
+                                                                    '—'}
+                                                            </TableCell>
+                                                            <TableCell className="text-right tabular-nums text-[13px]">
                                                                 {
-                                                                    cycle.triggeredBy
+                                                                    job._count
+                                                                        .childJobs
                                                                 }
                                                             </TableCell>
-                                                            <TableCell className="text-right">
-                                                                {
-                                                                    cycle.pagesVisited
-                                                                }
-                                                                /
-                                                                {
-                                                                    cycle.budgetMaxPages
-                                                                }
-                                                            </TableCell>
-                                                            <TableCell className="text-muted-foreground">
+                                                            <TableCell className="text-[13px] text-[color:var(--ink-muted)] tabular-nums">
                                                                 {new Date(
-                                                                    cycle.startedAt,
+                                                                    job.createdAt,
                                                                 ).toLocaleDateString()}
                                                             </TableCell>
                                                         </TableRow>
@@ -895,230 +410,822 @@ export default function SystemPage() {
                                     )}
                                 </CardContent>
                             </Card>
-                        </div>
-                    </TabsContent>
+                        </TabsContent>
 
-                    {/* ── URL Registry Tab ─────────────────────────────── */}
-                    <TabsContent value="url-registry">
-                        <Card>
-                            <CardHeader className="flex flex-row items-center justify-between">
-                                <CardTitle className="text-base">
-                                    URL Registry
-                                </CardTitle>
-                                <Button
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() => setShowAddUrl(!showAddUrl)}
-                                >
-                                    <Plus className="mr-1 h-3 w-3" />
-                                    Add URL
-                                </Button>
-                            </CardHeader>
-                            <CardContent>
-                                {showAddUrl && (
-                                    <div className="mb-4 flex items-center gap-2 rounded-md border p-3">
-                                        <Input
-                                            placeholder="URL"
-                                            value={newUrlForm.url}
-                                            onChange={(e) =>
-                                                setNewUrlForm((prev) => ({
-                                                    ...prev,
-                                                    url: e.target.value,
-                                                }))
-                                            }
-                                            className="h-8"
-                                        />
-                                        <select
-                                            value={newUrlForm.sourceId}
-                                            onChange={(e) =>
-                                                setNewUrlForm((prev) => ({
-                                                    ...prev,
-                                                    sourceId: e.target.value,
-                                                }))
-                                            }
-                                            className="h-8 rounded-md border bg-background px-3 text-sm"
-                                        >
-                                            <option value="">
-                                                Select source...
-                                            </option>
-                                            {crawlSources.map((src) => (
-                                                <option
-                                                    key={src.id}
-                                                    value={src.id}
-                                                >
-                                                    {src.name}
-                                                </option>
-                                            ))}
-                                        </select>
-                                        <Button
-                                            size="sm"
-                                            className="h-8"
-                                            onClick={handleAddUrl}
-                                            disabled={
-                                                actionLoading === 'add-url' ||
-                                                !newUrlForm.url ||
-                                                !newUrlForm.sourceId
-                                            }
-                                        >
-                                            {actionLoading === 'add-url' ? (
-                                                <Loader2 className="h-3 w-3 animate-spin" />
-                                            ) : (
-                                                'Add'
-                                            )}
-                                        </Button>
-                                    </div>
-                                )}
-
-                                {loading['url-registry'] ? (
-                                    <LoadingSkeleton />
-                                ) : (
-                                    <Table>
-                                        <TableHeader>
-                                            <TableRow>
-                                                <TableHead>URL</TableHead>
-                                                <TableHead>Source</TableHead>
-                                                <TableHead>Type</TableHead>
-                                                <TableHead>Render</TableHead>
-                                                <TableHead>Status</TableHead>
-                                                <TableHead className="text-right">
-                                                    Actions
-                                                </TableHead>
-                                            </TableRow>
-                                        </TableHeader>
-                                        <TableBody>
-                                            {urlRegistry.length === 0 ? (
+                        {/* ── WAVV Documents Tab ───────────────────────────── */}
+                        <TabsContent value="wavv-docs">
+                            <Card>
+                                <CardContent className="pt-6">
+                                    {loading['wavv-docs'] ? (
+                                        <LoadingSkeleton />
+                                    ) : (
+                                        <Table>
+                                            <TableHeader>
                                                 <TableRow>
-                                                    <TableCell
-                                                        colSpan={6}
-                                                        className="text-center text-muted-foreground"
-                                                    >
-                                                        No URL registry entries
-                                                    </TableCell>
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                        Name
+                                                    </TableHead>
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                        Status
+                                                    </TableHead>
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                        Source
+                                                    </TableHead>
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                        Organization
+                                                    </TableHead>
+                                                    <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                        Size
+                                                    </TableHead>
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                        Created
+                                                    </TableHead>
+                                                    <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                        Actions
+                                                    </TableHead>
                                                 </TableRow>
-                                            ) : (
-                                                urlRegistry.map((entry) => (
-                                                    <TableRow key={entry.id}>
-                                                        <TableCell className="max-w-xs truncate font-mono text-xs">
-                                                            {entry.url}
+                                            </TableHeader>
+                                            <TableBody>
+                                                {wavvDocs.length === 0 ? (
+                                                    <TableRow>
+                                                        <TableCell
+                                                            colSpan={7}
+                                                            className="text-center text-[color:var(--ink-muted)]"
+                                                        >
+                                                            No WAVV documents
                                                         </TableCell>
-                                                        <TableCell className="text-muted-foreground">
-                                                            {entry.source.name}
-                                                        </TableCell>
-                                                        <TableCell>
-                                                            <Badge variant="outline">
-                                                                {entry.urlType}
-                                                            </Badge>
-                                                        </TableCell>
-                                                        <TableCell className="text-muted-foreground">
-                                                            {entry.renderMode}
-                                                        </TableCell>
-                                                        <TableCell>
-                                                            <Badge
-                                                                variant={statusVariant(
-                                                                    entry.status,
-                                                                )}
-                                                            >
-                                                                {entry.status}
-                                                            </Badge>
-                                                        </TableCell>
-                                                        <TableCell className="text-right">
-                                                            <Button
-                                                                size="sm"
-                                                                variant="ghost"
-                                                                className="h-7 px-2 text-xs text-destructive hover:text-destructive"
-                                                                onClick={() =>
-                                                                    handleDeleteUrl(
-                                                                        entry.id,
-                                                                    )
-                                                                }
-                                                                disabled={
-                                                                    actionLoading ===
-                                                                    `del-url-${entry.id}`
-                                                                }
-                                                            >
-                                                                {actionLoading ===
-                                                                `del-url-${entry.id}` ? (
-                                                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                                    </TableRow>
+                                                ) : (
+                                                    wavvDocs.map((doc) => (
+                                                        <TableRow key={doc.id}>
+                                                            <TableCell className="font-medium text-[14px] text-[color:var(--ink)]">
+                                                                {renamingDoc ===
+                                                                doc.id ? (
+                                                                    <div className="flex items-center gap-1">
+                                                                        <Input
+                                                                            value={
+                                                                                renameValue
+                                                                            }
+                                                                            onChange={(
+                                                                                e,
+                                                                            ) =>
+                                                                                setRenameValue(
+                                                                                    e
+                                                                                        .target
+                                                                                        .value,
+                                                                                )
+                                                                            }
+                                                                            className="h-7 w-48 text-sm"
+                                                                            onKeyDown={(
+                                                                                e,
+                                                                            ) =>
+                                                                                e.key ===
+                                                                                    'Enter' &&
+                                                                                handleWavvDocRename(
+                                                                                    doc.id,
+                                                                                )
+                                                                            }
+                                                                        />
+                                                                        <Button
+                                                                            size="sm"
+                                                                            variant="ghost"
+                                                                            className="h-7 px-2"
+                                                                            onClick={() =>
+                                                                                handleWavvDocRename(
+                                                                                    doc.id,
+                                                                                )
+                                                                            }
+                                                                        >
+                                                                            Save
+                                                                        </Button>
+                                                                        <Button
+                                                                            size="sm"
+                                                                            variant="ghost"
+                                                                            className="h-7 px-2"
+                                                                            onClick={() =>
+                                                                                setRenamingDoc(
+                                                                                    null,
+                                                                                )
+                                                                            }
+                                                                        >
+                                                                            Cancel
+                                                                        </Button>
+                                                                    </div>
                                                                 ) : (
-                                                                    <Trash2 className="h-3 w-3" />
+                                                                    <span className="flex items-center gap-1">
+                                                                        {
+                                                                            doc.originalName
+                                                                        }
+                                                                        <Button
+                                                                            size="sm"
+                                                                            variant="ghost"
+                                                                            className="h-6 w-6 p-0"
+                                                                            onClick={() => {
+                                                                                setRenamingDoc(
+                                                                                    doc.id,
+                                                                                );
+                                                                                setRenameValue(
+                                                                                    doc.originalName,
+                                                                                );
+                                                                            }}
+                                                                        >
+                                                                            <Pencil className="h-3 w-3" />
+                                                                        </Button>
+                                                                    </span>
                                                                 )}
-                                                            </Button>
-                                                        </TableCell>
-                                                    </TableRow>
-                                                ))
-                                            )}
-                                        </TableBody>
-                                    </Table>
-                                )}
-                            </CardContent>
-                        </Card>
-                    </TabsContent>
+                                                            </TableCell>
+                                                            <TableCell>
+                                                                <Badge
+                                                                    variant={statusVariant(
+                                                                        doc.status,
+                                                                    )}
+                                                                >
+                                                                    {doc.status}
+                                                                </Badge>
+                                                            </TableCell>
+                                                            <TableCell className="text-[13px] text-[color:var(--ink-muted)]">
+                                                                {doc.source}
+                                                            </TableCell>
+                                                            <TableCell className="text-[13px] text-[color:var(--ink-muted)]">
+                                                                {doc
+                                                                    .organization
+                                                                    ?.name ??
+                                                                    '—'}
+                                                            </TableCell>
+                                                            <TableCell className="text-right text-[13px] text-[color:var(--ink-muted)] tabular-nums">
+                                                                {formatBytes(
+                                                                    doc.filesize,
+                                                                )}
+                                                            </TableCell>
+                                                            <TableCell className="text-[13px] text-[color:var(--ink-muted)] tabular-nums">
+                                                                {new Date(
+                                                                    doc.createdAt,
+                                                                ).toLocaleDateString()}
+                                                            </TableCell>
+                                                            <TableCell className="text-right">
+                                                                <div className="flex items-center justify-end gap-1">
+                                                                    <Button
+                                                                        size="sm"
+                                                                        variant="ghost"
+                                                                        className="h-7 px-2 text-xs"
+                                                                        onClick={() =>
+                                                                            handleWavvDocAction(
+                                                                                doc.id,
+                                                                                'reEmbed',
+                                                                            )
+                                                                        }
+                                                                        disabled={
+                                                                            actionLoading ===
+                                                                            `reEmbed-${doc.id}`
+                                                                        }
+                                                                    >
+                                                                        {actionLoading ===
+                                                                        `reEmbed-${doc.id}` ? (
+                                                                            <Loader2 className="h-3 w-3 animate-spin" />
+                                                                        ) : (
+                                                                            <RotateCcw className="mr-1 h-3 w-3" />
+                                                                        )}
+                                                                        Re-embed
+                                                                    </Button>
+                                                                    <Button
+                                                                        size="sm"
+                                                                        variant="ghost"
+                                                                        className="h-7 px-2 text-xs"
+                                                                        onClick={() =>
+                                                                            handleWavvDocAction(
+                                                                                doc.id,
+                                                                                'reProcess',
+                                                                            )
+                                                                        }
+                                                                        disabled={
+                                                                            actionLoading ===
+                                                                            `reProcess-${doc.id}`
+                                                                        }
+                                                                    >
+                                                                        {actionLoading ===
+                                                                        `reProcess-${doc.id}` ? (
+                                                                            <Loader2 className="h-3 w-3 animate-spin" />
+                                                                        ) : (
+                                                                            <RotateCcw className="mr-1 h-3 w-3" />
+                                                                        )}
+                                                                        Re-process
+                                                                    </Button>
+                                                                    <Button
+                                                                        size="sm"
+                                                                        variant="ghost"
+                                                                        className="h-7 px-2 text-xs text-destructive hover:text-destructive"
+                                                                        onClick={() =>
+                                                                            handleWavvDocAction(
+                                                                                doc.id,
+                                                                                'delete',
+                                                                            )
+                                                                        }
+                                                                        disabled={
+                                                                            actionLoading ===
+                                                                            `delete-${doc.id}`
+                                                                        }
+                                                                    >
+                                                                        {actionLoading ===
+                                                                        `delete-${doc.id}` ? (
+                                                                            <Loader2 className="h-3 w-3 animate-spin" />
+                                                                        ) : (
+                                                                            <Trash2 className="h-3 w-3" />
+                                                                        )}
+                                                                    </Button>
+                                                                </div>
+                                                            </TableCell>
+                                                        </TableRow>
+                                                    ))
+                                                )}
+                                            </TableBody>
+                                        </Table>
+                                    )}
+                                </CardContent>
+                            </Card>
+                        </TabsContent>
 
-                    {/* ── Idempotency Tokens Tab ───────────────────────── */}
-                    <TabsContent value="idempotency">
-                        <Card>
-                            <CardContent className="pt-6">
-                                {loading['idempotency'] ? (
-                                    <LoadingSkeleton />
-                                ) : (
-                                    <Table>
-                                        <TableHeader>
-                                            <TableRow>
-                                                <TableHead>Token</TableHead>
-                                                <TableHead>Operation</TableHead>
-                                                <TableHead>
-                                                    Resource ID
-                                                </TableHead>
-                                                <TableHead>Expires</TableHead>
-                                                <TableHead>Created</TableHead>
-                                            </TableRow>
-                                        </TableHeader>
-                                        <TableBody>
-                                            {idempotencyTokens.length === 0 ? (
-                                                <TableRow>
-                                                    <TableCell
-                                                        colSpan={5}
-                                                        className="text-center text-muted-foreground"
+                        {/* ── Crawling Tab ─────────────────────────────────── */}
+                        <TabsContent value="crawling">
+                            <div className="space-y-6">
+                                {/* Trigger Crawl */}
+                                <Card>
+                                    <CardHeader>
+                                        <CardTitle className="text-base font-serif font-semibold tracking-[-0.02em] text-[color:var(--ink)]">
+                                            Trigger Crawl
+                                        </CardTitle>
+                                    </CardHeader>
+                                    <CardContent>
+                                        <div className="flex flex-col gap-4">
+                                            {/* General crawl */}
+                                            <div className="flex items-center gap-2">
+                                                <Button
+                                                    size="sm"
+                                                    variant="outline"
+                                                    onClick={
+                                                        handleTriggerGeneralCrawl
+                                                    }
+                                                    disabled={
+                                                        actionLoading ===
+                                                        'trigger-general-crawl'
+                                                    }
+                                                >
+                                                    {actionLoading ===
+                                                    'trigger-general-crawl' ? (
+                                                        <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                                                    ) : (
+                                                        <Play className="mr-1 h-3 w-3" />
+                                                    )}
+                                                    Crawl All Sources
+                                                </Button>
+                                                <span className="text-[11px] text-[color:var(--ink-muted)]">
+                                                    Triggers all eligible
+                                                    (non-suspended) sources
+                                                </span>
+                                            </div>
+
+                                            <div className="border-t pt-4">
+                                                <p className="mb-2 text-[11px] font-medium text-[color:var(--ink-muted)]">
+                                                    Or trigger a specific
+                                                    source:
+                                                </p>
+                                                <div className="flex items-center gap-2">
+                                                    <select
+                                                        value={triggerSourceId}
+                                                        onChange={(e) =>
+                                                            setTriggerSourceId(
+                                                                e.target.value,
+                                                            )
+                                                        }
+                                                        className="h-9 rounded-md border border-[color:var(--border)] bg-[var(--surface-raised)] px-3 text-sm"
                                                     >
-                                                        No idempotency tokens
-                                                    </TableCell>
+                                                        <option value="">
+                                                            Select crawl
+                                                            source...
+                                                        </option>
+                                                        {crawlSources.map(
+                                                            (src) => (
+                                                                <option
+                                                                    key={src.id}
+                                                                    value={
+                                                                        src.id
+                                                                    }
+                                                                >
+                                                                    {src.name} (
+                                                                    {src.domain}
+                                                                    )
+                                                                </option>
+                                                            ),
+                                                        )}
+                                                    </select>
+                                                    <Button
+                                                        size="sm"
+                                                        onClick={
+                                                            handleTriggerCrawl
+                                                        }
+                                                        disabled={
+                                                            !triggerSourceId ||
+                                                            actionLoading ===
+                                                                'trigger-crawl'
+                                                        }
+                                                    >
+                                                        {actionLoading ===
+                                                        'trigger-crawl' ? (
+                                                            <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                                                        ) : (
+                                                            <Play className="mr-1 h-3 w-3" />
+                                                        )}
+                                                        Trigger
+                                                    </Button>
+                                                </div>
+                                                <textarea
+                                                    placeholder="Optional: override URLs (one per line)"
+                                                    value={triggerOverrideUrls}
+                                                    onChange={(e) =>
+                                                        setTriggerOverrideUrls(
+                                                            e.target.value,
+                                                        )
+                                                    }
+                                                    className="mt-2 h-20 w-full rounded-md border border-[color:var(--border)] bg-[var(--surface-raised)] px-3 py-2 text-sm"
+                                                />
+                                            </div>
+                                        </div>
+                                    </CardContent>
+                                </Card>
+
+                                {/* Crawl Sources */}
+                                <Card>
+                                    <CardHeader>
+                                        <CardTitle className="text-base font-serif font-semibold tracking-[-0.02em] text-[color:var(--ink)]">
+                                            Crawl Sources
+                                        </CardTitle>
+                                    </CardHeader>
+                                    <CardContent>
+                                        {loading['crawling'] ? (
+                                            <LoadingSkeleton count={3} />
+                                        ) : (
+                                            <Table>
+                                                <TableHeader>
+                                                    <TableRow>
+                                                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                            Name
+                                                        </TableHead>
+                                                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                            Domain
+                                                        </TableHead>
+                                                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                            Tier
+                                                        </TableHead>
+                                                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                            Status
+                                                        </TableHead>
+                                                        <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                            URLs
+                                                        </TableHead>
+                                                        <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                            Cycles
+                                                        </TableHead>
+                                                    </TableRow>
+                                                </TableHeader>
+                                                <TableBody>
+                                                    {crawlSources.length ===
+                                                    0 ? (
+                                                        <TableRow>
+                                                            <TableCell
+                                                                colSpan={6}
+                                                                className="text-center text-[color:var(--ink-muted)]"
+                                                            >
+                                                                No crawl sources
+                                                            </TableCell>
+                                                        </TableRow>
+                                                    ) : (
+                                                        crawlSources.map(
+                                                            (src) => (
+                                                                <TableRow
+                                                                    key={src.id}
+                                                                >
+                                                                    <TableCell className="font-medium text-[14px] text-[color:var(--ink)]">
+                                                                        {
+                                                                            src.name
+                                                                        }
+                                                                    </TableCell>
+                                                                    <TableCell className="text-[13px] text-[color:var(--ink-muted)]">
+                                                                        {
+                                                                            src.domain
+                                                                        }
+                                                                    </TableCell>
+                                                                    <TableCell>
+                                                                        <Badge variant="outline">
+                                                                            {
+                                                                                src.crawlTier
+                                                                            }
+                                                                        </Badge>
+                                                                    </TableCell>
+                                                                    <TableCell>
+                                                                        <Badge
+                                                                            variant={
+                                                                                src.suspended
+                                                                                    ? 'destructive'
+                                                                                    : 'default'
+                                                                            }
+                                                                        >
+                                                                            {src.suspended
+                                                                                ? 'Suspended'
+                                                                                : 'Active'}
+                                                                        </Badge>
+                                                                    </TableCell>
+                                                                    <TableCell className="text-right tabular-nums text-[13px]">
+                                                                        {src._count.urls.toLocaleString()}
+                                                                    </TableCell>
+                                                                    <TableCell className="text-right tabular-nums text-[13px]">
+                                                                        {
+                                                                            src
+                                                                                ._count
+                                                                                .cycles
+                                                                        }
+                                                                    </TableCell>
+                                                                </TableRow>
+                                                            ),
+                                                        )
+                                                    )}
+                                                </TableBody>
+                                            </Table>
+                                        )}
+                                    </CardContent>
+                                </Card>
+
+                                {/* Crawl Cycles */}
+                                <Card>
+                                    <CardHeader>
+                                        <CardTitle className="text-base font-serif font-semibold tracking-[-0.02em] text-[color:var(--ink)]">
+                                            Recent Crawl Cycles
+                                        </CardTitle>
+                                    </CardHeader>
+                                    <CardContent>
+                                        {loading['crawling'] ? (
+                                            <LoadingSkeleton count={3} />
+                                        ) : (
+                                            <Table>
+                                                <TableHeader>
+                                                    <TableRow>
+                                                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                            Source
+                                                        </TableHead>
+                                                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                            Domain
+                                                        </TableHead>
+                                                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                            Status
+                                                        </TableHead>
+                                                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                            Triggered By
+                                                        </TableHead>
+                                                        <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                            Pages
+                                                        </TableHead>
+                                                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                            Started
+                                                        </TableHead>
+                                                    </TableRow>
+                                                </TableHeader>
+                                                <TableBody>
+                                                    {crawlCycles.length ===
+                                                    0 ? (
+                                                        <TableRow>
+                                                            <TableCell
+                                                                colSpan={6}
+                                                                className="text-center text-[color:var(--ink-muted)]"
+                                                            >
+                                                                No crawl cycles
+                                                            </TableCell>
+                                                        </TableRow>
+                                                    ) : (
+                                                        crawlCycles.map(
+                                                            (cycle) => (
+                                                                <TableRow
+                                                                    key={
+                                                                        cycle.id
+                                                                    }
+                                                                >
+                                                                    <TableCell className="font-medium text-[14px] text-[color:var(--ink)]">
+                                                                        {
+                                                                            cycle
+                                                                                .source
+                                                                                .name
+                                                                        }
+                                                                    </TableCell>
+                                                                    <TableCell className="text-[13px] text-[color:var(--ink-muted)]">
+                                                                        {
+                                                                            cycle
+                                                                                .source
+                                                                                .domain
+                                                                        }
+                                                                    </TableCell>
+                                                                    <TableCell>
+                                                                        <Badge
+                                                                            variant={statusVariant(
+                                                                                cycle.status,
+                                                                            )}
+                                                                        >
+                                                                            {
+                                                                                cycle.status
+                                                                            }
+                                                                        </Badge>
+                                                                    </TableCell>
+                                                                    <TableCell className="text-[13px] text-[color:var(--ink-muted)]">
+                                                                        {
+                                                                            cycle.triggeredBy
+                                                                        }
+                                                                    </TableCell>
+                                                                    <TableCell className="text-right tabular-nums text-[13px]">
+                                                                        {
+                                                                            cycle.pagesVisited
+                                                                        }
+                                                                        /
+                                                                        {
+                                                                            cycle.budgetMaxPages
+                                                                        }
+                                                                    </TableCell>
+                                                                    <TableCell className="text-[13px] text-[color:var(--ink-muted)] tabular-nums">
+                                                                        {new Date(
+                                                                            cycle.startedAt,
+                                                                        ).toLocaleDateString()}
+                                                                    </TableCell>
+                                                                </TableRow>
+                                                            ),
+                                                        )
+                                                    )}
+                                                </TableBody>
+                                            </Table>
+                                        )}
+                                    </CardContent>
+                                </Card>
+                            </div>
+                        </TabsContent>
+
+                        {/* ── URL Registry Tab ─────────────────────────────── */}
+                        <TabsContent value="url-registry">
+                            <Card>
+                                <CardHeader className="flex flex-row items-center justify-between">
+                                    <CardTitle className="text-base font-serif font-semibold tracking-[-0.02em] text-[color:var(--ink)]">
+                                        URL Registry
+                                    </CardTitle>
+                                    <Button
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() =>
+                                            setShowAddUrl(!showAddUrl)
+                                        }
+                                    >
+                                        <Plus className="mr-1 h-3 w-3" />
+                                        Add URL
+                                    </Button>
+                                </CardHeader>
+                                <CardContent>
+                                    {showAddUrl && (
+                                        <div className="mb-4 flex items-center gap-2 rounded-lg border border-[color:var(--border)] bg-[var(--surface-subtle)]/50 p-3">
+                                            <Input
+                                                placeholder="URL"
+                                                value={newUrlForm.url}
+                                                onChange={(e) =>
+                                                    setNewUrlForm((prev) => ({
+                                                        ...prev,
+                                                        url: e.target.value,
+                                                    }))
+                                                }
+                                                className="h-8"
+                                            />
+                                            <select
+                                                value={newUrlForm.sourceId}
+                                                onChange={(e) =>
+                                                    setNewUrlForm((prev) => ({
+                                                        ...prev,
+                                                        sourceId:
+                                                            e.target.value,
+                                                    }))
+                                                }
+                                                className="h-8 rounded-md border border-[color:var(--border)] bg-[var(--surface-raised)] px-3 text-sm"
+                                            >
+                                                <option value="">
+                                                    Select source...
+                                                </option>
+                                                {crawlSources.map((src) => (
+                                                    <option
+                                                        key={src.id}
+                                                        value={src.id}
+                                                    >
+                                                        {src.name}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                            <Button
+                                                size="sm"
+                                                className="h-8"
+                                                onClick={handleAddUrl}
+                                                disabled={
+                                                    actionLoading ===
+                                                        'add-url' ||
+                                                    !newUrlForm.url ||
+                                                    !newUrlForm.sourceId
+                                                }
+                                            >
+                                                {actionLoading === 'add-url' ? (
+                                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                                ) : (
+                                                    'Add'
+                                                )}
+                                            </Button>
+                                        </div>
+                                    )}
+
+                                    {loading['url-registry'] ? (
+                                        <LoadingSkeleton />
+                                    ) : (
+                                        <Table>
+                                            <TableHeader>
+                                                <TableRow>
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                        URL
+                                                    </TableHead>
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                        Source
+                                                    </TableHead>
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                        Type
+                                                    </TableHead>
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                        Render
+                                                    </TableHead>
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                        Status
+                                                    </TableHead>
+                                                    <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                        Actions
+                                                    </TableHead>
                                                 </TableRow>
-                                            ) : (
-                                                idempotencyTokens.map((tk) => (
-                                                    <TableRow key={tk.id}>
-                                                        <TableCell className="max-w-xs truncate font-mono text-xs">
-                                                            {tk.token}
-                                                        </TableCell>
-                                                        <TableCell>
-                                                            <Badge variant="outline">
-                                                                {
-                                                                    tk.operationType
-                                                                }
-                                                            </Badge>
-                                                        </TableCell>
-                                                        <TableCell className="font-mono text-xs text-muted-foreground">
-                                                            {tk.resourceId}
-                                                        </TableCell>
-                                                        <TableCell className="text-muted-foreground">
-                                                            {new Date(
-                                                                tk.expiresAt,
-                                                            ).toLocaleString()}
-                                                        </TableCell>
-                                                        <TableCell className="text-muted-foreground">
-                                                            {new Date(
-                                                                tk.createdAt,
-                                                            ).toLocaleString()}
+                                            </TableHeader>
+                                            <TableBody>
+                                                {urlRegistry.length === 0 ? (
+                                                    <TableRow>
+                                                        <TableCell
+                                                            colSpan={6}
+                                                            className="text-center text-[color:var(--ink-muted)]"
+                                                        >
+                                                            No URL registry
+                                                            entries
                                                         </TableCell>
                                                     </TableRow>
-                                                ))
-                                            )}
-                                        </TableBody>
-                                    </Table>
-                                )}
-                            </CardContent>
-                        </Card>
-                    </TabsContent>
-                </Tabs>
+                                                ) : (
+                                                    urlRegistry.map((entry) => (
+                                                        <TableRow
+                                                            key={entry.id}
+                                                        >
+                                                            <TableCell className="max-w-xs truncate text-[11px]">
+                                                                {entry.url}
+                                                            </TableCell>
+                                                            <TableCell className="text-[13px] text-[color:var(--ink-muted)]">
+                                                                {
+                                                                    entry.source
+                                                                        .name
+                                                                }
+                                                            </TableCell>
+                                                            <TableCell>
+                                                                <Badge variant="outline">
+                                                                    {
+                                                                        entry.urlType
+                                                                    }
+                                                                </Badge>
+                                                            </TableCell>
+                                                            <TableCell className="text-[13px] text-[color:var(--ink-muted)]">
+                                                                {
+                                                                    entry.renderMode
+                                                                }
+                                                            </TableCell>
+                                                            <TableCell>
+                                                                <Badge
+                                                                    variant={statusVariant(
+                                                                        entry.status,
+                                                                    )}
+                                                                >
+                                                                    {
+                                                                        entry.status
+                                                                    }
+                                                                </Badge>
+                                                            </TableCell>
+                                                            <TableCell className="text-right">
+                                                                <Button
+                                                                    size="sm"
+                                                                    variant="ghost"
+                                                                    className="h-7 px-2 text-xs text-destructive hover:text-destructive"
+                                                                    onClick={() =>
+                                                                        handleDeleteUrl(
+                                                                            entry.id,
+                                                                        )
+                                                                    }
+                                                                    disabled={
+                                                                        actionLoading ===
+                                                                        `del-url-${entry.id}`
+                                                                    }
+                                                                >
+                                                                    {actionLoading ===
+                                                                    `del-url-${entry.id}` ? (
+                                                                        <Loader2 className="h-3 w-3 animate-spin" />
+                                                                    ) : (
+                                                                        <Trash2 className="h-3 w-3" />
+                                                                    )}
+                                                                </Button>
+                                                            </TableCell>
+                                                        </TableRow>
+                                                    ))
+                                                )}
+                                            </TableBody>
+                                        </Table>
+                                    )}
+                                </CardContent>
+                            </Card>
+                        </TabsContent>
+
+                        {/* ── Idempotency Tokens Tab ───────────────────────── */}
+                        <TabsContent value="idempotency">
+                            <Card>
+                                <CardContent className="pt-6">
+                                    {loading['idempotency'] ? (
+                                        <LoadingSkeleton />
+                                    ) : (
+                                        <Table>
+                                            <TableHeader>
+                                                <TableRow>
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                        Token
+                                                    </TableHead>
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                        Operation
+                                                    </TableHead>
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                        Resource ID
+                                                    </TableHead>
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                        Expires
+                                                    </TableHead>
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                        Created
+                                                    </TableHead>
+                                                </TableRow>
+                                            </TableHeader>
+                                            <TableBody>
+                                                {idempotencyTokens.length ===
+                                                0 ? (
+                                                    <TableRow>
+                                                        <TableCell
+                                                            colSpan={5}
+                                                            className="text-center text-[color:var(--ink-muted)]"
+                                                        >
+                                                            No idempotency
+                                                            tokens
+                                                        </TableCell>
+                                                    </TableRow>
+                                                ) : (
+                                                    idempotencyTokens.map(
+                                                        (tk) => (
+                                                            <TableRow
+                                                                key={tk.id}
+                                                            >
+                                                                <TableCell className="max-w-xs truncate text-[11px]">
+                                                                    {tk.token}
+                                                                </TableCell>
+                                                                <TableCell>
+                                                                    <Badge variant="outline">
+                                                                        {
+                                                                            tk.operationType
+                                                                        }
+                                                                    </Badge>
+                                                                </TableCell>
+                                                                <TableCell className="text-[11px] text-[color:var(--ink-muted)]">
+                                                                    {
+                                                                        tk.resourceId
+                                                                    }
+                                                                </TableCell>
+                                                                <TableCell className="text-[13px] text-[color:var(--ink-muted)] tabular-nums">
+                                                                    {new Date(
+                                                                        tk.expiresAt,
+                                                                    ).toLocaleString()}
+                                                                </TableCell>
+                                                                <TableCell className="text-[13px] text-[color:var(--ink-muted)] tabular-nums">
+                                                                    {new Date(
+                                                                        tk.createdAt,
+                                                                    ).toLocaleString()}
+                                                                </TableCell>
+                                                            </TableRow>
+                                                        ),
+                                                    )
+                                                )}
+                                            </TableBody>
+                                        </Table>
+                                    )}
+                                </CardContent>
+                            </Card>
+                        </TabsContent>
+                    </Tabs>
+                </motion.div>
             </main>
         </div>
     );

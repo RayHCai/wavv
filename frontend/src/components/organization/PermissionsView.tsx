@@ -45,9 +45,9 @@ function PermissionCell({ allowed }: { allowed: boolean }) {
     return (
         <td className="px-3 py-2 text-center">
             {allowed ? (
-                <CheckCircle2 className="h-4 w-4 text-green-500 mx-auto" />
+                <CheckCircle2 className="h-4 w-4 text-[color:var(--accent-teal)] mx-auto" />
             ) : (
-                <XCircle className="h-4 w-4 text-gray-300 dark:text-gray-600 mx-auto" />
+                <XCircle className="h-4 w-4 text-[color:var(--border)] mx-auto" />
             )}
         </td>
     );
@@ -57,26 +57,26 @@ export function PermissionsView() {
     return (
         <div className="space-y-6">
             {/* Organization Permissions */}
-            <div className="bg-dashboard-surface dark:bg-gray-900 rounded-2xl shadow-[0_1px_3px_rgba(14,17,23,0.04),0_4px_16px_rgba(14,17,23,0.03)] overflow-hidden">
-                <div className="px-5 py-4 border-b border-dashboard-border-light dark:border-gray-800">
-                    <h3 className="text-[13px] font-semibold text-dashboard-text-primary dark:text-gray-100">
+            <div className="bg-[var(--surface-raised)] rounded-lg border border-[color:var(--border)] shadow-sm overflow-hidden">
+                <div className="px-5 py-4 border-b border-[color:var(--border-light)]">
+                    <h3 className="font-serif font-semibold tracking-[-0.02em] text-[13px] text-[color:var(--ink)]">
                         Organization Permissions
                     </h3>
-                    <p className="text-[11px] text-dashboard-text-muted dark:text-gray-400 mt-0.5">
+                    <p className="text-[11px] text-[color:var(--ink-muted)] mt-0.5">
                         What each organization role can do
                     </p>
                 </div>
                 <div className="overflow-x-auto">
                     <table className="w-full text-[11px]">
                         <thead>
-                            <tr className="border-b border-dashboard-border-light dark:border-gray-800">
-                                <th className="px-5 py-3 text-left font-medium text-dashboard-text-muted dark:text-gray-400">
+                            <tr className="border-b border-[color:var(--border-light)]">
+                                <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
                                     Permission
                                 </th>
                                 {['ADMIN', 'MEMBER', 'GUEST'].map((role) => (
                                     <th
                                         key={role}
-                                        className="px-3 py-3 text-center font-semibold text-dashboard-text-primary dark:text-gray-100"
+                                        className="px-3 py-3 text-center text-[11px] font-semibold text-[color:var(--ink)]"
                                     >
                                         {role === 'ADMIN'
                                             ? 'Admin'
@@ -91,9 +91,9 @@ export function PermissionsView() {
                             {ORG_PERMISSIONS.map((perm) => (
                                 <tr
                                     key={perm.key}
-                                    className="border-b border-dashboard-border-light/50 dark:border-gray-800/50 last:border-0"
+                                    className="border-b border-[color:var(--border-light)]/50 last:border-0"
                                 >
-                                    <td className="px-5 py-2.5 text-dashboard-text-primary dark:text-gray-200">
+                                    <td className="px-5 py-2.5 text-[color:var(--ink)]">
                                         {perm.label}
                                     </td>
                                     {['ADMIN', 'MEMBER', 'GUEST'].map(
@@ -117,26 +117,26 @@ export function PermissionsView() {
             </div>
 
             {/* Project Permissions */}
-            <div className="bg-dashboard-surface dark:bg-gray-900 rounded-2xl shadow-[0_1px_3px_rgba(14,17,23,0.04),0_4px_16px_rgba(14,17,23,0.03)] overflow-hidden">
-                <div className="px-5 py-4 border-b border-dashboard-border-light dark:border-gray-800">
-                    <h3 className="text-[13px] font-semibold text-dashboard-text-primary dark:text-gray-100">
+            <div className="bg-[var(--surface-raised)] rounded-lg border border-[color:var(--border)] shadow-sm overflow-hidden">
+                <div className="px-5 py-4 border-b border-[color:var(--border-light)]">
+                    <h3 className="font-serif font-semibold tracking-[-0.02em] text-[13px] text-[color:var(--ink)]">
                         Project Permissions
                     </h3>
-                    <p className="text-[11px] text-dashboard-text-muted dark:text-gray-400 mt-0.5">
+                    <p className="text-[11px] text-[color:var(--ink-muted)] mt-0.5">
                         What each project role can do
                     </p>
                 </div>
                 <div className="overflow-x-auto">
                     <table className="w-full text-[11px]">
                         <thead>
-                            <tr className="border-b border-dashboard-border-light dark:border-gray-800">
-                                <th className="px-5 py-3 text-left font-medium text-dashboard-text-muted dark:text-gray-400">
+                            <tr className="border-b border-[color:var(--border-light)]">
+                                <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
                                     Permission
                                 </th>
                                 {['OWNER', 'MEMBER', 'GUEST'].map((role) => (
                                     <th
                                         key={role}
-                                        className="px-3 py-3 text-center font-semibold text-dashboard-text-primary dark:text-gray-100"
+                                        className="px-3 py-3 text-center text-[11px] font-semibold text-[color:var(--ink)]"
                                     >
                                         {role === 'OWNER'
                                             ? 'Owner'
@@ -151,9 +151,9 @@ export function PermissionsView() {
                             {PROJECT_PERMISSIONS.map((perm) => (
                                 <tr
                                     key={perm.key}
-                                    className="border-b border-dashboard-border-light/50 dark:border-gray-800/50 last:border-0"
+                                    className="border-b border-[color:var(--border-light)]/50 last:border-0"
                                 >
-                                    <td className="px-5 py-2.5 text-dashboard-text-primary dark:text-gray-200">
+                                    <td className="px-5 py-2.5 text-[color:var(--ink)]">
                                         {perm.label}
                                     </td>
                                     {['OWNER', 'MEMBER', 'GUEST'].map(

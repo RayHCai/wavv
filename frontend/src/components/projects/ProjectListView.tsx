@@ -100,15 +100,18 @@ export function ProjectListView({
                     const memberCount = (project.members ?? []).length;
                     const owner = (project.owners ?? [])[0];
 
+                    const isOptimistic = project.id.startsWith('optimistic-');
+
                     return (
                         <div
                             key={project.id}
                             className="grid grid-cols-12 gap-4 px-4 py-3 items-center border-b border-[#f0f0f2] hover:bg-[#f8f9fa] transition-colors group cursor-pointer"
-                            onClick={() =>
+                            onClick={() => {
+                                if (isOptimistic) return;
                                 router.push(
                                     `/projects/${project.slug ?? project.id}`,
-                                )
-                            }
+                                );
+                            }}
                         >
                             {/* Project Name */}
                             <div className="col-span-4 flex items-center gap-2.5 min-w-0">
@@ -157,7 +160,8 @@ export function ProjectListView({
                                         <Button
                                             variant="ghost"
                                             size="icon"
-                                            className="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity text-[#a1a1aa] hover:text-[#1a1a2e] cursor-pointer"
+                                            disabled={isOptimistic}
+                                            className="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity text-[#a1a1aa] hover:text-[#1a1a2e] cursor-pointer disabled:opacity-0 disabled:pointer-events-none"
                                             onClick={(e) => e.stopPropagation()}
                                         >
                                             <MoreVertical className="h-3.5 w-3.5" />

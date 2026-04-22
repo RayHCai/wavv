@@ -43,12 +43,15 @@ import { toast } from 'sonner';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useSidebarRefresh } from '@/contexts/SidebarContext';
 import { usePageChatContext } from '@/hooks/usePageChatContext';
+import { motion } from 'framer-motion';
 
 type WorkspacePageData = {
     workspace: Workspace;
     projects: Project[];
     tasks: Task[];
 };
+
+const EASING = [0.22, 0.8, 0.26, 1] as const;
 
 export default function WorkspaceDetailsPage() {
     const params = useParams();
@@ -298,9 +301,9 @@ export default function WorkspaceDetailsPage() {
 
     if (isLoading) {
         return (
-            <div className="flex flex-col h-full bg-dashboard-bg overflow-hidden">
+            <div className="flex flex-col h-full bg-[var(--paper-bg)] overflow-hidden">
                 {/* Header skeleton */}
-                <div className="sticky top-0 z-10 border-b border-dashboard-border px-6 py-4 flex items-center justify-between shrink-0 bg-white/95">
+                <div className="sticky top-0 z-10 border-b border-[color:var(--border)] px-6 py-4 flex items-center justify-between shrink-0 bg-[var(--paper-bg)]/95">
                     <div className="flex flex-col gap-2">
                         <Skeleton className="h-4 w-28" />
                         <Skeleton className="h-7 w-52" />
@@ -308,7 +311,7 @@ export default function WorkspaceDetailsPage() {
                     <Skeleton className="h-8 w-24 rounded-lg" />
                 </div>
                 {/* Toolbar skeleton */}
-                <div className="px-6 py-3 flex items-center shrink-0 border-b border-dashboard-border">
+                <div className="px-6 py-3 flex items-center shrink-0 border-b border-[color:var(--border)]">
                     <Skeleton className="h-8 w-28 rounded-lg" />
                 </div>
                 {/* Content skeleton */}
@@ -328,21 +331,33 @@ export default function WorkspaceDetailsPage() {
 
     return (
         <>
-            <div className="flex flex-col h-full bg-white overflow-hidden animate-in fade-in duration-300">
-                {/* Header — Linear style */}
-                <div className="sticky top-0 z-10 border-b border-[#e4e4e7] px-5 py-2 flex items-center justify-between shrink-0 bg-white">
+            <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ duration: 0.3, ease: EASING }}
+                className="flex flex-col h-full bg-[var(--paper-bg)] overflow-hidden"
+            >
+                {/* Header */}
+                <motion.div
+                    initial={{ opacity: 0, y: -6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.35, ease: EASING, delay: 0.15 }}
+                    className="sticky top-0 z-10 border-b border-[color:var(--border)] px-5 py-2 flex items-center justify-between shrink-0 bg-[var(--paper-bg)]/95 backdrop-blur-xl"
+                >
                     <div className="flex items-center gap-2 min-w-0">
                         <Link
                             href="/workspaces"
-                            className="flex items-center gap-2 text-[#a1a1aa] hover:text-[#1a1a2e] transition-colors cursor-pointer shrink-0"
+                            className="flex items-center gap-2 text-[color:var(--ink-muted)] hover:text-[color:var(--ink)] transition-colors cursor-pointer shrink-0"
                         >
                             <ArrowLeft className="h-3.5 w-3.5" />
                             <span className="text-[13px] font-medium">
                                 Workspaces
                             </span>
                         </Link>
-                        <span className="text-[#d4d4d8] text-[13px]">/</span>
-                        <span className="text-[14px] font-semibold text-[#1a1a2e] truncate">
+                        <span className="text-[color:var(--border)] text-[13px]">
+                            /
+                        </span>
+                        <span className="text-[14px] font-semibold text-[color:var(--ink)] truncate">
                             {workspace.name}
                         </span>
                     </div>
@@ -350,7 +365,7 @@ export default function WorkspaceDetailsPage() {
                         <Button
                             variant="ghost"
                             size="sm"
-                            className="gap-1.5 text-[#71717a] hover:text-[#1a1a2e] hover:bg-[#f4f4f5] cursor-pointer h-7 text-[12px]"
+                            className="gap-1.5 text-[color:var(--ink-muted)] hover:text-[color:var(--ink)] hover:bg-[var(--surface-subtle)] cursor-pointer h-7 text-[12px]"
                             onClick={handleCreateProject}
                         >
                             <Plus className="h-3.5 w-3.5" />
@@ -361,7 +376,7 @@ export default function WorkspaceDetailsPage() {
                                 <Button
                                     variant="ghost"
                                     size="icon"
-                                    className="h-7 w-7 text-[#a1a1aa] hover:text-[#1a1a2e] hover:bg-[#f4f4f5] cursor-pointer"
+                                    className="h-7 w-7 text-[color:var(--ink-muted)] hover:text-[color:var(--ink)] hover:bg-[var(--surface-subtle)] cursor-pointer"
                                 >
                                     <MoreHorizontal className="h-4 w-4" />
                                 </Button>
@@ -386,12 +401,21 @@ export default function WorkspaceDetailsPage() {
                             </DropdownMenuContent>
                         </DropdownMenu>
                     </div>
-                </div>
+                </motion.div>
 
                 {/* Content */}
                 <div className="flex-1 overflow-auto">
                     {/* Workspace title & description — editable inline */}
-                    <div className="px-10 pt-8 pb-2">
+                    <motion.div
+                        initial={{ opacity: 0, y: 8 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{
+                            duration: 0.35,
+                            ease: EASING,
+                            delay: 0.21,
+                        }}
+                        className="px-10 pt-8 pb-2"
+                    >
                         <input
                             ref={nameInputRef}
                             value={editWorkspaceName}
@@ -411,7 +435,7 @@ export default function WorkspaceDetailsPage() {
                                     e.currentTarget.blur();
                                 }
                             }}
-                            className="text-2xl font-bold tracking-tight text-[#1a1a2e] bg-transparent border-none outline-none w-full p-0 cursor-text hover:bg-[#f4f4f5]/50 rounded-md px-2 -mx-2 py-1 transition-colors focus:bg-[#f4f4f5]/50"
+                            className="font-serif font-semibold tracking-[-0.02em] text-[24px] text-[color:var(--ink)] bg-transparent border-none outline-none w-full p-0 cursor-text hover:bg-[var(--surface-subtle)]/50 rounded-md px-2 -mx-2 py-1 transition-colors focus:bg-[var(--surface-subtle)]/50"
                             title="Click to edit workspace name"
                         />
                         <textarea
@@ -435,24 +459,33 @@ export default function WorkspaceDetailsPage() {
                             }}
                             placeholder="Add a description..."
                             rows={1}
-                            className="text-[15px] text-[#71717a] bg-transparent border-none outline-none w-full resize-none p-0 mt-1 cursor-text hover:bg-[#f4f4f5]/50 rounded-md px-2 -mx-2 py-1 transition-colors focus:bg-[#f4f4f5]/50 placeholder:text-[#d4d4d8] placeholder:italic"
+                            className="text-[15px] text-[color:var(--ink-muted)] bg-transparent border-none outline-none w-full resize-none p-0 mt-1 cursor-text hover:bg-[var(--surface-subtle)]/50 rounded-md px-2 -mx-2 py-1 transition-colors focus:bg-[var(--surface-subtle)]/50 placeholder:text-[color:var(--border)] placeholder:italic"
                             title="Click to edit workspace description"
                         />
-                    </div>
+                    </motion.div>
 
-                    <div className="border-t border-[#e4e4e7] mx-10 my-4" />
+                    <div className="border-t border-[color:var(--border)] mx-10 my-4" />
 
                     {/* Projects list */}
-                    <div className="px-10 pb-8">
+                    <motion.div
+                        initial={{ opacity: 0, y: 8 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{
+                            duration: 0.35,
+                            ease: EASING,
+                            delay: 0.27,
+                        }}
+                        className="px-10 pb-8"
+                    >
                         <ProjectListView
                             projects={projects}
                             tasks={tasks}
                             allTasks={tasks}
                             onRefresh={handleSuccess}
                         />
-                    </div>
+                    </motion.div>
                 </div>
-            </div>
+            </motion.div>
 
             <CreateProjectDialog
                 open={showCreateProjectDialog}

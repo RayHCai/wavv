@@ -141,21 +141,21 @@ export function WorkspacePickerDialog({
                                         setSelectedWorkspaceId(workspace.id)
                                     }
                                     className={cn(
-                                        'w-full flex items-center gap-3 p-3 rounded-md border transition-colors text-left cursor-pointer',
+                                        'w-full flex items-center gap-3 p-3 rounded-lg border transition-colors text-left cursor-pointer',
                                         selectedWorkspaceId === workspace.id
-                                            ? 'border-primary bg-accent'
-                                            : 'border-border hover:bg-accent/50',
+                                            ? 'border-[color:var(--primary)] bg-[var(--surface-subtle)]'
+                                            : 'border-[color:var(--border)] hover:bg-[var(--surface-subtle)]',
                                     )}
                                 >
-                                    <div className="flex-shrink-0 h-8 w-8 rounded bg-muted flex items-center justify-center">
-                                        <FolderOpen className="h-4 w-4 text-muted-foreground" />
+                                    <div className="flex-shrink-0 h-8 w-8 rounded-md bg-[var(--surface-subtle)] flex items-center justify-center">
+                                        <FolderOpen className="h-4 w-4 text-[color:var(--ink-muted)]" />
                                     </div>
                                     <div className="flex-1 min-w-0">
-                                        <span className="text-sm font-medium truncate block">
+                                        <span className="text-[14px] font-medium text-[color:var(--ink)] truncate block">
                                             {workspace.name}
                                         </span>
                                         {workspace.description && (
-                                            <span className="text-xs text-muted-foreground truncate block">
+                                            <span className="text-[12px] text-[color:var(--ink-muted)] truncate block">
                                                 {workspace.description}
                                             </span>
                                         )}

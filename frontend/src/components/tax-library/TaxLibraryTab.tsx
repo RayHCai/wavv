@@ -13,6 +13,9 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
+import { motion } from 'framer-motion';
+
+const EASING = [0.22, 0.8, 0.26, 1] as const;
 
 interface TaxDocument {
     id: string;
@@ -29,11 +32,31 @@ export interface TaxLibraryTabProps {
 
 const FILE_TYPES: Record<string, { label: string; color: string; bg: string }> =
     {
-        pdf: { label: 'PDF', color: '#6b7a94', bg: '#f5f5f5' },
-        docx: { label: 'DOCX', color: '#6b7a94', bg: '#f5f5f5' },
-        xlsx: { label: 'XLSX', color: '#6b7a94', bg: '#f5f5f5' },
-        csv: { label: 'CSV', color: '#6b7a94', bg: '#f5f5f5' },
-        txt: { label: 'TXT', color: '#6b7a94', bg: '#f5f5f5' },
+        pdf: {
+            label: 'PDF',
+            color: 'var(--primary)',
+            bg: 'var(--surface-subtle)',
+        },
+        docx: {
+            label: 'DOCX',
+            color: 'var(--accent-sky)',
+            bg: 'var(--surface-subtle)',
+        },
+        xlsx: {
+            label: 'XLSX',
+            color: 'var(--accent-teal)',
+            bg: 'var(--surface-subtle)',
+        },
+        csv: {
+            label: 'CSV',
+            color: 'var(--ink-muted)',
+            bg: 'var(--surface-subtle)',
+        },
+        txt: {
+            label: 'TXT',
+            color: 'var(--ink-muted)',
+            bg: 'var(--surface-subtle)',
+        },
     };
 
 type SortBy = 'name' | 'size' | 'date';
@@ -298,473 +321,52 @@ export function TaxLibraryTab({
         return value * (multipliers[unit as keyof typeof multipliers] || 1);
     };
 
+    const allSelected =
+        selectedDocs.size === filteredDocs.length && filteredDocs.length > 0;
+
     return (
         <>
-            <style jsx>{`
-                .section-subtitle {
-                    font-size: 11px;
-                    color: #8d9ab0;
-                    margin-bottom: 16px;
-                }
-
-                .card {
-                    background: white;
-                    border-radius: 16px;
-                    box-shadow:
-                        0 1px 3px rgba(14, 17, 23, 0.04),
-                        0 4px 16px rgba(14, 17, 23, 0.03);
-                    overflow: hidden;
-                    margin-bottom: 16px;
-                }
-
-                .card.delay-1 {
-                    animation: fadeUp 400ms cubic-bezier(0.23, 1, 0.32, 1)
-                        forwards;
-                }
-
-                .card.delay-2 {
-                    animation: fadeUp 400ms cubic-bezier(0.23, 1, 0.32, 1) 120ms
-                        forwards;
-                    opacity: 0;
-                }
-
-                .card-header {
-                    padding: 20px;
-                    border-bottom: 1px solid #eef0f3;
-                    display: flex;
-                    align-items: center;
-                    justify-content: space-between;
-                }
-
-                .card-header-left {
-                    flex: 1;
-                }
-
-                .card-title {
-                    font-size: 12px;
-                    font-weight: 600;
-                    color: #272f3b;
-                    margin-bottom: 4px;
-                }
-
-                .card-desc {
-                    font-size: 10px;
-                    color: #8d9ab0;
-                }
-
-                .tl-upload-zone {
-                    padding: 32px;
-                    border: 2px dashed #dce1e8;
-                    border-radius: 12px;
-                    text-align: center;
-                    cursor: pointer;
-                    transition: all 0.2s;
-                    margin: 0;
-                }
-
-                .tl-upload-zone:hover,
-                .tl-upload-zone.drag-over {
-                    border-color: #4e5d74;
-                    background: #f8f9fa;
-                }
-
-                .tl-upload-icon {
-                    width: 48px;
-                    height: 48px;
-                    border-radius: 12px;
-                    background: #f8f9fa;
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                    margin: 0 auto 16px;
-                    color: #6b7a94;
-                }
-
-                .tl-upload-text {
-                    margin-bottom: 12px;
-                }
-
-                .tl-upload-text strong {
-                    display: block;
-                    font-size: 13px;
-                    color: #272f3b;
-                    margin-bottom: 4px;
-                }
-
-                .tl-upload-text span {
-                    font-size: 11px;
-                    color: #8d9ab0;
-                }
-
-                .browse-link {
-                    color: #4e5d74;
-                    font-weight: 600;
-                    text-decoration: underline;
-                }
-
-                .tl-upload-formats {
-                    display: flex;
-                    gap: 6px;
-                    justify-content: center;
-                    flex-wrap: wrap;
-                }
-
-                .tl-format-tag {
-                    padding: 4px 8px;
-                    border-radius: 4px;
-                    font-size: 9px;
-                    font-weight: 700;
-                    text-transform: uppercase;
-                }
-
-                .tl-toolbar {
-                    padding: 16px 20px;
-                    border-bottom: 1px solid #eef0f3;
-                }
-
-                .tl-search-wrap {
-                    position: relative;
-                }
-
-                .tl-search-icon {
-                    position: absolute;
-                    left: 12px;
-                    top: 50%;
-                    transform: translateY(-50%);
-                    color: #8d9ab0;
-                    pointer-events: none;
-                }
-
-                .tl-search {
-                    width: 100%;
-                    height: 32px;
-                    padding: 0 12px 0 36px;
-                    border: 1px solid #dce1e8;
-                    border-radius: 8px;
-                    font-size: 11px;
-                    color: #272f3b;
-                    background: white;
-                    transition: all 0.2s;
-                }
-
-                .tl-search:focus {
-                    outline: none;
-                    border-color: #b8c1ce;
-                    box-shadow: 0 0 0 3px rgba(184, 193, 206, 0.1);
-                }
-
-                .tl-bulk-bar {
-                    padding: 12px 20px;
-                    background: #f8f9fa;
-                    border-bottom: 1px solid #eef0f3;
-                    display: flex;
-                    align-items: center;
-                    justify-content: space-between;
-                    font-size: 11px;
-                    color: #4e5d74;
-                    font-weight: 600;
-                }
-
-                .tl-bulk-actions {
-                    display: flex;
-                    gap: 8px;
-                }
-
-                .tl-bulk-btn {
-                    padding: 6px 12px;
-                    border: none;
-                    border-radius: 6px;
-                    font-size: 10px;
-                    font-weight: 600;
-                    cursor: pointer;
-                    display: flex;
-                    align-items: center;
-                    gap: 6px;
-                    transition: all 0.2s;
-                }
-
-                .tl-bulk-btn.deselect {
-                    background: white;
-                    color: #6b7a94;
-                }
-
-                .tl-bulk-btn.deselect:hover {
-                    background: #eef0f3;
-                }
-
-                .tl-bulk-btn.delete {
-                    background: #272f3b;
-                    color: white;
-                }
-
-                .tl-bulk-btn.delete:hover {
-                    background: #1a2230;
-                }
-
-                .tl-list-header {
-                    display: grid;
-                    grid-template-columns: 32px 1fr 100px 100px 48px;
-                    gap: 12px;
-                    padding: 12px 20px;
-                    border-bottom: 1px solid #eef0f3;
-                    align-items: center;
-                }
-
-                .tl-header-check {
-                    width: 16px;
-                    height: 16px;
-                    border: 2px solid #dce1e8;
-                    border-radius: 4px;
-                    cursor: pointer;
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                    transition: all 0.2s;
-                }
-
-                .tl-header-check:hover {
-                    border-color: #4e5d74;
-                }
-
-                .tl-header-check.checked {
-                    background: #272f3b;
-                    border-color: #272f3b;
-                }
-
-                .tl-sort-btn {
-                    background: none;
-                    border: none;
-                    font-size: 10px;
-                    font-weight: 700;
-                    text-transform: uppercase;
-                    color: #8d9ab0;
-                    cursor: pointer;
-                    display: flex;
-                    align-items: center;
-                    gap: 4px;
-                    padding: 0;
-                    text-align: left;
-                    transition: color 0.2s;
-                }
-
-                .tl-sort-btn:hover {
-                    color: #4e5d74;
-                }
-
-                .tl-sort-btn.active {
-                    color: #272f3b;
-                }
-
-                .tl-sort-arrow {
-                    font-size: 8px;
-                    transition: transform 0.2s;
-                }
-
-                .tl-sort-arrow.desc {
-                    transform: rotate(180deg);
-                }
-
-                .tl-doc-list {
-                    max-height: 500px;
-                    overflow-y: auto;
-                }
-
-                .tl-doc-row {
-                    display: grid;
-                    grid-template-columns: 32px 1fr 100px 100px 48px;
-                    gap: 12px;
-                    padding: 12px 20px;
-                    border-bottom: 1px solid #eef0f366;
-                    align-items: center;
-                    transition: background 0.2s;
-                }
-
-                .tl-doc-row:hover {
-                    background: #f8f9fa;
-                }
-
-                .tl-doc-row.is-selected {
-                    background: #eef0f3;
-                }
-
-                .tl-doc-check {
-                    width: 16px;
-                    height: 16px;
-                    border: 2px solid #dce1e8;
-                    border-radius: 4px;
-                    cursor: pointer;
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                    transition: all 0.2s;
-                }
-
-                .tl-doc-check:hover {
-                    border-color: #4e5d74;
-                }
-
-                .tl-doc-check.checked {
-                    background: #272f3b;
-                    border-color: #272f3b;
-                }
-
-                .tl-doc-main {
-                    display: flex;
-                    align-items: center;
-                    gap: 12px;
-                    min-width: 0;
-                }
-
-                .tl-file-badge {
-                    padding: 4px 8px;
-                    border-radius: 4px;
-                    font-size: 9px;
-                    font-weight: 700;
-                    text-transform: uppercase;
-                    flex-shrink: 0;
-                }
-
-                .tl-doc-info {
-                    min-width: 0;
-                    flex: 1;
-                }
-
-                .tl-doc-name {
-                    font-size: 11px;
-                    font-weight: 600;
-                    color: #272f3b;
-                    white-space: nowrap;
-                    overflow: hidden;
-                    text-overflow: ellipsis;
-                }
-
-                .tl-doc-meta {
-                    font-size: 9px;
-                    color: #8d9ab0;
-                    margin-top: 2px;
-                    display: flex;
-                    align-items: center;
-                    gap: 6px;
-                }
-
-                .tl-doc-meta-dot {
-                    width: 2px;
-                    height: 2px;
-                    border-radius: 50%;
-                    background: #dce1e8;
-                }
-
-                .tl-doc-size {
-                    font-size: 10px;
-                    color: #6b7a94;
-                    font-weight: 500;
-                    text-align: right;
-                }
-
-                .tl-doc-date {
-                    font-size: 10px;
-                    color: #6b7a94;
-                    font-weight: 500;
-                    text-align: right;
-                }
-
-                .tl-doc-actions {
-                    display: flex;
-                    justify-content: flex-end;
-                }
-
-                .tl-action-btn {
-                    padding: 6px;
-                    border: none;
-                    border-radius: 6px;
-                    background: none;
-                    cursor: pointer;
-                    color: #8d9ab0;
-                    transition: all 0.2s;
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                }
-
-                .tl-action-btn:hover {
-                    background: #eef0f3;
-                    color: #4e5d74;
-                }
-
-                .tl-action-btn.danger:hover {
-                    background: #272f3b10;
-                    color: #272f3b;
-                }
-
-                .tl-empty {
-                    padding: 48px 20px;
-                    text-align: center;
-                }
-
-                .tl-empty-icon {
-                    width: 48px;
-                    height: 48px;
-                    border-radius: 12px;
-                    background: #f8f9fa;
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                    margin: 0 auto 12px;
-                    color: #8d9ab0;
-                }
-
-                .tl-empty strong {
-                    display: block;
-                    font-size: 12px;
-                    color: #272f3b;
-                    margin-bottom: 4px;
-                }
-
-                .tl-empty span {
-                    font-size: 11px;
-                    color: #8d9ab0;
-                }
-            `}</style>
-
-            <div className="section-header">
-                <div className="section-subtitle">
+            <div className="mb-4">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
                     Upload and manage your organization&apos;s tax reference
                     library
-                </div>
+                </p>
             </div>
 
             {!organizationId ? (
-                <div
-                    className="card delay-1"
-                    style={{ padding: '48px 20px', textAlign: 'center' }}
-                >
-                    <p
-                        style={{
-                            fontSize: '11px',
-                            color: '#8d9ab0',
-                        }}
-                    >
+                <div className="bg-[var(--surface-raised)] border border-[color:var(--border)] rounded-lg shadow-sm p-12 text-center">
+                    <p className="text-[13px] text-[color:var(--ink-muted)]">
                         Unable to load organization information.
                     </p>
                 </div>
             ) : (
                 <>
                     {/* Upload Zone */}
-                    <div
-                        className="card delay-1"
-                        style={{ overflow: 'visible' }}
+                    <motion.div
+                        className="bg-[var(--surface-raised)] border border-[color:var(--border)] rounded-lg shadow-sm overflow-visible mb-4"
+                        initial={{ opacity: 0, y: 8 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{
+                            duration: 0.5,
+                            ease: EASING,
+                            delay: 0.15,
+                        }}
                     >
                         <input
                             ref={fileInputRef}
                             type="file"
                             multiple
                             accept=".pdf,.docx,.xlsx,.csv,.txt"
-                            style={{ display: 'none' }}
+                            className="hidden"
                             onChange={handleFileDrop}
                             disabled={isUploading}
                         />
                         <div
-                            className={`tl-upload-zone${dragOver ? ' drag-over' : ''}${isUploading ? ' uploading' : ''}`}
+                            className={`p-8 border-2 border-dashed rounded-lg text-center transition-all duration-200 m-0 ${
+                                dragOver
+                                    ? 'border-[color:var(--primary)] bg-[var(--surface-subtle)]'
+                                    : 'border-[color:var(--border)] hover:border-[color:var(--primary-light)] hover:bg-[var(--surface-subtle)]'
+                            }`}
                             onClick={() =>
                                 !isUploading && fileInputRef.current?.click()
                             }
@@ -781,7 +383,7 @@ export function TaxLibraryTab({
                                 cursor: isUploading ? 'not-allowed' : 'pointer',
                             }}
                         >
-                            <div className="tl-upload-icon">
+                            <div className="w-12 h-12 rounded-xl bg-[var(--surface-subtle)] flex items-center justify-center mx-auto mb-4 text-[color:var(--primary)]">
                                 {isUploading ? (
                                     <Loader2
                                         size={24}
@@ -791,8 +393,8 @@ export function TaxLibraryTab({
                                     <Upload size={24} />
                                 )}
                             </div>
-                            <div className="tl-upload-text">
-                                <strong>
+                            <div className="mb-3">
+                                <strong className="block text-[14px] font-semibold text-[color:var(--ink)] mb-1">
                                     {isUploading
                                         ? 'Uploading...'
                                         : dragOver
@@ -800,21 +402,21 @@ export function TaxLibraryTab({
                                           : 'Upload to Tax Library'}
                                 </strong>
                                 {!isUploading && (
-                                    <span>
+                                    <span className="text-[13px] text-[color:var(--ink-muted)]">
                                         Drag and drop files, or{' '}
-                                        <span className="browse-link">
+                                        <span className="text-[color:var(--primary-light)] font-semibold underline">
                                             browse
                                         </span>
                                     </span>
                                 )}
                             </div>
                             {!isUploading && (
-                                <div className="tl-upload-formats">
+                                <div className="flex gap-1.5 justify-center flex-wrap">
                                     {Object.entries(FILE_TYPES).map(
                                         ([ext, ft]) => (
                                             <span
                                                 key={ext}
-                                                className="tl-format-tag"
+                                                className="px-2 py-1 rounded text-[11px] font-bold uppercase"
                                                 style={{
                                                     background: ft.bg,
                                                     color: ft.color,
@@ -827,31 +429,41 @@ export function TaxLibraryTab({
                                 </div>
                             )}
                         </div>
-                    </div>
+                    </motion.div>
 
                     {/* Document Library */}
-                    <div className="card delay-2">
-                        <div className="card-header">
-                            <div className="card-header-left">
-                                <div className="card-title">
+                    <motion.div
+                        className="bg-[var(--surface-raised)] border border-[color:var(--border)] rounded-lg shadow-sm overflow-hidden"
+                        initial={{ opacity: 0, y: 8 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{
+                            duration: 0.5,
+                            ease: EASING,
+                            delay: 0.21,
+                        }}
+                    >
+                        {/* Card Header */}
+                        <div className="px-5 py-4 border-b border-[color:var(--border)] flex items-center justify-between">
+                            <div className="flex-1">
+                                <h3 className="font-serif font-semibold tracking-[-0.02em] text-[15px] text-[color:var(--ink)] mb-1">
                                     Library Documents
-                                </div>
-                                <div className="card-desc">
+                                </h3>
+                                <p className="text-[12px] text-[color:var(--ink-muted)]">
                                     {taxDocs.length} document
                                     {taxDocs.length !== 1 ? 's' : ''} in your
                                     tax library
-                                </div>
+                                </p>
                             </div>
                         </div>
 
                         {/* Toolbar */}
-                        <div className="tl-toolbar">
-                            <div className="tl-search-wrap">
-                                <div className="tl-search-icon">
+                        <div className="px-5 py-4 border-b border-[color:var(--border)]">
+                            <div className="relative">
+                                <div className="absolute left-3 top-1/2 -translate-y-1/2 text-[color:var(--ink-muted)] pointer-events-none">
                                     <Search size={15} />
                                 </div>
                                 <input
-                                    className="tl-search"
+                                    className="w-full h-8 pl-9 pr-3 border border-[color:var(--border)] rounded-lg text-[13px] text-[color:var(--ink)] bg-[var(--surface-raised)] transition-all duration-200 focus:outline-none focus:border-[color:var(--primary-light)] focus:ring-2 focus:ring-[color:var(--primary-light)]/10 placeholder:text-[color:var(--ink-muted)]"
                                     type="text"
                                     placeholder="Search documents by name or type..."
                                     value={searchQuery}
@@ -864,15 +476,15 @@ export function TaxLibraryTab({
 
                         {/* Bulk actions */}
                         {selectedDocs.size > 0 && (
-                            <div className="tl-bulk-bar">
+                            <div className="px-5 py-3 bg-[var(--surface-subtle)] border-b border-[color:var(--border)] flex items-center justify-between text-[12px] text-[color:var(--ink-soft)] font-semibold">
                                 <span>
                                     {selectedDocs.size} document
                                     {selectedDocs.size !== 1 ? 's' : ''}{' '}
                                     selected
                                 </span>
-                                <div className="tl-bulk-actions">
+                                <div className="flex gap-2">
                                     <button
-                                        className="tl-bulk-btn deselect"
+                                        className="px-3 py-1.5 border-none rounded-md text-[12px] font-semibold cursor-pointer flex items-center gap-1.5 transition-all duration-200 bg-[var(--surface-raised)] text-[color:var(--ink-muted)] hover:bg-[var(--surface-subtle)]"
                                         onClick={() =>
                                             setSelectedDocs(new Set())
                                         }
@@ -880,7 +492,7 @@ export function TaxLibraryTab({
                                         <X size={13} /> Clear
                                     </button>
                                     <button
-                                        className="tl-bulk-btn delete"
+                                        className="px-3 py-1.5 border-none rounded-md text-[12px] font-semibold cursor-pointer flex items-center gap-1.5 transition-all duration-200 bg-[var(--primary)] text-[#faf9f6] hover:bg-[var(--primary-hover)]"
                                         onClick={() =>
                                             setDeleteConfirm(selectedDocs)
                                         }
@@ -893,82 +505,93 @@ export function TaxLibraryTab({
 
                         {/* Loading State */}
                         {isLoading ? (
-                            <div
-                                style={{
-                                    padding: '48px 20px',
-                                    textAlign: 'center',
-                                }}
-                            >
+                            <div className="p-12 text-center">
                                 <Loader2
                                     size={32}
-                                    className="animate-spin"
-                                    style={{
-                                        margin: '0 auto 12px',
-                                        color: '#8d9ab0',
-                                    }}
+                                    className="animate-spin mx-auto mb-3 text-[color:var(--ink-muted)]"
                                 />
-                                <p
-                                    style={{
-                                        fontSize: '11px',
-                                        color: '#8d9ab0',
-                                    }}
-                                >
+                                <p className="text-[13px] text-[color:var(--ink-muted)]">
                                     Loading documents...
                                 </p>
                             </div>
                         ) : (
                             <>
-                                <div className="tl-list-header">
+                                {/* List Header */}
+                                <div className="grid grid-cols-[32px_1fr_100px_100px_48px] gap-3 px-5 py-3 border-b border-[color:var(--border)] items-center">
                                     <div
-                                        className={`tl-header-check${selectedDocs.size === filteredDocs.length && filteredDocs.length > 0 ? ' checked' : ''}`}
+                                        className={`w-4 h-4 border-2 rounded cursor-pointer flex items-center justify-center transition-all duration-200 ${
+                                            allSelected
+                                                ? 'bg-[var(--primary)] border-[color:var(--primary)]'
+                                                : 'border-[color:var(--border)] hover:border-[color:var(--primary-light)]'
+                                        }`}
                                         onClick={selectAll}
                                     >
-                                        {selectedDocs.size ===
-                                            filteredDocs.length &&
-                                            filteredDocs.length > 0 && (
-                                                <Check
-                                                    size={12}
-                                                    stroke="white"
-                                                    strokeWidth={2.5}
-                                                />
-                                            )}
+                                        {allSelected && (
+                                            <Check
+                                                size={12}
+                                                stroke="#faf9f6"
+                                                strokeWidth={2.5}
+                                            />
+                                        )}
                                     </div>
                                     <button
-                                        className={`tl-sort-btn${sortBy === 'name' ? ' active' : ''}`}
+                                        className={`bg-transparent border-none text-[11px] font-semibold uppercase tracking-[0.2em] cursor-pointer flex items-center gap-1 p-0 text-left transition-colors duration-200 ${
+                                            sortBy === 'name'
+                                                ? 'text-[color:var(--ink)]'
+                                                : 'text-[color:var(--ink-muted)] hover:text-[color:var(--ink-soft)]'
+                                        }`}
                                         onClick={() => toggleSort('name')}
                                     >
                                         Name
                                         {sortBy === 'name' && (
                                             <span
-                                                className={`tl-sort-arrow${sortDir === 'desc' ? ' desc' : ''}`}
+                                                className={`text-[8px] transition-transform duration-200 ${
+                                                    sortDir === 'desc'
+                                                        ? 'rotate-180'
+                                                        : ''
+                                                }`}
                                             >
                                                 &#9650;
                                             </span>
                                         )}
                                     </button>
                                     <button
-                                        className={`tl-sort-btn${sortBy === 'size' ? ' active' : ''}`}
+                                        className={`bg-transparent border-none text-[11px] font-semibold uppercase tracking-[0.2em] cursor-pointer flex items-center gap-1 p-0 justify-self-end transition-colors duration-200 ${
+                                            sortBy === 'size'
+                                                ? 'text-[color:var(--ink)]'
+                                                : 'text-[color:var(--ink-muted)] hover:text-[color:var(--ink-soft)]'
+                                        }`}
                                         onClick={() => toggleSort('size')}
-                                        style={{ justifySelf: 'end' }}
                                     >
                                         Size
                                         {sortBy === 'size' && (
                                             <span
-                                                className={`tl-sort-arrow${sortDir === 'desc' ? ' desc' : ''}`}
+                                                className={`text-[8px] transition-transform duration-200 ${
+                                                    sortDir === 'desc'
+                                                        ? 'rotate-180'
+                                                        : ''
+                                                }`}
                                             >
                                                 &#9650;
                                             </span>
                                         )}
                                     </button>
                                     <button
-                                        className={`tl-sort-btn${sortBy === 'date' ? ' active' : ''}`}
+                                        className={`bg-transparent border-none text-[11px] font-semibold uppercase tracking-[0.2em] cursor-pointer flex items-center gap-1 p-0 justify-self-end transition-colors duration-200 ${
+                                            sortBy === 'date'
+                                                ? 'text-[color:var(--ink)]'
+                                                : 'text-[color:var(--ink-muted)] hover:text-[color:var(--ink-soft)]'
+                                        }`}
                                         onClick={() => toggleSort('date')}
-                                        style={{ justifySelf: 'end' }}
                                     >
                                         Date
                                         {sortBy === 'date' && (
                                             <span
-                                                className={`tl-sort-arrow${sortDir === 'desc' ? ' desc' : ''}`}
+                                                className={`text-[8px] transition-transform duration-200 ${
+                                                    sortDir === 'desc'
+                                                        ? 'rotate-180'
+                                                        : ''
+                                                }`}
                                             >
                                                 &#9650;
                                             </span>
@@ -977,14 +600,17 @@ export function TaxLibraryTab({
                                     <div />
                                 </div>
 
-                                <div className="tl-doc-list">
+                                {/* Document List */}
+                                <div className="max-h-[500px] overflow-y-auto">
                                     {filteredDocs.length === 0 ? (
-                                        <div className="tl-empty">
-                                            <div className="tl-empty-icon">
+                                        <div className="p-12 text-center">
+                                            <div className="w-12 h-12 rounded-xl bg-[var(--surface-subtle)] flex items-center justify-center mx-auto mb-3 text-[color:var(--ink-muted)]">
                                                 <Search size={22} />
                                             </div>
-                                            <strong>No documents found</strong>
-                                            <span>
+                                            <strong className="block text-[13px] text-[color:var(--ink)] mb-1">
+                                                No documents found
+                                            </strong>
+                                            <span className="text-[12px] text-[color:var(--ink-muted)]">
                                                 Try adjusting your search
                                             </span>
                                         </div>
@@ -999,10 +625,18 @@ export function TaxLibraryTab({
                                             return (
                                                 <div
                                                     key={doc.id}
-                                                    className={`tl-doc-row${isSel ? ' is-selected' : ''}`}
+                                                    className={`grid grid-cols-[32px_1fr_100px_100px_48px] gap-3 px-5 py-3 border-b border-[color:var(--border-light)]/40 items-center transition-colors duration-200 ${
+                                                        isSel
+                                                            ? 'bg-[var(--surface-subtle)]'
+                                                            : 'hover:bg-[var(--surface-subtle)]'
+                                                    }`}
                                                 >
                                                     <div
-                                                        className={`tl-doc-check${isSel ? ' checked' : ''}`}
+                                                        className={`w-4 h-4 border-2 rounded cursor-pointer flex items-center justify-center transition-all duration-200 ${
+                                                            isSel
+                                                                ? 'bg-[var(--primary)] border-[color:var(--primary)]'
+                                                                : 'border-[color:var(--border)] hover:border-[color:var(--primary-light)]'
+                                                        }`}
                                                         onClick={() =>
                                                             toggleDocSelect(
                                                                 doc.id,
@@ -1012,16 +646,16 @@ export function TaxLibraryTab({
                                                         {isSel && (
                                                             <Check
                                                                 size={11}
-                                                                stroke="white"
+                                                                stroke="#faf9f6"
                                                                 strokeWidth={
                                                                     2.5
                                                                 }
                                                             />
                                                         )}
                                                     </div>
-                                                    <div className="tl-doc-main">
-                                                        <div
-                                                            className="tl-file-badge"
+                                                    <div className="flex items-center gap-3 min-w-0">
+                                                        <span
+                                                            className="px-2 py-1 rounded text-[11px] font-bold uppercase shrink-0"
                                                             style={{
                                                                 background:
                                                                     ft.bg,
@@ -1029,27 +663,27 @@ export function TaxLibraryTab({
                                                             }}
                                                         >
                                                             {ft.label}
-                                                        </div>
-                                                        <div className="tl-doc-info">
-                                                            <div className="tl-doc-name">
+                                                        </span>
+                                                        <div className="min-w-0 flex-1">
+                                                            <div className="text-[13px] font-semibold text-[color:var(--ink)] truncate">
                                                                 {doc.name}
                                                             </div>
-                                                            <div className="tl-doc-meta">
+                                                            <div className="text-[11px] text-[color:var(--ink-muted)] mt-0.5 flex items-center gap-1.5">
                                                                 <span>
                                                                     {doc.type.toUpperCase()}
                                                                 </span>
                                                             </div>
                                                         </div>
                                                     </div>
-                                                    <div className="tl-doc-size">
+                                                    <div className="text-[12px] text-[color:var(--ink-muted)] font-medium text-right tabular-nums">
                                                         {doc.size}
                                                     </div>
-                                                    <div className="tl-doc-date">
+                                                    <div className="text-[12px] text-[color:var(--ink-muted)] font-medium text-right tabular-nums">
                                                         {formatDate(doc.date)}
                                                     </div>
-                                                    <div className="tl-doc-actions">
+                                                    <div className="flex justify-end">
                                                         <button
-                                                            className="tl-action-btn danger"
+                                                            className="p-1.5 border-none rounded-md bg-transparent cursor-pointer text-[color:var(--ink-muted)] transition-all duration-200 flex items-center justify-center hover:bg-[var(--surface-subtle)] hover:text-[color:var(--destructive)]"
                                                             onClick={() =>
                                                                 setDeleteConfirm(
                                                                     new Set([
@@ -1069,7 +703,7 @@ export function TaxLibraryTab({
                                 </div>
                             </>
                         )}
-                    </div>
+                    </motion.div>
                 </>
             )}
 

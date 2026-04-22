@@ -28,8 +28,10 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Progress } from '@/components/ui/progress';
+import { motion } from 'framer-motion';
 
 const CACHE_KEY = 'workspaces';
+const EASING = [0.22, 0.8, 0.26, 1] as const;
 
 export default function WorkspacesPage() {
     const { getToken } = useAuth();
@@ -127,40 +129,50 @@ export default function WorkspacesPage() {
 
     return (
         <>
-            <div className="flex flex-col h-full bg-dashboard-bg overflow-hidden animate-in fade-in duration-300">
+            <div className="flex flex-col h-full bg-[var(--paper-bg)] overflow-hidden">
                 {/* Sticky Header */}
-                <div className="sticky top-0 z-10 bg-white/95 backdrop-blur-xl border-b border-dashboard-border px-8 py-4 flex items-center justify-between shrink-0">
+                <motion.div
+                    initial={{ opacity: 0, y: -8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.4, ease: EASING, delay: 0.15 }}
+                    className="sticky top-0 z-10 bg-[var(--paper-bg)]/95 backdrop-blur-xl border-b border-[color:var(--border)] px-8 py-4 flex items-center justify-between shrink-0"
+                >
                     <div>
-                        <h1 className="text-2xl font-semibold tracking-tight text-dashboard-text-primary">
+                        <h1 className="font-serif font-semibold tracking-[-0.02em] text-[20px] text-[color:var(--ink)]">
                             Workspaces
                         </h1>
-                        <p className="text-sm text-dashboard-text-muted mt-0.5">
+                        <p className="text-[13px] text-[color:var(--ink-muted)] mt-0.5">
                             {isLoading
                                 ? 'Loading…'
                                 : `${workspaces.length} workspace${workspaces.length !== 1 ? 's' : ''}`}
                         </p>
                     </div>
                     <Button
-                        className="bg-accent-blue hover:bg-accent-light text-white gap-1.5 shadow-sm cursor-pointer"
+                        className="gap-1.5 shadow-sm cursor-pointer"
                         onClick={() => setShowCreateDialog(true)}
                     >
                         <Plus className="h-4 w-4" />
                         New Workspace
                     </Button>
-                </div>
+                </motion.div>
 
                 {/* Search Bar */}
-                <div className="px-8 py-3 border-b border-dashboard-border bg-dashboard-surface/50 shrink-0">
+                <motion.div
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    transition={{ duration: 0.35, ease: EASING, delay: 0.21 }}
+                    className="px-8 py-3 border-b border-[color:var(--border)] bg-[var(--surface)]/50 shrink-0"
+                >
                     <div className="relative max-w-sm">
-                        <Search className="absolute left-3 top-2.5 h-4 w-4 text-dashboard-text-muted" />
+                        <Search className="absolute left-3 top-2.5 h-4 w-4 text-[color:var(--ink-muted)]" />
                         <Input
                             placeholder="Search workspaces…"
-                            className="pl-9 bg-dashboard-surface border-dashboard-border text-dashboard-text-body placeholder:text-dashboard-text-muted"
+                            className="pl-9 bg-[var(--surface-raised)] border-[color:var(--border)] text-[color:var(--ink)] placeholder:text-[color:var(--ink-muted)]"
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
                         />
                     </div>
-                </div>
+                </motion.div>
 
                 {/* List */}
                 <div className="flex-1 overflow-y-auto">
@@ -169,7 +181,7 @@ export default function WorkspacesPage() {
                             {[...Array(5)].map((_, i) => (
                                 <div
                                     key={i}
-                                    className="flex items-center gap-4 px-8 py-4 border-b border-dashboard-border"
+                                    className="flex items-center gap-4 px-8 py-4 border-b border-[color:var(--border)]"
                                 >
                                     <Skeleton className="h-9 w-9 rounded-lg shrink-0" />
                                     <div className="flex-1 space-y-1.5">
@@ -184,15 +196,15 @@ export default function WorkspacesPage() {
                         </div>
                     ) : filteredWorkspaces.length === 0 ? (
                         <div className="flex flex-col items-center justify-center py-24 text-center">
-                            <div className="h-14 w-14 rounded-xl bg-accent-subtle border border-dashboard-border flex items-center justify-center mb-4">
-                                <Folder className="h-7 w-7 text-accent-blue" />
+                            <div className="h-14 w-14 rounded-xl bg-[var(--surface-subtle)] border border-[color:var(--border)] flex items-center justify-center mb-4">
+                                <Folder className="h-7 w-7 text-[color:var(--primary)]" />
                             </div>
-                            <p className="text-sm font-medium text-dashboard-text-primary mb-1">
+                            <p className="text-[14px] font-medium text-[color:var(--ink)] mb-1">
                                 {searchQuery
                                     ? 'No workspaces found'
                                     : 'No workspaces yet'}
                             </p>
-                            <p className="text-xs text-dashboard-text-muted mb-4">
+                            <p className="text-[12px] text-[color:var(--ink-muted)] mb-4">
                                 {searchQuery
                                     ? `No results for "${searchQuery}"`
                                     : 'Create your first workspace to get started.'}
@@ -200,7 +212,7 @@ export default function WorkspacesPage() {
                             {!searchQuery && (
                                 <Button
                                     size="sm"
-                                    className="bg-accent-blue hover:bg-accent-light text-white gap-1.5 cursor-pointer"
+                                    className="gap-1.5 cursor-pointer"
                                     onClick={() => setShowCreateDialog(true)}
                                 >
                                     <Plus className="h-3.5 w-3.5" />
@@ -211,116 +223,130 @@ export default function WorkspacesPage() {
                     ) : (
                         <div>
                             {/* Column headers */}
-                            <div className="flex items-center gap-4 px-8 py-2 bg-[#f8f9fb] border-b border-dashboard-border">
+                            <div className="flex items-center gap-4 px-8 py-2 bg-[var(--surface)] border-b border-[color:var(--border)]">
                                 <div className="w-9 shrink-0" />
-                                <div className="flex-1 text-[11px] font-medium text-dashboard-text-muted uppercase tracking-wide">
+                                <div className="flex-1 text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
                                     Name
                                 </div>
-                                <div className="w-36 text-[11px] font-medium text-dashboard-text-muted uppercase tracking-wide shrink-0">
+                                <div className="w-36 text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)] shrink-0">
                                     Progress
                                 </div>
-                                <div className="w-24 text-[11px] font-medium text-dashboard-text-muted uppercase tracking-wide shrink-0">
+                                <div className="w-24 text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)] shrink-0">
                                     Projects
                                 </div>
-                                <div className="w-28 text-[11px] font-medium text-dashboard-text-muted uppercase tracking-wide shrink-0">
+                                <div className="w-28 text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)] shrink-0">
                                     Created
                                 </div>
                                 <div className="w-8 shrink-0" />
                             </div>
 
-                            {filteredWorkspaces.map((workspace) => (
-                                <Link
+                            {filteredWorkspaces.map((workspace, i) => (
+                                <motion.div
                                     key={workspace.id}
-                                    href={`/workspaces/${workspaceUrlSegment(workspace)}`}
-                                    className="block"
+                                    initial={{ opacity: 0, y: 6 }}
+                                    animate={{ opacity: 1, y: 0 }}
+                                    transition={{
+                                        duration: 0.3,
+                                        ease: EASING,
+                                        delay: 0.15 + i * 0.06,
+                                    }}
                                 >
-                                    <div className="flex items-center gap-4 px-8 py-3.5 border-b border-dashboard-border hover:bg-accent-subtle/30 transition-colors group cursor-pointer">
-                                        {/* Icon */}
-                                        <div className="h-9 w-9 rounded-lg bg-accent-subtle border border-dashboard-border flex items-center justify-center shrink-0">
-                                            <Folder className="h-4 w-4 text-accent-blue" />
-                                        </div>
+                                    <Link
+                                        href={`/workspaces/${workspaceUrlSegment(workspace)}`}
+                                        className="block"
+                                    >
+                                        <div className="flex items-center gap-4 px-8 py-3.5 border-b border-[color:var(--border)] hover:bg-[var(--surface-subtle)] transition-colors group cursor-pointer">
+                                            {/* Icon */}
+                                            <div className="h-9 w-9 rounded-lg bg-[var(--surface-subtle)] border border-[color:var(--border)] flex items-center justify-center shrink-0">
+                                                <Folder className="h-4 w-4 text-[color:var(--primary)]" />
+                                            </div>
 
-                                        {/* Name + description */}
-                                        <div className="flex-1 min-w-0">
-                                            <p className="text-sm font-medium text-dashboard-text-primary group-hover:underline decoration-dashboard-text-muted/40 underline-offset-2 truncate">
-                                                {workspace.name}
-                                            </p>
-                                            <p className="text-xs text-dashboard-text-muted truncate mt-0.5">
-                                                {workspace.description ||
-                                                    'No description'}
-                                            </p>
-                                        </div>
+                                            {/* Name + description */}
+                                            <div className="flex-1 min-w-0">
+                                                <p className="text-[14px] font-medium text-[color:var(--ink)] group-hover:underline decoration-[color:var(--ink-muted)]/40 underline-offset-2 truncate">
+                                                    {workspace.name}
+                                                </p>
+                                                <p className="text-[12px] text-[color:var(--ink-muted)] truncate mt-0.5">
+                                                    {workspace.description ||
+                                                        'No description'}
+                                                </p>
+                                            </div>
 
-                                        {/* Progress */}
-                                        <div className="w-36 flex items-center gap-2 shrink-0">
-                                            <Progress
-                                                value={workspace.progress || 0}
-                                                className="h-1.5 flex-1"
-                                            />
-                                            <span className="text-[11px] text-dashboard-text-muted w-8 text-right tabular-nums">
-                                                {workspace.progress || 0}%
-                                            </span>
-                                        </div>
-
-                                        {/* Projects */}
-                                        <div className="w-24 flex items-center gap-1.5 text-xs text-dashboard-text-muted shrink-0">
-                                            <Folder className="h-3.5 w-3.5" />
-                                            <span>
-                                                {workspace.workspaceProjects
-                                                    ?.length ?? 0}
-                                            </span>
-                                        </div>
-
-                                        {/* Created date */}
-                                        <div className="w-28 text-xs text-dashboard-text-muted shrink-0">
-                                            {new Date(
-                                                workspace.createdAt,
-                                            ).toLocaleDateString('en-US', {
-                                                month: 'short',
-                                                day: 'numeric',
-                                                year: 'numeric',
-                                            })}
-                                        </div>
-
-                                        {/* More menu */}
-                                        <div className="w-8 shrink-0 flex justify-end">
-                                            <DropdownMenu>
-                                                <DropdownMenuTrigger asChild>
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="icon"
-                                                        className="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity text-dashboard-text-muted hover:text-dashboard-text-primary cursor-pointer"
-                                                        onClick={(e) => {
-                                                            e.preventDefault();
-                                                            e.stopPropagation();
-                                                        }}
-                                                    >
-                                                        <MoreVertical className="h-4 w-4" />
-                                                    </Button>
-                                                </DropdownMenuTrigger>
-                                                <DropdownMenuContent
-                                                    align="end"
-                                                    onClick={(e) =>
-                                                        e.stopPropagation()
+                                            {/* Progress */}
+                                            <div className="w-36 flex items-center gap-2 shrink-0">
+                                                <Progress
+                                                    value={
+                                                        workspace.progress || 0
                                                     }
-                                                >
-                                                    <DropdownMenuItem
-                                                        className="text-destructive focus:text-destructive"
+                                                    className="h-1.5 flex-1"
+                                                />
+                                                <span className="text-[11px] text-[color:var(--ink-muted)] w-8 text-right tabular-nums">
+                                                    {workspace.progress || 0}%
+                                                </span>
+                                            </div>
+
+                                            {/* Projects */}
+                                            <div className="w-24 flex items-center gap-1.5 text-[12px] text-[color:var(--ink-muted)] shrink-0">
+                                                <Folder className="h-3.5 w-3.5" />
+                                                <span>
+                                                    {workspace.workspaceProjects
+                                                        ?.length ?? 0}
+                                                </span>
+                                            </div>
+
+                                            {/* Created date */}
+                                            <div className="w-28 text-[12px] text-[color:var(--ink-muted)] tabular-nums shrink-0">
+                                                {new Date(
+                                                    workspace.createdAt,
+                                                ).toLocaleDateString('en-US', {
+                                                    month: 'short',
+                                                    day: 'numeric',
+                                                    year: 'numeric',
+                                                })}
+                                            </div>
+
+                                            {/* More menu */}
+                                            <div className="w-8 shrink-0 flex justify-end">
+                                                <DropdownMenu>
+                                                    <DropdownMenuTrigger
+                                                        asChild
+                                                    >
+                                                        <Button
+                                                            variant="ghost"
+                                                            size="icon"
+                                                            className="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity text-[color:var(--ink-muted)] hover:text-[color:var(--ink)] cursor-pointer"
+                                                            onClick={(e) => {
+                                                                e.preventDefault();
+                                                                e.stopPropagation();
+                                                            }}
+                                                        >
+                                                            <MoreVertical className="h-4 w-4" />
+                                                        </Button>
+                                                    </DropdownMenuTrigger>
+                                                    <DropdownMenuContent
+                                                        align="end"
                                                         onClick={(e) =>
-                                                            handleDeleteClick(
-                                                                workspace,
-                                                                e,
-                                                            )
+                                                            e.stopPropagation()
                                                         }
                                                     >
-                                                        <Trash2 className="mr-2 h-4 w-4" />
-                                                        Delete
-                                                    </DropdownMenuItem>
-                                                </DropdownMenuContent>
-                                            </DropdownMenu>
+                                                        <DropdownMenuItem
+                                                            className="text-destructive focus:text-destructive"
+                                                            onClick={(e) =>
+                                                                handleDeleteClick(
+                                                                    workspace,
+                                                                    e,
+                                                                )
+                                                            }
+                                                        >
+                                                            <Trash2 className="mr-2 h-4 w-4" />
+                                                            Delete
+                                                        </DropdownMenuItem>
+                                                    </DropdownMenuContent>
+                                                </DropdownMenu>
+                                            </div>
                                         </div>
-                                    </div>
-                                </Link>
+                                    </Link>
+                                </motion.div>
                             ))}
                         </div>
                     )}

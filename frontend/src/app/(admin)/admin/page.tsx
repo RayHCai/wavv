@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAdminAuth } from '@/contexts/AdminAuthContext';
 import { AdminNav } from '@/components/admin-dashboard/AdminNav';
+import { motion } from 'framer-motion';
 import {
     adminDashboardApi,
     AdminDashboardStats,
@@ -29,6 +30,8 @@ import {
     Briefcase,
     Globe,
 } from 'lucide-react';
+
+const EASING = [0.22, 0.8, 0.26, 1] as const;
 
 export default function AdminDashboardPage() {
     const { token } = useAdminAuth();
@@ -93,11 +96,16 @@ export default function AdminDashboardPage() {
         : [];
 
     return (
-        <div className="min-h-screen bg-gray-50">
+        <div className="min-h-screen bg-[var(--paper-bg)]">
             <AdminNav />
             <main className="mx-auto max-w-7xl px-6 py-6">
                 {/* Stats */}
-                <div className="mb-6 grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-6">
+                <motion.div
+                    className="mb-6 grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-6"
+                    initial={{ opacity: 0, y: 12 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.5, ease: EASING, delay: 0.15 }}
+                >
                     {loading
                         ? Array.from({ length: 6 }).map((_, i) => (
                               <Card key={i}>
@@ -110,121 +118,141 @@ export default function AdminDashboardPage() {
                         : statCards.map((s) => (
                               <Card key={s.label}>
                                   <CardContent className="p-4">
-                                      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                                          <s.icon className="h-4 w-4" />
+                                      <div className="flex items-center gap-2 text-[13px] text-[color:var(--ink-muted)]">
+                                          <div className="flex h-6 w-6 items-center justify-center rounded bg-[var(--surface-subtle)]">
+                                              <s.icon className="h-3.5 w-3.5 text-[color:var(--primary)]" />
+                                          </div>
                                           {s.label}
                                       </div>
-                                      <p className="mt-1 text-2xl font-semibold">
+                                      <p className="mt-1 text-2xl font-semibold tabular-nums text-[color:var(--ink)]">
                                           {s.value.toLocaleString()}
                                       </p>
                                   </CardContent>
                               </Card>
                           ))}
-                </div>
+                </motion.div>
 
                 {/* Organizations */}
-                <Card>
-                    <CardHeader className="flex flex-row items-center justify-between pb-4">
-                        <CardTitle>Organizations</CardTitle>
-                        <Input
-                            placeholder="Search organizations..."
-                            value={search}
-                            onChange={(e) => setSearch(e.target.value)}
-                            className="max-w-xs"
-                        />
-                    </CardHeader>
-                    <CardContent>
-                        <Table>
-                            <TableHeader>
-                                <TableRow>
-                                    <TableHead>Name</TableHead>
-                                    <TableHead>Slug</TableHead>
-                                    <TableHead>Status</TableHead>
-                                    <TableHead className="text-right">
-                                        Users
-                                    </TableHead>
-                                    <TableHead className="text-right">
-                                        Documents
-                                    </TableHead>
-                                    <TableHead className="text-right">
-                                        Projects
-                                    </TableHead>
-                                    <TableHead>Created</TableHead>
-                                </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                                {loading ? (
-                                    Array.from({ length: 5 }).map((_, i) => (
-                                        <TableRow key={i}>
-                                            {Array.from({ length: 7 }).map(
-                                                (_, j) => (
-                                                    <TableCell key={j}>
-                                                        <Skeleton className="h-4 w-20" />
-                                                    </TableCell>
-                                                ),
-                                            )}
-                                        </TableRow>
-                                    ))
-                                ) : orgs.length === 0 ? (
+                <motion.div
+                    initial={{ opacity: 0, y: 12 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.5, ease: EASING, delay: 0.21 }}
+                >
+                    <Card>
+                        <CardHeader className="flex flex-row items-center justify-between pb-4">
+                            <CardTitle className="font-serif font-semibold tracking-[-0.02em] text-[color:var(--ink)]">
+                                Organizations
+                            </CardTitle>
+                            <Input
+                                placeholder="Search organizations..."
+                                value={search}
+                                onChange={(e) => setSearch(e.target.value)}
+                                className="max-w-xs"
+                            />
+                        </CardHeader>
+                        <CardContent>
+                            <Table>
+                                <TableHeader>
                                     <TableRow>
-                                        <TableCell
-                                            colSpan={7}
-                                            className="text-center text-muted-foreground"
-                                        >
-                                            No organizations found
-                                        </TableCell>
+                                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                            Name
+                                        </TableHead>
+                                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                            Slug
+                                        </TableHead>
+                                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                            Status
+                                        </TableHead>
+                                        <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                            Users
+                                        </TableHead>
+                                        <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                            Documents
+                                        </TableHead>
+                                        <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                            Projects
+                                        </TableHead>
+                                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                            Created
+                                        </TableHead>
                                     </TableRow>
-                                ) : (
-                                    orgs.map((org) => (
-                                        <TableRow
-                                            key={org.id}
-                                            className="cursor-pointer hover:bg-muted/50"
-                                            onClick={() =>
-                                                router.push(
-                                                    `/admin/organizations/${org.id}`,
-                                                )
-                                            }
-                                        >
-                                            <TableCell className="font-medium">
-                                                {org.name}
-                                            </TableCell>
-                                            <TableCell className="text-muted-foreground">
-                                                {org.slug}
-                                            </TableCell>
-                                            <TableCell>
-                                                <Badge
-                                                    variant={
-                                                        org.active
-                                                            ? 'default'
-                                                            : 'secondary'
-                                                    }
-                                                >
-                                                    {org.active
-                                                        ? 'Active'
-                                                        : 'Inactive'}
-                                                </Badge>
-                                            </TableCell>
-                                            <TableCell className="text-right">
-                                                {org._count.users}
-                                            </TableCell>
-                                            <TableCell className="text-right">
-                                                {org._count.documents}
-                                            </TableCell>
-                                            <TableCell className="text-right">
-                                                {org._count.projects}
-                                            </TableCell>
-                                            <TableCell className="text-muted-foreground">
-                                                {new Date(
-                                                    org.createdAt,
-                                                ).toLocaleDateString()}
+                                </TableHeader>
+                                <TableBody>
+                                    {loading ? (
+                                        Array.from({ length: 5 }).map(
+                                            (_, i) => (
+                                                <TableRow key={i}>
+                                                    {Array.from({
+                                                        length: 7,
+                                                    }).map((_, j) => (
+                                                        <TableCell key={j}>
+                                                            <Skeleton className="h-4 w-20" />
+                                                        </TableCell>
+                                                    ))}
+                                                </TableRow>
+                                            ),
+                                        )
+                                    ) : orgs.length === 0 ? (
+                                        <TableRow>
+                                            <TableCell
+                                                colSpan={7}
+                                                className="text-center text-[color:var(--ink-muted)]"
+                                            >
+                                                No organizations found
                                             </TableCell>
                                         </TableRow>
-                                    ))
-                                )}
-                            </TableBody>
-                        </Table>
-                    </CardContent>
-                </Card>
+                                    ) : (
+                                        orgs.map((org) => (
+                                            <TableRow
+                                                key={org.id}
+                                                className="cursor-pointer hover:bg-[var(--surface-subtle)]"
+                                                onClick={() =>
+                                                    router.push(
+                                                        `/admin/organizations/${org.id}`,
+                                                    )
+                                                }
+                                            >
+                                                <TableCell className="text-[14px] font-medium text-[color:var(--ink)]">
+                                                    {org.name}
+                                                </TableCell>
+                                                <TableCell className="text-[13px] text-[color:var(--ink-muted)]">
+                                                    {org.slug}
+                                                </TableCell>
+                                                <TableCell>
+                                                    <Badge
+                                                        variant={
+                                                            org.active
+                                                                ? 'default'
+                                                                : 'secondary'
+                                                        }
+                                                    >
+                                                        {org.active
+                                                            ? 'Active'
+                                                            : 'Inactive'}
+                                                    </Badge>
+                                                </TableCell>
+                                                <TableCell className="text-right tabular-nums text-[13px] text-[color:var(--ink)]">
+                                                    {org._count.users}
+                                                </TableCell>
+                                                <TableCell className="text-right tabular-nums text-[13px] text-[color:var(--ink)]">
+                                                    {org._count.documents}
+                                                </TableCell>
+                                                <TableCell className="text-right tabular-nums text-[13px] text-[color:var(--ink)]">
+                                                    {org._count.projects}
+                                                </TableCell>
+                                                <TableCell className="tabular-nums text-[13px] text-[color:var(--ink-muted)]">
+                                                    {new Date(
+                                                        org.createdAt,
+                                                    ).toLocaleDateString()}
+                                                </TableCell>
+                                            </TableRow>
+                                        ))
+                                    )}
+                                </TableBody>
+                            </Table>
+                        </CardContent>
+                    </Card>
+                </motion.div>
             </main>
         </div>
     );

@@ -41,6 +41,7 @@ interface ChatTurnProps {
     isInterrupted: boolean;
     thinkingStartedAt: number | null;
     reasoningComplete: boolean;
+    thinkingDuration: number;
     toolUses: ToolUseEvent[];
     pendingHil: PendingHilRequest | null;
     error: string | null;
@@ -64,6 +65,7 @@ export function ChatTurn({
     isInterrupted,
     thinkingStartedAt,
     reasoningComplete,
+    thinkingDuration,
     toolUses,
     pendingHil,
     error,
@@ -82,6 +84,7 @@ export function ChatTurn({
     const livePendingHil = isActive ? pendingHil : null;
     const liveThinkingStartedAt = isActive ? thinkingStartedAt : null;
     const liveReasoningComplete = isActive ? reasoningComplete : true;
+    const liveThinkingDuration = isActive ? thinkingDuration : 0;
     const showInterrupted =
         turn.interrupted === true || (isActive && isInterrupted);
     const canContinue =
@@ -118,6 +121,7 @@ export function ChatTurn({
                     isStreaming={liveStreaming}
                     thinkingStartedAt={liveThinkingStartedAt}
                     reasoningComplete={liveReasoningComplete}
+                    thinkingDuration={liveThinkingDuration}
                     toolUses={liveTools}
                     pendingHil={livePendingHil}
                     error={liveError}

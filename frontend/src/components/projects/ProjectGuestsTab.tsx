@@ -100,7 +100,6 @@ export function ProjectGuestsTab({ project }: ProjectGuestsTabProps) {
             const token = await getToken();
             if (!token) return;
 
-            // Use the existing guest request endpoint for approval-based flow
             await guestRequestApi.create(token, {
                 email: inviteEmail.trim(),
                 projectId: project.id,
@@ -168,28 +167,28 @@ export function ProjectGuestsTab({ project }: ProjectGuestsTabProps) {
         switch (status) {
             case 'pending':
                 return (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-medium bg-amber-50 text-amber-600 dark:bg-amber-900/20 dark:text-amber-400">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-medium bg-amber-50 text-amber-600">
                         <Clock className="h-2.5 w-2.5" />
                         Pending
                     </span>
                 );
             case 'accepted':
                 return (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-medium bg-green-50 text-green-600 dark:bg-green-900/20 dark:text-green-400">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-medium bg-green-50 text-green-600">
                         <CheckCircle2 className="h-2.5 w-2.5" />
                         Accepted
                     </span>
                 );
             case 'expired':
                 return (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-medium bg-red-50 text-red-600 dark:bg-red-900/20 dark:text-red-400">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-medium bg-red-50 text-red-600">
                         <XCircle className="h-2.5 w-2.5" />
                         Expired
                     </span>
                 );
             case 'archived':
                 return (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-medium bg-gray-50 text-gray-500 dark:bg-gray-800 dark:text-gray-400">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-medium bg-[var(--surface-subtle)] text-[color:var(--ink-muted)]">
                         Revoked
                     </span>
                 );
@@ -206,17 +205,17 @@ export function ProjectGuestsTab({ project }: ProjectGuestsTabProps) {
     return (
         <>
             {/* Invite Guest Form */}
-            <div className="bg-dashboard-surface dark:bg-gray-900 rounded-2xl shadow-[0_1px_3px_rgba(14,17,23,0.04),0_4px_16px_rgba(14,17,23,0.03)] overflow-hidden mb-4">
+            <div className="bg-[var(--surface-raised)] rounded-2xl shadow-sm overflow-hidden mb-4 border border-[color:var(--border)]">
                 <div className="p-5">
                     <div className="flex items-start gap-4">
-                        <div className="w-12 h-12 rounded-xl bg-dashboard-bg dark:bg-gray-800 flex items-center justify-center shrink-0">
-                            <UserPlus className="h-5 w-5 text-dashboard-text-muted dark:text-gray-400" />
+                        <div className="w-12 h-12 rounded-xl bg-[var(--surface-subtle)] flex items-center justify-center shrink-0">
+                            <UserPlus className="h-5 w-5 text-[color:var(--ink-muted)]" />
                         </div>
                         <div className="flex-1 min-w-0">
-                            <h3 className="text-[13px] font-semibold text-dashboard-text-primary dark:text-gray-100 mb-1">
+                            <h3 className="font-serif font-semibold tracking-[-0.02em] text-[14px] text-[color:var(--ink)] mb-1">
                                 Invite a Guest
                             </h3>
-                            <p className="text-[11px] text-dashboard-text-muted dark:text-gray-400 mb-3">
+                            <p className="text-[12px] text-[color:var(--ink-muted)] mb-3">
                                 Guests get limited access to this project only
                             </p>
 
@@ -229,7 +228,7 @@ export function ProjectGuestsTab({ project }: ProjectGuestsTabProps) {
                                         onChange={(e) =>
                                             setInviteEmail(e.target.value)
                                         }
-                                        className="flex-1 h-9 rounded-xl border-[1.5px] border-dashboard-border dark:border-gray-700 text-[11px]"
+                                        className="flex-1 h-9 rounded-xl border-[1.5px] border-[color:var(--border)] text-[12px]"
                                         required
                                     />
                                     <Input
@@ -239,7 +238,7 @@ export function ProjectGuestsTab({ project }: ProjectGuestsTabProps) {
                                             setInviteExpiry(e.target.value)
                                         }
                                         min={minDate}
-                                        className="w-40 h-9 rounded-xl border-[1.5px] border-dashboard-border dark:border-gray-700 text-[11px]"
+                                        className="w-40 h-9 rounded-xl border-[1.5px] border-[color:var(--border)] text-[12px] tabular-nums"
                                         required
                                     />
                                 </div>
@@ -271,9 +270,9 @@ export function ProjectGuestsTab({ project }: ProjectGuestsTabProps) {
 
             {/* Pending Guest Requests */}
             {guestRequests.length > 0 && (
-                <div className="bg-dashboard-surface dark:bg-gray-900 rounded-2xl shadow-[0_1px_3px_rgba(14,17,23,0.04),0_4px_16px_rgba(14,17,23,0.03)] overflow-hidden mb-4">
-                    <div className="px-5 py-3 border-b border-dashboard-border-light dark:border-gray-800">
-                        <h4 className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 uppercase tracking-wide">
+                <div className="bg-[var(--surface-raised)] rounded-2xl shadow-sm overflow-hidden mb-4 border border-[color:var(--border)]">
+                    <div className="px-5 py-3 border-b border-[color:var(--border-light)]">
+                        <h4 className="text-[11px] font-semibold text-amber-700 uppercase tracking-[0.2em]">
                             Pending Requests ({guestRequests.length})
                         </h4>
                     </div>
@@ -281,22 +280,22 @@ export function ProjectGuestsTab({ project }: ProjectGuestsTabProps) {
                         {guestRequests.map((request) => (
                             <div
                                 key={request.id}
-                                className="flex items-center justify-between p-4 rounded-xl hover:bg-accent-hover/50 dark:hover:bg-gray-800/30 transition-colors"
+                                className="flex items-center justify-between p-4 rounded-xl hover:bg-[var(--surface-subtle)] transition-colors"
                             >
                                 <div className="flex items-center gap-3 flex-1 min-w-0">
-                                    <div className="h-10 w-10 rounded-full bg-amber-50 dark:bg-amber-900/20 flex items-center justify-center shrink-0">
-                                        <Clock className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                                    <div className="h-10 w-10 rounded-full bg-amber-50 flex items-center justify-center shrink-0">
+                                        <Clock className="h-4 w-4 text-amber-600" />
                                     </div>
                                     <div className="flex-1 min-w-0">
-                                        <div className="text-[12px] font-semibold text-dashboard-text-primary dark:text-gray-100 truncate">
+                                        <div className="text-[13px] font-semibold text-[color:var(--ink)] truncate">
                                             {request.email}
                                         </div>
                                         {request.note && (
-                                            <div className="text-[11px] text-dashboard-text-muted dark:text-gray-400 truncate mt-0.5">
+                                            <div className="text-[11px] text-[color:var(--ink-muted)] truncate mt-0.5">
                                                 {request.note}
                                             </div>
                                         )}
-                                        <div className="text-[10px] text-dashboard-text-muted dark:text-gray-400 mt-1">
+                                        <div className="text-[11px] text-[color:var(--ink-muted)] mt-1 tabular-nums">
                                             Requested{' '}
                                             {new Date(
                                                 request.createdAt,
@@ -332,7 +331,7 @@ export function ProjectGuestsTab({ project }: ProjectGuestsTabProps) {
                                         disabled={
                                             rejectingRequestId === request.id
                                         }
-                                        className="rounded-lg h-7 text-[10px] text-red-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 cursor-pointer"
+                                        className="rounded-lg h-7 text-[10px] text-red-500 hover:text-red-600 hover:bg-red-50 cursor-pointer"
                                     >
                                         {rejectingRequestId === request.id ? (
                                             <Loader2 className="h-3 w-3 animate-spin" />
@@ -348,22 +347,22 @@ export function ProjectGuestsTab({ project }: ProjectGuestsTabProps) {
             )}
 
             {/* Guest Access Links */}
-            <div className="bg-dashboard-surface dark:bg-gray-900 rounded-2xl shadow-[0_1px_3px_rgba(14,17,23,0.04),0_4px_16px_rgba(14,17,23,0.03)] overflow-hidden">
+            <div className="bg-[var(--surface-raised)] rounded-2xl shadow-sm overflow-hidden border border-[color:var(--border)]">
                 {isLoadingInvites ? (
                     <div className="flex items-center justify-center py-12">
-                        <Loader2 className="h-5 w-5 animate-spin text-dashboard-text-muted" />
+                        <Loader2 className="h-5 w-5 animate-spin text-[color:var(--ink-muted)]" />
                     </div>
                 ) : invites.length === 0 ? (
-                    <div className="text-center py-12 text-dashboard-text-muted dark:text-gray-400">
+                    <div className="text-center py-12 text-[color:var(--ink-muted)]">
                         <Mail className="h-10 w-10 mx-auto mb-2.5 opacity-40" />
-                        <p className="text-[11px]">No guest invitations yet.</p>
+                        <p className="text-[12px]">No guest invitations yet.</p>
                     </div>
                 ) : (
-                    <div className="divide-y divide-dashboard-border-light dark:divide-gray-800">
+                    <div className="divide-y divide-[color:var(--border-light)]">
                         {pendingInvites.length > 0 && (
                             <div>
-                                <div className="px-5 py-3 bg-amber-50/50 dark:bg-amber-900/10">
-                                    <h4 className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 uppercase tracking-wide">
+                                <div className="px-5 py-3 bg-amber-50/50">
+                                    <h4 className="text-[11px] font-semibold text-amber-700 uppercase tracking-[0.2em]">
                                         Active Invites ({pendingInvites.length})
                                     </h4>
                                 </div>
@@ -380,8 +379,8 @@ export function ProjectGuestsTab({ project }: ProjectGuestsTabProps) {
                         )}
                         {otherInvites.length > 0 && (
                             <div>
-                                <div className="px-5 py-3 bg-dashboard-bg/50 dark:bg-gray-800/30">
-                                    <h4 className="text-[10px] font-semibold text-dashboard-text-muted dark:text-gray-400 uppercase tracking-wide">
+                                <div className="px-5 py-3 bg-[var(--surface-subtle)]/50">
+                                    <h4 className="text-[11px] font-semibold text-[color:var(--ink-muted)] uppercase tracking-[0.2em]">
                                         History ({otherInvites.length})
                                     </h4>
                                 </div>
@@ -411,29 +410,29 @@ function GuestInviteRow({
     getStatusBadge: (status: string) => React.ReactNode;
 }) {
     return (
-        <div className="flex items-center justify-between p-4 rounded-xl hover:bg-accent-hover/50 dark:hover:bg-gray-800/30 transition-colors">
+        <div className="flex items-center justify-between p-4 rounded-xl hover:bg-[var(--surface-subtle)] transition-colors">
             <div className="flex items-center gap-3 flex-1 min-w-0">
-                <div className="h-10 w-10 rounded-full bg-dashboard-bg dark:bg-gray-800 flex items-center justify-center shrink-0">
-                    <Send className="h-4 w-4 text-dashboard-text-muted dark:text-gray-400" />
+                <div className="h-10 w-10 rounded-full bg-[var(--surface-subtle)] flex items-center justify-center shrink-0">
+                    <Send className="h-4 w-4 text-[color:var(--ink-muted)]" />
                 </div>
                 <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-1">
-                        <div className="text-[12px] font-semibold text-dashboard-text-primary dark:text-gray-100 truncate">
+                        <div className="text-[13px] font-semibold text-[color:var(--ink)] truncate">
                             {invite.email}
                         </div>
                         {getStatusBadge(invite.status)}
                     </div>
                     <div className="flex items-center gap-2 mt-1">
-                        <span className="text-[10px] text-dashboard-text-muted dark:text-gray-400">
+                        <span className="text-[11px] text-[color:var(--ink-muted)] tabular-nums">
                             Sent{' '}
                             {new Date(invite.createdAt).toLocaleDateString()}
                         </span>
                         {invite.expiresAt && (
                             <>
-                                <span className="text-dashboard-border dark:text-gray-700">
+                                <span className="text-[color:var(--border)]">
                                     &bull;
                                 </span>
-                                <span className="text-[10px] text-dashboard-text-muted dark:text-gray-400">
+                                <span className="text-[11px] text-[color:var(--ink-muted)] tabular-nums">
                                     Expires{' '}
                                     {new Date(
                                         invite.expiresAt,

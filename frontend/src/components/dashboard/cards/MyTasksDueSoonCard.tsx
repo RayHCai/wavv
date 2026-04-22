@@ -31,7 +31,7 @@ const STATUS_CONFIG: Record<string, { icon: React.ReactNode; color: string }> =
 
 const DEFAULT_STATUS_CONFIG = {
     icon: <Circle className="w-3 h-3" />,
-    color: 'text-dashboard-text-muted',
+    color: 'text-[color:var(--ink-muted)]',
 };
 
 export function MyTasksDueSoonCard({
@@ -95,24 +95,24 @@ export function MyTasksDueSoonCard({
 
         if (diffDays < 0) return 'text-[var(--status-urgent)]';
         if (diffDays <= 1) return 'text-[var(--status-pending)]';
-        return 'text-dashboard-text-faint';
+        return 'text-[color:var(--ink-muted)] opacity-60';
     }
 
     return (
         <div
             className={cn(
-                'bg-dashboard-surface rounded-xl border border-dashboard-border',
-                'overflow-hidden flex flex-col',
-                'transition-shadow duration-200 hover:shadow-[0_2px_16px_rgba(90,127,154,0.05)]',
+                'bg-[var(--surface-raised)] rounded-lg border border-[color:var(--border)]',
+                'overflow-hidden flex flex-col shadow-sm',
+                'transition-shadow duration-200 hover:shadow-[0_2px_16px_rgba(12,74,110,0.06)]',
                 className,
             )}
         >
             {/* Header */}
-            <div className="flex items-center justify-between px-4.5 py-3 border-b border-dashboard-border">
-                <h2 className="text-[14px] font-semibold tracking-tight text-dashboard-text-primary">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-[color:var(--border)]">
+                <h2 className="font-serif font-semibold tracking-[-0.02em] text-[14px] text-[color:var(--ink)]">
                     My Tasks Due Soon
                 </h2>
-                <span className="font-sans text-[9px] font-medium uppercase tracking-wider text-dashboard-text-muted">
+                <span className="section-label">
                     {filteredTasks.length}{' '}
                     {filteredTasks.length === 1 ? 'task' : 'tasks'}
                 </span>
@@ -139,9 +139,9 @@ export function MyTasksDueSoonCard({
                                     <button
                                         onClick={() => onTaskClick?.(task)}
                                         className={cn(
-                                            'flex items-center gap-2.5 w-full text-left px-4.5 py-2',
+                                            'flex items-center gap-2.5 w-full text-left px-4 py-2',
                                             'transition-colors duration-150 cursor-pointer',
-                                            'hover:bg-accent-row-hover',
+                                            'hover:bg-[var(--surface-subtle)]',
                                         )}
                                     >
                                         <span
@@ -153,14 +153,14 @@ export function MyTasksDueSoonCard({
                                             {statusConfig.icon}
                                         </span>
                                         <div className="flex-1 min-w-0">
-                                            <p className="font-sans text-[12px] font-[450] text-dashboard-text-primary truncate">
+                                            <p className="font-sans text-[13px] font-medium text-[color:var(--ink)] truncate">
                                                 {task.name}
                                             </p>
                                         </div>
                                         {task.dueAt && (
                                             <span
                                                 className={cn(
-                                                    'font-sans text-[9px] font-medium shrink-0 whitespace-nowrap',
+                                                    'font-sans text-[11px] font-medium shrink-0 whitespace-nowrap tabular-nums',
                                                     getDueDateColor(task.dueAt),
                                                 )}
                                             >
@@ -169,7 +169,7 @@ export function MyTasksDueSoonCard({
                                         )}
                                     </button>
                                     {index < filteredTasks.length - 1 && (
-                                        <Separator className="bg-dashboard-border-light" />
+                                        <Separator className="bg-[color:var(--border-light)]" />
                                     )}
                                 </React.Fragment>
                             );

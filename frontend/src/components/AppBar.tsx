@@ -58,27 +58,27 @@ export function AppBar({
             <nav
                 className="fixed top-0 left-0 right-0 z-50 border-b backdrop-blur-md shadow-sm"
                 style={{
-                    backgroundColor: 'rgba(255, 255, 255, 0.98)',
-                    borderColor: '#e2e8f0',
+                    backgroundColor: 'rgba(248, 247, 244, 0.98)',
+                    borderColor: 'var(--border)',
                 }}
             >
                 <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">
                     <Link href="/" className="flex items-center gap-2.5 group">
                         <div
                             className="w-9 h-9 rounded-md flex items-center justify-center transition-transform group-hover:scale-105"
-                            style={{ backgroundColor: '#1e293b' }}
+                            style={{ backgroundColor: 'var(--primary)' }}
                         >
-                            <span className="text-white font-serif italic text-lg font-semibold">
+                            <span className="text-[#faf9f6] font-serif italic text-lg font-semibold">
                                 w
                             </span>
                         </div>
-                        <span className="text-xl font-serif font-normal tracking-tight text-steel-950">
+                        <span className="text-xl font-serif font-normal tracking-tight text-[var(--ink)]">
                             wavv
                         </span>
                     </Link>
                     <Link
                         href="/"
-                        className="text-sm font-medium text-steel-700 hover:text-steel-950 transition-colors"
+                        className="text-sm font-medium text-[var(--ink-soft)] hover:text-[var(--ink)] transition-colors"
                     >
                         {backLinkText || 'Back to Home'}
                     </Link>
@@ -92,19 +92,27 @@ export function AppBar({
         <nav
             className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
                 hasScrolled
-                    ? 'border-b border-steel-200 backdrop-blur-md shadow-sm bg-white/98'
-                    : 'backdrop-blur-sm bg-white/80'
+                    ? 'border-b border-[var(--border)] backdrop-blur-md shadow-sm'
+                    : 'backdrop-blur-sm'
             }`}
+            style={{
+                backgroundColor: hasScrolled
+                    ? 'rgba(248, 247, 244, 0.98)'
+                    : 'rgba(248, 247, 244, 0.80)',
+            }}
         >
             <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between relative">
                 {/* Logo */}
                 <Link href="/" className="flex items-center gap-2.5 group z-10">
-                    <div className="w-9 h-9 rounded-md bg-steel-800 hover:bg-steel-700 flex items-center justify-center transition-all group-hover:scale-105">
-                        <span className="text-white font-serif italic text-lg font-semibold">
+                    <div
+                        className="w-9 h-9 rounded-md flex items-center justify-center transition-all group-hover:scale-105"
+                        style={{ backgroundColor: 'var(--primary)' }}
+                    >
+                        <span className="text-[#faf9f6] font-serif italic text-lg font-semibold">
                             w
                         </span>
                     </div>
-                    <span className="text-xl font-serif font-normal tracking-tight text-steel-950">
+                    <span className="text-xl font-serif font-normal tracking-tight text-[var(--ink)]">
                         wavv
                     </span>
                 </Link>
@@ -118,7 +126,7 @@ export function AppBar({
                                     <NavigationMenuItem key={item.name}>
                                         <NavigationMenuLink
                                             asChild
-                                            className="text-sm font-medium text-steel-500 hover:text-steel-950 transition-colors bg-transparent hover:bg-transparent focus:bg-transparent px-0 py-0 rounded-none"
+                                            className="text-sm font-medium text-[var(--ink-muted)] hover:text-[var(--ink)] transition-colors bg-transparent hover:bg-transparent focus:bg-transparent px-0 py-0 rounded-none"
                                         >
                                             <Link href={item.href}>
                                                 {item.name}
@@ -136,7 +144,7 @@ export function AppBar({
                     {showLoginLink && (
                         <Link
                             href="/sign-in"
-                            className="text-sm font-medium text-steel-700 hover:text-steel-950 transition-colors"
+                            className="text-sm font-medium text-[var(--ink-soft)] hover:text-[var(--ink)] transition-colors"
                         >
                             Login
                         </Link>
@@ -160,7 +168,7 @@ export function AppBar({
                             <Button
                                 variant="ghost"
                                 size="icon"
-                                className="p-2 text-steel-950"
+                                className="p-2 text-[var(--ink)]"
                                 aria-label={
                                     isMobileMenuOpen
                                         ? 'Close menu'
@@ -172,7 +180,7 @@ export function AppBar({
                         </SheetTrigger>
                         <SheetContent
                             side="right"
-                            className="w-72 bg-white px-0 pt-0"
+                            className="w-72 bg-[var(--surface-raised)] px-0 pt-0"
                         >
                             <SheetHeader className="px-6 pt-6 pb-4">
                                 <SheetTitle asChild>
@@ -186,21 +194,22 @@ export function AppBar({
                                         <div
                                             className="w-8 h-8 rounded-md flex items-center justify-center transition-transform group-hover:scale-105"
                                             style={{
-                                                backgroundColor: '#1e293b',
+                                                backgroundColor:
+                                                    'var(--primary)',
                                             }}
                                         >
-                                            <span className="text-white font-serif italic text-base font-semibold">
+                                            <span className="text-[#faf9f6] font-serif italic text-base font-semibold">
                                                 w
                                             </span>
                                         </div>
-                                        <span className="text-lg font-serif font-normal tracking-tight text-steel-950">
+                                        <span className="text-lg font-serif font-normal tracking-tight text-[var(--ink)]">
                                             wavv
                                         </span>
                                     </Link>
                                 </SheetTitle>
                             </SheetHeader>
 
-                            <Separator className="border-steel-200" />
+                            <Separator className="border-[var(--border)]" />
 
                             {/* Nav links */}
                             <div className="px-6 py-4 space-y-1">
@@ -208,7 +217,7 @@ export function AppBar({
                                     <Link
                                         key={item.name}
                                         href={item.href}
-                                        className="block text-sm font-medium text-steel-500 hover:text-steel-950 py-2 transition-colors"
+                                        className="block text-sm font-medium text-[var(--ink-muted)] hover:text-[var(--ink)] py-2 transition-colors"
                                         onClick={() =>
                                             setIsMobileMenuOpen(false)
                                         }
@@ -218,14 +227,14 @@ export function AppBar({
                                 ))}
                             </div>
 
-                            <Separator className="border-steel-200" />
+                            <Separator className="border-[var(--border)]" />
 
                             {/* CTA area */}
                             <div className="px-6 py-4 space-y-3">
                                 {showLoginLink && (
                                     <Link
                                         href="/sign-in"
-                                        className="block text-sm font-medium text-steel-700 hover:text-steel-950 py-1 transition-colors"
+                                        className="block text-sm font-medium text-[var(--ink-soft)] hover:text-[var(--ink)] py-1 transition-colors"
                                         onClick={() =>
                                             setIsMobileMenuOpen(false)
                                         }
