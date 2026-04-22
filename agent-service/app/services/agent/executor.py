@@ -2096,6 +2096,75 @@ def _format_resolved_context(
 
 
 # ---------------------------------------------------------------------------
+# Chunk registry helpers (citation enrichment)
+# ---------------------------------------------------------------------------
+
+
+def _index_retrieval_chunks(raw_output: Any, registry: dict[str, dict]) -> None:
+    """Extract chunk metadata from retrieval tool results into the registry."""
+    try:
+        data = (
+            _json_mod.loads(raw_output) if isinstance(raw_output, str) else raw_output
+        )
+        if not isinstance(data, dict):
+            return
+        for chunk in data.get('chunks', []):
+            cid = chunk.get('chunk_id')
+            if cid:
+                registry[cid] = chunk
+    except Exception:
+        pass  # best-effort — don't break execution
+
+
+def _enrich_citations(
+    citations: list[str], registry: dict[str, dict]
+) -> list[dict[str, Any]]:
+    """Map citation source IDs to CitationPayload dicts using the chunk registry."""
+    enriched: list[dict[str, Any]] = []
+    for source_id in citations:
+        chunk = registry.get(source_id)
+        if chunk:
+            payload: dict[str, Any] = {
+                'chunkId': chunk.get('chunk_id', source_id),
+            }
+            if chunk.get('document_id'):
+                payload['documentId'] = chunk['document_id']
+            if chunk.get('original_filename'):
+                payload['documentName'] = chunk['original_filename']
+            if chunk.get('page_number') is not None:
+                payload['pageNumber'] = chunk['page_number']
+            content = chunk.get('content', '')
+            if content:
+                payload['snippet'] = content[:500]
+            if chunk.get('score') is not None:
+                payload['score'] = chunk['score']
+            # Pack remaining metadata into the flexible JSON field
+            meta: dict[str, Any] = {}
+            for key in (
+                'section_header',
+                'doc_type',
+                'tax_year',
+                'entity_name',
+                'jurisdiction',
+                'document_category',
+                'filer_code',
+                'binder_code',
+                'document_number',
+                'is_table',
+            ):
+                val = chunk.get(key)
+                if val is not None and val not in {'', 0}:
+                    meta[key] = val
+            if meta:
+                payload['metadata'] = meta
+            enriched.append(payload)
+        else:
+            # URL or untracked chunk — pass through as minimal citation
+            enriched.append({'chunkId': source_id})
+    return enriched
+
+
+# ---------------------------------------------------------------------------
 # Output capture fallback chain
 # ---------------------------------------------------------------------------
 
@@ -2468,6 +2537,11 @@ def execute(  # noqa: PLR0915
     budget_exceeded = False
     replan_requested = False
     step_number = 1  # single execution — always step 1
+
+    # Chunk registry: maps chunk_id → full chunk metadata dict.
+    # Populated when MCP retrieval tools return results so we can
+    # enrich citations with document metadata before submission.
+    _chunk_registry: dict[str, dict] = {}
 
     # ---- Resolve execution limits from PlanOutput --------------------------
     max_tool_rounds = plan.budget.max_tool_rounds
@@ -3856,6 +3930,15 @@ def execute(  # noqa: PLR0915
 
                     # Post-dispatch processing: caching
                     output = raw_output
+
+                    # Index retrieval chunks for citation enrichment
+                    _inner_name = mcp_client.strip_mcp_prefix(blk.name)
+                    if _inner_name in (
+                        'retrieve_internal',
+                        'retrieve_external',
+                    ):
+                        _index_retrieval_chunks(output, _chunk_registry)
+
                     tracer.tool_call(
                         tool=blk.name,
                         inputs=blk.input,
@@ -3875,7 +3958,7 @@ def execute(  # noqa: PLR0915
                     # Track async creation IDs for poll limiting
                     _batch_inner = mcp_client.strip_mcp_prefix(blk.name)
                     if _batch_inner in _async_create_tools and isinstance(
-                        output, (dict, str)
+                        output, dict | str
                     ):
                         _created_id = None
                         if isinstance(output, dict):
@@ -4210,6 +4293,16 @@ def execute(  # noqa: PLR0915
             from app.services.agent.validator import normalize_citations
 
             final_output = normalize_citations(final_output)
+
+        # ---- Citation enrichment ---------------------------------------------
+        # Attach structured CitationPayload dicts using metadata collected from
+        # retrieval tool results during execution.
+        if isinstance(final_output, dict) and _chunk_registry:
+            raw_citations = final_output.get('citations', [])
+            if raw_citations:
+                final_output['_citations_payload'] = _enrich_citations(
+                    raw_citations, _chunk_registry
+                )
 
         # ---- Disabled-submission-tool fallback --------------------------------
         # If a tool with "submit" in its name was disabled (e.g. circuit-broken

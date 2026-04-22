@@ -159,6 +159,7 @@ class CoreAPIClient:
         auth_token: str,
         output: str,
         reasoning_steps: Any | None = None,
+        citations: list[dict[str, Any]] | None = None,
     ) -> bool:
         """Submit the agent's final response to core-api.
 
@@ -177,6 +178,8 @@ class CoreAPIClient:
         body: dict[str, Any] = {'output': output}
         if reasoning_steps is not None:
             body['reasoning_steps'] = reasoning_steps
+        if citations:
+            body['citations'] = citations
 
         try:
             with httpx.Client(timeout=self._timeout) as client:

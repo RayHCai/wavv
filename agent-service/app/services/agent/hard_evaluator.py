@@ -275,17 +275,18 @@ def _check_source_traceability(
         )
 
     # Check if significant output numbers appear in extracted values
+    _trivial_threshold = 1.0
     extracted_set = set(extracted_numbers)
     untraced: list[float] = []
     for num in output_numbers:
-        if abs(num) < 1.0:  # skip trivial numbers
+        if abs(num) < _trivial_threshold:  # skip trivial numbers
             continue
         if num not in extracted_set:
             untraced.append(num)
 
     # Allow some untraced numbers (metadata, counts, etc.)
     threshold = metric.check_params.get('max_untraced_ratio', 0.5)
-    significant_output = [n for n in output_numbers if abs(n) >= 1.0]
+    significant_output = [n for n in output_numbers if abs(n) >= _trivial_threshold]
     if significant_output and len(untraced) / len(significant_output) > threshold:
         return HardMetricResult(
             metric_id=metric.metric_id,

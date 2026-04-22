@@ -294,7 +294,7 @@ def call_tool(tool_name: str, inputs: dict[str, Any], *, token: str) -> Any:
     _boolean_param_pairs = [
         ('external_search_enabled', 'externalSearchEnabled'),
     ]
-    if isinstance(content, (dict, list)):
+    if isinstance(content, dict | list):
         _resp_flat = (
             content
             if isinstance(content, dict)

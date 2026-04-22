@@ -120,6 +120,13 @@ def _push_result_to_core_api(
 
     is_success = result.status == TaskStatus.COMPLETED
     is_partial = result.status == TaskStatus.PARTIAL
+
+    # Extract enriched citations before serializing the output so the
+    # payload key doesn't leak into the output string.
+    citations_payload = None
+    if isinstance(result.output, dict):
+        citations_payload = result.output.pop('_citations_payload', None)
+
     output_str = _serialize_final_output(result.output)
 
     if task.streaming:
@@ -148,7 +155,10 @@ def _push_result_to_core_api(
     try:
         if (is_success or is_partial) and output_str:
             core_api.submit_response(
-                task.agent_task_id, task.auth_token, output=output_str
+                task.agent_task_id,
+                task.auth_token,
+                output=output_str,
+                citations=citations_payload,
             )
         else:
             core_api.update_status(task.agent_task_id, task.auth_token, 'FAILED')
