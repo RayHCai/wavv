@@ -262,6 +262,22 @@ export default function SystemPage() {
         setActionLoading(null);
     };
 
+    const handleTriggerGeneralCrawl = async () => {
+        if (!token) return;
+        setActionLoading('trigger-general-crawl');
+        try {
+            await adminDashboardApi.triggerGeneralCrawl(token);
+            // Refresh crawl cycles
+            const cycRes = await adminDashboardApi.getCrawlCycles(token, {
+                limit: 30,
+            });
+            if (cycRes.success && cycRes.data) setCrawlCycles(cycRes.data);
+        } catch {
+            // ignore
+        }
+        setActionLoading(null);
+    };
+
     const LoadingSkeleton = ({ count = 5 }: { count?: number }) => (
         <div className="space-y-2">
             {Array.from({ length: count }).map((_, i) => (
@@ -605,58 +621,90 @@ export default function SystemPage() {
                                     </CardTitle>
                                 </CardHeader>
                                 <CardContent>
-                                    <div className="flex flex-col gap-3">
+                                    <div className="flex flex-col gap-4">
+                                        {/* General crawl */}
                                         <div className="flex items-center gap-2">
-                                            <select
-                                                value={triggerSourceId}
-                                                onChange={(e) =>
-                                                    setTriggerSourceId(
-                                                        e.target.value,
-                                                    )
-                                                }
-                                                className="h-9 rounded-md border bg-background px-3 text-sm"
-                                            >
-                                                <option value="">
-                                                    Select crawl source...
-                                                </option>
-                                                {crawlSources.map((src) => (
-                                                    <option
-                                                        key={src.id}
-                                                        value={src.id}
-                                                    >
-                                                        {src.name} ({src.domain}
-                                                        )
-                                                    </option>
-                                                ))}
-                                            </select>
                                             <Button
                                                 size="sm"
-                                                onClick={handleTriggerCrawl}
+                                                variant="outline"
+                                                onClick={
+                                                    handleTriggerGeneralCrawl
+                                                }
                                                 disabled={
-                                                    !triggerSourceId ||
                                                     actionLoading ===
-                                                        'trigger-crawl'
+                                                    'trigger-general-crawl'
                                                 }
                                             >
                                                 {actionLoading ===
-                                                'trigger-crawl' ? (
+                                                'trigger-general-crawl' ? (
                                                     <Loader2 className="mr-1 h-3 w-3 animate-spin" />
                                                 ) : (
                                                     <Play className="mr-1 h-3 w-3" />
                                                 )}
-                                                Trigger
+                                                Crawl All Sources
                                             </Button>
+                                            <span className="text-xs text-muted-foreground">
+                                                Triggers all eligible
+                                                (non-suspended) sources
+                                            </span>
                                         </div>
-                                        <textarea
-                                            placeholder="Optional: override URLs (one per line)"
-                                            value={triggerOverrideUrls}
-                                            onChange={(e) =>
-                                                setTriggerOverrideUrls(
-                                                    e.target.value,
-                                                )
-                                            }
-                                            className="h-20 w-full rounded-md border bg-background px-3 py-2 text-sm"
-                                        />
+
+                                        <div className="border-t pt-4">
+                                            <p className="mb-2 text-xs font-medium text-muted-foreground">
+                                                Or trigger a specific source:
+                                            </p>
+                                            <div className="flex items-center gap-2">
+                                                <select
+                                                    value={triggerSourceId}
+                                                    onChange={(e) =>
+                                                        setTriggerSourceId(
+                                                            e.target.value,
+                                                        )
+                                                    }
+                                                    className="h-9 rounded-md border bg-background px-3 text-sm"
+                                                >
+                                                    <option value="">
+                                                        Select crawl source...
+                                                    </option>
+                                                    {crawlSources.map((src) => (
+                                                        <option
+                                                            key={src.id}
+                                                            value={src.id}
+                                                        >
+                                                            {src.name} (
+                                                            {src.domain})
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                                <Button
+                                                    size="sm"
+                                                    onClick={handleTriggerCrawl}
+                                                    disabled={
+                                                        !triggerSourceId ||
+                                                        actionLoading ===
+                                                            'trigger-crawl'
+                                                    }
+                                                >
+                                                    {actionLoading ===
+                                                    'trigger-crawl' ? (
+                                                        <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                                                    ) : (
+                                                        <Play className="mr-1 h-3 w-3" />
+                                                    )}
+                                                    Trigger
+                                                </Button>
+                                            </div>
+                                            <textarea
+                                                placeholder="Optional: override URLs (one per line)"
+                                                value={triggerOverrideUrls}
+                                                onChange={(e) =>
+                                                    setTriggerOverrideUrls(
+                                                        e.target.value,
+                                                    )
+                                                }
+                                                className="mt-2 h-20 w-full rounded-md border bg-background px-3 py-2 text-sm"
+                                            />
+                                        </div>
                                     </div>
                                 </CardContent>
                             </Card>

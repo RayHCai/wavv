@@ -15,6 +15,18 @@ export function parseSSEStream(
     const decoder = new TextDecoder();
     let buffer = '';
 
+    /**
+     * Extract the value from an SSE field line. Per the SSE spec, if the
+     * character immediately after the colon is a space, it is stripped;
+     * otherwise the value starts right after the colon. This handles both
+     * `event: value` and `event:value` forms.
+     */
+    function fieldValue(line: string, field: string): string {
+        // line is guaranteed to start with `${field}:`
+        const afterColon = line.slice(field.length + 1);
+        return afterColon.startsWith(' ') ? afterColon.slice(1) : afterColon;
+    }
+
     function processBuffer() {
         // SSE events are separated by double newlines
         const parts = buffer.split('\n\n');
@@ -29,12 +41,12 @@ export function parseSSEStream(
             let id: string | undefined;
 
             for (const line of part.split('\n')) {
-                if (line.startsWith('event: ')) {
-                    eventType = line.slice(7);
-                } else if (line.startsWith('data: ')) {
-                    data += line.slice(6);
-                } else if (line.startsWith('id: ')) {
-                    id = line.slice(4);
+                if (line.startsWith('event:')) {
+                    eventType = fieldValue(line, 'event');
+                } else if (line.startsWith('data:')) {
+                    data += fieldValue(line, 'data');
+                } else if (line.startsWith('id:')) {
+                    id = fieldValue(line, 'id');
                 } else if (line.startsWith(':')) {
                     // Comment line (heartbeat), ignore
                 }

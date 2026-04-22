@@ -289,7 +289,6 @@
     summary,
     label[for],
     [onclick],
-    [tabindex]:not([tabindex='-1']),
     [data-radix-collection-item] {
         cursor: pointer;
     }

@@ -3057,6 +3057,13 @@ export const adminDashboardApi = {
         );
     },
 
+    triggerGeneralCrawl: async (token: string) => {
+        return apiRequest<{ dispatched: number }>(
+            `/api/v1/admin-dashboard/crawl/trigger-all`,
+            { method: 'POST', token },
+        );
+    },
+
     // ── URL Registry ──────────────────────────────────────────────────
     getUrlRegistry: async (
         token: string,
