@@ -337,6 +337,12 @@ export class WorkspaceController {
             return ResponseUtil.success(res, workspaceProject, 201);
         }
         catch (error) {
+            if (
+                error instanceof Error &&
+                error.message.includes('already added')
+            ) {
+                return ResponseUtil.error(res, error.message, 409, 'CONFLICT');
+            }
             return handleControllerError(
                 res,
                 error,

@@ -486,6 +486,36 @@ export class WorkspaceService {
                 throw new Error('Project not found');
             }
 
+            // If project is already in this workspace, return it (idempotent)
+            const existing = await prisma.workspaceProject.findUnique({
+                where: {
+                    workspaceId_projectId: { workspaceId, projectId },
+                },
+                include: {
+                    project: {
+                        include: {
+                            memberships: {
+                                include: {
+                                    user: {
+                                        select: {
+                                            id: true,
+                                            clerkId: true,
+                                            email: true,
+                                            firstName: true,
+                                            lastName: true,
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                },
+            });
+
+            if (existing) {
+                return existing;
+            }
+
             // Calculate order
             const highestOrder = await prisma.workspaceProject.findFirst({
                 where: { workspaceId },
