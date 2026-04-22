@@ -164,40 +164,14 @@ async def get_task(project_id: str, task_id: str) -> str:
 async def retrieve_internal(
     query: str, organization_id: str, top_k: int | None = None
 ) -> str:
-    """Search the internal TaxLibrary collection for tax regulations,
-    IRC guidance, state conformity rules, and other reference materials.
-
-    Use this when you need regulatory or procedural knowledge — e.g.
-    "Does Connecticut conform to federal bonus depreciation?" or "What
-    are the IRC requirements for S-corp built-in gains?" Do NOT mix
-    entity-specific terms into internal queries; use retrieve_external
-    for client document lookups instead.
-
-    Returns { query, chunks, metadata }. Each chunk includes chunk_id,
-    document_id, content, score, page_number, section_header, doc_type,
-    tax_year, jurisdiction, and other indexing metadata.
-
-    Args:
-        query: Natural-language question to search for.
-        organization_id: The org whose corpus should be searched.
-        top_k: Number of chunks to return (optional).
-    """
-    result = await core_api.retrieve_internal(query, organization_id, top_k)
-    return _fmt(result)
-
-
-@mcp.tool()
-async def retrieve_external(
-    query: str, organization_id: str, top_k: int | None = None
-) -> str:
-    """Search the external TaxDocuments collection for client-uploaded
+    """Search the internal TaxDocuments collection for client-uploaded
     documents — tax returns, workpapers, schedules, and correspondence.
 
     Use this when you need to look up content inside a client's
     documents — e.g. "What was ABC Corp's CT apportionment factor in
     2023?" or "What schedules support the depreciation deduction on
-    ABC's 1120-S?" Do NOT mix regulatory concepts into external queries;
-    use retrieve_internal for reference material instead.
+    ABC's 1120-S?" Do NOT mix regulatory concepts into internal queries;
+    use retrieve_external for tax research instead.
 
     Returns { query, chunks, metadata }. Each chunk includes chunk_id,
     document_id, content, score, page_number, section_header, doc_type,
@@ -215,6 +189,32 @@ async def retrieve_external(
         top_k: Number of chunks to return (optional). Omit to use the
             worker's per-query-type default (50 for document_discovery,
             20 for exact_lookup, HYBRID_SEARCH_TOP_K otherwise).
+    """
+    result = await core_api.retrieve_internal(query, organization_id, top_k)
+    return _fmt(result)
+
+
+@mcp.tool()
+async def retrieve_external(
+    query: str, organization_id: str, top_k: int | None = None
+) -> str:
+    """Search the external TaxLibrary collection for tax regulations,
+    IRC guidance, state conformity rules, and other reference materials.
+
+    Use this when you need regulatory or procedural knowledge — e.g.
+    "Does Connecticut conform to federal bonus depreciation?" or "What
+    are the IRC requirements for S-corp built-in gains?" Do NOT mix
+    entity-specific terms into external queries; use retrieve_internal
+    for client document lookups instead.
+
+    Returns { query, chunks, metadata }. Each chunk includes chunk_id,
+    document_id, content, score, page_number, section_header, doc_type,
+    tax_year, jurisdiction, and other indexing metadata.
+
+    Args:
+        query: Natural-language question to search for.
+        organization_id: The org whose corpus should be searched.
+        top_k: Number of chunks to return (optional).
     """
     result = await core_api.retrieve_external(query, organization_id, top_k)
     return _fmt(result)
