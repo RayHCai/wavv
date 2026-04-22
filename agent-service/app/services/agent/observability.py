@@ -97,10 +97,11 @@ _DETECTORS = [
 def _sanitize_string(text: str) -> str:
     """Scrub known credential patterns from a string using detect-secrets."""
     for detector in _DETECTORS:
-        for secret_value in detector.analyze_string(text):
-            if secret_value and secret_value in text:
+        for potential_secret in detector.analyze_string(text):
+            raw = potential_secret.secret_value
+            if raw and raw in text:
                 label = detector.secret_type.upper().replace(' ', '_')
-                text = text.replace(secret_value, f'[{label}_REDACTED]')
+                text = text.replace(raw, f'[{label}_REDACTED]')
     return text
 
 
@@ -127,6 +128,11 @@ def _sanitize_value(value: Any) -> Any:
 
 
 # Helpers
+
+
+def _node(trace: Any, parent: Any) -> Any:
+    """Return *parent* span if provided, otherwise the root trace."""
+    return parent if parent is not None else trace
 
 
 class _ToolSpanHandle:
@@ -193,7 +199,7 @@ class AgentTracer:
         if self._trace is None:
             return
         try:
-            node = parent if parent is not None else self._trace
+            node = _node(self._trace, parent)
             node.generation(
                 name=name,
                 model=model,
@@ -221,7 +227,7 @@ class AgentTracer:
         if self._trace is None:
             return
         try:
-            node = parent if parent is not None else self._trace
+            node = _node(self._trace, parent)
             child = node.span(
                 name=f'tool:{tool}',
                 input=_sanitize_value(inputs),
@@ -255,7 +261,7 @@ class AgentTracer:
             return
         child = None
         try:
-            node = parent if parent is not None else self._trace
+            node = _node(self._trace, parent)
             child = node.span(name=f'tool:{tool}', input=_sanitize_value(inputs))
             yield handle
             child.end(output=_sanitize_value(handle.output))
@@ -287,29 +293,6 @@ class AgentTracer:
             if span:
                 with suppress(Exception):
                     span.end()
-
-    def update_span(
-        self,
-        span: Any,
-        output: Any = None,
-        metadata: dict | None = None,
-    ) -> None:
-        """Attach parsed output or metadata to a span after it completes.
-
-        Safe to call with span=None (tracing disabled).
-        """
-        if span is None:
-            return
-        try:
-            kwargs: dict[str, Any] = {}
-            if output is not None:
-                kwargs['output'] = _sanitize_value(output)
-            if metadata:
-                kwargs['metadata'] = _sanitize_value(metadata)
-            if kwargs:
-                span.update(**kwargs)
-        except Exception as exc:
-            logger.debug('Langfuse update_span error: %s', exc)
 
     def finish(
         self,
