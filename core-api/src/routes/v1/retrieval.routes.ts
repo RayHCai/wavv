@@ -8,8 +8,8 @@ const router = Router();
 /**
  * POST /api/v1/retrieve/internal
  *
- * RAG retrieval against the internal collection (TaxLibrary — tax
- * regulations, IRC guidance, reference materials).
+ * RAG retrieval against the internal collection (TaxDocuments — client-
+ * uploaded tax returns, workpapers, correspondence).
  * Agent-scoped token auth only.
  */
 router.post(
@@ -22,8 +22,8 @@ router.post(
 /**
  * POST /api/v1/retrieve/external
  *
- * RAG retrieval against the external collection (TaxDocuments — client-
- * uploaded tax returns, workpapers, correspondence).
+ * RAG retrieval against the external collection (TaxLibrary — tax
+ * regulations, IRC guidance, reference materials).
  * Agent-scoped token auth only.
  */
 router.post(

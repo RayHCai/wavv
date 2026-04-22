@@ -9,7 +9,8 @@ export class RetrievalController {
      * POST /api/v1/retrieve/internal
      *
      * Agent-auth only. Forwards a RAG retrieval query to the Worker Service's
-     * internal collection (TaxLibrary) and returns the response verbatim.
+     * internal collection (TaxDocuments — client-uploaded documents) and returns
+     * the response verbatim.
      */
     static async retrieveInternal(req: ServiceAuthRequest, res: Response) {
         return RetrievalController.handleRetrieve(req, res, 'internal');
@@ -19,7 +20,8 @@ export class RetrievalController {
      * POST /api/v1/retrieve/external
      *
      * Agent-auth only. Forwards a RAG retrieval query to the Worker Service's
-     * external collection (TaxDocuments) and returns the response verbatim.
+     * external collection (TaxLibrary — tax research and reference materials)
+     * and returns the response verbatim.
      */
     static async retrieveExternal(req: ServiceAuthRequest, res: Response) {
         return RetrievalController.handleRetrieve(req, res, 'external');
