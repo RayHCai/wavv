@@ -1,45 +1,81 @@
 services:
 
-  # Orchestrator — lightweight FastAPI service
-  orchestrator:
+  # FastAPI — receives task submissions from core-api
+  api:
     build:
       context: .
-      dockerfile: orchestrator/Dockerfile
-    env_file: .env
+      dockerfile: Dockerfile
+    container_name: agent-service-api
     ports:
-      - "${ORCHESTRATOR_PORT:-8000}:${ORCHESTRATOR_PORT:-8000}"
-    environment:
-      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
-      - ORCHESTRATOR_PORT=${ORCHESTRATOR_PORT:-8000}
-      - SERVICE_SECRET=${SERVICE_SECRET}
-      - TASK_QUEUE_URL=redis://redis:6379/0
-    depends_on:
-      - redis
-    restart: unless-stopped
-
-  # Agent Runtime — one container per task (shown here as a long-running
-  # worker for local dev; in production launch ephemeral containers per task)
-  agent-runtime:
-    build:
-      context: .
-      dockerfile: agent_runtime/Dockerfile
+      - "${PORT:-8000}:8000"
     env_file: .env
     environment:
-      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
-      - LANGFUSE_PUBLIC_KEY=${LANGFUSE_PUBLIC_KEY:-}
-      - LANGFUSE_SECRET_KEY=${LANGFUSE_SECRET_KEY:-}
-      - LANGFUSE_HOST=${LANGFUSE_HOST:-https://us.cloud.langfuse.com}
-      - MCP_SERVER_URL=${MCP_SERVER_URL:-http://host.docker.internal:5000/mcp}
-      - TASK_QUEUE_URL=redis://redis:6379/0
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+    volumes:
+      - ./app:/app/app  # hot-reload in dev
+    depends_on:
+      redis:
+        condition: service_healthy
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - agent-network
+
+  # Celery worker — executes agent tasks (thread pool, 10 concurrent runs)
+  celery-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: agent-service-worker
+    env_file: .env
+    environment:
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    volumes:
+      - ./app:/app/app  # hot-reload in dev
     depends_on:
-      - redis
-    restart: unless-stopped
+      redis:
+        condition: service_healthy
+    command: >
+      celery -A app.services.celery_app worker
+      --loglevel=info
+      --pool=threads
+      --concurrency=10
+      -Q agents
+    networks:
+      - agent-network
+    deploy:
+      resources:
+        limits:
+          memory: 4G
 
-  # Redis — task queue + result store (swap for SQS/RabbitMQ in production)
+  # Redis — Celery broker + result backend
   redis:
     image: redis:7-alpine
+    container_name: agent-service-redis
     ports:
       - "6379:6379"
-    restart: unless-stopped
+    volumes:
+      - redis-data:/data
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - agent-network
+
+networks:
+  agent-network:
+    driver: bridge
+
+volumes:
+  redis-data:
