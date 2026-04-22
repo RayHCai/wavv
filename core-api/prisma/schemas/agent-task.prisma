@@ -56,7 +56,7 @@ model AgentTask {
   // leave this null. The AgentTask row itself plays the role of a chat
   // message — prompt + response + citations all live on/under it.
   conversationId String?
-  conversation   ChatConversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  conversation   ChatConversation? @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 
   // Citations produced while answering this turn. Empty for non-RAG or
   // non-chat tasks.
