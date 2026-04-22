@@ -209,7 +209,7 @@ class Settings(BaseSettings):
 
     # Per-Segment Metadata Extraction (Phase 1.5)
     ENABLE_PER_SEGMENT_METADATA: bool = True
-    SEGMENT_METADATA_MAX_TOKENS: int = 1024
+    SEGMENT_METADATA_MAX_TOKENS: int = 256
     SEGMENT_TEXT_SAMPLE_TOKENS: int = 2000
 
     # Tabular-Narrative Classification (Phase 2.1)

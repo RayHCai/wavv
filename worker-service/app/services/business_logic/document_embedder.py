@@ -1151,11 +1151,13 @@ def _build_chunk_description(
     chunk_content: str | None = None,
     content_type: str = '',
     page_number: int | None = None,
+    retrieval_description: str = '',
 ) -> str:
-    """Build chunk description from LLM-generated retrieval description + chunk signals.
+    """Build chunk description from retrieval description + chunk signals.
 
-    Combines the document-level retrieval description with chunk-specific
-    signals: section header, content type label, page number, and key terms.
+    Combines the retrieval description (segment-level if available, else
+    document-level) with chunk-specific signals: section header, content
+    type label, page number, and key terms.
 
     Args:
         metadata: Document metadata (may be None)
@@ -1164,6 +1166,8 @@ def _build_chunk_description(
         chunk_content: Chunk text (used for key term extraction)
         content_type: Content classification ('structured', 'narrative', 'tabular_narrative')
         page_number: Page number of the chunk
+        retrieval_description: Chunk-level retrieval description override.
+            Falls back to metadata.retrieval_description if empty.
 
     Returns:
         Description string, or empty string if no metadata available.
@@ -1173,7 +1177,9 @@ def _build_chunk_description(
 
     parts: list[str] = []
 
-    retrieval_desc = getattr(metadata, 'retrieval_description', '')
+    retrieval_desc = retrieval_description or getattr(
+        metadata, 'retrieval_description', ''
+    )
     if retrieval_desc:
         parts.append(retrieval_desc)
 
@@ -1322,6 +1328,10 @@ def _process_form_segments(
         if seg_meta is not None:
             section_chunk.is_amended = seg_meta.is_amended
             section_chunk.document_category = seg_meta.document_category
+            section_chunk.doc_type = seg_meta.doc_type
+            section_chunk.retrieval_description = getattr(
+                seg_meta, 'retrieval_description', ''
+            )
 
         chunks.append(section_chunk)
 
@@ -1339,6 +1349,10 @@ def _process_form_segments(
             for chunk in level_2_chunks:
                 chunk.is_amended = seg_meta.is_amended
                 chunk.document_category = seg_meta.document_category
+                chunk.doc_type = seg_meta.doc_type
+                chunk.retrieval_description = getattr(
+                    seg_meta, 'retrieval_description', ''
+                )
 
         chunks.extend(level_2_chunks)
     return chunks
@@ -1350,7 +1364,10 @@ def _propagate_metadata(
 ) -> None:
     """Propagate extracted metadata and build synthetic descriptions for all chunks."""
     for chunk in chunks:
-        chunk.doc_type = metadata.doc_type
+        # Segment metadata may have already set doc_type, retrieval_description,
+        # and is_amended — only fill from doc-level if the chunk has no value.
+        if not chunk.doc_type:
+            chunk.doc_type = metadata.doc_type
         chunk.tax_year = metadata.tax_year
         chunk.entity_name = metadata.entity_name
         chunk.entity_id = getattr(metadata, 'resolved_entity_id', '')
@@ -1361,10 +1378,12 @@ def _propagate_metadata(
         chunk.filer_code = getattr(metadata, 'filer_code', '')
         chunk.binder_code = getattr(metadata, 'binder_code', '')
         chunk.document_number = getattr(metadata, 'document_number', '')
-        chunk.retrieval_description = getattr(metadata, 'retrieval_description', '')
+        if not chunk.retrieval_description:
+            chunk.retrieval_description = getattr(metadata, 'retrieval_description', '')
         chunk.filing_period_start = metadata.filing_period_start
         chunk.filing_period_end = metadata.filing_period_end
-        chunk.is_amended = metadata.is_amended
+        if not chunk.is_amended:
+            chunk.is_amended = metadata.is_amended
         # Propagate document_category as fallback — segment metadata may have already
         # set a segment-specific value; only fill in if the chunk has none.
         if not chunk.document_category:
@@ -1378,6 +1397,7 @@ def _propagate_metadata(
             else None,
             content_type=chunk.content_type,
             page_number=chunk.page_number,
+            retrieval_description=chunk.retrieval_description,
         )
 
 

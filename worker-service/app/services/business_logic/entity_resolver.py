@@ -17,6 +17,7 @@ from app.services.business_logic.metadata_extractor import (
     DocumentMetadata,
     EntityReference,
 )
+from app.services.business_logic.string_similarity import pre_score_candidate
 from app.services.core_api_client import CoreAPIClient
 
 logger = structlog.get_logger()
@@ -30,6 +31,13 @@ _FUZZY_THRESHOLDS: dict[str, float] = {
     'filer_code': 0.85,
     'ein': 1.0,  # effectively disabled — EINs skip fuzzy entirely
 }
+
+# Algorithmic pre-scoring thresholds for fuzzy candidate filtering.
+# Above auto-accept: skip Haiku, accept directly.
+# Below auto-reject: skip Haiku, reject candidate.
+# Between: send to Haiku for confirmation (existing behavior).
+_ALGO_AUTO_ACCEPT_THRESHOLD = 0.85
+_ALGO_AUTO_REJECT_THRESHOLD = 0.4
 
 ENTITY_MATCH_PROMPT = """\
 You are an entity resolution assistant for tax documents. Determine if these \
@@ -88,7 +96,12 @@ async def _try_fuzzy_match(
     min_confidence: float = _FUZZY_MATCH_MIN_CONFIDENCE,
     entity_category: str = 'COMPANY',
 ) -> str | None:
-    """Try fuzzy match against existing aliases with Haiku confirmation.
+    """Try fuzzy match against existing aliases with algorithmic pre-screening.
+
+    Three-tier candidate evaluation:
+    1. Algorithmic score >= 0.85: auto-accept (skip Haiku)
+    2. Algorithmic score < 0.4: auto-reject (skip Haiku)
+    3. Score 0.4-0.85: Haiku confirmation (existing behavior)
 
     Returns matched entityId or None.
     """
@@ -112,6 +125,48 @@ async def _try_fuzzy_match(
         if not candidate_entity_id:
             continue
 
+        # --- Algorithmic pre-scoring ---
+        algo_score = pre_score_candidate(alias, candidate_alias, alias_type)
+
+        logger.info(
+            'entity_fuzzy_pre_score',
+            document_alias=alias,
+            candidate_alias=candidate_alias,
+            alias_type=alias_type,
+            algo_score=round(algo_score, 3),
+        )
+
+        # Auto-reject: score too low, skip Haiku
+        if algo_score < _ALGO_AUTO_REJECT_THRESHOLD:
+            logger.info(
+                'entity_fuzzy_auto_rejected',
+                document_alias=alias,
+                candidate_alias=candidate_alias,
+                algo_score=round(algo_score, 3),
+            )
+            continue
+
+        # Auto-accept: score high enough, skip Haiku
+        if algo_score >= _ALGO_AUTO_ACCEPT_THRESHOLD:
+            await _create_alias(
+                client,
+                alias=alias,
+                alias_type=alias_type,
+                organization_id=organization_id,
+                document_id=document_id,
+                entity_id=candidate_entity_id,
+                confidence=algo_score,
+            )
+            logger.info(
+                'entity_fuzzy_auto_accepted',
+                alias=alias,
+                candidate=candidate_alias,
+                entity_id=candidate_entity_id,
+                algo_score=round(algo_score, 3),
+            )
+            return candidate_entity_id
+
+        # --- Middle zone: Haiku confirmation ---
         prompt = ENTITY_MATCH_PROMPT.format(
             document_alias=alias,
             entity_category=entity_category,
@@ -128,6 +183,7 @@ async def _try_fuzzy_match(
                 'document_alias': alias,
                 'candidate_alias': candidate_alias,
                 'alias_type': alias_type,
+                'algo_pre_score': round(algo_score, 3),
             },
         )
         if not haiku_response:
@@ -161,6 +217,7 @@ async def _try_fuzzy_match(
                 candidate=candidate_alias,
                 entity_id=candidate_entity_id,
                 confidence=result.get('confidence'),
+                algo_pre_score=round(algo_score, 3),
             )
             return candidate_entity_id
 
