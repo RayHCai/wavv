@@ -11,16 +11,18 @@ data "aws_caller_identity" "current" {}
 
 resource "null_resource" "lambda_build" {
   triggers = {
-    source_hash = filesha256("${path.module}/lambda/index.py")
+    source_hash       = filesha256("${path.module}/lambda/index.py")
+    requirements_hash = filesha256("${path.module}/lambda/requirements.txt")
   }
 
   provisioner "local-exec" {
     interpreter = ["bash", "-c"]
     command = <<-EOT
+      set -e
       cd "${path.module}/lambda"
       rm -rf package
       mkdir -p package
-      pip install redis -t package/ --quiet
+      python -m pip install -r requirements.txt -t package/ --quiet
       cp index.py package/
     EOT
   }
@@ -79,7 +81,7 @@ resource "aws_iam_role_policy" "lambda_logs" {
   })
 }
 
-# EC2 start + describe for the GPU instance
+# EC2 start + describe for the GPU instance (tag-based so instance replacement is safe)
 resource "aws_iam_role_policy" "ec2_control" {
   name = "ec2-control"
   role = aws_iam_role.gpu_scaler.id
@@ -90,12 +92,34 @@ resource "aws_iam_role_policy" "ec2_control" {
       {
         Effect   = "Allow"
         Action   = ["ec2:StartInstances"]
-        Resource = "arn:aws:ec2:${var.aws_region}:${data.aws_caller_identity.current.account_id}:instance/${var.gpu_instance_id}"
+        Resource = "arn:aws:ec2:${var.aws_region}:${data.aws_caller_identity.current.account_id}:instance/*"
+        Condition = {
+          StringEquals = {
+            "aws:ResourceTag/Name" = "gpu-worker-${var.environment}"
+          }
+        }
       },
       {
         Effect   = "Allow"
         Action   = ["ec2:DescribeInstances"]
         Resource = "*"
+      }
+    ]
+  })
+}
+
+# SSM read for GPU instance ID lookup
+resource "aws_iam_role_policy" "ssm_read" {
+  name = "ssm-read"
+  role = aws_iam_role.gpu_scaler.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = ["ssm:GetParameter"]
+        Resource = "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter${var.instance_id_ssm_param}"
       }
     ]
   })
@@ -148,11 +172,11 @@ resource "aws_lambda_function" "gpu_scaler" {
 
   environment {
     variables = {
-      GPU_INSTANCE_ID     = var.gpu_instance_id
-      SECRETS_MANAGER_ARN = var.secrets_manager_arn
-      REDIS_SECRET_KEY    = var.redis_secret_key
-      CELERY_QUEUE_NAME   = var.celery_queue_name
-      AWS_REGION_NAME     = var.aws_region
+      INSTANCE_ID_SSM_PARAM = var.instance_id_ssm_param
+      SECRETS_MANAGER_ARN   = var.secrets_manager_arn
+      REDIS_SECRET_KEY      = var.redis_secret_key
+      CELERY_QUEUE_NAME     = var.celery_queue_name
+      AWS_REGION_NAME       = var.aws_region
     }
   }
 

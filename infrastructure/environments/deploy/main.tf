@@ -195,7 +195,7 @@ module "gpu_scaler" {
 
   environment         = var.environment
   aws_region          = var.aws_region
-  gpu_instance_id     = module.gpu_worker.instance_id
+  instance_id_ssm_param = module.gpu_worker.instance_id_ssm_param
   secrets_manager_arn = module.gpu_worker.secrets_manager_arn
   log_retention_days  = var.log_retention_days
 }

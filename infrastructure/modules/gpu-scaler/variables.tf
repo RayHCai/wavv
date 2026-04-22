@@ -12,8 +12,8 @@ variable "aws_region" {
   type        = string
 }
 
-variable "gpu_instance_id" {
-  description = "EC2 instance ID of the GPU worker to start/stop"
+variable "instance_id_ssm_param" {
+  description = "SSM parameter name storing the current GPU instance ID"
   type        = string
 }
 

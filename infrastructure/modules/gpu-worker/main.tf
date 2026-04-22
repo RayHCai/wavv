@@ -112,6 +112,64 @@ resource "aws_ecr_repository_policy" "gpu_worker_cicd_push" {
   })
 }
 
+# IAM policy for CI/CD users to manage GPU spot instances during deploys
+resource "aws_iam_policy" "gpu_worker_cicd_deploy" {
+  count = length(var.cicd_iam_usernames) > 0 ? 1 : 0
+  name  = "gpu-worker-${var.environment}-cicd-deploy"
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "SpotInstanceManagement"
+        Effect = "Allow"
+        Action = [
+          "ec2:RequestSpotInstances",
+          "ec2:CancelSpotInstanceRequests",
+          "ec2:TerminateInstances",
+          "ec2:DescribeSpotInstanceRequests",
+          "ec2:DescribeInstances",
+          "ec2:DescribeImages",
+          "ec2:DescribeSubnets",
+          "ec2:DescribeSecurityGroups",
+          "ec2:CreateTags",
+          "ec2:RunInstances"
+        ]
+        Resource = "*"
+      },
+      {
+        Sid    = "PassGPUWorkerRole"
+        Effect = "Allow"
+        Action = "iam:PassRole"
+        Resource = aws_iam_role.gpu_worker.arn
+      },
+      {
+        Sid    = "SSMParameterWrite"
+        Effect = "Allow"
+        Action = [
+          "ssm:PutParameter",
+          "ssm:GetParameter"
+        ]
+        Resource = "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/${var.environment}/gpu-worker/*"
+      },
+      {
+        Sid    = "S3DeployArtifactsRead"
+        Effect = "Allow"
+        Action = [
+          "s3:GetObject"
+        ]
+        Resource = "${aws_s3_bucket.deploy_artifacts.arn}/*"
+      }
+    ]
+  })
+}
+
+resource "aws_iam_user_policy_attachment" "gpu_worker_cicd_deploy" {
+  count      = length(var.cicd_iam_usernames)
+  user       = var.cicd_iam_usernames[count.index]
+  policy_arn = aws_iam_policy.gpu_worker_cicd_deploy[0].arn
+}
+
 # -----------------------------------------------------------------------------
 # Security Group — Egress-only (GPU worker initiates all connections)
 # -----------------------------------------------------------------------------
@@ -366,6 +424,71 @@ resource "aws_ssm_parameter" "ecr_url" {
 
   tags = {
     Name = "gpu-worker-${var.environment}-ecr-url"
+  }
+}
+
+# SSM parameters for CI/CD deploy workflow to create spot instances
+resource "aws_ssm_parameter" "security_group_id" {
+  name  = "/${var.environment}/gpu-worker/security-group-id"
+  type  = "String"
+  value = aws_security_group.gpu_worker.id
+
+  tags = {
+    Name = "gpu-worker-${var.environment}-security-group-id"
+  }
+}
+
+resource "aws_ssm_parameter" "iam_profile" {
+  name  = "/${var.environment}/gpu-worker/iam-profile"
+  type  = "String"
+  value = aws_iam_instance_profile.gpu_worker.name
+
+  tags = {
+    Name = "gpu-worker-${var.environment}-iam-profile"
+  }
+}
+
+resource "aws_s3_bucket" "deploy_artifacts" {
+  bucket = "wavv-gpu-worker-deploy-${var.environment}-${data.aws_caller_identity.current.account_id}"
+
+  tags = {
+    Name = "gpu-worker-${var.environment}-deploy-artifacts"
+  }
+}
+
+resource "aws_s3_bucket_versioning" "deploy_artifacts" {
+  bucket = aws_s3_bucket.deploy_artifacts.id
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+resource "aws_s3_object" "user_data" {
+  bucket  = aws_s3_bucket.deploy_artifacts.id
+  key     = "user-data.b64"
+  content = base64encode(templatefile("${path.module}/scripts/user-data.sh", {
+    aws_region           = var.aws_region
+    environment          = var.environment
+    ecr_repo_url         = aws_ecr_repository.gpu_worker.repository_url
+    secrets_manager_arn  = aws_secretsmanager_secret.gpu_worker.arn
+    log_group            = aws_cloudwatch_log_group.gpu_worker.name
+    log_retention_days   = var.log_retention_days
+    idle_timeout_minutes = var.idle_timeout_minutes
+  }))
+
+  tags = {
+    Name = "gpu-worker-${var.environment}-user-data"
+  }
+}
+
+# SSM pointer so CI/CD knows where to fetch user-data from
+resource "aws_ssm_parameter" "user_data_bucket" {
+  name  = "/${var.environment}/gpu-worker/user-data-bucket"
+  type  = "String"
+  value = aws_s3_bucket.deploy_artifacts.id
+
+  tags = {
+    Name = "gpu-worker-${var.environment}-user-data-bucket"
   }
 }
 
