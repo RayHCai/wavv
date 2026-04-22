@@ -361,6 +361,7 @@ def _evaluate(
                     scratch_pad,
                     tracer,
                     call_budget,
+                    complexity=plan_output.complexity,
                 )
                 if soft_failure_mode is not None:
                     failure_mode = FailureMode(
@@ -400,6 +401,7 @@ def _evaluate(
         scratch_pad,
         tracer,
         call_budget,
+        complexity=plan_output.complexity,
     )
     soft_failures = [r for r in soft_results if not r.passed and not r.bypass_accepted]
 

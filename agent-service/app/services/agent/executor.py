@@ -348,6 +348,19 @@ def _check_sufficiency(
 
 _AMENDMENT_MODEL = ModelName.HAIKU
 
+_ALIGNMENT_SYSTEM = system_with_cache(
+    "You check whether an agent's working state (hypothesis + open questions) "
+    'still aligns with the current plan phase. Determine if the agent has '
+    'discovered information that makes the plan phase irrelevant or misdirected.'
+)
+
+_AMENDMENT_SYSTEM = system_with_cache(
+    'You revise execution plan phases based on new information discovered '
+    'by the agent. Produce a revised plan phase that reflects what the agent '
+    'has learned. Keep the same structure but adjust strategy based on findings. '
+    'Be concise (max 300 words). Output ONLY the revised plan text.'
+)
+
 _ALIGNMENT_CHECK_TOOL: dict = {
     'name': 'check_alignment',
     'description': 'Check if scratch pad state aligns with plan phase intent.',
@@ -434,10 +447,7 @@ def _maybe_amend_plan(  # noqa: PLR0911
         f'## Current Hypothesis\n'
         f'{hypothesis[:1000] if hypothesis else "(none)"}\n\n'
         f'## Open Questions\n'
-        f'{open_qs[:500] if open_qs else "(none)"}\n\n'
-        "Does the agent's current working state (hypothesis + open questions) "
-        "still align with this plan phase's intent? Or has the agent discovered "
-        'information that makes this phase irrelevant or misdirected?'
+        f'{open_qs[:500] if open_qs else "(none)"}'
     )
 
     try:
@@ -445,6 +455,7 @@ def _maybe_amend_plan(  # noqa: PLR0911
             model=_AMENDMENT_MODEL,
             max_tokens=256,
             messages=[{'role': 'user', 'content': alignment_prompt}],
+            system=_ALIGNMENT_SYSTEM,
             tools=[_ALIGNMENT_CHECK_TOOL],
             tool_choice={'type': 'tool', 'name': 'check_alignment'},
             call_budget=call_budget,
@@ -485,10 +496,7 @@ def _maybe_amend_plan(  # noqa: PLR0911
     prompt = (
         f'## Original Plan Phase\n{current_phase}\n\n'
         f'## Agent Working Notes\n{sp_summary[:2000]}\n\n'
-        f'## Progress\nRound {round_num + 1}/{max_rounds}\n\n'
-        'Produce a revised plan phase that reflects what the agent has learned. '
-        'Keep the same structure but adjust strategy based on findings. '
-        'Be concise (max 300 words). Output ONLY the revised plan text.'
+        f'## Progress\nRound {round_num + 1}/{max_rounds}'
     )
 
     try:
@@ -496,6 +504,7 @@ def _maybe_amend_plan(  # noqa: PLR0911
             model=_AMENDMENT_MODEL,
             max_tokens=512,
             messages=[{'role': 'user', 'content': prompt}],
+            system=_AMENDMENT_SYSTEM,
             call_budget=call_budget,
             trace_name='plan-amendment',
         )
@@ -2315,10 +2324,10 @@ def _recover_json_output(  # noqa: PLR0911
             reformat_parts.append(f'Agent last message:\n{text[:4000]}')
 
             if scratch_pad is not None:
-                sp_summary = scratch_pad.to_summary()
-                if sp_summary and sp_summary != '(scratch pad is empty)':
+                sp_compact = scratch_pad.to_compact_summary(max_chars=3000)
+                if sp_compact and sp_compact != '(empty)':
                     reformat_parts.append(
-                        f'Agent scratch pad (working notes):\n{sp_summary[:3000]}'
+                        f'Agent scratch pad (working notes):\n{sp_compact}'
                     )
 
             if messages:
@@ -2332,20 +2341,15 @@ def _recover_json_output(  # noqa: PLR0911
 
             reformat_response = traced_llm_call(
                 model=ModelName.HAIKU,
-                max_tokens=4096,
+                max_tokens=2048,
                 messages=[{'role': 'user', 'content': enriched_input[:8000]}],
-                system=[
-                    {
-                        'type': 'text',
-                        'text': (
-                            'Extract the structured data from the following agent '
-                            'output and return it as a valid JSON object. Use ALL '
-                            'available context (agent message, scratch pad notes, '
-                            'and tool results) to populate the output fields. '
-                            'Return ONLY the JSON object, no commentary.' + schema_hint
-                        ),
-                    }
-                ],
+                system=system_with_cache(
+                    'Extract the structured data from the following agent '
+                    'output and return it as a valid JSON object. Use ALL '
+                    'available context (agent message, scratch pad notes, '
+                    'and tool results) to populate the output fields. '
+                    'Return ONLY the JSON object, no commentary.' + schema_hint
+                ),
                 call_budget=call_budget,
                 tracer=tracer,
                 trace_name='output-recovery-reformat',
@@ -2578,15 +2582,18 @@ def execute(  # noqa: PLR0915
         user_parts.append(resolved_ctx)
 
     # Conversation history for multi-turn chat (pop so it doesn't appear
-    # in the raw "Input context:" dump later)
+    # in the raw "Input context:" dump later).  The planner already saw
+    # the full history — only send the last 2 turns to the executor to
+    # reduce input tokens while preserving immediate context.
     conv_history = task.input_context.pop('conversation_history', None)
     if conv_history:
+        recent_turns = conv_history[-2:]
         history_parts = [
-            '## Prior Conversation\n\n'
+            '## Prior Conversation (recent)\n\n'
             'This task is part of an ongoing conversation. '
-            'Below are the prior completed turns for context:\n'
+            'Below are the most recent prior turns for context:\n'
         ]
-        for turn in conv_history:
+        for turn in recent_turns:
             history_parts.append(
                 f'**User:** {turn["prompt"]}\n\n**Assistant:** {turn["response"]}'
             )
@@ -2781,15 +2788,26 @@ def execute(  # noqa: PLR0915
                         plan.plan_text, round_num, max_tool_rounds
                     )
                 if phase_text:
-                    messages.append(
-                        {
-                            'role': 'user',
-                            'content': (
-                                f'[Plan alignment check — round {round_num + 1}/'
-                                f'{max_tool_rounds}]\n{phase_text}'
-                            ),
-                        }
+                    # Replace the previous plan alignment message instead of
+                    # accumulating them — saves context window tokens.
+                    _alignment_content = (
+                        f'[Plan alignment check — round {round_num + 1}/'
+                        f'{max_tool_rounds}]\n{phase_text}'
                     )
+                    _replaced = False
+                    for _i in range(len(messages) - 1, 0, -1):
+                        _mc = messages[_i].get('content', '')
+                        if isinstance(_mc, str) and _mc.startswith(
+                            '[Plan alignment check'
+                        ):
+                            messages[_i] = {
+                                'role': 'user',
+                                'content': _alignment_content,
+                            }
+                            _replaced = True
+                            break
+                    if not _replaced:
+                        messages.append({'role': 'user', 'content': _alignment_content})
 
             # ---- Progressive tool result compression -------------------------
             # Compress large tool results from old rounds BEFORE measuring
@@ -2842,12 +2860,16 @@ def execute(  # noqa: PLR0915
                         },
                     )
 
-            # ---- Build system blocks (cached static + optional dynamic) ----
+            # ---- Build system blocks (cached static — never changes) --------
+            # Dynamic content (pinned skills, budget warnings) is injected as
+            # user messages instead of system blocks to keep the
+            # system + tools prefix stable for prompt caching.
             system_blocks: list[dict[str, Any]] = list(_static_system_blocks)
+
             dynamic_parts: list[str] = []
             if _pinned_skills:
                 dynamic_parts.append(
-                    '\n\n# Discovered Skills (pinned mid-execution)\n\n'
+                    '# Discovered Skills (pinned mid-execution)\n\n'
                     + '\n\n---\n\n'.join(_pinned_skills)
                 )
             if call_budget is not None and call_budget.at_warning_threshold:
@@ -2856,14 +2878,31 @@ def execute(  # noqa: PLR0915
                     plan.budget.expensive_call_budget - _expensive_calls_used
                 )
                 dynamic_parts.append(
-                    f'\n\nBUDGET WARNING: You have {call_budget.remaining} LLM calls '
+                    f'BUDGET WARNING: You have {call_budget.remaining} LLM calls '
                     f'remaining (cheap tools: {_cheap_remaining}, expensive tools: '
                     f'{_expensive_remaining}). Produce output with available information '
                     'rather than performing additional searches. Set '
                     'requires_human_review: true for any gaps.'
                 )
             if dynamic_parts:
-                system_blocks.append({'type': 'text', 'text': ''.join(dynamic_parts)})
+                _dynamic_msg = '\n\n'.join(dynamic_parts)
+                # Replace or append a dynamic-context user message so it
+                # doesn't accumulate across rounds.
+                _dyn_tag = '[Dynamic context]'
+                _dyn_replaced = False
+                for _i in range(len(messages) - 1, 0, -1):
+                    _mc = messages[_i].get('content', '')
+                    if isinstance(_mc, str) and _mc.startswith(_dyn_tag):
+                        messages[_i] = {
+                            'role': 'user',
+                            'content': f'{_dyn_tag}\n{_dynamic_msg}',
+                        }
+                        _dyn_replaced = True
+                        break
+                if not _dyn_replaced:
+                    messages.append(
+                        {'role': 'user', 'content': f'{_dyn_tag}\n{_dynamic_msg}'}
+                    )
 
             # ---- LLM call ---------------------------------------------------
             # When the task requested streaming AND the agent task is wired

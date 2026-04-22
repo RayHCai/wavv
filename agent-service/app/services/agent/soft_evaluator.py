@@ -17,6 +17,7 @@ from app.schemas.types import (
 )
 from app.services.agent.llm_utils import (
     extract_tool_call,
+    system_with_cache,
     traced_llm_call,
     truncate_text,
 )
@@ -103,15 +104,17 @@ def evaluate_soft_metrics(
     scratch_pad: StructuredScratchPad,
     tracer: AgentTracer,
     call_budget: CallBudget | None = None,
+    complexity: str = 'medium',
 ) -> tuple[list[SoftMetricResult], FailureMode | None]:
-    """Evaluate soft metrics via a single Sonnet call.
+    """Evaluate soft metrics via a single LLM call.
 
+    Uses Haiku for easy/medium tasks with few metrics, Sonnet otherwise.
     Returns (metric_results, failure_mode).
     """
     if not soft_metrics:
         return [], None
 
-    system_prompt = load_prompt('evaluator')
+    system_prompt = system_with_cache(load_prompt('evaluator'))
 
     # Build the metrics rubric
     metrics_text = _format_metrics_for_prompt(soft_metrics)
@@ -120,7 +123,7 @@ def evaluate_soft_metrics(
     output_text = truncate_text(
         json.dumps(output, indent=2, default=str), max_chars=15_000
     )
-    scratch_pad_text = truncate_text(scratch_pad.to_summary(), max_chars=8_000)
+    scratch_pad_text = scratch_pad.to_compact_summary(max_chars=8_000)
 
     task_desc = task.input_context.get('task_description', '')
 
@@ -137,7 +140,13 @@ def evaluate_soft_metrics(
         'criterion could not be met.'
     )
 
-    model = ModelName.SONNET
+    # Use Haiku for simple evaluations, Sonnet for complex ones
+    _simple_metric_threshold = 2
+    _is_simple = (
+        complexity in ('easy', 'medium')
+        and len(soft_metrics) <= _simple_metric_threshold
+    )
+    model = ModelName.HAIKU if _is_simple else ModelName.SONNET
 
     try:
         response = traced_llm_call(

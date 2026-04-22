@@ -559,6 +559,27 @@ class StructuredScratchPad(BaseModel):
                 parts.append(f'### {key}\n{sec.content}')
         return '\n\n'.join(parts) if parts else '(scratch pad is empty)'
 
+    def to_compact_summary(self, max_chars: int = 3000) -> str:
+        """Render a compact key-value representation for downstream consumers.
+
+        Omits section headers and blank lines to minimize token usage in
+        evaluator, critique, and recovery prompts.
+        """
+        parts: list[str] = []
+        total = 0
+        for key, sec in self.sections.items():
+            if not sec.content:
+                continue
+            entry = f'{key}: {sec.content.strip()}'
+            if total + len(entry) > max_chars:
+                remaining = max_chars - total - 20
+                if remaining > 0:
+                    parts.append(entry[:remaining] + '...')
+                break
+            parts.append(entry)
+            total += len(entry) + 1
+        return '\n'.join(parts) if parts else '(empty)'
+
     def validate_sections(self) -> list[str]:
         """Periodic validation: dedup entries, flag schema drift.
 

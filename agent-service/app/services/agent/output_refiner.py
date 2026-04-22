@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from typing import Any
 
 from app.core.constants import ModelName
@@ -23,14 +24,37 @@ from app.services.agent.json_utils import strip_json_fences
 from app.services.agent.llm_utils import (
     extract_text,
     extract_tool_call,
+    system_with_cache,
     traced_llm_call,
     truncate_text,
 )
 
 logger = logging.getLogger(__name__)
 
+_PLACEHOLDER_RE = re.compile(
+    r'\b(TBD|TODO|PLACEHOLDER|N/?A|unknown|not\s+found|pending)\b', re.IGNORECASE
+)
+
 _CRITIQUE_MODEL = ModelName.HAIKU
 _REVISE_MODEL = ModelName.SONNET
+
+_CRITIQUE_SYSTEM = system_with_cache(
+    'You are a quality reviewer. Review the agent output against the task '
+    'and success criteria. List specific issues where the output falls short, '
+    'is incomplete, or contains errors.\n\n'
+    '**Citation format check:** Sources MUST be cited as inline [N] markers '
+    '(e.g. "The rate is 21% [1].") with a corresponding `citations` array. '
+    'Verbose inline references like "(source: chunk ..., doc ..., file ...)" '
+    'are WRONG and must be flagged as an issue.\n\n'
+    'If the output is satisfactory, set needs_revision to false.'
+)
+
+_REVISE_SYSTEM = system_with_cache(
+    'You are an output revision engine. Given an original JSON output and a '
+    'list of issues, revise the output to address ALL listed issues. Maintain '
+    'the exact same JSON schema. Output ONLY the revised JSON object — no '
+    'prose, no commentary, no markdown fences.'
+)
 
 _CRITIQUE_TOOL = {
     'name': 'submit_critique',
@@ -74,6 +98,11 @@ def critique_and_revise(  # noqa: PLR0911
     if call_budget is not None and call_budget.remaining < 3:  # noqa: PLR2004
         return output
 
+    # ----- Heuristic pre-check: skip critique if output looks clean -----
+    if _output_looks_clean(output, plan, scratch_pad):
+        logger.info('Critique skipped — output passes heuristic pre-check')
+        return output
+
     # ----- Critique (Haiku) -----
     task_desc = task.input_context.get('task_description', '')[:1000]
     task_summary = plan.eval_criteria.task_summary
@@ -85,15 +114,7 @@ def critique_and_revise(  # noqa: PLR0911
     critique_prompt = (
         f'## Task\n{task_desc}\n\n'
         f'## Success Criteria\n{task_summary}\n\n'
-        f'## Agent Output\n```json\n{output_text}\n```\n\n'
-        'Review this output against the task and success criteria. '
-        'List specific issues where the output falls short, is incomplete, '
-        'or contains errors.\n\n'
-        '**Citation format check:** Sources MUST be cited as inline [N] markers '
-        '(e.g. "The rate is 21% [1].") with a corresponding `citations` array. '
-        'Verbose inline references like "(source: chunk ..., doc ..., file ...)" '
-        'are WRONG and must be flagged as an issue.\n\n'
-        'If the output is satisfactory, set needs_revision to false.'
+        f'## Agent Output\n```json\n{output_text}\n```'
     )
 
     try:
@@ -101,6 +122,7 @@ def critique_and_revise(  # noqa: PLR0911
             model=_CRITIQUE_MODEL,
             max_tokens=1024,
             messages=[{'role': 'user', 'content': critique_prompt}],
+            system=_CRITIQUE_SYSTEM,
             tools=[_CRITIQUE_TOOL],
             tool_choice={'type': 'tool', 'name': 'submit_critique'},
             call_budget=call_budget,
@@ -148,18 +170,14 @@ def critique_and_revise(  # noqa: PLR0911
     if revision_instructions:
         revise_prompt += f'## Revision Instructions\n{revision_instructions}\n\n'
     if extracted:
-        revise_prompt += f'## Available Evidence\n{extracted}\n\n'
-    revise_prompt += (
-        'Revise the output to address ALL listed issues. Maintain the exact '
-        'same JSON schema. Output ONLY the revised JSON object — no prose, '
-        'no commentary, no markdown fences.'
-    )
+        revise_prompt += f'## Available Evidence\n{extracted}'
 
     try:
         revise_response = traced_llm_call(
             model=_REVISE_MODEL,
-            max_tokens=8192,
+            max_tokens=4096,
             messages=[{'role': 'user', 'content': revise_prompt}],
+            system=_REVISE_SYSTEM,
             call_budget=call_budget,
             tracer=tracer,
             trace_name='revise',
@@ -192,3 +210,35 @@ def critique_and_revise(  # noqa: PLR0911
             'Revision step failed — returning original output', exc_info=True
         )
         return output
+
+
+def _output_looks_clean(
+    output: dict[str, Any],
+    plan: PlanOutput,
+    scratch_pad: StructuredScratchPad | None,
+) -> bool:
+    """Fast heuristic check — returns True if critique can be skipped.
+
+    Checks: no placeholders, all required fields present, no open questions.
+    """
+    output_str = json.dumps(output, default=str)
+
+    # Placeholder values present → needs critique
+    if _PLACEHOLDER_RE.search(output_str):
+        return False
+
+    # Check required fields from hard metrics
+    for hm in plan.eval_criteria.hard_metrics:
+        if hm.metric_type == 'form_completeness':
+            for field in hm.check_params.get('required_fields', []):
+                val = output.get(field)
+                if val is None or val in ('', []):
+                    return False
+
+    # Open questions remain → needs critique
+    if scratch_pad is not None:
+        open_qs = scratch_pad.read_section('open_questions')
+        if open_qs and len(open_qs.strip().split('\n')) > 1:
+            return False
+
+    return True

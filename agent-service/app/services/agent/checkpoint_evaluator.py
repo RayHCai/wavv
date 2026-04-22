@@ -18,11 +18,21 @@ from app.schemas.types import (
     StructuredScratchPad,
     TaskRequest,
 )
-from app.services.agent.llm_utils import extract_tool_call, traced_llm_call
+from app.services.agent.llm_utils import (
+    extract_tool_call,
+    system_with_cache,
+    traced_llm_call,
+)
 
 logger = logging.getLogger(__name__)
 
 _CHECKPOINT_MODEL = ModelName.HAIKU
+
+_CHECKPOINT_SYSTEM = system_with_cache(
+    'You are a mid-execution quality checkpoint. Assess whether the agent is '
+    'on track to meet the success criteria given its current progress. If not, '
+    'provide a specific actionable suggestion to get back on track.'
+)
 
 _CHECKPOINT_TOOL = {
     'name': 'submit_checkpoint',
@@ -88,9 +98,7 @@ def run_checkpoint(
         f'**Progress:**\n'
         f'- Extracted values: {ev_count}\n'
         f'- Open questions: {open_qs[:300] if open_qs else "(none)"}\n'
-        f'- Current hypothesis: {hypothesis[:300] if hypothesis else "(none)"}\n\n'
-        'Assess whether the agent is on track to meet the success criteria '
-        'given the current progress. If not, provide a specific suggestion.'
+        f'- Current hypothesis: {hypothesis[:300] if hypothesis else "(none)"}'
     )
 
     try:
@@ -98,6 +106,7 @@ def run_checkpoint(
             model=_CHECKPOINT_MODEL,
             max_tokens=512,
             messages=[{'role': 'user', 'content': prompt}],
+            system=_CHECKPOINT_SYSTEM,
             tools=[_CHECKPOINT_TOOL],
             tool_choice={'type': 'tool', 'name': 'submit_checkpoint'},
             call_budget=call_budget,
