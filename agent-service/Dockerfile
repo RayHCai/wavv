@@ -12,8 +12,7 @@ WORKDIR /app
 
 # Install deps before copying source for better layer caching
 COPY requirements.txt .
-RUN --mount=type=cache,id=pip-cache,target=/root/.cache/pip \
-    pip install --upgrade pip && \
+RUN pip install --upgrade pip && \
     pip install -r requirements.txt
 
 COPY ./app ./app
