@@ -722,6 +722,9 @@ export function TaskDetailView({
     const [rejectNote, setRejectNote] = useState('');
     const [activityLogOpen, setActivityLogOpen] = useState(false);
     const [agentPanelOpen, setAgentPanelOpen] = useState(false);
+    const [fetchedApprovalChain, setFetchedApprovalChain] = useState<
+        Task['approvalChain'] | undefined
+    >(task.approvalChain);
     const effectiveApprovalStatus =
         localApprovalStatus ?? task.approvalStatus ?? 'IN_PREPARATION';
     const newThreadInputRef = useRef<RichEditorHandle>(null);
@@ -856,8 +859,8 @@ export function TaskDetailView({
     };
 
     // ── Approval workflow derived values ──────────────────────────────────────
-    // Per-task chain: derived from approvalChain returned by the backend
-    const approvalChain = task.approvalChain ?? [];
+    // Per-task chain: prefer fetched chain (individual task endpoint) over list-level prop
+    const approvalChain = fetchedApprovalChain ?? task.approvalChain ?? [];
     // Reviewer-only entries (excludes PREPARER — which is display-only), sorted by stepOrder
     const reviewerChain = approvalChain
         .filter((e) => e.role === 'REVIEWER')
@@ -1140,6 +1143,38 @@ export function TaskDetailView({
     useEffect(() => {
         setLocalApprovalStatus(null);
     }, [task.approvalStatus]);
+
+    // Fetch full task detail (including approvalChain) on mount / task change.
+    // The list endpoint may omit approvalChain, so we fetch the individual task.
+    useEffect(() => {
+        // Reset to prop value when switching tasks
+        setFetchedApprovalChain(task.approvalChain);
+
+        let cancelled = false;
+        const fetchFullTask = async () => {
+            try {
+                const token = await getToken();
+                if (!token || cancelled) return;
+                const res = await taskApi.getTask(
+                    token,
+                    task.projectId,
+                    task.id,
+                );
+                if (!cancelled && res.data?.approvalChain) {
+                    setFetchedApprovalChain(res.data.approvalChain);
+                }
+            } catch {
+                // keep whatever we already have from the prop
+            }
+        };
+        // Only fetch if approvalChain is missing from the prop
+        if (!task.approvalChain || task.approvalChain.length === 0) {
+            fetchFullTask();
+        }
+        return () => {
+            cancelled = true;
+        };
+    }, [task.id, task.projectId]);
 
     useEffect(() => {
         let cancelled = false;
@@ -1742,6 +1777,158 @@ export function TaskDetailView({
                             </div>
                         )}
                     </div>
+
+                    {/* ── Approval action strip ──────────────────────── */}
+                    {(isLocked ||
+                        canSubmit ||
+                        canForward ||
+                        canApprove ||
+                        canReject ||
+                        canReopen) && (
+                        <div className="px-10 pb-4">
+                            {/* Locked banner for preparer / non-reviewer when task is IN_REVIEW */}
+                            {effectiveApprovalStatus === 'IN_REVIEW' &&
+                                !isCurrentUserActiveReviewer && (
+                                    <div className="flex items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
+                                        <Lock className="h-4 w-4 text-amber-600 shrink-0" />
+                                        <div className="flex-1">
+                                            <span className="text-[13px] font-medium text-amber-700">
+                                                Locked — Under Review
+                                            </span>
+                                            <p className="text-[12px] text-amber-600 mt-0.5">
+                                                This task has been submitted and
+                                                is awaiting reviewer approval.
+                                            </p>
+                                        </div>
+                                    </div>
+                                )}
+
+                            {/* Locked banner for completed task */}
+                            {effectiveApprovalStatus === 'COMPLETED' &&
+                                !canReopen && (
+                                    <div className="flex items-center gap-3 rounded-lg border border-green-200 bg-green-50 px-4 py-3">
+                                        <CheckCircle2 className="h-4 w-4 text-green-600 shrink-0" />
+                                        <div className="flex-1">
+                                            <span className="text-[13px] font-medium text-green-700">
+                                                Complete
+                                            </span>
+                                            <p className="text-[12px] text-green-600 mt-0.5">
+                                                This task has been approved and
+                                                completed.
+                                            </p>
+                                        </div>
+                                    </div>
+                                )}
+
+                            {/* Submit button for preparer */}
+                            {canSubmit && (
+                                <div className="flex items-center gap-3 rounded-lg border border-[#e4e4e7] bg-[#fafafa] px-4 py-3">
+                                    <Send className="h-4 w-4 text-[#5a7f9a] shrink-0" />
+                                    <span className="text-[13px] text-[#52525b] flex-1">
+                                        Ready to submit this task for review?
+                                    </span>
+                                    <Button
+                                        size="sm"
+                                        className="cursor-pointer bg-[#5a7f9a] hover:bg-[#4a6f8a] text-white h-8 text-[12px]"
+                                        onClick={handleSubmitTask}
+                                        disabled={isApprovalLoading}
+                                    >
+                                        <Send className="h-3 w-3 mr-1.5" />
+                                        Submit for Review
+                                    </Button>
+                                </div>
+                            )}
+
+                            {/* Reviewer action bar */}
+                            {(canForward || canApprove || canReject) && (
+                                <div className="flex items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
+                                    <UserCheck className="h-4 w-4 text-amber-600 shrink-0" />
+                                    <span className="text-[13px] text-amber-700 font-medium flex-1">
+                                        This task is awaiting your review
+                                    </span>
+                                    <div className="flex items-center gap-2">
+                                        {canReject && (
+                                            <Button
+                                                size="sm"
+                                                variant="outline"
+                                                className="cursor-pointer border-red-200 text-red-600 hover:bg-red-50 h-8 text-[12px]"
+                                                onClick={() =>
+                                                    setRejectDialogOpen(true)
+                                                }
+                                                disabled={isApprovalLoading}
+                                            >
+                                                <XCircle className="h-3 w-3 mr-1.5" />
+                                                Reject
+                                            </Button>
+                                        )}
+                                        {canForward && (
+                                            <Button
+                                                size="sm"
+                                                className="cursor-pointer bg-[#5a7f9a] hover:bg-[#4a6f8a] text-white h-8 text-[12px]"
+                                                onClick={handleSubmitTask}
+                                                disabled={isApprovalLoading}
+                                            >
+                                                <Send className="h-3 w-3 mr-1.5" />
+                                                Forward
+                                            </Button>
+                                        )}
+                                        {canApprove && (
+                                            <Button
+                                                size="sm"
+                                                className="cursor-pointer bg-green-600 hover:bg-green-700 text-white h-8 text-[12px] disabled:opacity-50"
+                                                onClick={handleSubmitTask}
+                                                disabled={
+                                                    isApprovalLoading ||
+                                                    hasUnresolvedComments
+                                                }
+                                                title={
+                                                    hasUnresolvedComments
+                                                        ? `Resolve all ${openCommentsCount} comment thread${openCommentsCount > 1 ? 's' : ''} before approving`
+                                                        : undefined
+                                                }
+                                            >
+                                                <CheckCircle2 className="h-3 w-3 mr-1.5" />
+                                                Approve
+                                            </Button>
+                                        )}
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Reopen action for completed task */}
+                            {canReopen && (
+                                <div className="flex items-center gap-3 rounded-lg border border-green-200 bg-green-50 px-4 py-3">
+                                    <CheckCircle2 className="h-4 w-4 text-green-600 shrink-0" />
+                                    <span className="text-[13px] text-green-700 font-medium flex-1">
+                                        This task has been approved and
+                                        completed.
+                                    </span>
+                                    <Button
+                                        size="sm"
+                                        variant="outline"
+                                        className="cursor-pointer h-8 text-[12px]"
+                                        onClick={handleReopenTask}
+                                        disabled={isApprovalLoading}
+                                    >
+                                        <RefreshCw className="h-3 w-3 mr-1.5" />
+                                        Reopen
+                                    </Button>
+                                </div>
+                            )}
+
+                            {/* Unresolved comments warning */}
+                            {hasUnresolvedComments && (
+                                <div className="flex items-center gap-2 mt-2 text-[12px] text-amber-600">
+                                    <XCircle className="h-3.5 w-3.5" />
+                                    <span>
+                                        {openCommentsCount} unresolved comment
+                                        thread{openCommentsCount > 1 ? 's' : ''}{' '}
+                                        must be resolved before approval
+                                    </span>
+                                </div>
+                            )}
+                        </div>
+                    )}
 
                     <div className="border-t border-[#e4e4e7] mx-10" />
 

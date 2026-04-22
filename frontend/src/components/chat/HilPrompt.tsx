@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Send, Loader2, HelpCircle } from 'lucide-react';
+import { ArrowUp, Loader2 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { Button } from '@/components/ui/button';
 import { type PendingHilRequest } from '@/hooks/useAgentTaskSSE';
@@ -33,11 +33,8 @@ export function HilPrompt({
     };
 
     return (
-        <motion.div className="flex gap-2.5" {...entrance}>
-            <div className="h-5 w-5 rounded-lg bg-(--accent)/15 flex items-center justify-center shrink-0 mt-0.5">
-                <HelpCircle className="h-3 w-3 text-(--accent)" />
-            </div>
-            <div className="flex-1 min-w-0 rounded-lg border border-(--accent)/30 bg-(--accent)/5 p-2.5">
+        <motion.div {...entrance}>
+            <div className="flex-1 min-w-0 rounded-xl border border-gray-200 bg-gray-50 p-3">
                 <p className="font-sans text-[12px] font-medium text-dashboard-text-primary">
                     {request.question}
                 </p>
@@ -50,7 +47,7 @@ export function HilPrompt({
                                 variant="outline"
                                 disabled={submitting}
                                 onClick={() => submit(opt)}
-                                className="h-7 px-2.5 font-sans text-[11px]"
+                                className="h-7 px-2.5 font-sans text-[11px] rounded-full"
                             >
                                 {opt}
                             </Button>
@@ -70,18 +67,18 @@ export function HilPrompt({
                             placeholder="Type your reply..."
                             disabled={submitting}
                             rows={1}
-                            className="flex-1 min-h-7 max-h-24 resize-none rounded-md border border-dashboard-border bg-white px-2 py-1 font-sans text-[12px] leading-snug text-dashboard-text-body placeholder:text-dashboard-text-muted focus:outline-none focus:border-(--accent)"
+                            className="flex-1 min-h-7 max-h-24 resize-none rounded-md border border-gray-200 bg-white px-2 py-1 font-sans text-[12px] leading-snug text-dashboard-text-body placeholder:text-dashboard-text-muted focus:outline-none focus:border-gray-300"
                         />
                         <Button
                             size="icon"
                             disabled={!reply.trim() || submitting}
                             onClick={() => submit(reply.trim())}
-                            className="shrink-0 h-7 w-7 rounded-full bg-(--accent) text-white hover:bg-accent-light disabled:opacity-40 cursor-pointer"
+                            className="shrink-0 h-7 w-7 rounded-full bg-dashboard-text-primary text-white hover:bg-dashboard-text-body disabled:opacity-40 cursor-pointer"
                         >
                             {submitting ? (
                                 <Loader2 className="h-3 w-3 animate-spin" />
                             ) : (
-                                <Send className="h-3 w-3" />
+                                <ArrowUp className="h-3 w-3" />
                             )}
                         </Button>
                     </div>

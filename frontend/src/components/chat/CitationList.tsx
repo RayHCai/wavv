@@ -36,7 +36,7 @@ export function CitationList({
                     <TooltipProvider key={c.id} delayDuration={200}>
                         <Tooltip>
                             <TooltipTrigger asChild>
-                                <span className="inline-flex items-center gap-1 rounded-full border border-dashboard-border bg-white px-1.5 py-0.5 text-[10px] font-medium text-dashboard-text-body cursor-default">
+                                <span className="inline-flex items-center gap-1 rounded-full border border-gray-200 bg-gray-50 px-2 py-0.5 text-[11px] font-medium text-dashboard-text-body cursor-default hover:bg-gray-100 transition-colors">
                                     <FileText className="h-2.5 w-2.5 text-dashboard-text-muted" />
                                     <span className="max-w-32 truncate">
                                         {label}

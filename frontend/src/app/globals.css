@@ -110,6 +110,12 @@
     --color-status-urgent: var(--status-urgent);
     --color-status-urgent-bg: var(--status-urgent-bg);
     --color-status-urgent-text: var(--status-urgent-text);
+
+    /* Thinking/Reasoning Amber Accent */
+    --color-thinking-amber: var(--thinking-amber);
+    --color-thinking-amber-light: var(--thinking-amber-light);
+    --color-thinking-amber-subtle: var(--thinking-amber-subtle);
+    --color-thinking-amber-border: var(--thinking-amber-border);
 }
 
 :root {
@@ -267,6 +273,12 @@
 
     /* Scrollbar Styling */
     --scrollbar-thumb: #d0d0cd;
+
+    /* Thinking/Reasoning Amber Accent */
+    --thinking-amber: #d97706;
+    --thinking-amber-light: #f59e0b;
+    --thinking-amber-subtle: rgba(217, 119, 6, 0.08);
+    --thinking-amber-border: rgba(217, 119, 6, 0.25);
 }
 
 .dark {
@@ -398,6 +410,23 @@
 
 .animate-pulse-slow {
     animation: pulse-slow 4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+/* Thinking sparkle pulse for Claude-style thinking indicator */
+@keyframes thinking-pulse {
+    0%,
+    100% {
+        opacity: 0.7;
+        transform: scale(1);
+    }
+    50% {
+        opacity: 1;
+        transform: scale(1.1);
+    }
+}
+
+.thinking-sparkle-pulse {
+    animation: thinking-pulse 2s ease-in-out infinite;
 }
 
 /* Pure Steel Light Dashboard Animations */
@@ -540,6 +569,10 @@
     .reasoning-shimmer {
         mask-image: none;
         -webkit-mask-image: none;
+    }
+
+    .thinking-sparkle-pulse {
+        animation: none !important;
     }
 }
 

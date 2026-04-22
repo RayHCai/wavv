@@ -22,14 +22,14 @@ export function InterruptedMarker({
 
     return (
         <motion.div className="flex items-center gap-2" {...entrance}>
-            <span className="font-sans text-[10px] text-dashboard-text-muted italic">
+            <span className="font-sans text-[11px] text-dashboard-text-muted italic">
                 Stopped
             </span>
             {canContinue && (
                 <Button
                     variant="outline"
                     size="sm"
-                    className="h-6 px-2 gap-1 text-[10px] font-medium"
+                    className="h-6 px-2.5 gap-1 text-[11px] font-medium rounded-full"
                     onClick={onContinue}
                     disabled={isSubmitting}
                 >

@@ -16,9 +16,9 @@ export function ToolUseList({ tools, reduceMotion = false }: ToolUseListProps) {
 
     return (
         <motion.div className="space-y-1.5" {...entrance}>
-            <div className="flex items-center gap-1.5 mb-1">
-                <Wrench className="h-3 w-3 text-(--accent)" />
-                <span className="font-sans text-[10px] font-medium text-dashboard-text-muted">
+            <div className="flex items-center gap-1.5 mb-1.5">
+                <Wrench className="h-3 w-3 text-dashboard-text-muted" />
+                <span className="font-sans text-[11px] font-medium text-dashboard-text-muted">
                     Tool activity
                 </span>
             </div>

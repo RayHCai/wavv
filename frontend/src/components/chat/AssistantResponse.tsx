@@ -1,6 +1,5 @@
 'use client';
 
-import { Bot } from 'lucide-react';
 import { AnimatePresence } from 'framer-motion';
 import { type Citation } from '@/lib/api';
 import {
@@ -72,14 +71,16 @@ export function AssistantResponse({
     }
 
     return (
-        <div className="flex gap-2.5">
-            {/* Shared Bot icon */}
-            <div className="h-5 w-5 rounded-lg bg-accent-subtle flex items-center justify-center shrink-0 mt-0.5">
-                <Bot className="h-3 w-3 text-(--accent)" />
+        <div className="flex gap-3 items-start">
+            {/* Wavv assistant icon — appears once for the entire response */}
+            <div className="h-6 w-6 rounded-lg bg-[var(--primary)] flex items-center justify-center shrink-0 mt-0.5">
+                <span className="text-[#faf9f6] font-serif italic text-[10px] leading-none">
+                    w
+                </span>
             </div>
 
             {/* Timeline phases */}
-            <div className="flex-1 min-w-0 space-y-2">
+            <div className="flex-1 min-w-0 space-y-2.5">
                 <AnimatePresence mode="sync">
                     {/* 1. Thinking indicator */}
                     {showThinking && (

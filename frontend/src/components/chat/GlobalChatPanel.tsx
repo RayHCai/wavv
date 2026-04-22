@@ -5,7 +5,6 @@ import { useAuth } from '@clerk/nextjs';
 import {
     MessageSquare,
     X,
-    Bot,
     Loader2,
     MapPin,
     SquarePen,
@@ -461,15 +460,12 @@ export function GlobalChatPanel() {
     if (!isOpen) return null;
 
     return (
-        <div className="flex flex-col h-full bg-dashboard-surface border-l border-dashboard-border">
+        <div className="flex flex-col h-full bg-white border-l border-dashboard-border">
             {/* Header */}
-            <div className="flex items-center justify-between px-4.5 py-2 border-b border-dashboard-border bg-white shrink-0">
-                <div className="flex items-center gap-2.5">
-                    <div className="flex items-center justify-center h-6 w-6 rounded-lg bg-accent-subtle">
-                        <Bot className="h-3.5 w-3.5 text-(--accent)" />
-                    </div>
-                    <span className="text-[14px] font-semibold tracking-tight text-dashboard-text-primary">
-                        Wavv Assistant
+            <div className="flex items-center justify-between px-4 py-2.5 border-b border-gray-100 bg-white shrink-0">
+                <div className="flex items-center gap-2">
+                    <span className="text-[15px] font-semibold tracking-tight text-dashboard-text-primary">
+                        Wavv
                     </span>
                 </div>
                 <div className="flex items-center gap-0.5">
@@ -480,7 +476,7 @@ export function GlobalChatPanel() {
                                     <Button
                                         variant="ghost"
                                         size="icon"
-                                        className="h-7 w-7 text-dashboard-text-muted hover:text-dashboard-text-body hover:bg-accent-hover"
+                                        className="h-7 w-7 text-dashboard-text-muted hover:text-dashboard-text-body hover:bg-gray-100 rounded-lg"
                                         onClick={handleNewChat}
                                     >
                                         <SquarePen className="h-3.5 w-3.5" />
@@ -495,7 +491,7 @@ export function GlobalChatPanel() {
                                     <Button
                                         variant="ghost"
                                         size="icon"
-                                        className="h-7 w-7 text-dashboard-text-muted hover:text-destructive hover:bg-accent-hover"
+                                        className="h-7 w-7 text-dashboard-text-muted hover:text-destructive hover:bg-gray-100 rounded-lg"
                                         onClick={handleDeleteConversation}
                                     >
                                         <Trash2 className="h-3.5 w-3.5" />
@@ -510,7 +506,7 @@ export function GlobalChatPanel() {
                     <Button
                         variant="ghost"
                         size="icon"
-                        className="h-7 w-7 text-dashboard-text-muted hover:text-dashboard-text-body hover:bg-accent-hover"
+                        className="h-7 w-7 text-dashboard-text-muted hover:text-dashboard-text-body hover:bg-gray-100 rounded-lg"
                         onClick={closeChat}
                         aria-label="Close chat panel"
                     >
@@ -521,7 +517,7 @@ export function GlobalChatPanel() {
 
             {/* Context badge */}
             {pageContext.type !== 'general' && (
-                <div className="px-4.5 py-1.5 border-b border-dashboard-border-light bg-accent-subtle/50 shrink-0">
+                <div className="px-4 py-1.5 border-b border-gray-100 bg-gray-50/50 shrink-0">
                     <Badge
                         variant="outline"
                         className="font-sans text-[9px] font-medium gap-1 text-(--accent) bg-transparent border-transparent px-0 py-0 h-auto"
@@ -535,17 +531,19 @@ export function GlobalChatPanel() {
 
             {/* Empty state vs. message list */}
             {turns.length === 0 && !isLoadingConversation ? (
-                <div className="flex-1 min-h-0 flex flex-col items-center justify-center px-3">
-                    <div className="h-14 w-14 rounded-2xl bg-accent-subtle flex items-center justify-center mb-4">
-                        <MessageSquare className="h-7 w-7 text-(--accent)" />
+                <div className="flex-1 min-h-0 flex flex-col items-center justify-center px-6">
+                    <div className="h-12 w-12 rounded-xl bg-[var(--primary)] flex items-center justify-center mb-5">
+                        <span className="text-[#faf9f6] font-serif italic text-xl">
+                            w
+                        </span>
                     </div>
-                    <p className="font-sans text-[16px] font-semibold text-dashboard-text-primary tracking-tight">
-                        Ask anything
+                    <p className="font-sans text-[17px] font-semibold text-dashboard-text-primary tracking-tight">
+                        How can I help you?
                     </p>
-                    <p className="font-sans text-[12px] text-dashboard-text-muted mt-1.5 mb-6 max-w-55 text-center">
+                    <p className="font-sans text-[13px] text-dashboard-text-muted mt-2 mb-8 max-w-[260px] text-center leading-relaxed">
                         {pageContext.type !== 'general'
                             ? `Context: ${contextLabel(pageContext.type)}${pageContext.label ? ` - ${pageContext.label}` : ''}`
-                            : 'Start a conversation with Wavv Assistant'}
+                            : 'Ask anything about your workspace'}
                     </p>
                     <div className="w-full max-w-sm">
                         <InputBar
@@ -567,7 +565,7 @@ export function GlobalChatPanel() {
                 </div>
             ) : (
                 <ScrollArea className="flex-1 min-h-0" ref={scrollRef}>
-                    <div className="p-4.5 space-y-3">
+                    <div className="px-4 py-5 space-y-5">
                         {isLoadingConversation && turns.length === 0 ? (
                             <div className="flex flex-col items-center justify-center py-12">
                                 <Loader2 className="h-5 w-5 animate-spin text-dashboard-text-muted" />
@@ -612,7 +610,7 @@ export function GlobalChatPanel() {
 
             {/* Input at bottom once a conversation has started */}
             {(turns.length > 0 || isLoadingConversation) && (
-                <div className="px-3 py-1.5 shrink-0 bg-white border-t border-dashboard-border">
+                <div className="px-3 py-2.5 shrink-0 bg-white border-t border-gray-100">
                     <InputBar
                         input={input}
                         setInput={setInput}

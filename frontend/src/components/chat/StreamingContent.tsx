@@ -1,6 +1,5 @@
 'use client';
 
-import { Bot } from 'lucide-react';
 import { motion } from 'framer-motion';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -27,11 +26,8 @@ export function StreamingContent({
 
     if (error) {
         return (
-            <motion.div className="flex gap-2.5 items-start" {...entrance}>
-                <div className="h-5 w-5 rounded-lg bg-accent-subtle flex items-center justify-center shrink-0 mt-0.5">
-                    <Bot className="h-3 w-3 text-(--accent)" />
-                </div>
-                <span className="font-sans text-[11px] text-destructive">
+            <motion.div {...entrance}>
+                <span className="font-sans text-[12px] text-destructive">
                     {error}
                 </span>
             </motion.div>
@@ -41,12 +37,9 @@ export function StreamingContent({
     if (!text) return null;
 
     return (
-        <motion.div className="flex gap-2.5" {...entrance}>
-            <div className="h-5 w-5 rounded-lg bg-accent-subtle flex items-center justify-center shrink-0 mt-0.5">
-                <Bot className="h-3 w-3 text-(--accent)" />
-            </div>
+        <motion.div {...entrance}>
             <div className="flex-1 min-w-0">
-                <div className="prose prose-sm dark:prose-invert max-w-none font-sans text-[12px] leading-relaxed text-dashboard-text-body [&_p]:mb-1.5 [&_p:last-child]:mb-0 [&_ul]:my-1 [&_li]:my-0 prose-code:text-[11px] prose-code:bg-accent-subtle prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded prose-code:text-(--accent) prose-a:text-(--accent) prose-strong:text-dashboard-text-primary">
+                <div className="prose prose-sm dark:prose-invert max-w-none font-sans text-[13px] leading-[1.7] text-dashboard-text-body [&_p]:mb-2 [&_p:last-child]:mb-0 [&_ul]:my-1.5 [&_li]:my-0 prose-code:text-[12px] prose-code:bg-gray-100 prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded prose-code:text-dashboard-text-primary prose-a:text-(--accent) prose-strong:text-dashboard-text-primary">
                     <ReactMarkdown remarkPlugins={[remarkGfm]}>
                         {text}
                     </ReactMarkdown>

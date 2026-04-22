@@ -31,7 +31,7 @@ export function ToolUseCard({ tool }: ToolUseCardProps) {
     const summary = getToolSummary(tool.input);
 
     return (
-        <div className="rounded-lg border border-dashboard-border bg-white/60 hover:bg-accent-subtle/20 transition-colors">
+        <div className="rounded-xl border border-gray-200 bg-gray-50/50 hover:bg-gray-100/50 transition-colors">
             <button
                 type="button"
                 onClick={() => setExpanded((v) => !v)}
@@ -44,7 +44,7 @@ export function ToolUseCard({ tool }: ToolUseCardProps) {
                 >
                     <ChevronRight className="h-3 w-3 text-dashboard-text-muted" />
                 </motion.span>
-                <span className="inline-flex items-center rounded-full bg-accent-subtle px-2 py-0.5 text-[10px] font-medium text-(--accent) shrink-0">
+                <span className="inline-flex items-center rounded-full bg-gray-200/70 px-2 py-0.5 text-[10px] font-medium text-dashboard-text-body shrink-0">
                     {tool.tool}
                 </span>
                 {summary && (

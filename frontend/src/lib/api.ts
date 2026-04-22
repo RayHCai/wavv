@@ -6,6 +6,10 @@ const API_BASE_URL =
         ? ''
         : process.env.NEXT_PUBLIC_API_BASE_URL || '';
 
+// Direct URL for SSE streaming — bypasses the Next.js rewrite proxy which
+// buffers responses and prevents real-time event delivery.
+const SSE_API_URL = process.env.NEXT_PUBLIC_API_BASE_URL || '';
+
 // TypeScript Types
 export interface User {
     id: string;
@@ -2300,7 +2304,7 @@ export const agentTaskApi = {
             sinceSeq !== undefined && sinceSeq > 0
                 ? `?sinceSeq=${encodeURIComponent(String(sinceSeq))}`
                 : '';
-        const url = `${API_BASE_URL}/api/v1/agent-tasks/${taskId}/stream${qs}`;
+        const url = `${SSE_API_URL}/api/v1/agent-tasks/${taskId}/stream${qs}`;
 
         const headers: Record<string, string> = {
             Authorization: `Bearer ${token}`,

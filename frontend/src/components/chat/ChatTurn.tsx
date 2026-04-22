@@ -108,7 +108,7 @@ export function ChatTurn({
         turn.agentTaskId === null; // optimistic turn — show thinking
 
     return (
-        <motion.div className="space-y-2" {...entrance}>
+        <motion.div className="space-y-4" {...entrance}>
             {/* User message */}
             <UserMessage text={turn.prompt} reduceMotion={reduceMotion} />
 

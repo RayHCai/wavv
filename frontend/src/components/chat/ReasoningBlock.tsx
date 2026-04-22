@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, Sparkles } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { phaseEntrance, collapseTransition, noMotion } from './chat-animations';
 import { cn } from '@/lib/utils';
@@ -45,7 +45,7 @@ export function ReasoningBlock({
     const label =
         isComplete && thinkingDuration > 0
             ? `Thought for ${thinkingDuration}s`
-            : 'Thinking…';
+            : 'Thinking...';
 
     return (
         <motion.div {...entrance}>
@@ -53,20 +53,23 @@ export function ReasoningBlock({
                 type="button"
                 onClick={() => setExpanded((v) => !v)}
                 className={cn(
-                    'group flex items-center gap-1 py-0.5',
-                    'font-sans text-xs text-dashboard-text-muted/70',
-                    'hover:text-dashboard-text-muted cursor-pointer',
-                    'transition-colors duration-150',
+                    'group inline-flex items-center gap-1.5 py-1 px-2.5 rounded-full transition-colors duration-150 cursor-pointer',
+                    'bg-thinking-amber-subtle hover:bg-thinking-amber-subtle/80',
                 )}
             >
+                {!isComplete && (
+                    <Sparkles className="h-3 w-3 text-thinking-amber" />
+                )}
+                <span className="font-sans text-[11px] font-medium text-thinking-amber">
+                    {label}
+                </span>
                 <motion.span
                     animate={{ rotate: expanded ? 90 : 0 }}
                     transition={{ duration: 0.15 }}
                     className="inline-flex"
                 >
-                    <ChevronRight className="h-3 w-3" />
+                    <ChevronRight className="h-3 w-3 text-thinking-amber" />
                 </motion.span>
-                {label}
             </button>
 
             <AnimatePresence initial={false}>
@@ -82,11 +85,11 @@ export function ReasoningBlock({
                     >
                         <div
                             className={cn(
-                                'pl-4 border-l border-dashboard-border-light max-h-48 overflow-y-auto mt-1',
+                                'pl-3 ml-1 border-l-2 border-thinking-amber-border max-h-48 overflow-y-auto mt-1.5',
                                 !isComplete && 'reasoning-shimmer',
                             )}
                         >
-                            <pre className="whitespace-pre-wrap break-words font-sans text-xs leading-relaxed text-dashboard-text-muted/70">
+                            <pre className="whitespace-pre-wrap break-words font-sans text-[12px] leading-relaxed text-dashboard-text-muted">
                                 {text}
                             </pre>
                             <div ref={textEndRef} />
