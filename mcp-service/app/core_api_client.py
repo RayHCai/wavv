@@ -26,126 +26,89 @@ class CoreAPIClient:
             timeout=30.0,
         )
 
-    def _service_client(self) -> httpx.AsyncClient:
-        """HTTP client authenticated as a trusted service (core-api service
-        secret). Used for routes that `requireAuth('service')` — e.g. the
-        RAG retrieval endpoint which explicitly disallows user/agent auth.
-        """
-        secret = settings.CORE_API_SERVICE_SECRET
-        if not secret:
-            msg = (
-                'CORE_API_SERVICE_SECRET is not configured — cannot call '
-                'service-auth-only core-api routes.'
-            )
-            raise RuntimeError(msg)
-        return httpx.AsyncClient(
-            base_url=self._base_url,
-            headers={
-                'Authorization': f'Bearer {secret}',
-                'Content-Type': 'application/json',
-            },
-            timeout=60.0,
-        )
+    async def _get(self, path: str) -> dict[str, Any]:
+        async with self._client() as c:
+            r = await c.get(path)
+            r.raise_for_status()
+            return r.json()
+
+    async def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
+        async with self._client() as c:
+            r = await c.post(path, json=body)
+            r.raise_for_status()
+            return r.json()
 
     # ── Documents ───────────────────────────────────────────────────────
 
     async def get_document(self, document_id: str) -> dict[str, Any]:
-        async with self._client() as c:
-            r = await c.get(f'/documents/{document_id}')
-            r.raise_for_status()
-            return r.json()
+        return await self._get(f'/documents/{document_id}')
 
     async def get_document_download_url(self, document_id: str) -> dict[str, Any]:
-        async with self._client() as c:
-            r = await c.get(f'/documents/{document_id}/download-url')
-            r.raise_for_status()
-            return r.json()
+        return await self._get(f'/documents/{document_id}/download-url')
 
     async def get_ocr_download_url(
         self, s3_key: str, expires_in: int = 3600
     ) -> dict[str, Any]:
-        async with self._client() as c:
-            r = await c.post(
-                '/documents/ocr-download-url',
-                json={'s3Key': s3_key, 'expiresIn': expires_in},
-            )
-            r.raise_for_status()
-            return r.json()
+        return await self._post(
+            '/documents/ocr-download-url',
+            {'s3Key': s3_key, 'expiresIn': expires_in},
+        )
 
     async def get_document_ocr_download_url(self, document_id: str) -> dict[str, Any]:
-        async with self._client() as c:
-            r = await c.get(f'/documents/{document_id}/ocr-download-url')
-            r.raise_for_status()
-            return r.json()
+        return await self._get(f'/documents/{document_id}/ocr-download-url')
 
     # ── Projects ────────────────────────────────────────────────────────
 
     async def get_projects(self, workspace_id: str) -> dict[str, Any]:
-        async with self._client() as c:
-            r = await c.get(f'/projects/workspace/{workspace_id}')
-            r.raise_for_status()
-            return r.json()
+        return await self._get(f'/projects/workspace/{workspace_id}')
 
     async def get_project(self, project_id: str) -> dict[str, Any]:
-        async with self._client() as c:
-            r = await c.get(f'/projects/{project_id}')
-            r.raise_for_status()
-            return r.json()
+        return await self._get(f'/projects/{project_id}')
 
     # ── Tasks ───────────────────────────────────────────────────────────
 
     async def get_tasks(self, project_id: str) -> dict[str, Any]:
-        async with self._client() as c:
-            r = await c.get(f'/projects/{project_id}/tasks')
-            r.raise_for_status()
-            return r.json()
+        return await self._get(f'/projects/{project_id}/tasks')
 
     async def get_task(self, project_id: str, task_id: str) -> dict[str, Any]:
-        async with self._client() as c:
-            r = await c.get(f'/projects/{project_id}/tasks/{task_id}')
-            r.raise_for_status()
-            return r.json()
-
-    # ── Chunks ───────────────────────────────────────────────────────────
-
-    async def get_chunk(self, chunk_id: str, organization_id: str) -> dict[str, Any]:
-        async with self._client() as c:
-            r = await c.get(
-                f'/chunks/{chunk_id}',
-                params={'organization_id': organization_id},
-            )
-            return r.json()
+        return await self._get(f'/projects/{project_id}/tasks/{task_id}')
 
     # ── RAG Retrieval ────────────────────────────────────────────────────
 
-    async def retrieve(
+    async def retrieve_internal(
         self,
         query: str,
         organization_id: str,
         top_k: int | None = None,
     ) -> dict[str, Any]:
-        """POST /api/v1/retrieve — RAG hybrid search over the org's corpus.
+        return await self._do_retrieve(
+            '/retrieve/internal', query, organization_id, top_k
+        )
 
-        This route is service-auth only, so it does NOT use the per-request
-        agent token; it uses the core-api service secret. The caller
-        (agent/LLM) is still responsible for passing the correct
-        organization_id — there is no cross-org isolation at the HTTP layer
-        because service auth trusts the caller.
+    async def retrieve_external(
+        self,
+        query: str,
+        organization_id: str,
+        top_k: int | None = None,
+    ) -> dict[str, Any]:
+        return await self._do_retrieve(
+            '/retrieve/external', query, organization_id, top_k
+        )
 
-        Returns the worker's full response shape (query, chunks, metadata)
-        verbatim, so the agent sees relaxation/broadening metadata as well.
-        """
+    async def _do_retrieve(
+        self,
+        path: str,
+        query: str,
+        organization_id: str,
+        top_k: int | None = None,
+    ) -> dict[str, Any]:
         body: dict[str, Any] = {
             'query': query,
             'organization_id': organization_id,
         }
         if top_k is not None:
             body['top_k'] = top_k
-
-        async with self._service_client() as c:
-            r = await c.post('/retrieve', json=body)
-            r.raise_for_status()
-            return r.json()
+        return await self._post(path, body)
 
 
 # Singleton
