@@ -198,7 +198,7 @@ Extract the following fields as JSON. If you cannot determine a field, use an \
 empty string "" for text fields or 0 for numeric fields.
 
 {{
-  "doc_type": "The form number or document type (e.g., 'Form CT-1120CU', 'W-2', 'K-1', 'Invoice')",
+  "doc_type": "The form number or document type that this document IS — not a form it merely references. For correspondence (letters, notices, information requests), use a descriptive type like 'Additional Information Request', 'Tax Notice', 'Audit Letter' — do NOT use the form number the letter is about. Only use form numbers (e.g., 'Form CT-1120CU', 'W-2', 'K-1') when the document IS that form.",
   "doc_description": "A brief description of what this document is (e.g., 'Connecticut Combined Unitary Corporation Business Tax Return')",
   "entity_name": "The primary entity/company/individual name on the document",
   "entity_id": "The EIN, SSN, or other identifying number (e.g., '38-3233149')",

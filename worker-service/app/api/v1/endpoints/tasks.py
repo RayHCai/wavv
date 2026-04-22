@@ -273,12 +273,12 @@ async def submit_document_embed_task(
     '/retrieve-internal',
     response_model=RetrieveResponse,
     status_code=status.HTTP_200_OK,
-    summary='Retrieve from internal document collection',
+    summary='Retrieve from internal client document collection',
 )
 async def retrieve_internal(
     request: RetrieveRequest,
 ) -> RetrieveResponse:
-    """Retrieve relevant chunks from the internal document collection (TaxLibrary)."""
+    """Retrieve relevant chunks from the internal client document collection (TaxDocuments)."""
     logger.info(
         'retrieve_internal_request_received',
         query=request.query,
@@ -289,7 +289,7 @@ async def retrieve_internal(
     result = await retrieve_chunks(
         query=request.query,
         organization_id=request.organization_id,
-        collection_name=settings.WEAVIATE_INTERNAL_COLLECTION_NAME,
+        collection_name=settings.WEAVIATE_CLIENT_DOCS_COLLECTION_NAME,
         top_k=request.top_k,
     )
 
@@ -304,12 +304,12 @@ async def retrieve_internal(
     '/retrieve-external',
     response_model=RetrieveResponse,
     status_code=status.HTTP_200_OK,
-    summary='Retrieve from external document collection',
+    summary='Retrieve from external tax research collection',
 )
 async def retrieve_external(
     request: RetrieveRequest,
 ) -> RetrieveResponse:
-    """Retrieve relevant chunks from the external document collection (TaxDocuments)."""
+    """Retrieve relevant chunks from the external tax research collection (TaxLibrary)."""
     logger.info(
         'retrieve_external_request_received',
         query=request.query,
@@ -320,7 +320,7 @@ async def retrieve_external(
     result = await retrieve_chunks(
         query=request.query,
         organization_id=request.organization_id,
-        collection_name=settings.WEAVIATE_EXTERNAL_COLLECTION_NAME,
+        collection_name=settings.WEAVIATE_TAX_RESEARCH_COLLECTION_NAME,
         top_k=request.top_k,
     )
 

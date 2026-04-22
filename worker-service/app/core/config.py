@@ -121,8 +121,8 @@ class Settings(BaseSettings):
     WEAVIATE_URL: str = 'http://localhost:8080'
     WEAVIATE_API_KEY: str | None = None
     WEAVIATE_COLLECTION_NAME: str = 'TaxDocuments'
-    WEAVIATE_INTERNAL_COLLECTION_NAME: str = 'TaxLibrary'
-    WEAVIATE_EXTERNAL_COLLECTION_NAME: str = 'TaxDocuments'
+    WEAVIATE_CLIENT_DOCS_COLLECTION_NAME: str = 'TaxDocuments'
+    WEAVIATE_TAX_RESEARCH_COLLECTION_NAME: str = 'TaxLibrary'
 
     # Metadata Extraction (P0)
     METADATA_EXTRACTION_MODEL: str = 'claude-haiku-4-5-20251001'

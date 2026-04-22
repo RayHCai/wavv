@@ -183,8 +183,8 @@ class WeaviateGUI:
         self.client = None
         self.current_tenant = None
         self.collections = [
-            settings.WEAVIATE_EXTERNAL_COLLECTION_NAME,
-            settings.WEAVIATE_INTERNAL_COLLECTION_NAME,
+            settings.WEAVIATE_CLIENT_DOCS_COLLECTION_NAME,
+            settings.WEAVIATE_TAX_RESEARCH_COLLECTION_NAME,
         ]
         self.current_collection = self.collections[0]
 

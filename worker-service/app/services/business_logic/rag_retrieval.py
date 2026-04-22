@@ -2134,12 +2134,22 @@ def _build_filter_relaxation_levels(
         if scope_only and scope_only != last_filters:
             levels.append((scope_only, original_alpha))
 
-    # L2: No filters, mid alpha (intermediate step before pure BM25)
-    levels.append(({}, settings.RELAXATION_MID_ALPHA))
+    # L2: Drop all scope/entity filters, but preserve document_category when required.
+    # document_category encodes the semantic query intent (e.g. "find correspondence")
+    # and must not be relaxed away — dropping it causes category cross-contamination
+    # (e.g. returning tax returns when the user asked for correspondence).
+    l2_filters: dict[str, Any] = {}
+    if (
+        _ws.PROP_DOCUMENT_CATEGORY in filters
+        and confidence.get(_ws.PROP_DOCUMENT_CATEGORY) == 'required'
+    ):
+        l2_filters = {_ws.PROP_DOCUMENT_CATEGORY: filters[_ws.PROP_DOCUMENT_CATEGORY]}
+    if l2_filters != levels[-1][0]:
+        levels.append((l2_filters, settings.RELAXATION_MID_ALPHA))
 
-    # L3: No filters, pure BM25 (last resort)
+    # L3: Pure BM25 last resort — preserves document_category for same reason.
     if settings.ENABLE_KEYWORD_FALLBACK:
-        levels.append(({}, settings.RELAXATION_FALLBACK_ALPHA))
+        levels.append((l2_filters, settings.RELAXATION_FALLBACK_ALPHA))
 
     return levels
 
