@@ -2,11 +2,13 @@
 Celery application configuration.
 """
 
+import logging
+import sys
 import warnings
 
 import structlog
 from celery import Celery
-from celery.signals import worker_init
+from celery.signals import setup_logging, worker_init
 
 from app.core.config import settings
 from app.services.business_logic.weaviate_schema import validate_schema_consistency
@@ -48,6 +50,7 @@ celery_app.conf.update(
     task_reject_on_worker_lost=True,  # Re-queue tasks if worker dies
     # Concurrency settings for ML tasks
     worker_max_memory_per_child=500000,  # 500MB max memory per worker child (adjust for ML tasks)
+    worker_hijack_root_logger=False,
     broker_connection_retry_on_startup=True,
     broker_connection_retry=True,
     broker_connection_max_retries=10,
@@ -76,6 +79,24 @@ celery_app.conf.update(
     },
     task_default_queue='default',
 )
+
+
+@setup_logging.connect
+def _configure_celery_logging(**_kwargs) -> None:
+    """Route all Celery/kombu logs to stdout so Railway doesn't flag them as errors."""
+    handler = logging.StreamHandler(sys.stdout)
+    handler.setFormatter(
+        logging.Formatter('[%(asctime)s: %(levelname)s/%(processName)s] %(message)s')
+    )
+    for name in ('celery', 'celery.task', 'celery.worker', 'celery.app.trace', 'kombu'):
+        log = logging.getLogger(name)
+        log.handlers = [handler]
+        log.propagate = False
+
+    root = logging.getLogger()
+    root.handlers = [handler]
+    root.setLevel(logging.INFO)
+
 
 # Auto-discover tasks from the services module
 celery_app.autodiscover_tasks(['app.services'])
