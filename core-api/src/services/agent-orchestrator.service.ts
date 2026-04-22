@@ -15,8 +15,8 @@ export interface CreateOrchestratorTaskPayload {
 }
 
 export interface OrchestratorTaskResponse {
-    success: boolean;
-    message?: string;
+    task_id: string;
+    status: string;
 }
 
 export class AgentOrchestratorService {

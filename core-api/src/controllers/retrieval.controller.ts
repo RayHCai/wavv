@@ -70,16 +70,18 @@ export class RetrievalController {
         }
 
         try {
-            const retrieve =
+            const result =
                 collection === 'internal'
-                    ? WorkerService.retrieveInternal
-                    : WorkerService.retrieveExternal;
-
-            const result = await retrieve({
-                query,
-                organizationId,
-                topK,
-            });
+                    ? await WorkerService.retrieveInternal({
+                        query,
+                        organizationId,
+                        topK,
+                    })
+                    : await WorkerService.retrieveExternal({
+                        query,
+                        organizationId,
+                        topK,
+                    });
 
             // Return the worker payload verbatim so callers see the exact
             // chunks/metadata contract the worker documents.
