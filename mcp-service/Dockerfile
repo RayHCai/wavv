@@ -4,13 +4,13 @@ FROM python:3.12-slim
 WORKDIR /app
 
 COPY requirements.txt .
-RUN --mount=type=cache,target=/root/.cache/pip \
+RUN --mount=type=cache,id=pip,target=/root/.cache/pip \
     pip install -r requirements.txt
 
 COPY . .
 
 ENV PYTHONPATH=/app
-ENV MCP_PORT=8000
+ENV MCP_PORT=5000
 
 EXPOSE ${MCP_PORT}
 
