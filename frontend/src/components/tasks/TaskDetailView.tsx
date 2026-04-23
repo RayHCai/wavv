@@ -1405,17 +1405,6 @@ export function TaskDetailView({
                 </div>
                 {/* Header actions — approval buttons + more */}
                 <div className="flex items-center gap-1.5 shrink-0">
-                    {canSubmit && (
-                        <Button
-                            size="sm"
-                            className="cursor-pointer bg-[var(--accent-500)] hover:bg-[#4a6f8a] text-white h-7 text-[12px]"
-                            onClick={handleSubmitTask}
-                            disabled={isApprovalLoading}
-                        >
-                            <Send className="h-3 w-3 mr-1.5" />
-                            Submit for Review
-                        </Button>
-                    )}
                     {canForward && (
                         <Button
                             size="sm"

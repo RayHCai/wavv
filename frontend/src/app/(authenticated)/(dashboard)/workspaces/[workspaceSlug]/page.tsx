@@ -16,6 +16,7 @@ import {
     workspaceApi,
     projectApi,
     taskApi,
+    getOwnerDisplayName,
     type Workspace,
     type Project,
     type Task,
@@ -42,6 +43,7 @@ import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useSidebarRefresh } from '@/contexts/SidebarContext';
+import { useUser as useDbUser } from '@/contexts/UserContext';
 import { usePageChatContext } from '@/hooks/usePageChatContext';
 import { motion } from 'framer-motion';
 
@@ -59,6 +61,7 @@ export default function WorkspaceDetailsPage() {
     const searchParams = useSearchParams();
     const { getToken } = useAuth();
     const { triggerRefresh } = useSidebarRefresh();
+    const { user: dbUser } = useDbUser();
 
     const workspaceId = params.workspaceSlug as string;
     const cacheKey = `workspace:${workspaceId}`;
@@ -358,6 +361,12 @@ export default function WorkspaceDetailsPage() {
                         <span className="text-[14px] font-semibold text-gray-900 truncate">
                             {workspace.name}
                         </span>
+                        {workspace.owner &&
+                            workspace.ownerId !== dbUser?.id && (
+                                <span className="inline-flex items-center rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-600 shrink-0">
+                                    {getOwnerDisplayName(workspace.owner)}
+                                </span>
+                            )}
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
                         <Button

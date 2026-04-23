@@ -111,11 +111,9 @@ export interface Project {
     members: User[];
 }
 
-/** Returns the URL segment for a workspace — 'my-workspace' for personal, id for others */
-export function workspaceUrlSegment(
-    workspace: Pick<Workspace, 'id' | 'isPersonal'>,
-): string {
-    return workspace.isPersonal ? 'my-workspace' : workspace.id;
+/** Returns the URL segment for a workspace — always uses the real workspace ID */
+export function workspaceUrlSegment(workspace: Pick<Workspace, 'id'>): string {
+    return workspace.id;
 }
 
 /** Get a display name for a workspace owner, e.g. "John Smith" or falls back to email */
