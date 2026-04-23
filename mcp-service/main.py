@@ -24,8 +24,13 @@ class NormalizeMCPHeadersMiddleware:
                 scope['path'] = scope['path'].rstrip('/')
 
             # Inject Accept header if missing required MCP content types
-            headers = dict(scope.get('headers', []))
-            accept = headers.get(b'accept', b'').lower()
+            raw_headers = scope.get('headers', [])
+            accept = b''
+            for name, value in raw_headers:
+                if name == b'accept':
+                    accept = value.lower()
+                    break
+
             needs_json = b'application/json' not in accept
             needs_sse = b'text/event-stream' not in accept
 
@@ -34,13 +39,17 @@ class NormalizeMCPHeadersMiddleware:
                 if accept:
                     new_accept = accept + b', ' + self.REQUIRED_ACCEPT
                 scope['headers'] = [
-                    (k, v) for k, v in scope['headers'] if k != b'accept'
+                    (k, v) for k, v in raw_headers if k != b'accept'
                 ] + [(b'accept', new_accept)]
 
         await self.app(scope, receive, send)
 
 
 app = mcp.streamable_http_app()
+
+# ASGI middleware executes in reverse registration order.
+# Auth is registered last → runs outermost (rejects unauthenticated
+# requests before header normalization wastes cycles).
 app.add_middleware(NormalizeMCPHeadersMiddleware)
 app.add_middleware(AgentAuthMiddleware)
 

@@ -112,6 +112,8 @@ section-order = ["future", "standard-library", "third-party", "first-party", "lo
 [tool.ruff.lint.per-file-ignores]
 # Allow print statements and unused imports in __init__ files
 "__init__.py" = ["F401", "F403"]
+# _mcp_tool decorator replaces function bodies; params are for schema introspection only
+"app/server.py" = ["ARG001"]
 
 # ── Mypy ────────────────────────────────────────────────────────────────
 

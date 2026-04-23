@@ -8,11 +8,20 @@ from app.auth import agent_auth_token
 from app.settings import settings
 
 
+class CoreAPIError(Exception):
+    """Raised when a core-api call fails with a clear, MCP-friendly message."""
+
+    def __init__(self, message: str, status_code: int | None = None) -> None:
+        self.status_code = status_code
+        super().__init__(message)
+
+
 class CoreAPIClient:
     """Wraps core-api HTTP calls, forwarding the per-request agent token."""
 
     def __init__(self) -> None:
         self._base_url = settings.CORE_API_BASE_URL.rstrip('/')
+        self._timeout = 30.0
 
     def _client(self) -> httpx.AsyncClient:
         """HTTP client authenticated as the current agent (scoped token)."""
@@ -23,20 +32,40 @@ class CoreAPIClient:
                 'Authorization': f'Bearer {token}',
                 'Content-Type': 'application/json',
             },
-            timeout=30.0,
+            timeout=self._timeout,
         )
 
     async def _get(self, path: str) -> dict[str, Any]:
-        async with self._client() as c:
-            r = await c.get(path)
-            r.raise_for_status()
-            return r.json()
+        try:
+            async with self._client() as c:
+                r = await c.get(path)
+                r.raise_for_status()
+                return r.json()
+        except httpx.HTTPStatusError as exc:
+            msg = (
+                f'Core API returned {exc.response.status_code} for GET {path}: '
+                f'{exc.response.text}'
+            )
+            raise CoreAPIError(msg, status_code=exc.response.status_code) from exc
+        except httpx.RequestError as exc:
+            msg = f'Failed to reach core API at GET {path}: {exc}'
+            raise CoreAPIError(msg) from exc
 
     async def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
-        async with self._client() as c:
-            r = await c.post(path, json=body)
-            r.raise_for_status()
-            return r.json()
+        try:
+            async with self._client() as c:
+                r = await c.post(path, json=body)
+                r.raise_for_status()
+                return r.json()
+        except httpx.HTTPStatusError as exc:
+            msg = (
+                f'Core API returned {exc.response.status_code} for POST {path}: '
+                f'{exc.response.text}'
+            )
+            raise CoreAPIError(msg, status_code=exc.response.status_code) from exc
+        except httpx.RequestError as exc:
+            msg = f'Failed to reach core API at POST {path}: {exc}'
+            raise CoreAPIError(msg) from exc
 
     # ── Documents ───────────────────────────────────────────────────────
 
@@ -57,6 +86,37 @@ class CoreAPIClient:
     async def get_document_ocr_download_url(self, document_id: str) -> dict[str, Any]:
         return await self._get(f'/documents/{document_id}/ocr-download-url')
 
+    # ── Agent Document Output ────────────────────────────────────────────
+
+    async def agent_upload_document(
+        self,
+        filename: str,
+        mime_type: str = 'application/octet-stream',
+        filesize: int = 0,
+    ) -> dict[str, Any]:
+        """Request a signed S3 upload URL for an agent output document."""
+        return await self._post(
+            '/documents/agent-upload',
+            {'filename': filename, 'mimeType': mime_type, 'filesize': filesize},
+        )
+
+    async def agent_confirm_upload(
+        self,
+        document_id: str,
+        filesize: int | None = None,
+        mime_type: str | None = None,
+        file_hash: str | None = None,
+    ) -> dict[str, Any]:
+        """Confirm agent document upload is complete (UPLOADING → READY)."""
+        body: dict[str, Any] = {}
+        if filesize is not None:
+            body['filesize'] = filesize
+        if mime_type is not None:
+            body['mimeType'] = mime_type
+        if file_hash is not None:
+            body['fileHash'] = file_hash
+        return await self._post(f'/documents/{document_id}/agent-confirm', body)
+
     # ── Projects ────────────────────────────────────────────────────────
 
     async def get_projects(self, workspace_id: str) -> dict[str, Any]:
@@ -75,40 +135,21 @@ class CoreAPIClient:
 
     # ── RAG Retrieval ────────────────────────────────────────────────────
 
-    async def retrieve_internal(
+    async def retrieve(
         self,
+        collection: str,
         query: str,
         organization_id: str,
         top_k: int | None = None,
     ) -> dict[str, Any]:
-        return await self._do_retrieve(
-            '/retrieve/internal', query, organization_id, top_k
-        )
-
-    async def retrieve_external(
-        self,
-        query: str,
-        organization_id: str,
-        top_k: int | None = None,
-    ) -> dict[str, Any]:
-        return await self._do_retrieve(
-            '/retrieve/external', query, organization_id, top_k
-        )
-
-    async def _do_retrieve(
-        self,
-        path: str,
-        query: str,
-        organization_id: str,
-        top_k: int | None = None,
-    ) -> dict[str, Any]:
+        """Search a RAG collection ('internal' or 'external')."""
         body: dict[str, Any] = {
             'query': query,
             'organization_id': organization_id,
         }
         if top_k is not None:
             body['top_k'] = top_k
-        return await self._post(path, body)
+        return await self._post(f'/retrieve/{collection}', body)
 
 
 # Singleton

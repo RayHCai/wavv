@@ -1,5 +1,7 @@
 """WAVV MCP Server — exposes core-api operations as MCP tools for agents."""
 
+import functools
+import inspect
 import json
 
 from mcp.server.fastmcp import FastMCP
@@ -31,10 +33,34 @@ def _fmt(data: dict) -> str:
     return json.dumps(data, indent=2, default=str)
 
 
+def _mcp_tool(api_method_name: str | None = None):
+    """Register an MCP tool that delegates to a CoreAPIClient method.
+
+    The decorated function only needs a signature and docstring — the body
+    is never executed.  The wrapper calls the core_api method whose name
+    matches the function (or *api_method_name* if provided), formats the
+    result as JSON, and returns it.
+    """
+
+    def decorator(fn):
+        name = api_method_name or fn.__name__
+        api_method = getattr(core_api, name)
+
+        @functools.wraps(fn)
+        async def wrapper(*args, **kwargs):
+            result = await api_method(*args, **kwargs)
+            return _fmt(result)
+
+        wrapper.__signature__ = inspect.signature(fn)
+        return mcp.tool()(wrapper)
+
+    return decorator
+
+
 # ── Document Tools ──────────────────────────────────────────────────────
 
 
-@mcp.tool()
+@_mcp_tool()
 async def get_document(document_id: str) -> str:
     """Fetch the full document record by ID.
 
@@ -48,11 +74,9 @@ async def get_document(document_id: str) -> str:
     cross-org lookups will fail with a permission error. Returns an error
     if no document exists for the given ID.
     """
-    result = await core_api.get_document(document_id)
-    return _fmt(result)
 
 
-@mcp.tool()
+@_mcp_tool()
 async def get_document_download_url(document_id: str) -> str:
     """Get a pre-signed S3 URL to download the original (raw) document file.
 
@@ -67,11 +91,9 @@ async def get_document_download_url(document_id: str) -> str:
     Fails if the document has no underlying S3 file, if it does not exist,
     or if it belongs to a different organization than the caller.
     """
-    result = await core_api.get_document_download_url(document_id)
-    return _fmt(result)
 
 
-@mcp.tool()
+@_mcp_tool()
 async def get_ocr_download_url(s3_key: str, expires_in: int = 3600) -> str:
     """Resolve an OCR S3 key back to its document and get a download URL
     for the OCR-extracted text file.
@@ -93,11 +115,9 @@ async def get_ocr_download_url(s3_key: str, expires_in: int = 3600) -> str:
         s3_key: The S3 object key of the OCR output file to resolve.
         expires_in: Signed URL TTL in seconds (default 3600).
     """
-    result = await core_api.get_ocr_download_url(s3_key, expires_in)
-    return _fmt(result)
 
 
-@mcp.tool()
+@_mcp_tool()
 async def get_document_ocr_download_url(document_id: str) -> str:
     """Get a pre-signed S3 URL to download a document's OCR-extracted text
     by document ID.
@@ -115,46 +135,79 @@ async def get_document_ocr_download_url(document_id: str) -> str:
     organization than the caller. If OCR is unavailable, you can still
     retrieve the raw file with get_document_download_url.
     """
-    result = await core_api.get_document_ocr_download_url(document_id)
-    return _fmt(result)
+
+
+@_mcp_tool()
+async def agent_upload_document(
+    filename: str,
+    mime_type: str = 'application/octet-stream',
+    filesize: int = 0,
+) -> str:
+    """Request a signed S3 upload URL to create an agent output document.
+
+    Call this to obtain a pre-signed URL that allows uploading a file as the
+    agent's output document for the current task. Each agent task can produce
+    at most one output document. After uploading the file to the returned URL
+    via HTTP PUT, call agent_confirm_upload to finalize the document.
+
+    Returns { documentId, uploadUrl, s3Key }. The uploadUrl expires in 1 hour.
+
+    Args:
+        filename: Display name for the document (e.g. 'analysis.xlsx').
+        mime_type: MIME type of the file (default application/octet-stream).
+        filesize: File size in bytes (informational, used for metadata).
+    """
+
+
+@_mcp_tool()
+async def agent_confirm_upload(
+    document_id: str,
+    filesize: int | None = None,
+    mime_type: str | None = None,
+    file_hash: str | None = None,
+) -> str:
+    """Confirm that an agent output document has been uploaded to S3.
+
+    Call this after successfully uploading the file to the signed URL
+    obtained from agent_upload_document. This transitions the document
+    from UPLOADING to READY status.
+
+    Args:
+        document_id: The document ID returned by agent_upload_document.
+        filesize: Actual file size in bytes (updates the record).
+        mime_type: Actual MIME type (updates the record if provided).
+        file_hash: SHA-256 hash of the file contents (updates the record).
+    """
 
 
 # ── Project Management Tools ────────────────────────────────────────────
 
 
-@mcp.tool()
+@_mcp_tool('get_projects')
 async def list_projects(workspace_id: str) -> str:
     """List all projects in a workspace. Returns project IDs, names, and summary
     info. Use this to discover available projects before drilling into tasks."""
-    result = await core_api.get_projects(workspace_id)
-    return _fmt(result)
 
 
-@mcp.tool()
+@_mcp_tool()
 async def get_project(project_id: str) -> str:
     """Get full details for a project, including its name, description, members,
     and configuration."""
-    result = await core_api.get_project(project_id)
-    return _fmt(result)
 
 
 # ── Task Management Tools ───────────────────────────────────────────────
 
 
-@mcp.tool()
+@_mcp_tool('get_tasks')
 async def list_tasks(project_id: str) -> str:
     """List all tasks in a project. Returns task IDs, titles, statuses, and
     assignees. Use this to get an overview of work items in a project."""
-    result = await core_api.get_tasks(project_id)
-    return _fmt(result)
 
 
-@mcp.tool()
+@_mcp_tool()
 async def get_task(project_id: str, task_id: str) -> str:
     """Get full details for a task, including its title, description, status,
     assignee, due date, and linked documents."""
-    result = await core_api.get_task(project_id, task_id)
-    return _fmt(result)
 
 
 # ── RAG Retrieval ───────────────────────────────────────────────────────
@@ -190,7 +243,7 @@ async def retrieve_internal(
             worker's per-query-type default (50 for document_discovery,
             20 for exact_lookup, HYBRID_SEARCH_TOP_K otherwise).
     """
-    result = await core_api.retrieve_internal(query, organization_id, top_k)
+    result = await core_api.retrieve('internal', query, organization_id, top_k)
     return _fmt(result)
 
 
@@ -216,5 +269,5 @@ async def retrieve_external(
         organization_id: The org whose corpus should be searched.
         top_k: Number of chunks to return (optional).
     """
-    result = await core_api.retrieve_external(query, organization_id, top_k)
+    result = await core_api.retrieve('external', query, organization_id, top_k)
     return _fmt(result)
