@@ -1,10 +1,9 @@
 'use client';
 
-import { Sparkles } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useThinkingTimer } from './useThinkingTimer';
 import { phaseEntrance, noMotion } from './chat-animations';
-import { cn } from '@/lib/utils';
 
 interface ThinkingIndicatorProps {
     startedAt: number | null;
@@ -20,15 +19,8 @@ export function ThinkingIndicator({
 
     return (
         <motion.div className="flex items-center gap-2 py-1" {...entrance}>
-            <div
-                className={cn(
-                    'h-5 w-5 rounded-md bg-thinking-amber-subtle flex items-center justify-center',
-                    !reduceMotion && 'thinking-sparkle-pulse',
-                )}
-            >
-                <Sparkles className="h-3 w-3 text-thinking-amber" />
-            </div>
-            <span className="font-sans text-[12px] font-medium text-thinking-amber">
+            <Loader2 className="h-3.5 w-3.5 text-gray-500 animate-spin" />
+            <span className="font-sans text-[13px] font-medium text-gray-500">
                 {elapsed > 0 ? `Thinking for ${elapsed}s` : 'Thinking...'}
             </span>
         </motion.div>

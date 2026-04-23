@@ -230,9 +230,7 @@ export function AgentTaskPanel({
             {/* Header */}
             <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                    <div className="h-7 w-7 rounded-lg bg-gradient-to-br from-violet-500 to-purple-600 flex items-center justify-center">
-                        <Zap className="h-3.5 w-3.5 text-white" />
-                    </div>
+                    <Zap className="h-5 w-5 text-gray-400" />
                     <div>
                         <h3 className="text-sm font-semibold">
                             Agent Workflows
@@ -247,7 +245,7 @@ export function AgentTaskPanel({
                         size="sm"
                         onClick={() => setShowForm(true)}
                         disabled={hasActiveTask}
-                        className="gap-1.5 text-xs bg-gradient-to-r from-violet-500 to-purple-600 hover:from-violet-600 hover:to-purple-700 text-white"
+                        className="gap-1.5 text-xs bg-primary hover:bg-primary/90 text-white"
                     >
                         <Bot className="h-3.5 w-3.5" />
                         {hasActiveTask ? 'Agent Running' : 'Run Agent'}
@@ -257,9 +255,9 @@ export function AgentTaskPanel({
 
             {/* New agent task form */}
             {showForm && (
-                <div className="border border-border rounded-lg p-4 space-y-3 bg-muted/20">
+                <div className="border border-gray-200 rounded-lg p-4 space-y-3">
                     <div className="flex items-center gap-2 mb-2">
-                        <Bot className="h-4 w-4 text-purple-600" />
+                        <Bot className="h-4 w-4 text-accent-600" />
                         <span className="text-xs font-semibold">
                             Instruct the Agent
                         </span>
@@ -323,7 +321,7 @@ export function AgentTaskPanel({
                             size="sm"
                             onClick={handleSubmit}
                             disabled={!prompt.trim() || isSubmitting}
-                            className="gap-1.5 text-xs bg-gradient-to-r from-violet-500 to-purple-600 hover:from-violet-600 hover:to-purple-700 text-white"
+                            className="gap-1.5 text-xs bg-primary hover:bg-primary/90 text-white"
                         >
                             {isSubmitting ? (
                                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -397,7 +395,7 @@ export function AgentTaskPanel({
                                 <div className="mt-1 border border-border rounded-lg overflow-hidden">
                                     {/* Prompt */}
                                     <div className="px-4 py-3 bg-muted/20">
-                                        <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider mb-1">
+                                        <p className="text-[10px] font-semibold text-muted-foreground mb-1">
                                             Instruction
                                         </p>
                                         <p className="text-xs leading-relaxed whitespace-pre-wrap">
@@ -409,7 +407,7 @@ export function AgentTaskPanel({
 
                                     {/* Response */}
                                     <div className="px-4 py-3">
-                                        <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider mb-2">
+                                        <p className="text-[10px] font-semibold text-muted-foreground mb-2">
                                             Output
                                         </p>
                                         {at.status === 'PENDING' ||
@@ -429,7 +427,7 @@ export function AgentTaskPanel({
                                             </div>
                                         ) : at.response ? (
                                             <ScrollArea className="max-h-64">
-                                                <div className="prose prose-sm dark:prose-invert max-w-none text-xs leading-relaxed [&_p]:mb-1.5 [&_p:last-child]:mb-0">
+                                                <div className="prose prose-sm max-w-none text-xs leading-relaxed [&_p]:mb-1.5 [&_p:last-child]:mb-0">
                                                     <ReactMarkdown
                                                         remarkPlugins={[
                                                             remarkGfm,
@@ -451,7 +449,7 @@ export function AgentTaskPanel({
                                         <>
                                             <Separator />
                                             <div className="px-4 py-3">
-                                                <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider mb-2">
+                                                <p className="text-[10px] font-semibold text-muted-foreground mb-2">
                                                     Reasoning Steps
                                                 </p>
                                                 <pre className="text-[10px] text-muted-foreground bg-muted/30 rounded p-2 overflow-x-auto">

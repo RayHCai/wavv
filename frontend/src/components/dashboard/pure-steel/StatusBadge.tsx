@@ -85,7 +85,7 @@ export function StatusBadge({
         <Badge
             variant="outline"
             className={cn(
-                'inline-flex items-center font-sans border-transparent px-1.5 py-0',
+                'inline-flex items-center border-transparent px-1.5 py-0 text-xs rounded-md',
                 sizeStyles.gap,
                 sizeStyles.text,
                 config.color,

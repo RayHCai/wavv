@@ -2,14 +2,11 @@
 @import 'tw-animate-css';
 @plugin "@tailwindcss/typography";
 
-@custom-variant dark (&:is(.dark *));
-
 @theme inline {
     --color-background: var(--background);
     --color-foreground: var(--foreground);
-    /* ── Fonts: Inter (sans) + Source Serif 4 (serif) ── */
+    /* ── Font: Inter (sans) only ── */
     --font-sans: var(--font-inter);
-    --font-serif: var(--font-source-serif-4);
     --color-chart-5: var(--chart-5);
     --color-chart-4: var(--chart-4);
     --color-chart-3: var(--chart-3);
@@ -43,225 +40,168 @@
     --color-sidebar-primary: var(--sidebar-primary);
     --color-sidebar-foreground: var(--sidebar-foreground);
     --color-sidebar: var(--sidebar);
-    --color-steel-950: var(--steel-950);
-    --color-steel-900: var(--steel-900);
-    --color-steel-800: var(--steel-800);
-    --color-steel-700: var(--steel-700);
-    --color-steel-600: var(--steel-600);
-    --color-steel-500: var(--steel-500);
-    --color-steel-400: var(--steel-400);
-    --color-steel-300: var(--steel-300);
-    --color-steel-200: var(--steel-200);
-    --color-steel-100: var(--steel-100);
-    --color-steel-50: var(--steel-50);
 
-    --color-steel-alt-950: var(--steel-alt-950);
-    --color-steel-alt-900: var(--steel-alt-900);
-    --color-steel-alt-800: var(--steel-alt-800);
-    --color-steel-alt-700: var(--steel-alt-700);
-    --color-steel-alt-600: var(--steel-alt-600);
-    --color-steel-alt-500: var(--steel-alt-500);
-    --color-steel-alt-400: var(--steel-alt-400);
-    --color-steel-alt-300: var(--steel-alt-300);
-    --color-steel-alt-200: var(--steel-alt-200);
-    --color-steel-alt-100: var(--steel-alt-100);
-    --color-steel-alt-50: var(--steel-alt-50);
+    /* ── Gray scale ── */
+    --color-gray-0: var(--gray-0);
+    --color-gray-50: var(--gray-50);
+    --color-gray-100: var(--gray-100);
+    --color-gray-200: var(--gray-200);
+    --color-gray-300: var(--gray-300);
+    --color-gray-400: var(--gray-400);
+    --color-gray-500: var(--gray-500);
+    --color-gray-600: var(--gray-600);
+    --color-gray-700: var(--gray-700);
+    --color-gray-800: var(--gray-800);
+    --color-gray-900: var(--gray-900);
 
-    /* ── Wavv Ocean + Newsprint color tokens ── */
-    --color-surface: var(--surface);
-    --color-surface-subtle: var(--surface-subtle);
-    --color-surface-raised: var(--surface-raised);
-    --color-paper-bg: var(--paper-bg);
-    --color-paper-bg-deep: var(--paper-bg-deep);
-    --color-ink: var(--ink);
-    --color-ink-soft: var(--ink-soft);
-    --color-ink-muted: var(--ink-muted);
-    --color-border-light: var(--border-light);
-    --color-primary-hover: var(--primary-hover);
-    --color-primary-light: var(--primary-light);
-    --color-accent-teal: var(--accent-teal);
-    --color-accent-sky: var(--accent-sky);
-    --color-wave-start: var(--wave-gradient-start);
-    --color-wave-end: var(--wave-gradient-end);
+    /* ── Accent scale ── */
+    --color-accent-50: var(--accent-50);
+    --color-accent-100: var(--accent-100);
+    --color-accent-400: var(--accent-400);
+    --color-accent-500: var(--accent-500);
+    --color-accent-600: var(--accent-600);
+
+    /* ── Status colors ── */
+    --color-status-review-text: var(--status-review-text);
+    --color-status-review-bg: var(--status-review-bg);
+    --color-status-in-progress-text: var(--status-in-progress-text);
+    --color-status-in-progress-bg: var(--status-in-progress-bg);
+    --color-status-complete-text: var(--status-complete-text);
+    --color-status-complete-bg: var(--status-complete-bg);
+    --color-status-urgent-text: var(--status-urgent-text);
+    --color-status-urgent-bg: var(--status-urgent-bg);
+    --color-status-pending-text: var(--status-pending-text);
+    --color-status-pending-bg: var(--status-pending-bg);
+
     --color-success: var(--success);
 
-    /* Pure Steel Light Dashboard Tokens */
-    --color-dashboard-bg: var(--dashboard-bg);
-    --color-dashboard-surface: var(--dashboard-surface);
-    --color-dashboard-border: var(--dashboard-border);
-    --color-dashboard-border-light: var(--dashboard-border-light);
-    --color-dashboard-text-primary: var(--dashboard-text-primary);
-    --color-dashboard-text-body: var(--dashboard-text-body);
-    --color-dashboard-text-muted: var(--dashboard-text-muted);
-    --color-dashboard-text-faint: var(--dashboard-text-faint);
-    --color-accent-blue: var(--accent);
-    --color-accent-light: var(--accent-light);
-    --color-accent-subtle: var(--accent-subtle);
-    --color-accent-hover: var(--accent-hover);
-    --color-accent-row-hover: var(--accent-row-hover);
-    --color-status-review: var(--status-review);
-    --color-status-review-bg: var(--status-review-bg);
-    --color-status-pending: var(--status-pending);
-    --color-status-pending-bg: var(--status-pending-bg);
-    --color-status-in-progress: var(--status-in-progress);
-    --color-status-in-progress-bg: var(--status-in-progress-bg);
-    --color-status-complete: var(--status-complete);
-    --color-status-complete-bg: var(--status-complete-bg);
-    --color-status-urgent: var(--status-urgent);
-    --color-status-urgent-bg: var(--status-urgent-bg);
-    --color-status-urgent-text: var(--status-urgent-text);
+    /* ── Thinking/Reasoning ── */
+    --color-thinking-accent: var(--thinking-accent);
+    --color-thinking-accent-light: var(--thinking-accent-light);
+    --color-thinking-accent-subtle: var(--thinking-accent-subtle);
+    --color-thinking-accent-border: var(--thinking-accent-border);
 
-    /* Thinking/Reasoning Amber Accent */
-    --color-thinking-amber: var(--thinking-amber);
-    --color-thinking-amber-light: var(--thinking-amber-light);
-    --color-thinking-amber-subtle: var(--thinking-amber-subtle);
-    --color-thinking-amber-border: var(--thinking-amber-border);
+    /* ── Type scale overrides ── */
+    --font-size-2xl: 24px;
+    --font-size-xl: 20px;
+    --font-size-lg: 16px;
+    --font-size-base: 14px;
+    --font-size-sm: 13px;
+    --font-size-xs: 12px;
+
+    --line-height-2xl: 1.3;
+    --line-height-xl: 1.3;
+    --line-height-lg: 1.3;
+    --line-height-base: 1.5;
+    --line-height-sm: 1.5;
+    --line-height-xs: 1.5;
 }
 
 :root {
-    /* Border Radius Scale - Pure Steel */
-    --radius: 0.45rem; /* 7.2px base */
-    --radius-sm: 0.34rem; /* 5.4px */
-    --radius-md: 0.45rem; /* 7.2px */
-    --radius-lg: 0.68rem; /* 10.8px */
-    --radius-xl: 1.13rem; /* 18px */
+    /* Border Radius Scale - Quiet Precision */
+    --radius: 0.5rem; /* 8px - containers */
+    --radius-sm: 0.375rem; /* 6px - controls */
+    --radius-md: 0.375rem; /* 6px - controls */
+    --radius-lg: 0.5rem; /* 8px - containers */
+    --radius-xl: 0.5rem; /* 8px - containers */
 
-    /* ============ PURE STEEL COLOR SYSTEM ============ */
-    /* Steel Grayscale - Only Color Palette */
-    --steel-950: #0b1120; /* Deepest black */
-    --steel-900: #0f172a; /* Dark backgrounds */
-    --steel-800: #1e293b; /* Headlines, CTA fills */
-    --steel-700: #334155; /* Strong secondary text */
-    --steel-600: #475569; /* "Unleashed" italic accent */
-    --steel-500: #64748b; /* Body copy, nav links */
-    --steel-400: #94a3b8; /* Muted text, placeholders */
-    --steel-300: #cbd5e1; /* Subtle borders */
-    --steel-200: #e2e8f0; /* Card borders, dividers */
-    --steel-100: #f1f5f9; /* Subtle backgrounds */
-    --steel-50: #f8fafc; /* Card backgrounds */
+    /* ============ QUIET PRECISION COLOR SYSTEM ============ */
 
-    /* Alternative Steel Palette (Chat & Additional Components) */
-    --steel-alt-950: #0e1117;
-    --steel-alt-900: #181d25;
-    --steel-alt-800: #272f3b;
-    --steel-alt-700: #3a4557;
-    --steel-alt-600: #4e5d74;
-    --steel-alt-500: #6b7a94;
-    --steel-alt-400: #8d9ab0;
-    --steel-alt-300: #b8c1ce;
-    --steel-alt-200: #dce1e8;
-    --steel-alt-100: #eef0f3;
-    --steel-alt-50: #f8f9fa;
+    /* Gray Scale */
+    --gray-0: #ffffff;
+    --gray-50: #f9fafb;
+    --gray-100: #f3f4f6;
+    --gray-200: #e5e7eb;
+    --gray-300: #d1d5db;
+    --gray-400: #9ca3af;
+    --gray-500: #6b7280;
+    --gray-600: #4b5563;
+    --gray-700: #374151;
+    --gray-800: #1f2937;
+    --gray-900: #111827;
+
+    /* Accent Scale */
+    --accent-50: #f0f9ff;
+    --accent-100: #e0f2fe;
+    --accent-400: #0ea5e9;
+    --accent-500: #0369a1;
+    --accent-600: #0c4a6e;
 
     /* Semantic Token Mapping */
-    --background: #f8f7f4;
-    --foreground: #1a1a1a;
+    --background: var(--gray-0);
+    --foreground: var(--gray-900);
 
-    --card: #faf9f6;
-    --card-foreground: #1a1a1a;
+    --card: var(--gray-50);
+    --card-foreground: var(--gray-900);
 
-    --popover: #faf9f6;
-    --popover-foreground: #1a1a1a;
+    --popover: var(--gray-0);
+    --popover-foreground: var(--gray-900);
 
-    --primary: #0c4a6e; /* Ocean navy */
-    --primary-foreground: #faf9f6;
+    --primary: var(--accent-600);
+    --primary-foreground: #ffffff;
 
-    --secondary: var(--steel-200);
-    --secondary-foreground: var(--steel-800);
+    --secondary: var(--gray-200);
+    --secondary-foreground: var(--gray-800);
 
-    --muted: var(--steel-100);
-    --muted-foreground: #6b7280;
+    --muted: var(--gray-100);
+    --muted-foreground: var(--gray-500);
 
-    --accent: var(--steel-600); /* "Unleashed" only */
-    --accent-foreground: #faf9f6;
+    --accent: var(--accent-600);
+    --accent-foreground: #ffffff;
 
-    --destructive: #b91c1c;
-    --destructive-foreground: #faf9f6;
-    --destructive-border: #fca5a5; /* Light red border */
+    --destructive: #991b1b;
+    --destructive-foreground: #ffffff;
+    --destructive-border: #fca5a5;
 
-    --border: #d6d3cd;
-    --input: var(--steel-100);
-    --ring: var(--steel-500);
+    --border: var(--gray-200);
+    --input: var(--gray-0);
+    --ring: var(--accent-500);
 
-    /* Chart Colors - Grayscale only */
-    --chart-1: var(--steel-800);
-    --chart-2: var(--steel-600);
-    --chart-3: var(--steel-500);
-    --chart-4: var(--steel-400);
-    --chart-5: var(--steel-300);
+    /* Chart Colors */
+    --chart-1: var(--gray-800);
+    --chart-2: var(--gray-600);
+    --chart-3: var(--gray-500);
+    --chart-4: var(--gray-400);
+    --chart-5: var(--gray-300);
 
-    /* Sidebar - Pure Steel Light Integration */
-    --sidebar: #f5f5f7; /* Subtle gray tint — contrast against white content area */
-    --sidebar-foreground: var(--dashboard-text-primary);
-    --sidebar-primary: var(--accent); /* Steel blue accent */
-    --sidebar-primary-foreground: #faf9f6;
-    --sidebar-accent: var(--accent-subtle); /* Steel blue tinted bg */
-    --sidebar-accent-foreground: var(--accent); /* Steel blue text */
-    --sidebar-border: var(--dashboard-border);
-    --sidebar-ring: var(--accent);
-
-    /* ============ PURE STEEL LIGHT - DASHBOARD SYSTEM ============ */
-    /* Base Palette */
-    --dashboard-bg: #f8f7f4; /* Warm newsprint - page background */
-    --dashboard-surface: #faf9f6; /* Slightly lifted - card backgrounds */
-    --dashboard-border: #e4e4e7; /* Clean borders */
-    --dashboard-border-light: #f0f0f2; /* Subtle inner borders, dividers */
-
-    /* Text Hierarchy */
-    --dashboard-text-primary: #1a1a2e; /* Headings, emphasis */
-    --dashboard-text-body: #27272a; /* Default body text */
-    --dashboard-text-muted: #a1a1aa; /* Secondary text, labels */
-    --dashboard-text-faint: #d4d4d8; /* Tertiary text, timestamps */
-
-    /* Steel Blue Accent System */
-    /* Tenant Theme Overrides — injected at runtime by ThemeInjector.tsx */
-    /* --accent, --accent-hover, --accent-subtle, --accent-light, --accent-row-hover */
-    /* These are overridden dynamically when org brandColor is set */
-    --accent: #5a7f9a; /* Primary interactive color */
-    --accent-light: #7ba3bf; /* Gradient endpoint, lighter variant */
-    --accent-subtle: rgba(90, 127, 154, 0.07); /* Tinted backgrounds */
-    --accent-hover: rgba(90, 127, 154, 0.05); /* Hover state background */
-    --accent-row-hover: rgba(90, 127, 154, 0.025); /* Table row hover */
+    /* Sidebar */
+    --sidebar: var(--gray-50);
+    --sidebar-foreground: var(--gray-800);
+    --sidebar-primary: var(--accent-600);
+    --sidebar-primary-foreground: #ffffff;
+    --sidebar-accent: var(--gray-100);
+    --sidebar-accent-foreground: var(--gray-900);
+    --sidebar-border: var(--gray-200);
+    --sidebar-ring: var(--accent-500);
 
     /* Status Colors */
-    --status-review: #b5880a; /* Needs Review - warm yellow */
-    --status-review-bg: rgba(181, 136, 10, 0.08);
-    --status-pending: #8494a4; /* Pending - neutral gray-blue */
-    --status-pending-bg: rgba(132, 148, 164, 0.08);
-    --status-in-progress: #5e8ead; /* In Progress - active blue */
-    --status-in-progress-bg: rgba(94, 142, 173, 0.08);
-    --status-complete: #3b9b72; /* Complete - success green */
-    --status-complete-bg: rgba(59, 155, 114, 0.08);
-    --status-urgent: #e05252; /* Urgent/Deadline - alert red */
-    --status-urgent-bg: rgba(224, 82, 82, 0.08);
-    --status-urgent-text: #c53030; /* Darker urgent text */
+    --status-review-text: #92400e;
+    --status-review-bg: rgba(245, 158, 11, 0.1);
+    --status-in-progress-text: #1e40af;
+    --status-in-progress-bg: rgba(59, 130, 246, 0.1);
+    --status-complete-text: #166534;
+    --status-complete-bg: rgba(34, 197, 94, 0.1);
+    --status-urgent-text: #991b1b;
+    --status-urgent-bg: rgba(239, 68, 68, 0.1);
+    --status-pending-text: #6b7280;
+    --status-pending-bg: rgba(107, 114, 128, 0.1);
 
-    /* ============ WAVV OCEAN + NEWSPRINT TOKENS ============ */
-    /* Surfaces */
-    --surface: #f2f0ec;
-    --surface-subtle: #edeae5;
-    --paper-bg: #f8f7f4;
-    --paper-bg-deep: #edeae5;
-    --surface-raised: #faf9f6;
+    --success: #16a34a;
 
-    /* Text */
-    --ink: #1a1a1a;
-    --ink-soft: #2d2d2d;
-    --ink-muted: #6b7280;
+    /* Scrollbar */
+    --scrollbar-thumb: var(--gray-300);
 
-    /* Borders */
-    --border-light: #e5e2dc;
+    /* Thinking/Reasoning Accent */
+    --thinking-accent: var(--gray-500);
+    --thinking-accent-light: var(--gray-400);
+    --thinking-accent-subtle: rgba(107, 114, 128, 0.08);
+    --thinking-accent-border: rgba(107, 114, 128, 0.2);
 
-    /* Brand / Accent (Ocean) */
-    --primary-hover: #083854;
-    --primary-light: #0369a1;
-    --accent-teal: #0d9488;
-    --accent-sky: #0284c7;
-    --wave-gradient-start: #0c4a6e;
-    --wave-gradient-end: #0d9488;
-    --success: #0d9488;
+    /* Shadow System */
+    --shadow-popover: 0 4px 12px rgba(0, 0, 0, 0.08);
+    --shadow-dialog: 0 8px 24px rgba(0, 0, 0, 0.12);
 
-    /* Dot palette */
+    /* Landing page animation tokens (self-contained) */
     --dot-1: #0c4a6e;
     --dot-2: #0d9488;
     --dot-3: #0284c7;
@@ -271,62 +211,9 @@
     --dot-7: #0e7490;
     --dot-8: #164e63;
 
-    /* Scrollbar Styling */
-    --scrollbar-thumb: #d0d0cd;
-
-    /* Thinking/Reasoning Amber Accent */
-    --thinking-amber: #d97706;
-    --thinking-amber-light: #f59e0b;
-    --thinking-amber-subtle: rgba(217, 119, 6, 0.08);
-    --thinking-amber-border: rgba(217, 119, 6, 0.25);
-}
-
-.dark {
-    --background: var(--steel-950);
-    --foreground: var(--steel-50);
-
-    --card: var(--steel-900);
-    --card-foreground: var(--steel-50);
-
-    --popover: var(--steel-900);
-    --popover-foreground: var(--steel-50);
-
-    --primary: var(--steel-200);
-    --primary-foreground: var(--steel-950);
-
-    --secondary: var(--steel-800);
-    --secondary-foreground: var(--steel-200);
-
-    --muted: var(--steel-900);
-    --muted-foreground: var(--steel-500);
-
-    --accent: var(--steel-800);
-    --accent-foreground: var(--steel-200);
-
-    --destructive: #ef4444; /* Brighter red for dark contrast */
-    --destructive-foreground: #faf9f6;
-    --destructive-border: #f87171; /* Light red border for dark mode */
-
-    --border: var(--steel-800);
-    --input: var(--steel-900);
-    --ring: var(--steel-600);
-
-    /* Dark mode charts */
-    --chart-1: var(--steel-200);
-    --chart-2: var(--steel-400);
-    --chart-3: var(--steel-500);
-    --chart-4: var(--steel-600);
-    --chart-5: var(--steel-700);
-
-    /* Dark mode sidebar */
-    --sidebar: var(--steel-950);
-    --sidebar-foreground: var(--steel-50);
-    --sidebar-primary: var(--steel-200);
-    --sidebar-primary-foreground: var(--steel-950);
-    --sidebar-accent: var(--steel-900);
-    --sidebar-accent-foreground: var(--steel-200);
-    --sidebar-border: var(--steel-800);
-    --sidebar-ring: var(--steel-600);
+    /* Animation component tokens (ExcelGridBackground, RetroWaterAnimation) */
+    --excel-green-500: rgba(12, 74, 110, 0.12);
+    --ivory-100: #f9fafb;
 }
 
 @layer base {
@@ -380,144 +267,13 @@
     }
 }
 
-@keyframes bounce-slow {
-    0%,
-    100% {
-        transform: translateY(0);
-    }
-
-    50% {
-        transform: translateY(-10px);
-    }
-}
-
-.animate-bounce-slow {
-    animation: bounce-slow 2s ease-in-out infinite;
-}
-
-@keyframes pulse-slow {
-    0%,
-    100% {
-        opacity: 0.4;
-        transform: scale(1);
-    }
-
-    50% {
-        opacity: 0.7;
-        transform: scale(1.1);
-    }
-}
-
-.animate-pulse-slow {
-    animation: pulse-slow 4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
-}
-
-/* Thinking sparkle pulse for Claude-style thinking indicator */
-@keyframes thinking-pulse {
-    0%,
-    100% {
-        opacity: 0.7;
-        transform: scale(1);
-    }
-    50% {
-        opacity: 1;
-        transform: scale(1.1);
-    }
-}
-
-.thinking-sparkle-pulse {
-    animation: thinking-pulse 2s ease-in-out infinite;
-}
-
-/* Pure Steel Light Dashboard Animations */
-@keyframes fadeUp {
-    from {
-        opacity: 0;
-        transform: translateY(20px);
-    }
-    to {
-        opacity: 1;
-        transform: translateY(0);
-    }
-}
-
-@keyframes slideIn {
-    from {
-        opacity: 0;
-        transform: translateX(-20px);
-    }
-    to {
-        opacity: 1;
-        transform: translateX(0);
-    }
-}
-
-.animate-fade-up {
-    animation: fadeUp 0.4s ease-out;
-}
-
-.animate-slide-in {
-    animation: slideIn 0.35s ease-out;
-}
-
-/* Animation Stagger Delays */
-.animate-delay-100 {
-    animation-delay: 100ms;
-}
-
-.animate-delay-140 {
-    animation-delay: 140ms;
-}
-
-.animate-delay-160 {
-    animation-delay: 160ms;
-}
-
-.animate-delay-250 {
-    animation-delay: 250ms;
-}
-
 /* Respect user's motion preferences for accessibility */
 @media (prefers-reduced-motion: reduce) {
-    .animate-fade-up,
-    .animate-slide-in,
-    .animate-bounce-slow,
-    .animate-pulse-slow {
-        animation: none !important;
-    }
-
-    * {
-        animation-duration: 0.01ms !important;
-        animation-iteration-count: 1 !important;
-        transition-duration: 0.01ms !important;
-    }
-}
-
-/* Pure Steel Button Ripple Effect */
-@layer components {
-    .pure-steel-ripple {
-        position: absolute;
-        border-radius: 50%;
-        background: rgba(250, 249, 246, 0.6);
-        transform: scale(0);
-        animation: pure-steel-ripple-animation 600ms
-            cubic-bezier(0.4, 0, 0.2, 1);
-        pointer-events: none;
-        z-index: 0;
-    }
-
-    @keyframes pure-steel-ripple-animation {
-        to {
-            transform: scale(4);
-            opacity: 0;
-        }
-    }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .pure-steel-ripple {
-        animation: none !important;
-        display: none;
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0ms !important;
+        transition-duration: 0ms !important;
     }
 }
 
@@ -569,10 +325,6 @@
     .reasoning-shimmer {
         mask-image: none;
         -webkit-mask-image: none;
-    }
-
-    .thinking-sparkle-pulse {
-        animation: none !important;
     }
 }
 
@@ -682,13 +434,6 @@ div[class*='dev-mode'] {
     display: none !important;
 }
 
-/* TODO: What is this */
-/* Hide any links to sign-up in footer */
-/* a[href*="sign-up"],
-a[href*="signUp"] {
-  display: none !important;
-} */
-
 /* Fix social button backgrounds */
 .cl-socialButtonsBlockButton {
     background: transparent !important;
@@ -739,17 +484,8 @@ a[href*="signUp"] {
 .cl-userButtonBox:hover,
 .cl-avatarBox:hover,
 [class*='cl-userButton']:hover {
-    background-color: rgb(239 246 255) !important; /* blue-50 */
+    background-color: var(--gray-100) !important;
 }
-
-.dark .cl-userButtonTrigger:hover,
-.dark .cl-userButtonBox:hover,
-.dark .cl-avatarBox:hover,
-.dark [class*='cl-userButton']:hover {
-    background-color: rgb(23 37 84 / 0.3) !important; /* blue-950/30 */
-}
-
-/* Removed duplicate dark mode sidebar - now defined in main .dark block above */
 
 @layer base {
     * {
@@ -762,29 +498,9 @@ a[href*="signUp"] {
 }
 
 @layer utilities {
-    /* ── Typography scale (Source Serif 4 headings) ── */
-    .text-hero {
-        font-size: 56px;
-    }
-    .text-section-xl {
-        font-size: 42px;
-    }
-    .text-section-lg {
-        font-size: 32px;
-    }
-    .text-sub-xl {
-        font-size: 24px;
-    }
-    .text-sub-lg {
-        font-size: 20px;
-    }
-
     /* ── Typography scale (Inter body) ── */
-    .text-body-feature {
-        font-size: 17px;
-    }
     .text-body {
-        font-size: 15px;
+        font-size: 14px;
     }
     .text-secondary {
         font-size: 14px;
@@ -794,40 +510,17 @@ a[href*="signUp"] {
     }
     .text-data {
         font-size: 12px;
-    }
-    .text-label {
-        font-size: 11px;
+        font-weight: 500;
     }
 
     /* ── Leading presets ── */
-    .leading-hero {
-        line-height: 1.12;
-    }
     .leading-section {
         line-height: 1.25;
     }
     .leading-body {
-        line-height: 1.7;
+        line-height: 1.5;
     }
     .leading-meta {
         line-height: 1.45;
-    }
-
-    /* ── Tracking presets ── */
-    .tracking-heading {
-        letter-spacing: -0.02em;
-    }
-    .tracking-label {
-        letter-spacing: 0.2em;
-    }
-
-    /* ── Section label ── */
-    .section-label {
-        font-size: 11px;
-        font-weight: 600;
-        text-transform: uppercase;
-        letter-spacing: 0.2em;
-        color: var(--ink-muted);
-        font-family: var(--font-sans);
     }
 }

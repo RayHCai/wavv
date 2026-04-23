@@ -33,10 +33,10 @@ export function AdminNav() {
     };
 
     return (
-        <header className="sticky top-0 z-50 border-b border-[color:var(--border)] bg-[var(--paper-bg)]/95 backdrop-blur-sm">
+        <header className="sticky top-0 z-50 border-b border-gray-200 bg-background/95 backdrop-blur-sm">
             <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-6">
                 <div className="flex items-center gap-6">
-                    <span className="font-serif text-[20px] font-semibold tracking-[-0.02em] text-[color:var(--ink)]">
+                    <span className="text-[20px] font-semibold tracking-[-0.02em] text-gray-900">
                         WAVV Admin
                     </span>
                     <nav className="flex items-center gap-1">
@@ -51,8 +51,8 @@ export function AdminNav() {
                                     size="sm"
                                     className={`gap-2 ${
                                         link.match(pathname || '')
-                                            ? 'bg-[var(--surface-subtle)] text-[color:var(--ink)]'
-                                            : 'text-[color:var(--ink-muted)] hover:text-[color:var(--ink)] hover:bg-[var(--surface-subtle)]'
+                                            ? 'bg-gray-50 text-gray-900'
+                                            : 'text-gray-500 hover:text-gray-900 hover:bg-gray-50'
                                     }`}
                                 >
                                     <link.icon className="h-4 w-4" />
@@ -66,7 +66,7 @@ export function AdminNav() {
                     variant="ghost"
                     size="sm"
                     onClick={handleLogout}
-                    className="gap-2 text-[color:var(--ink-muted)] hover:text-[color:var(--ink)] hover:bg-[var(--surface-subtle)]"
+                    className="gap-2 text-gray-500 hover:text-gray-900 hover:bg-gray-50"
                 >
                     <LogOut className="h-4 w-4" />
                     Logout

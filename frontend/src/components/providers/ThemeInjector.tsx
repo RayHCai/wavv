@@ -43,10 +43,11 @@ function withOpacity(hex: string, opacity: number): string {
 
 const BRAND_VARS = [
     '--accent',
-    '--accent-light',
-    '--accent-subtle',
-    '--accent-hover',
-    '--accent-row-hover',
+    '--accent-600',
+    '--accent-500',
+    '--accent-400',
+    '--accent-100',
+    '--accent-50',
     '--accent-foreground',
     '--sidebar-primary',
     '--sidebar-accent',
@@ -58,10 +59,11 @@ const BRAND_VARS = [
 function applyBrandColor(color: string) {
     const el = document.documentElement.style;
     el.setProperty('--accent', color);
-    el.setProperty('--accent-light', lighten(color, 0.15));
-    el.setProperty('--accent-subtle', withOpacity(color, 0.08));
-    el.setProperty('--accent-hover', withOpacity(color, 0.06));
-    el.setProperty('--accent-row-hover', withOpacity(color, 0.025));
+    el.setProperty('--accent-600', color);
+    el.setProperty('--accent-500', lighten(color, 0.1));
+    el.setProperty('--accent-400', lighten(color, 0.25));
+    el.setProperty('--accent-100', lighten(color, 0.8));
+    el.setProperty('--accent-50', lighten(color, 0.92));
     el.setProperty('--accent-foreground', '#ffffff');
 
     // Sidebar variables that derive from accent

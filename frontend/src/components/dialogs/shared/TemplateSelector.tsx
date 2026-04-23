@@ -92,11 +92,11 @@ export function TemplateSelector({
                             type="button"
                             variant="outline"
                             size="sm"
-                            className="h-7 gap-1.5 text-xs text-dashboard-text-muted"
+                            className="h-7 gap-1.5 text-xs text-gray-500"
                         >
                             <Layers className="h-3.5 w-3.5" />
                             Templates
-                            <span className="ml-0.5 rounded-full bg-accent-blue/15 text-accent-blue px-1.5 py-0 text-[10px] font-semibold leading-4">
+                            <span className="ml-0.5 rounded-full bg-accent-500/15 text-accent-600 px-1.5 py-0 text-[10px] font-semibold leading-4">
                                 {templates.length}
                             </span>
                             <ChevronDown className="h-3 w-3 opacity-50" />
@@ -108,7 +108,7 @@ export function TemplateSelector({
                         sideOffset={4}
                     >
                         <div className="px-3 py-2 border-b border-border">
-                            <p className="text-xs font-medium text-dashboard-text-primary">
+                            <p className="text-xs font-medium text-gray-800">
                                 Apply a template
                             </p>
                             <p className="text-[11px] text-muted-foreground mt-0.5">
@@ -124,7 +124,7 @@ export function TemplateSelector({
                                         className="flex items-center justify-between px-3 py-2 hover:bg-accent/50 group"
                                     >
                                         <div className="min-w-0 flex-1">
-                                            <p className="text-sm font-medium text-dashboard-text-primary truncate">
+                                            <p className="text-sm font-medium text-gray-800 truncate">
                                                 {t.name}
                                             </p>
                                             <p className="text-[11px] text-muted-foreground">
@@ -168,7 +168,7 @@ export function TemplateSelector({
                         type="button"
                         variant="ghost"
                         size="sm"
-                        className="h-7 gap-1.5 text-xs text-muted-foreground hover:text-dashboard-text-primary"
+                        className="h-7 gap-1.5 text-xs text-muted-foreground hover:text-gray-800"
                     >
                         <Save className="h-3.5 w-3.5" />
                         Save as template
@@ -179,7 +179,7 @@ export function TemplateSelector({
                     align="start"
                     sideOffset={4}
                 >
-                    <p className="text-xs font-medium text-dashboard-text-primary mb-3">
+                    <p className="text-xs font-medium text-gray-800 mb-3">
                         Save current field values as a template
                     </p>
                     <div className="space-y-2">

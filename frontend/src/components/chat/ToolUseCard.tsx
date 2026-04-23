@@ -31,7 +31,7 @@ export function ToolUseCard({ tool }: ToolUseCardProps) {
     const summary = getToolSummary(tool.input);
 
     return (
-        <div className="rounded-xl border border-gray-200 bg-gray-50/50 hover:bg-gray-100/50 transition-colors">
+        <div className="rounded-lg border border-gray-200 bg-gray-50/50 hover:bg-gray-100/50 transition-colors">
             <button
                 type="button"
                 onClick={() => setExpanded((v) => !v)}
@@ -42,19 +42,19 @@ export function ToolUseCard({ tool }: ToolUseCardProps) {
                     transition={{ duration: 0.2 }}
                     className="inline-flex shrink-0"
                 >
-                    <ChevronRight className="h-3 w-3 text-dashboard-text-muted" />
+                    <ChevronRight className="h-3 w-3 text-gray-500" />
                 </motion.span>
-                <span className="inline-flex items-center rounded-full bg-gray-200/70 px-2 py-0.5 text-[10px] font-medium text-dashboard-text-body shrink-0">
+                <span className="inline-flex items-center rounded-full bg-gray-200/70 px-2 py-0.5 text-[10px] font-medium text-gray-700 shrink-0">
                     {tool.tool}
                 </span>
                 {summary && (
-                    <span className="font-sans text-[10px] text-dashboard-text-muted truncate flex-1 min-w-0">
+                    <span className="font-sans text-[10px] text-gray-500 truncate flex-1 min-w-0">
                         {summary}
                     </span>
                 )}
                 <span className="shrink-0 ml-auto">
                     {!hasResult ? (
-                        <Loader2 className="h-3 w-3 animate-spin text-dashboard-text-muted" />
+                        <Loader2 className="h-3 w-3 animate-spin text-gray-500" />
                     ) : errored ? (
                         <X className="h-3 w-3 text-destructive" />
                     ) : (
@@ -72,7 +72,7 @@ export function ToolUseCard({ tool }: ToolUseCardProps) {
                         style={{ overflow: 'hidden' }}
                     >
                         <div className="px-3 pb-2 space-y-1">
-                            <pre className="whitespace-pre-wrap break-words rounded bg-accent-subtle/40 p-1.5 font-sans text-[10px] leading-snug text-dashboard-text-muted">
+                            <pre className="whitespace-pre-wrap break-words rounded bg-accent-50/40 p-1.5 font-sans text-[10px] leading-snug text-gray-500">
                                 {JSON.stringify(tool.input, null, 2)}
                             </pre>
                             {tool.result && (
@@ -81,7 +81,7 @@ export function ToolUseCard({ tool }: ToolUseCardProps) {
                                         'whitespace-pre-wrap break-words rounded p-1.5 font-sans text-[10px] leading-snug',
                                         errored
                                             ? 'bg-destructive/10 text-destructive'
-                                            : 'bg-accent-subtle/40 text-dashboard-text-muted',
+                                            : 'bg-accent-50/40 text-gray-500',
                                     )}
                                 >
                                     {tool.result.content}

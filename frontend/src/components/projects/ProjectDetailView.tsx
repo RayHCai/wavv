@@ -215,7 +215,7 @@ const EditableContent = ({
                     onPaste={handlePaste}
                     className={cn(
                         'outline-none cursor-text rounded px-1 -mx-1 py-0.5 -my-0.5 wrap-break-word',
-                        'bg-[var(--surface-subtle)]/50 focus:bg-[var(--surface-subtle)] transition-colors duration-150',
+                        'bg-gray-50/50 focus:bg-gray-50 transition-colors duration-150',
                         'min-h-[1.5em]',
                         isTextarea && 'min-h-[80px] whitespace-pre-wrap',
                         textStyle,
@@ -226,7 +226,7 @@ const EditableContent = ({
                 {editEmpty && (
                     <div
                         className={cn(
-                            'pointer-events-none absolute left-0 top-0 px-1 py-0.5 text-[color:var(--ink-muted)]/50 italic',
+                            'pointer-events-none absolute left-0 top-0 px-1 py-0.5 text-gray-500/50 italic',
                             'min-h-[1.5em]',
                             textStyle,
                             isTextarea && 'min-h-[80px]',
@@ -254,7 +254,7 @@ const EditableContent = ({
             className={cn(
                 'group rounded -ml-1 pl-1 pr-1 border border-transparent',
                 !readOnly &&
-                    'cursor-pointer hover:bg-[var(--surface-subtle)]/50 active:bg-[var(--surface-subtle)] transition-colors duration-150',
+                    'cursor-pointer hover:bg-gray-50/50 active:bg-gray-50 transition-colors duration-150',
                 'flex items-start gap-2',
                 className,
             )}
@@ -267,7 +267,7 @@ const EditableContent = ({
                 )}
             >
                 {displayValue || (
-                    <span className="text-[color:var(--ink-muted)]/50 italic">
+                    <span className="text-gray-500/50 italic">
                         {placeholder}
                     </span>
                 )}
@@ -633,7 +633,7 @@ export function ProjectDetailView({
                         onClick={() =>
                             (window.location.href = `/projects/${newProjectId}`)
                         }
-                        className="flex items-center gap-1.5 text-xs font-medium text-[#5a7f9a] hover:underline shrink-0"
+                        className="flex items-center gap-1.5 text-xs font-medium text-[var(--accent-500)] hover:underline shrink-0"
                     >
                         View copy
                         <ExternalLink className="h-3 w-3" />
@@ -953,7 +953,7 @@ export function ProjectDetailView({
     }
 
     return (
-        <div className="flex flex-col h-full bg-[var(--paper-bg)] animate-in fade-in duration-500">
+        <div className="flex flex-col h-full bg-background animate-in fade-in duration-500">
             {/* Archived banner */}
             {isArchived && (
                 <div className="flex items-center gap-2 px-8 py-2 bg-amber-50 border-b border-amber-200 text-amber-700 text-xs font-medium shrink-0">
@@ -963,41 +963,39 @@ export function ProjectDetailView({
                 </div>
             )}
             {/* Sticky Header */}
-            <div className="sticky top-0 z-10 bg-[var(--paper-bg)] border-b border-[color:var(--border)] px-5 py-2.5 flex items-center justify-between shrink-0">
+            <div className="sticky top-0 z-10 bg-background border-b border-gray-200 px-5 py-2.5 flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-2">
                     <Link
                         href="/all-projects"
-                        className="flex items-center gap-2 text-[color:var(--ink-muted)] hover:text-[color:var(--ink)] transition-colors cursor-pointer"
+                        className="flex items-center gap-2 text-gray-500 hover:text-gray-900 transition-colors cursor-pointer"
                     >
                         <ArrowLeft className="h-3.5 w-3.5" />
                         <span className="text-[13px] font-medium">
                             Projects
                         </span>
                     </Link>
-                    <span className="text-[color:var(--border)] text-[13px]">
-                        /
-                    </span>
+                    <span className="text-gray-200 text-[13px]">/</span>
                     <EditableContent
                         value={localProject.name}
                         onSave={(val) =>
                             handleUpdateProjectField({ name: val })
                         }
                         className="w-fit"
-                        textStyle="text-[14px] font-semibold text-[color:var(--ink)]"
+                        textStyle="text-[14px] font-semibold text-gray-900"
                         inputClassName="text-[14px] font-semibold h-auto py-0.5 px-1"
                         placeholder="Project Name"
                         readOnly={isArchived || isLocked}
                     />
                 </div>
                 <div className="flex items-center gap-1.5">
-                    <div className="flex items-center bg-[var(--surface-subtle)] rounded-md p-0.5 mr-2">
+                    <div className="flex items-center bg-gray-50 rounded-md p-0.5 mr-2">
                         <button
                             onClick={() => setView('list')}
                             className={cn(
                                 'flex items-center gap-1.5 px-2.5 py-1 text-[12px] font-medium transition-all cursor-pointer rounded-[5px]',
                                 view === 'list'
-                                    ? 'text-[color:var(--ink)] bg-[var(--surface-raised)] shadow-sm'
-                                    : 'text-[color:var(--ink-muted)] hover:text-[color:var(--ink)]',
+                                    ? 'text-gray-900 bg-card shadow-sm'
+                                    : 'text-gray-500 hover:text-gray-900',
                             )}
                         >
                             <ListIcon className="h-3.5 w-3.5" />
@@ -1008,8 +1006,8 @@ export function ProjectDetailView({
                             className={cn(
                                 'flex items-center gap-1.5 px-2.5 py-1 text-[12px] font-medium transition-all cursor-pointer rounded-[5px]',
                                 view === 'calendar'
-                                    ? 'text-[color:var(--ink)] bg-[var(--surface-raised)] shadow-sm'
-                                    : 'text-[color:var(--ink-muted)] hover:text-[color:var(--ink)]',
+                                    ? 'text-gray-900 bg-card shadow-sm'
+                                    : 'text-gray-500 hover:text-gray-900',
                             )}
                         >
                             <CalendarIcon className="h-3.5 w-3.5" />
@@ -1022,7 +1020,7 @@ export function ProjectDetailView({
                             <Button
                                 variant="ghost"
                                 size="icon"
-                                className="h-7 w-7 text-[color:var(--ink-muted)] hover:text-[color:var(--ink)] hover:bg-[var(--surface-subtle)] cursor-pointer"
+                                className="h-7 w-7 text-gray-500 hover:text-gray-900 hover:bg-gray-50 cursor-pointer"
                                 title="Project Settings"
                             >
                                 <Settings className="h-4 w-4" />
@@ -1118,12 +1116,12 @@ export function ProjectDetailView({
 
             {/* Content Controls toolbar */}
             {view === 'list' && (
-                <div className="flex items-center gap-1.5 px-5 py-1.5 border-b border-[color:var(--border)] bg-[var(--paper-bg)]">
+                <div className="flex items-center gap-1.5 px-5 py-1.5 border-b border-gray-200 bg-background">
                     {!isArchived && !isLocked && !groupByField && (
                         <Button
                             variant="ghost"
                             size="sm"
-                            className="gap-1.5 text-[color:var(--primary-light)] hover:text-[color:var(--primary-light)] hover:bg-[var(--surface-subtle)] cursor-pointer"
+                            className="gap-1.5 text-accent-500 hover:text-accent-500 hover:bg-gray-50 cursor-pointer"
                             onClick={handleAddSection}
                             disabled={isCreatingSection}
                         >
@@ -1131,12 +1129,12 @@ export function ProjectDetailView({
                             Section
                         </Button>
                     )}
-                    <div className="h-4 w-px bg-[color:var(--border)] mx-1" />
+                    <div className="h-4 w-px bg-gray-200 mx-1" />
                     <div className="relative w-56">
-                        <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-[color:var(--ink-muted)]" />
+                        <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-gray-500" />
                         <Input
                             placeholder="Search tasks..."
-                            className="pl-8 h-8 bg-[var(--surface-subtle)] border-transparent text-[color:var(--ink)] placeholder:text-[color:var(--ink-muted)] focus:bg-[var(--surface-raised)] focus:border-[color:var(--border)] text-[13px]"
+                            className="pl-8 h-8 bg-gray-50 border-transparent text-gray-900 placeholder:text-gray-500 focus:bg-card focus:border-gray-200 text-[13px]"
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
                         />
@@ -1147,18 +1145,18 @@ export function ProjectDetailView({
                                 variant="ghost"
                                 size="sm"
                                 className={cn(
-                                    'gap-1.5 text-[color:var(--ink-muted)] hover:text-[color:var(--ink)] hover:bg-[var(--surface-subtle)] cursor-pointer',
+                                    'gap-1.5 text-gray-500 hover:text-gray-900 hover:bg-gray-50 cursor-pointer',
                                     (statusFilter !== 'ALL' ||
                                         Object.keys(columnFilters).length >
                                             0) &&
-                                        'text-[color:var(--primary-light)] bg-[var(--surface-subtle)]',
+                                        'text-accent-500 bg-gray-50',
                                 )}
                             >
                                 <Filter className="h-3.5 w-3.5" />
                                 Filter
                                 {(statusFilter !== 'ALL' ||
                                     Object.keys(columnFilters).length > 0) && (
-                                    <span className="ml-1 px-1.5 py-0.5 rounded-full bg-[var(--primary)] text-[#faf9f6] text-xs font-normal">
+                                    <span className="ml-1 px-1.5 py-0.5 rounded-full bg-primary text-white text-xs font-normal">
                                         {(statusFilter !== 'ALL' ? 1 : 0) +
                                             Object.keys(columnFilters).length}
                                     </span>
@@ -1280,15 +1278,15 @@ export function ProjectDetailView({
                                 variant="ghost"
                                 size="sm"
                                 className={cn(
-                                    'gap-1.5 text-[color:var(--ink-muted)] hover:text-[color:var(--ink)] hover:bg-[var(--surface-subtle)] cursor-pointer',
+                                    'gap-1.5 text-gray-500 hover:text-gray-900 hover:bg-gray-50 cursor-pointer',
                                     groupByField &&
-                                        'text-[color:var(--primary-light)] bg-[var(--surface-subtle)]',
+                                        'text-accent-500 bg-gray-50',
                                 )}
                             >
                                 <Layers className="h-3.5 w-3.5" />
                                 Group
                                 {groupByField && (
-                                    <span className="ml-0.5 h-4 w-4 rounded-full bg-[var(--primary)] text-[#faf9f6] text-[10px] font-medium flex items-center justify-center">
+                                    <span className="ml-0.5 h-4 w-4 rounded-full bg-primary text-white text-[10px] font-medium flex items-center justify-center">
                                         1
                                     </span>
                                 )}
@@ -1336,15 +1334,15 @@ export function ProjectDetailView({
                                     variant="ghost"
                                     size="sm"
                                     className={cn(
-                                        'gap-1.5 text-[color:var(--ink-muted)] hover:text-[color:var(--ink)] hover:bg-[var(--surface-subtle)] cursor-pointer',
+                                        'gap-1.5 text-gray-500 hover:text-gray-900 hover:bg-gray-50 cursor-pointer',
                                         hiddenColumns.size > 0 &&
-                                            'text-[color:var(--primary-light)] bg-[var(--surface-subtle)]',
+                                            'text-accent-500 bg-gray-50',
                                     )}
                                 >
                                     <Eye className="h-3.5 w-3.5" />
                                     Columns
                                     {hiddenColumns.size > 0 && (
-                                        <span className="ml-0.5 h-4 w-4 rounded-full bg-[var(--primary)] text-[#faf9f6] text-[10px] font-medium flex items-center justify-center">
+                                        <span className="ml-0.5 h-4 w-4 rounded-full bg-primary text-white text-[10px] font-medium flex items-center justify-center">
                                             {hiddenColumns.size}
                                         </span>
                                     )}
@@ -1377,15 +1375,15 @@ export function ProjectDetailView({
                                 variant="ghost"
                                 size="sm"
                                 className={cn(
-                                    'gap-1.5 text-[color:var(--ink-muted)] hover:text-[color:var(--ink)] hover:bg-[var(--surface-subtle)] cursor-pointer',
+                                    'gap-1.5 text-gray-500 hover:text-gray-900 hover:bg-gray-50 cursor-pointer',
                                     sortState.field &&
-                                        'text-[color:var(--primary-light)] bg-[var(--surface-subtle)]',
+                                        'text-accent-500 bg-gray-50',
                                 )}
                             >
                                 <ArrowUpDown className="h-3.5 w-3.5" />
                                 Sort
                                 {sortState.field && (
-                                    <span className="ml-0.5 h-4 w-4 rounded-full bg-[var(--primary)] text-[#faf9f6] text-[10px] font-medium flex items-center justify-center">
+                                    <span className="ml-0.5 h-4 w-4 rounded-full bg-primary text-white text-[10px] font-medium flex items-center justify-center">
                                         1
                                     </span>
                                 )}
@@ -1423,9 +1421,9 @@ export function ProjectDetailView({
                                             {f.name}
                                             {sortState.field === f.id &&
                                                 (sortState.dir === 'asc' ? (
-                                                    <ArrowUp className="h-3 w-3 text-[color:var(--primary-light)]" />
+                                                    <ArrowUp className="h-3 w-3 text-accent-500" />
                                                 ) : (
-                                                    <ArrowDown className="h-3 w-3 text-[color:var(--primary-light)]" />
+                                                    <ArrowDown className="h-3 w-3 text-accent-500" />
                                                 ))}
                                         </span>
                                     </DropdownMenuCheckboxItem>
@@ -1436,12 +1434,12 @@ export function ProjectDetailView({
 
                     {!isArchived && isProjectManager && (
                         <>
-                            <div className="h-4 w-px bg-[color:var(--border)] mx-0.5" />
+                            <div className="h-4 w-px bg-gray-200 mx-0.5" />
 
                             <Button
                                 variant="ghost"
                                 size="sm"
-                                className="gap-1.5 text-[color:var(--ink-muted)] hover:text-[color:var(--ink)] hover:bg-[var(--surface-subtle)] cursor-pointer"
+                                className="gap-1.5 text-gray-500 hover:text-gray-900 hover:bg-gray-50 cursor-pointer"
                                 onClick={() => setApprovalWorkflowOpen(true)}
                             >
                                 <GitBranch className="h-3.5 w-3.5" />
@@ -1455,7 +1453,7 @@ export function ProjectDetailView({
                                     'gap-1.5 cursor-pointer',
                                     isLocked
                                         ? 'text-amber-600 bg-amber-50 hover:bg-amber-100'
-                                        : 'text-[color:var(--ink-muted)] hover:text-[color:var(--ink)] hover:bg-[var(--surface-subtle)]',
+                                        : 'text-gray-500 hover:text-gray-900 hover:bg-gray-50',
                                 )}
                                 onClick={async () => {
                                     const token = await getToken();
@@ -1498,7 +1496,7 @@ export function ProjectDetailView({
             )}
 
             {/* Main Content */}
-            <div className="flex-1 min-h-0 min-w-0 bg-[var(--paper-bg)] rounded-none border-0 overflow-hidden flex flex-col">
+            <div className="flex-1 min-h-0 min-w-0 bg-background rounded-none border-0 overflow-hidden flex flex-col">
                 {view === 'calendar' ? (
                     <div className="flex-1 min-h-0 p-4">
                         <ProjectCalendarView
@@ -1635,20 +1633,20 @@ export function ProjectDetailView({
                             className={cn(
                                 'border-2 border-dashed rounded-lg p-6 text-center transition-colors',
                                 importFile
-                                    ? 'border-[color:var(--primary)]/30 bg-[var(--surface-subtle)]'
-                                    : 'border-[color:var(--border)] hover:border-[color:var(--border-light)]',
+                                    ? 'border-primary/30 bg-gray-50'
+                                    : 'border-gray-200 hover:border-[color:var(--gray-100)]',
                             )}
                         >
                             {importFile ? (
                                 <div className="flex items-center gap-3">
-                                    <div className="h-10 w-10 rounded-lg bg-[var(--surface-subtle)] flex items-center justify-center shrink-0">
-                                        <Upload className="h-5 w-5 text-[color:var(--primary-light)]" />
+                                    <div className="h-10 w-10 rounded-lg bg-gray-50 flex items-center justify-center shrink-0">
+                                        <Upload className="h-5 w-5 text-accent-500" />
                                     </div>
                                     <div className="flex-1 text-left min-w-0">
-                                        <p className="text-[14px] font-medium text-[color:var(--ink)] truncate">
+                                        <p className="text-[14px] font-medium text-gray-900 truncate">
                                             {importFile.name}
                                         </p>
-                                        <p className="text-[12px] text-[color:var(--ink-muted)] tabular-nums">
+                                        <p className="text-[12px] text-gray-500 tabular-nums">
                                             {(importFile.size / 1024).toFixed(
                                                 1,
                                             )}{' '}
@@ -1656,7 +1654,7 @@ export function ProjectDetailView({
                                         </p>
                                     </div>
                                     <button
-                                        className="text-[color:var(--ink-muted)] hover:text-destructive transition-colors shrink-0 cursor-pointer"
+                                        className="text-gray-500 hover:text-destructive transition-colors shrink-0 cursor-pointer"
                                         onClick={() => setImportFile(null)}
                                     >
                                         <X className="h-4 w-4" />
@@ -1673,20 +1671,20 @@ export function ProjectDetailView({
                                             if (file) setImportFile(file);
                                         }}
                                     />
-                                    <Upload className="h-8 w-8 mx-auto mb-2 text-[color:var(--ink-muted)]" />
-                                    <p className="text-[14px] font-medium text-[color:var(--ink)]">
+                                    <Upload className="h-8 w-8 mx-auto mb-2 text-gray-500" />
+                                    <p className="text-[14px] font-medium text-gray-900">
                                         Click to upload a file
                                     </p>
-                                    <p className="text-[12px] text-[color:var(--ink-muted)] mt-1">
+                                    <p className="text-[12px] text-gray-500 mt-1">
                                         .xlsx, .xls, or .csv
                                     </p>
                                 </label>
                             )}
                         </div>
                         {!importFile && (
-                            <div className="rounded-md bg-[var(--surface-raised)] border border-[color:var(--border)] px-3 py-2.5">
-                                <p className="text-[12px] text-[color:var(--ink-muted)] leading-relaxed">
-                                    <strong className="text-[color:var(--ink)] font-medium">
+                            <div className="rounded-md bg-card border border-gray-200 px-3 py-2.5">
+                                <p className="text-[12px] text-gray-500 leading-relaxed">
+                                    <strong className="text-gray-900 font-medium">
                                         Expected columns:
                                     </strong>{' '}
                                     &ldquo;Task Name&rdquo; (required), plus any
@@ -1709,7 +1707,7 @@ export function ProjectDetailView({
                         <Button
                             onClick={handleConfirmImport}
                             disabled={!importFile || isImporting}
-                            className="bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[#faf9f6]"
+                            className="bg-primary hover:bg-primary/90 text-white"
                         >
                             {isImporting ? 'Importing...' : 'Import Tasks'}
                         </Button>
@@ -1733,7 +1731,7 @@ export function ProjectDetailView({
                 <DialogContent className="sm:max-w-lg">
                     <DialogHeader>
                         <DialogTitle className="flex items-center gap-2">
-                            <Activity className="h-4 w-4 text-[color:var(--ink-muted)]" />
+                            <Activity className="h-4 w-4 text-gray-500" />
                             Activity Log
                         </DialogTitle>
                         <DialogDescription>
@@ -1745,11 +1743,11 @@ export function ProjectDetailView({
                             tasks.slice(0, 12).map((task) => (
                                 <div
                                     key={task.id}
-                                    className="flex items-start gap-3 px-2 py-2.5 rounded-md hover:bg-[var(--surface-raised)] transition-colors"
+                                    className="flex items-start gap-3 px-2 py-2.5 rounded-md hover:bg-card transition-colors"
                                 >
-                                    <div className="mt-2 h-1.5 w-1.5 rounded-full bg-[var(--primary)] shrink-0" />
+                                    <div className="mt-2 h-1.5 w-1.5 rounded-full bg-primary shrink-0" />
                                     <div className="flex-1 min-w-0">
-                                        <p className="text-[14px] text-[color:var(--ink)]">
+                                        <p className="text-[14px] text-gray-900">
                                             Task{' '}
                                             <strong className="font-medium">
                                                 &ldquo;{task.name}&rdquo;
@@ -1762,7 +1760,7 @@ export function ProjectDetailView({
                                                   ? 'sent for review'
                                                   : 'created'}
                                         </p>
-                                        <p className="text-[12px] text-[color:var(--ink-muted)] mt-0.5 tabular-nums">
+                                        <p className="text-[12px] text-gray-500 mt-0.5 tabular-nums">
                                             {new Date(
                                                 task.updatedAt,
                                             ).toLocaleDateString('en-US', {
@@ -1777,8 +1775,8 @@ export function ProjectDetailView({
                             ))
                         ) : (
                             <div className="py-10 text-center">
-                                <Activity className="h-8 w-8 mx-auto text-[color:var(--ink-muted)]/30 mb-2" />
-                                <p className="text-[14px] text-[color:var(--ink-muted)]">
+                                <Activity className="h-8 w-8 mx-auto text-gray-500/30 mb-2" />
+                                <p className="text-[14px] text-gray-500">
                                     No activity yet
                                 </p>
                             </div>
@@ -1803,7 +1801,7 @@ export function ProjectDetailView({
                 <DialogContent className="sm:max-w-sm">
                     <DialogHeader>
                         <DialogTitle className="flex items-center gap-2">
-                            <Bell className="h-4 w-4 text-[color:var(--ink-muted)]" />
+                            <Bell className="h-4 w-4 text-gray-500" />
                             Notification Preferences
                         </DialogTitle>
                         <DialogDescription>
@@ -1813,7 +1811,7 @@ export function ProjectDetailView({
                     </DialogHeader>
                     {isLoadingPrefs ? (
                         <div className="flex items-center justify-center py-8">
-                            <Loader2 className="h-5 w-5 animate-spin text-[color:var(--ink-muted)]" />
+                            <Loader2 className="h-5 w-5 animate-spin text-gray-500" />
                         </div>
                     ) : (
                         <div className="space-y-1 py-2">
@@ -1847,16 +1845,16 @@ export function ProjectDetailView({
                             ).map(({ workflowKey, label, description }) => (
                                 <div
                                     key={workflowKey}
-                                    className="flex items-center justify-between gap-4 rounded-md px-1 py-2.5 hover:bg-[var(--surface-raised)] transition-colors"
+                                    className="flex items-center justify-between gap-4 rounded-md px-1 py-2.5 hover:bg-card transition-colors"
                                 >
                                     <div className="flex-1 min-w-0">
                                         <Label
                                             htmlFor={`notif-${workflowKey}`}
-                                            className="text-[14px] font-medium text-[color:var(--ink)] cursor-pointer"
+                                            className="text-[14px] font-medium text-gray-900 cursor-pointer"
                                         >
                                             {label}
                                         </Label>
-                                        <p className="text-[12px] text-[color:var(--ink-muted)] mt-0.5">
+                                        <p className="text-[12px] text-gray-500 mt-0.5">
                                             {description}
                                         </p>
                                     </div>
@@ -1895,7 +1893,7 @@ export function ProjectDetailView({
                 <DialogContent className="sm:max-w-sm">
                     <DialogHeader>
                         <DialogTitle className="flex items-center gap-2">
-                            <Lock className="h-4 w-4 text-[color:var(--ink-muted)]" />
+                            <Lock className="h-4 w-4 text-gray-500" />
                             Project Permissions
                         </DialogTitle>
                         <DialogDescription>
@@ -1906,7 +1904,7 @@ export function ProjectDetailView({
                     <div className="space-y-5 py-2">
                         {/* Visibility */}
                         <div className="space-y-2">
-                            <Label className="text-[14px] font-medium text-[color:var(--ink)]">
+                            <Label className="text-[14px] font-medium text-gray-900">
                                 Visibility
                             </Label>
                             <RadioGroup
@@ -1945,8 +1943,8 @@ export function ProjectDetailView({
                                         className={cn(
                                             'flex items-start gap-3 rounded-md border px-3 py-2.5 cursor-pointer transition-colors',
                                             projectVisibility === value
-                                                ? 'border-[color:var(--primary)] bg-[var(--surface-subtle)]'
-                                                : 'border-[color:var(--border)] hover:bg-[var(--surface-raised)]',
+                                                ? 'border-primary bg-gray-50'
+                                                : 'border-gray-200 hover:bg-card',
                                         )}
                                         onClick={() =>
                                             setProjectVisibility(value)
@@ -1960,11 +1958,11 @@ export function ProjectDetailView({
                                         <div>
                                             <Label
                                                 htmlFor={`vis-${value}`}
-                                                className="text-[14px] font-medium text-[color:var(--ink)] cursor-pointer"
+                                                className="text-[14px] font-medium text-gray-900 cursor-pointer"
                                             >
                                                 {label}
                                             </Label>
-                                            <p className="text-[12px] text-[color:var(--ink-muted)] mt-0.5">
+                                            <p className="text-[12px] text-gray-500 mt-0.5">
                                                 {description}
                                             </p>
                                         </div>
@@ -1977,7 +1975,7 @@ export function ProjectDetailView({
                         {(project.owners.length > 0 ||
                             project.members.length > 0) && (
                             <div className="space-y-2">
-                                <Label className="text-[14px] font-medium text-[color:var(--ink)]">
+                                <Label className="text-[14px] font-medium text-gray-900">
                                     Member Access
                                 </Label>
                                 <div className="space-y-1 max-h-40 overflow-y-auto">
@@ -2007,15 +2005,15 @@ export function ProjectDetailView({
                                         return (
                                             <div
                                                 key={member.id}
-                                                className="flex items-center gap-2.5 py-1.5 rounded-md hover:bg-[var(--surface-raised)] px-1 transition-colors"
+                                                className="flex items-center gap-2.5 py-1.5 rounded-md hover:bg-card px-1 transition-colors"
                                             >
-                                                <div className="h-7 w-7 rounded-full bg-[var(--surface-subtle)] border border-[color:var(--border)] flex items-center justify-center text-[10px] font-semibold text-[color:var(--primary-light)] shrink-0">
+                                                <div className="h-7 w-7 rounded-full bg-gray-50 border border-gray-200 flex items-center justify-center text-[10px] font-semibold text-accent-500 shrink-0">
                                                     {initials}
                                                 </div>
-                                                <span className="flex-1 text-[14px] text-[color:var(--ink)] truncate min-w-0">
+                                                <span className="flex-1 text-[14px] text-gray-900 truncate min-w-0">
                                                     {displayName}
                                                 </span>
-                                                <span className="text-[12px] text-[color:var(--ink-muted)] shrink-0">
+                                                <span className="text-[12px] text-gray-500 shrink-0">
                                                     {member.role}
                                                 </span>
                                             </div>
@@ -2037,7 +2035,7 @@ export function ProjectDetailView({
                                 toast.success('Permissions saved');
                                 setPermissionsOpen(false);
                             }}
-                            className="bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[#faf9f6]"
+                            className="bg-primary hover:bg-primary/90 text-white"
                         >
                             Save
                         </Button>

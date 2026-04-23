@@ -20,10 +20,10 @@ export function UserMessage({ text, reduceMotion = false }: UserMessageProps) {
             </div>
             {/* Message content */}
             <div className="flex-1 min-w-0">
-                <p className="font-sans text-[13px] font-medium text-dashboard-text-primary mb-0.5">
+                <p className="font-sans text-xs font-medium text-gray-800 mb-0.5">
                     You
                 </p>
-                <div className="font-sans text-[13px] leading-relaxed text-dashboard-text-body">
+                <div className="bg-gray-100 rounded-md px-3 py-2 font-sans text-sm leading-normal text-gray-900">
                     {text}
                 </div>
             </div>

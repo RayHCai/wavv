@@ -1,7 +1,7 @@
 'use client';
 
 import { motion } from 'framer-motion';
-import { type Citation } from '@/lib/api';
+import { type Citation, type Document } from '@/lib/api';
 import {
     type ToolUseEvent,
     type PendingHilRequest,
@@ -21,6 +21,12 @@ export interface Turn {
     error?: string;
     /** True when the run was stopped by the user via the Stop button. */
     interrupted?: boolean;
+    /** SSE artifacts preserved after stream completion for post-run display. */
+    toolUses?: ToolUseEvent[];
+    reasoningText?: string;
+    thinkingDuration?: number;
+    /** Document produced by the agent for this turn. */
+    outputDocument?: Document | null;
 }
 
 interface ChatTurnProps {
@@ -74,17 +80,21 @@ export function ChatTurn({
     isSubmitting,
     reduceMotion = false,
 }: ChatTurnProps) {
-    // Resolve live vs persisted data
+    // Resolve live vs persisted data. When a turn transitions from active
+    // to inactive (stream done), we fall back to SSE artifacts saved on
+    // the Turn object so tool traces and reasoning remain visible.
     const liveText = isActive ? streamedText : (turn.response ?? '');
     const liveThinking = isActive && isThinking;
     const liveStreaming = isActive && isStreaming;
     const liveError = turn.error ?? (isActive ? error : null);
-    const liveReasoning = isActive ? reasoningText : '';
-    const liveTools = isActive ? toolUses : [];
+    const liveReasoning = isActive ? reasoningText : (turn.reasoningText ?? '');
+    const liveTools = isActive ? toolUses : (turn.toolUses ?? []);
     const livePendingHil = isActive ? pendingHil : null;
     const liveThinkingStartedAt = isActive ? thinkingStartedAt : null;
     const liveReasoningComplete = isActive ? reasoningComplete : true;
-    const liveThinkingDuration = isActive ? thinkingDuration : 0;
+    const liveThinkingDuration = isActive
+        ? thinkingDuration
+        : (turn.thinkingDuration ?? 0);
     const showInterrupted =
         turn.interrupted === true || (isActive && isInterrupted);
     const canContinue =
@@ -126,6 +136,7 @@ export function ChatTurn({
                     pendingHil={livePendingHil}
                     error={liveError}
                     citations={turn.citations}
+                    outputDocument={turn.outputDocument ?? null}
                     showInterrupted={showInterrupted}
                     canContinue={canContinue}
                     onHilSubmit={onHilSubmit}

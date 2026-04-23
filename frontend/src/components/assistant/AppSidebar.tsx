@@ -85,6 +85,7 @@ import {
     projectApi,
     chatApi,
     workspaceUrlSegment,
+    getOwnerDisplayName,
     type Workspace,
     type Project,
     type ChatConversation,
@@ -598,10 +599,8 @@ export function AppSidebar() {
                 {/* Expanded layout */}
                 <div className="flex items-center justify-between group-data-[collapsible=icon]:hidden">
                     <div className="flex items-center gap-2 min-w-0">
-                        <div className="w-7 h-7 rounded flex items-center justify-center shrink-0 bg-[var(--primary)]">
-                            <span className="text-[#faf9f6] font-serif italic text-sm">
-                                w
-                            </span>
+                        <div className="w-7 h-7 rounded flex items-center justify-center shrink-0 bg-primary">
+                            <span className="text-white italic text-sm">w</span>
                         </div>
                         <span className="font-semibold text-[14px] text-sidebar-foreground tracking-tight truncate">
                             {organization?.name || 'Wavv'}
@@ -645,9 +644,9 @@ export function AppSidebar() {
                                             onClick={onClick}
                                             isActive={isActive}
                                             tooltip={label}
-                                            className="text-[12px] font-normal cursor-pointer rounded-md h-8"
+                                            className="text-sm text-gray-700 font-normal cursor-pointer rounded-md h-9 data-[active=true]:font-medium data-[active=true]:text-gray-900 data-[active=true]:bg-gray-100"
                                         >
-                                            <Icon className="h-3.5 w-3.5 shrink-0" />
+                                            <Icon className="h-4 w-4 shrink-0" />
                                             <span className="tracking-tight">
                                                 {label}
                                             </span>
@@ -660,11 +659,11 @@ export function AppSidebar() {
                 </SidebarGroup>
 
                 {/* Workspaces — hidden entirely in icon mode */}
-                <SidebarGroup className="group-data-[collapsible=icon]:hidden px-2">
+                <SidebarGroup className="group-data-[collapsible=icon]:hidden px-2 mt-5">
                     <SidebarGroupLabel className="h-auto py-1.5 px-1">
                         <button
                             onClick={() => router.push('/workspaces')}
-                            className="text-[11px] font-semibold uppercase tracking-[0.2em] text-sidebar-foreground/50 hover:text-sidebar-foreground/80 transition-colors cursor-pointer"
+                            className="text-xs font-medium text-gray-400 normal-case tracking-normal hover:text-sidebar-foreground/80 transition-colors cursor-pointer"
                         >
                             Workspaces
                         </button>
@@ -718,18 +717,43 @@ export function AppSidebar() {
                                                 loadingProjects.has(
                                                     workspace.id,
                                                 );
+                                            const canReorder =
+                                                workspace.accessType ===
+                                                    'owned' ||
+                                                !workspace.accessType;
+                                            const canModify =
+                                                workspace.accessType !==
+                                                'shell';
+                                            const WorkspaceWrapper = canReorder
+                                                ? SortableWorkspaceItem
+                                                : ({
+                                                      children,
+                                                  }: {
+                                                      id: string;
+                                                      children: (
+                                                          isDragging: boolean,
+                                                      ) => React.ReactNode;
+                                                  }) => (
+                                                      <div>
+                                                          {children(false)}
+                                                      </div>
+                                                  );
                                             return (
-                                                <SortableWorkspaceItem
+                                                <WorkspaceWrapper
                                                     key={workspace.id}
                                                     id={workspace.id}
                                                 >
                                                     {() => (
                                                         <>
                                                             <SidebarMenuItem>
-                                                                <div className="flex items-center gap-0 group/ws cursor-grab active:cursor-grabbing">
-                                                                    <div className="shrink-0 h-7 w-4 flex items-center justify-center opacity-0 group-hover/ws:opacity-100 transition-opacity text-sidebar-foreground/20">
-                                                                        <GripVertical className="h-3 w-3" />
-                                                                    </div>
+                                                                <div
+                                                                    className={`flex items-center gap-0 group/ws ${canReorder ? 'cursor-grab active:cursor-grabbing' : ''}`}
+                                                                >
+                                                                    {canReorder && (
+                                                                        <div className="shrink-0 h-7 w-4 flex items-center justify-center opacity-0 group-hover/ws:opacity-100 transition-opacity text-sidebar-foreground/20">
+                                                                            <GripVertical className="h-3 w-3" />
+                                                                        </div>
+                                                                    )}
                                                                     <SidebarMenuButton
                                                                         onClick={() =>
                                                                             handleWorkspaceClick(
@@ -739,64 +763,82 @@ export function AppSidebar() {
                                                                         isActive={
                                                                             isWorkspaceActive
                                                                         }
-                                                                        className="text-[12px] font-normal cursor-pointer rounded-md flex-1 min-w-0 h-8"
+                                                                        className="text-[12px] font-normal cursor-pointer rounded-md flex-1 min-w-0 h-auto min-h-[2rem] py-1"
                                                                     >
-                                                                        <Folder className="h-3.5 w-3.5 shrink-0 text-sidebar-foreground/40" />
-                                                                        <span className="truncate tracking-tight">
-                                                                            {
-                                                                                workspace.name
-                                                                            }
-                                                                        </span>
+                                                                        {workspace.accessType ===
+                                                                        'shell' ? (
+                                                                            <FolderOpen className="h-3.5 w-3.5 shrink-0 text-sidebar-foreground/30" />
+                                                                        ) : (
+                                                                            <Folder className="h-3.5 w-3.5 shrink-0 text-sidebar-foreground/40" />
+                                                                        )}
+                                                                        <div className="flex flex-col min-w-0">
+                                                                            <span className="truncate tracking-tight leading-tight">
+                                                                                {
+                                                                                    workspace.name
+                                                                                }
+                                                                            </span>
+                                                                            {workspace.accessType &&
+                                                                                workspace.accessType !==
+                                                                                    'owned' &&
+                                                                                workspace.owner && (
+                                                                                    <span className="text-[10px] text-sidebar-foreground/40 truncate leading-tight">
+                                                                                        {getOwnerDisplayName(
+                                                                                            workspace.owner,
+                                                                                        )}
+                                                                                    </span>
+                                                                                )}
+                                                                        </div>
                                                                     </SidebarMenuButton>
-                                                                    {!isGuest && (
-                                                                        <DropdownMenu>
-                                                                            <DropdownMenuTrigger
-                                                                                asChild
-                                                                            >
-                                                                                <button
-                                                                                    onClick={(
-                                                                                        e,
-                                                                                    ) =>
-                                                                                        e.stopPropagation()
-                                                                                    }
-                                                                                    className="shrink-0 h-7 w-6 flex items-center justify-center rounded-md hover:bg-sidebar-accent/50 transition-colors opacity-0 group-hover/ws:opacity-100 cursor-pointer"
-                                                                                    title="Add project"
+                                                                    {!isGuest &&
+                                                                        canModify && (
+                                                                            <DropdownMenu>
+                                                                                <DropdownMenuTrigger
+                                                                                    asChild
                                                                                 >
-                                                                                    <Plus className="h-3 w-3 text-sidebar-foreground/50" />
-                                                                                </button>
-                                                                            </DropdownMenuTrigger>
-                                                                            <DropdownMenuContent
-                                                                                side="right"
-                                                                                align="start"
-                                                                                className="w-52"
-                                                                            >
-                                                                                <DropdownMenuItem
-                                                                                    onClick={() =>
-                                                                                        setCreateProjectWorkspaceId(
-                                                                                            workspace.id,
-                                                                                        )
-                                                                                    }
+                                                                                    <button
+                                                                                        onClick={(
+                                                                                            e,
+                                                                                        ) =>
+                                                                                            e.stopPropagation()
+                                                                                        }
+                                                                                        className="shrink-0 h-7 w-6 flex items-center justify-center rounded-md hover:bg-sidebar-accent/50 transition-colors opacity-0 group-hover/ws:opacity-100 cursor-pointer"
+                                                                                        title="Add project"
+                                                                                    >
+                                                                                        <Plus className="h-3 w-3 text-sidebar-foreground/50" />
+                                                                                    </button>
+                                                                                </DropdownMenuTrigger>
+                                                                                <DropdownMenuContent
+                                                                                    side="right"
+                                                                                    align="start"
+                                                                                    className="w-52"
                                                                                 >
-                                                                                    <Plus className="h-4 w-4 mr-2" />
-                                                                                    Create
-                                                                                    New
-                                                                                    Project
-                                                                                </DropdownMenuItem>
-                                                                                <DropdownMenuItem
-                                                                                    onClick={() =>
-                                                                                        router.push(
-                                                                                            '/all-projects',
-                                                                                        )
-                                                                                    }
-                                                                                >
-                                                                                    <Search className="h-4 w-4 mr-2" />
-                                                                                    Search
-                                                                                    Archived
-                                                                                    Project
-                                                                                </DropdownMenuItem>
-                                                                            </DropdownMenuContent>
-                                                                        </DropdownMenu>
-                                                                    )}
+                                                                                    <DropdownMenuItem
+                                                                                        onClick={() =>
+                                                                                            setCreateProjectWorkspaceId(
+                                                                                                workspace.id,
+                                                                                            )
+                                                                                        }
+                                                                                    >
+                                                                                        <Plus className="h-4 w-4 mr-2" />
+                                                                                        Create
+                                                                                        New
+                                                                                        Project
+                                                                                    </DropdownMenuItem>
+                                                                                    <DropdownMenuItem
+                                                                                        onClick={() =>
+                                                                                            router.push(
+                                                                                                '/all-projects',
+                                                                                            )
+                                                                                        }
+                                                                                    >
+                                                                                        <Search className="h-4 w-4 mr-2" />
+                                                                                        Search
+                                                                                        Archived
+                                                                                        Project
+                                                                                    </DropdownMenuItem>
+                                                                                </DropdownMenuContent>
+                                                                            </DropdownMenu>
+                                                                        )}
                                                                     <button
                                                                         onClick={() =>
                                                                             handleToggleWorkspace(
@@ -860,41 +902,64 @@ export function AppSidebar() {
                                                                                 {projects.map(
                                                                                     (
                                                                                         project,
-                                                                                    ) => (
-                                                                                        <SortableProjectItem
-                                                                                            key={
-                                                                                                project.id
-                                                                                            }
-                                                                                            id={
-                                                                                                project.id
-                                                                                            }
-                                                                                        >
-                                                                                            {() => (
-                                                                                                <SidebarMenuItem>
-                                                                                                    <div className="flex items-center group/proj cursor-grab active:cursor-grabbing">
-                                                                                                        <div className="shrink-0 h-7 w-4 flex items-center justify-center opacity-0 group-hover/proj:opacity-100 transition-opacity text-sidebar-foreground/20">
-                                                                                                            <GripVertical className="h-3 w-3" />
-                                                                                                        </div>
-                                                                                                        <SidebarMenuButton
-                                                                                                            onClick={() =>
-                                                                                                                router.push(
-                                                                                                                    `/projects/${project.slug ?? project.id}`,
-                                                                                                                )
-                                                                                                            }
-                                                                                                            className="text-[12.5px] font-normal cursor-pointer rounded-md pl-5 flex-1 h-7"
+                                                                                    ) => {
+                                                                                        const ProjectWrapper =
+                                                                                            canModify
+                                                                                                ? SortableProjectItem
+                                                                                                : ({
+                                                                                                      children,
+                                                                                                  }: {
+                                                                                                      id: string;
+                                                                                                      children: (
+                                                                                                          isDragging: boolean,
+                                                                                                      ) => React.ReactNode;
+                                                                                                  }) => (
+                                                                                                      <div>
+                                                                                                          {children(
+                                                                                                              false,
+                                                                                                          )}
+                                                                                                      </div>
+                                                                                                  );
+                                                                                        return (
+                                                                                            <ProjectWrapper
+                                                                                                key={
+                                                                                                    project.id
+                                                                                                }
+                                                                                                id={
+                                                                                                    project.id
+                                                                                                }
+                                                                                            >
+                                                                                                {() => (
+                                                                                                    <SidebarMenuItem>
+                                                                                                        <div
+                                                                                                            className={`flex items-center group/proj ${canModify ? 'cursor-grab active:cursor-grabbing' : ''}`}
                                                                                                         >
-                                                                                                            <LayoutList className="h-3.5 w-3.5 shrink-0 text-sidebar-foreground/25" />
-                                                                                                            <span className="truncate tracking-tight">
-                                                                                                                {
-                                                                                                                    project.name
+                                                                                                            {canModify && (
+                                                                                                                <div className="shrink-0 h-7 w-4 flex items-center justify-center opacity-0 group-hover/proj:opacity-100 transition-opacity text-sidebar-foreground/20">
+                                                                                                                    <GripVertical className="h-3 w-3" />
+                                                                                                                </div>
+                                                                                                            )}
+                                                                                                            <SidebarMenuButton
+                                                                                                                onClick={() =>
+                                                                                                                    router.push(
+                                                                                                                        `/projects/${project.slug ?? project.id}`,
+                                                                                                                    )
                                                                                                                 }
-                                                                                                            </span>
-                                                                                                        </SidebarMenuButton>
-                                                                                                    </div>
-                                                                                                </SidebarMenuItem>
-                                                                                            )}
-                                                                                        </SortableProjectItem>
-                                                                                    ),
+                                                                                                                className="text-[12.5px] font-normal cursor-pointer rounded-md pl-5 flex-1 h-7"
+                                                                                                            >
+                                                                                                                <LayoutList className="h-3.5 w-3.5 shrink-0 text-sidebar-foreground/25" />
+                                                                                                                <span className="truncate tracking-tight">
+                                                                                                                    {
+                                                                                                                        project.name
+                                                                                                                    }
+                                                                                                                </span>
+                                                                                                            </SidebarMenuButton>
+                                                                                                        </div>
+                                                                                                    </SidebarMenuItem>
+                                                                                                )}
+                                                                                            </ProjectWrapper>
+                                                                                        );
+                                                                                    },
                                                                                 )}
                                                                             </SortableContext>
                                                                         </DroppableWorkspaceProjects>
@@ -912,58 +977,59 @@ export function AppSidebar() {
                                                                             </SidebarMenuItem>
                                                                         </DroppableWorkspaceProjects>
                                                                     )}
-                                                                    {!isGuest && (
-                                                                        <SidebarMenuItem>
-                                                                            <DropdownMenu>
-                                                                                <DropdownMenuTrigger
-                                                                                    asChild
-                                                                                >
-                                                                                    <button className="flex items-center gap-1.5 pl-9 pr-2 py-1 w-full text-[11.5px] text-sidebar-foreground/35 hover:text-sidebar-foreground/60 transition-colors rounded-md hover:bg-sidebar-accent/30 cursor-pointer">
-                                                                                        <Plus className="h-3 w-3 shrink-0" />
-                                                                                        <span>
-                                                                                            Add
-                                                                                            project
-                                                                                        </span>
-                                                                                    </button>
-                                                                                </DropdownMenuTrigger>
-                                                                                <DropdownMenuContent
-                                                                                    side="right"
-                                                                                    align="start"
-                                                                                    className="w-52"
-                                                                                >
-                                                                                    <DropdownMenuItem
-                                                                                        onClick={() =>
-                                                                                            setCreateProjectWorkspaceId(
-                                                                                                workspace.id,
-                                                                                            )
-                                                                                        }
+                                                                    {!isGuest &&
+                                                                        canModify && (
+                                                                            <SidebarMenuItem>
+                                                                                <DropdownMenu>
+                                                                                    <DropdownMenuTrigger
+                                                                                        asChild
                                                                                     >
-                                                                                        <Plus className="h-4 w-4 mr-2" />
-                                                                                        Create
-                                                                                        New
-                                                                                        Project
-                                                                                    </DropdownMenuItem>
-                                                                                    <DropdownMenuItem
-                                                                                        onClick={() =>
-                                                                                            router.push(
-                                                                                                '/all-projects',
-                                                                                            )
-                                                                                        }
+                                                                                        <button className="flex items-center gap-1.5 pl-9 pr-2 py-1 w-full text-[11.5px] text-sidebar-foreground/35 hover:text-sidebar-foreground/60 transition-colors rounded-md hover:bg-sidebar-accent/30 cursor-pointer">
+                                                                                            <Plus className="h-3 w-3 shrink-0" />
+                                                                                            <span>
+                                                                                                Add
+                                                                                                project
+                                                                                            </span>
+                                                                                        </button>
+                                                                                    </DropdownMenuTrigger>
+                                                                                    <DropdownMenuContent
+                                                                                        side="right"
+                                                                                        align="start"
+                                                                                        className="w-52"
                                                                                     >
-                                                                                        <Search className="h-4 w-4 mr-2" />
-                                                                                        Search
-                                                                                        Archived
-                                                                                        Project
-                                                                                    </DropdownMenuItem>
-                                                                                </DropdownMenuContent>
-                                                                            </DropdownMenu>
-                                                                        </SidebarMenuItem>
-                                                                    )}
+                                                                                        <DropdownMenuItem
+                                                                                            onClick={() =>
+                                                                                                setCreateProjectWorkspaceId(
+                                                                                                    workspace.id,
+                                                                                                )
+                                                                                            }
+                                                                                        >
+                                                                                            <Plus className="h-4 w-4 mr-2" />
+                                                                                            Create
+                                                                                            New
+                                                                                            Project
+                                                                                        </DropdownMenuItem>
+                                                                                        <DropdownMenuItem
+                                                                                            onClick={() =>
+                                                                                                router.push(
+                                                                                                    '/all-projects',
+                                                                                                )
+                                                                                            }
+                                                                                        >
+                                                                                            <Search className="h-4 w-4 mr-2" />
+                                                                                            Search
+                                                                                            Archived
+                                                                                            Project
+                                                                                        </DropdownMenuItem>
+                                                                                    </DropdownMenuContent>
+                                                                                </DropdownMenu>
+                                                                            </SidebarMenuItem>
+                                                                        )}
                                                                 </>
                                                             )}
                                                         </>
                                                     )}
-                                                </SortableWorkspaceItem>
+                                                </WorkspaceWrapper>
                                             );
                                         })}
                                     </SortableContext>
@@ -1007,10 +1073,10 @@ export function AppSidebar() {
                  * persisted server-side. Each row loads the full
                  * conversation in the side panel via openChat(id).
                  */}
-                <SidebarGroup className="group-data-[collapsible=icon]:hidden flex-1 px-2">
+                <SidebarGroup className="group-data-[collapsible=icon]:hidden flex-1 px-2 mt-5">
                     <SidebarGroupLabel className="h-auto py-1.5 px-1">
                         <div className="flex items-center justify-between w-full">
-                            <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-sidebar-foreground/50">
+                            <span className="text-xs font-medium text-gray-400 normal-case tracking-normal">
                                 Conversations
                             </span>
                             <button

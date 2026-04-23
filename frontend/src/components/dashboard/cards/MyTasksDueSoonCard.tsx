@@ -1,10 +1,12 @@
 'use client';
 
 import React, { useMemo } from 'react';
-import { CheckCircle2, Circle, Clock, ClipboardList } from 'lucide-react';
+import { ClipboardList } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Separator } from '@/components/ui/separator';
 import { Empty } from '@/components/ui/empty';
+import { getApprovalStatusConfig } from '@/lib/statusConfig';
+import { formatDueDate, getDueDateColor } from '@/lib/dateUtils';
 import type { DashboardTask } from '@/lib/api';
 
 interface MyTasksDueSoonCardProps {
@@ -12,27 +14,6 @@ interface MyTasksDueSoonCardProps {
     onTaskClick?: (task: DashboardTask) => void;
     className?: string;
 }
-
-const STATUS_CONFIG: Record<string, { icon: React.ReactNode; color: string }> =
-    {
-        APPROVED: {
-            icon: <CheckCircle2 className="w-3 h-3" />,
-            color: 'text-[var(--status-complete)]',
-        },
-        IN_REVIEW: {
-            icon: <Clock className="w-3 h-3" />,
-            color: 'text-[var(--status-review)]',
-        },
-        CHANGES_REQUESTED: {
-            icon: <Clock className="w-3 h-3" />,
-            color: 'text-[var(--status-pending)]',
-        },
-    };
-
-const DEFAULT_STATUS_CONFIG = {
-    icon: <Circle className="w-3 h-3" />,
-    color: 'text-[color:var(--ink-muted)]',
-};
 
 export function MyTasksDueSoonCard({
     tasks,
@@ -70,49 +51,21 @@ export function MyTasksDueSoonCard({
         return upcoming;
     }, [tasks]);
 
-    function formatDueDate(dateStr: string): string {
-        const date = new Date(dateStr);
-        const now = new Date();
-        const diffMs = date.getTime() - now.getTime();
-        const diffDays = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
-
-        if (diffDays === 0) return 'Today';
-        if (diffDays === 1) return 'Tomorrow';
-        if (diffDays < 0) return `${Math.abs(diffDays)}d overdue`;
-        if (diffDays <= 7) return `${diffDays}d left`;
-
-        return date.toLocaleDateString('en-US', {
-            month: 'short',
-            day: 'numeric',
-        });
-    }
-
-    function getDueDateColor(dateStr: string): string {
-        const date = new Date(dateStr);
-        const now = new Date();
-        const diffMs = date.getTime() - now.getTime();
-        const diffDays = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
-
-        if (diffDays < 0) return 'text-[var(--status-urgent)]';
-        if (diffDays <= 1) return 'text-[var(--status-pending)]';
-        return 'text-[color:var(--ink-muted)] opacity-60';
-    }
-
     return (
         <div
             className={cn(
-                'bg-[var(--surface-raised)] rounded-lg border border-[color:var(--border)]',
+                'bg-card rounded-lg border border-gray-200',
                 'overflow-hidden flex flex-col shadow-sm',
                 'transition-shadow duration-200 hover:shadow-[0_2px_16px_rgba(12,74,110,0.06)]',
                 className,
             )}
         >
             {/* Header */}
-            <div className="flex items-center justify-between px-4 py-3 border-b border-[color:var(--border)]">
-                <h2 className="font-serif font-semibold tracking-[-0.02em] text-[14px] text-[color:var(--ink)]">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200">
+                <h2 className="font-semibold tracking-[-0.02em] text-[14px] text-gray-900">
                     My Tasks Due Soon
                 </h2>
-                <span className="section-label">
+                <span className="text-xs font-medium text-gray-400">
                     {filteredTasks.length}{' '}
                     {filteredTasks.length === 1 ? 'task' : 'tasks'}
                 </span>
@@ -130,9 +83,9 @@ export function MyTasksDueSoonCard({
                 ) : (
                     <div>
                         {filteredTasks.map((task, index) => {
-                            const statusConfig =
-                                STATUS_CONFIG[task.approvalStatus] ??
-                                DEFAULT_STATUS_CONFIG;
+                            const statusConfig = getApprovalStatusConfig(
+                                task.approvalStatus,
+                            );
 
                             return (
                                 <React.Fragment key={task.id}>
@@ -141,7 +94,7 @@ export function MyTasksDueSoonCard({
                                         className={cn(
                                             'flex items-center gap-2.5 w-full text-left px-4 py-2',
                                             'transition-colors duration-150 cursor-pointer',
-                                            'hover:bg-[var(--surface-subtle)]',
+                                            'hover:bg-gray-50',
                                         )}
                                     >
                                         <span
@@ -153,7 +106,7 @@ export function MyTasksDueSoonCard({
                                             {statusConfig.icon}
                                         </span>
                                         <div className="flex-1 min-w-0">
-                                            <p className="font-sans text-[13px] font-medium text-[color:var(--ink)] truncate">
+                                            <p className="font-sans text-[13px] font-medium text-gray-900 truncate">
                                                 {task.name}
                                             </p>
                                         </div>
@@ -169,7 +122,7 @@ export function MyTasksDueSoonCard({
                                         )}
                                     </button>
                                     {index < filteredTasks.length - 1 && (
-                                        <Separator className="bg-[color:var(--border-light)]" />
+                                        <Separator className="bg-[color:var(--gray-100)]" />
                                     )}
                                 </React.Fragment>
                             );

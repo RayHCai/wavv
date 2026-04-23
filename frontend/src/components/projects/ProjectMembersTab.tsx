@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/select';
 import { useUser } from '@/contexts/UserContext';
 import { toast } from 'sonner';
+import { getErrorMessage } from '@/lib/errorUtils';
 import {
     Dialog,
     DialogContent,
@@ -57,9 +58,7 @@ export function ProjectMembersTab({ project }: ProjectMembersTabProps) {
             setMembers(response.data || []);
         } catch (err) {
             console.error('Error loading project members:', err);
-            toast.error(
-                err instanceof Error ? err.message : 'Failed to load members',
-            );
+            toast.error(getErrorMessage(err, 'Failed to load members'));
         } finally {
             setIsLoading(false);
         }
@@ -84,9 +83,7 @@ export function ProjectMembersTab({ project }: ProjectMembersTabProps) {
             await loadMembers();
         } catch (err) {
             console.error('Error updating role:', err);
-            toast.error(
-                err instanceof Error ? err.message : 'Failed to update role',
-            );
+            toast.error(getErrorMessage(err, 'Failed to update role'));
         } finally {
             setUpdatingRoleForUserId(null);
         }
@@ -104,9 +101,7 @@ export function ProjectMembersTab({ project }: ProjectMembersTabProps) {
             await loadMembers();
         } catch (err) {
             console.error('Error removing member:', err);
-            toast.error(
-                err instanceof Error ? err.message : 'Failed to remove member',
-            );
+            toast.error(getErrorMessage(err, 'Failed to remove member'));
         } finally {
             setIsRemoving(false);
         }
@@ -132,10 +127,10 @@ export function ProjectMembersTab({ project }: ProjectMembersTabProps) {
             {/* Header with add button */}
             <div className="flex items-center justify-between mb-4">
                 <div>
-                    <h3 className="font-serif font-semibold tracking-[-0.02em] text-[15px] text-[color:var(--ink)]">
+                    <h3 className="font-semibold tracking-[-0.02em] text-[15px] text-gray-900">
                         Project Members
                     </h3>
-                    <p className="text-[12px] text-[color:var(--ink-muted)] mt-0.5">
+                    <p className="text-[12px] text-gray-500 mt-0.5">
                         Manage who has access to this project
                     </p>
                 </div>
@@ -151,13 +146,13 @@ export function ProjectMembersTab({ project }: ProjectMembersTabProps) {
             </div>
 
             {/* Members list */}
-            <div className="bg-[var(--surface-raised)] rounded-2xl shadow-sm overflow-hidden border border-[color:var(--border)]">
+            <div className="bg-card rounded-2xl shadow-sm overflow-hidden border border-gray-200">
                 {isLoading ? (
                     <div className="flex items-center justify-center py-12">
-                        <Loader2 className="h-5 w-5 animate-spin text-[color:var(--ink-muted)]" />
+                        <Loader2 className="h-5 w-5 animate-spin text-gray-500" />
                     </div>
                 ) : members.length === 0 ? (
-                    <div className="text-center py-12 text-[color:var(--ink-muted)]">
+                    <div className="text-center py-12 text-gray-500">
                         <Users className="h-10 w-10 mx-auto mb-2.5 opacity-40" />
                         <p className="text-[12px]">
                             No members in this project yet.
@@ -180,30 +175,30 @@ export function ProjectMembersTab({ project }: ProjectMembersTabProps) {
                             return (
                                 <div
                                     key={member.id}
-                                    className="flex items-center justify-between p-4 rounded-xl hover:bg-[var(--surface-subtle)] transition-colors"
+                                    className="flex items-center justify-between p-4 rounded-xl hover:bg-gray-50 transition-colors"
                                 >
                                     <div className="flex items-center gap-3 flex-1 min-w-0">
-                                        <div className="h-10 w-10 rounded-full bg-[var(--primary)] flex items-center justify-center shrink-0">
-                                            <span className="text-[11px] font-bold text-[#faf9f6]">
+                                        <div className="h-10 w-10 rounded-full bg-primary flex items-center justify-center shrink-0">
+                                            <span className="text-[11px] font-bold text-white">
                                                 {initials}
                                             </span>
                                         </div>
 
                                         <div className="flex-1 min-w-0">
                                             <div className="flex items-center gap-2 mb-1">
-                                                <div className="text-[13px] font-semibold text-[color:var(--ink)] truncate">
+                                                <div className="text-[13px] font-semibold text-gray-900 truncate">
                                                     {member.firstName &&
                                                     member.lastName
                                                         ? `${member.firstName} ${member.lastName}`
                                                         : member.email}
                                                 </div>
                                                 {isMe && (
-                                                    <span className="inline-flex items-center px-2 py-0.5 rounded text-[9px] font-bold bg-[var(--surface-subtle)] text-[color:var(--ink-muted)] uppercase">
+                                                    <span className="inline-flex items-center px-2 py-0.5 rounded text-[9px] font-bold bg-gray-50 text-gray-500 uppercase">
                                                         YOU
                                                     </span>
                                                 )}
                                             </div>
-                                            <div className="text-[11px] text-[color:var(--ink-muted)] truncate">
+                                            <div className="text-[11px] text-gray-500 truncate">
                                                 {member.email}
                                             </div>
                                         </div>
@@ -220,7 +215,7 @@ export function ProjectMembersTab({ project }: ProjectMembersTabProps) {
                                             }
                                             disabled={isUpdating}
                                         >
-                                            <SelectTrigger className="w-[120px] h-8 rounded-lg border-[color:var(--border)] text-[11px]">
+                                            <SelectTrigger className="w-[120px] h-8 rounded-lg border-gray-200 text-[11px]">
                                                 <SelectValue>
                                                     {isUpdating ? (
                                                         <div className="flex items-center gap-1.5">
@@ -230,7 +225,7 @@ export function ProjectMembersTab({ project }: ProjectMembersTabProps) {
                                                             </span>
                                                         </div>
                                                     ) : (
-                                                        <span className="text-[11px] font-medium text-[color:var(--ink)]">
+                                                        <span className="text-[11px] font-medium text-gray-900">
                                                             {getRoleLabel(
                                                                 member.projectRole,
                                                             )}
@@ -258,7 +253,7 @@ export function ProjectMembersTab({ project }: ProjectMembersTabProps) {
                                                 setMemberToRemove(member)
                                             }
                                             title="Remove member"
-                                            className="rounded-lg hover:bg-[var(--surface-subtle)] h-8 w-8 cursor-pointer"
+                                            className="rounded-lg hover:bg-gray-50 h-8 w-8 cursor-pointer"
                                         >
                                             <Trash2 className="h-3.5 w-3.5" />
                                         </Button>

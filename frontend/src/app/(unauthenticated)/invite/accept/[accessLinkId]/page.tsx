@@ -174,7 +174,7 @@ export default function InviteAcceptPage() {
     }
 
     const pageShell = (children: React.ReactNode) => (
-        <div className="min-h-screen bg-[var(--paper-bg)] text-[color:var(--ink)] overflow-x-hidden">
+        <div className="min-h-screen bg-background text-gray-900 overflow-x-hidden">
             <div className="fixed inset-0 z-0 pointer-events-none">
                 <RetroWaterAnimation intensity="subtle" />
             </div>
@@ -193,19 +193,19 @@ export default function InviteAcceptPage() {
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.5, ease: EASING, delay: 0.15 }}
             >
-                <div className="bg-[var(--surface-raised)]/95 backdrop-blur-sm border border-[color:var(--border)] rounded-2xl p-10 md:p-12 text-center shadow-xl">
+                <div className="bg-card/95 backdrop-blur-sm border border-gray-200 rounded-2xl p-10 md:p-12 text-center shadow-xl">
                     <div className="flex justify-center mb-8">
-                        <div className="w-20 h-20 rounded-full bg-[var(--surface-subtle)] flex items-center justify-center">
+                        <div className="w-20 h-20 rounded-full bg-gray-50 flex items-center justify-center">
                             <AlertCircle className="h-10 w-10 text-[color:var(--destructive)]" />
                         </div>
                     </div>
-                    <h1 className="text-3xl font-serif font-semibold tracking-[-0.02em] text-[color:var(--ink)] mb-4">
+                    <h1 className="text-3xl font-semibold tracking-[-0.02em] text-gray-900 mb-4">
                         {status === 'invalid' && 'Invalid Invite'}
                         {status === 'expired' && 'Invite Expired'}
                         {status === 'already_used' && 'Invite Already Used'}
                         {status === 'error' && 'Something Went Wrong'}
                     </h1>
-                    <p className="text-[17px] leading-[1.7] text-[color:var(--ink-muted)] mb-10">
+                    <p className="text-[17px] leading-[1.7] text-gray-500 mb-10">
                         {errorMessage}
                     </p>
                     <Link href="/">
@@ -228,28 +228,28 @@ export default function InviteAcceptPage() {
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.5, ease: EASING, delay: 0.15 }}
                 >
-                    <div className="bg-[var(--surface-raised)]/95 backdrop-blur-sm border border-[color:var(--border)] rounded-2xl p-10 md:p-12 text-center shadow-xl">
+                    <div className="bg-card/95 backdrop-blur-sm border border-gray-200 rounded-2xl p-10 md:p-12 text-center shadow-xl">
                         <div className="flex justify-center mb-8">
-                            <div className="w-20 h-20 rounded-full bg-[var(--surface-subtle)] flex items-center justify-center">
-                                <AlertCircle className="h-10 w-10 text-[color:var(--ink-muted)]" />
+                            <div className="w-20 h-20 rounded-full bg-gray-50 flex items-center justify-center">
+                                <AlertCircle className="h-10 w-10 text-gray-500" />
                             </div>
                         </div>
-                        <h1 className="text-3xl font-serif font-semibold tracking-[-0.02em] text-[color:var(--ink)] mb-4">
+                        <h1 className="text-3xl font-semibold tracking-[-0.02em] text-gray-900 mb-4">
                             Email Mismatch
                         </h1>
-                        <p className="text-[17px] leading-[1.7] text-[color:var(--ink-muted)] mb-2">
+                        <p className="text-[17px] leading-[1.7] text-gray-500 mb-2">
                             You are currently signed in as
                         </p>
-                        <p className="text-[17px] font-semibold text-[color:var(--ink)] tabular-nums mb-5">
+                        <p className="text-[17px] font-semibold text-gray-900 tabular-nums mb-5">
                             {userEmail}
                         </p>
-                        <p className="text-[17px] leading-[1.7] text-[color:var(--ink-muted)] mb-2">
+                        <p className="text-[17px] leading-[1.7] text-gray-500 mb-2">
                             This invite was sent to
                         </p>
-                        <p className="text-[17px] font-semibold text-[color:var(--ink)] tabular-nums mb-6">
+                        <p className="text-[17px] font-semibold text-gray-900 tabular-nums mb-6">
                             {accessLink?.email}
                         </p>
-                        <p className="text-[15px] text-[color:var(--ink-muted)] mb-10">
+                        <p className="text-[15px] text-gray-500 mb-10">
                             Please sign out and sign in with the correct
                             account.
                         </p>
@@ -274,50 +274,50 @@ export default function InviteAcceptPage() {
                 transition={{ duration: 0.5, ease: EASING, delay: 0.15 }}
                 className="mb-6"
             >
-                <div className="bg-[var(--surface-raised)]/95 backdrop-blur-sm border border-[color:var(--border)] rounded-2xl p-8 md:p-10 shadow-lg">
+                <div className="bg-card/95 backdrop-blur-sm border border-gray-200 rounded-2xl p-8 md:p-10 shadow-lg">
                     <div className="flex items-center gap-4 mb-6">
-                        <div className="w-12 h-12 rounded-full bg-[var(--surface-subtle)] flex items-center justify-center">
+                        <div className="w-12 h-12 rounded-full bg-gray-50 flex items-center justify-center">
                             <CheckCircle2 className="h-6 w-6 text-[color:var(--accent-teal)]" />
                         </div>
                         <div>
-                            <div className="section-label mb-1">
+                            <div className="text-xs font-medium text-gray-400 mb-1">
                                 <Sparkles className="w-3 h-3 inline mr-1" />
                                 Valid Invite
                             </div>
-                            <h2 className="text-2xl font-serif font-semibold tracking-[-0.02em] text-[color:var(--ink)]">
+                            <h2 className="text-2xl font-semibold tracking-[-0.02em] text-gray-900">
                                 You&apos;re Invited!
                             </h2>
                         </div>
                     </div>
 
                     <div className="space-y-4 text-[15px]">
-                        <div className="flex items-center gap-2 text-[color:var(--ink-muted)]">
+                        <div className="flex items-center gap-2 text-gray-500">
                             <Mail className="h-4 w-4 shrink-0" />
                             <span>
                                 Invite sent to:{' '}
-                                <strong className="text-[color:var(--ink)] font-semibold">
+                                <strong className="text-gray-900 font-semibold">
                                     {accessLink?.email}
                                 </strong>
                             </span>
                         </div>
                         {accessLink?.project && (
-                            <div className="text-[color:var(--ink-muted)]">
+                            <div className="text-gray-500">
                                 Project:{' '}
-                                <strong className="text-[color:var(--ink)] font-semibold">
+                                <strong className="text-gray-900 font-semibold">
                                     {accessLink.project.name}
                                 </strong>
                             </div>
                         )}
                     </div>
 
-                    <div className="mt-6 p-4 bg-[var(--surface-subtle)] border border-[color:var(--border)] rounded-lg">
-                        <p className="text-[14px] text-[color:var(--ink-muted)] leading-[1.7]">
-                            <strong className="text-[color:var(--ink-soft)]">
+                    <div className="mt-6 p-4 bg-gray-50 border border-gray-200 rounded-lg">
+                        <p className="text-[14px] text-gray-500 leading-[1.7]">
+                            <strong className="text-gray-800">
                                 Important:
                             </strong>{' '}
                             You must sign up using a Microsoft account with the
                             email address{' '}
-                            <strong className="text-[color:var(--ink-soft)]">
+                            <strong className="text-gray-800">
                                 {accessLink?.email}
                             </strong>
                             .
@@ -332,9 +332,9 @@ export default function InviteAcceptPage() {
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.5, ease: EASING, delay: 0.21 }}
             >
-                <div className="bg-[var(--surface-raised)]/95 backdrop-blur-sm border border-[color:var(--border)] rounded-2xl p-8 md:p-12 shadow-xl">
+                <div className="bg-card/95 backdrop-blur-sm border border-gray-200 rounded-2xl p-8 md:p-12 shadow-xl">
                     <div className="mb-8 text-center">
-                        <h1 className="text-3xl md:text-4xl font-serif font-semibold tracking-[-0.02em] text-[color:var(--ink)]">
+                        <h1 className="text-3xl md:text-4xl font-semibold tracking-[-0.02em] text-gray-900">
                             Accept Invitation
                         </h1>
                     </div>
@@ -360,7 +360,7 @@ export default function InviteAcceptPage() {
                                     formButtonPrimary:
                                         '!bg-primary hover:!bg-primary/90 text-primary-foreground shadow-lg hover:shadow-xl transition-all !border-none w-full !rounded-lg !h-11',
                                     socialButtonsBlockButton:
-                                        'border-border hover:bg-muted/30 transition-colors !bg-[var(--surface-raised)]/50 w-full !mt-0 !rounded-lg !h-11',
+                                        'border-border hover:bg-muted/30 transition-colors !bg-card/50 w-full !mt-0 !rounded-lg !h-11',
                                     socialButtonsBlockButton__google: '!hidden',
                                     socialButtonsBlockButton__apple: '!hidden',
                                     socialButtonsBlockButton__github: '!hidden',
@@ -374,7 +374,7 @@ export default function InviteAcceptPage() {
                                     socialButtonsBlockButtonText:
                                         'text-foreground',
                                     formFieldInput:
-                                        'border-border focus:border-primary focus:ring-primary !bg-[var(--surface-raised)]/50 w-full !rounded-lg',
+                                        'border-border focus:border-primary focus:ring-primary !bg-card/50 w-full !rounded-lg',
                                     formFieldLabel:
                                         'text-foreground font-medium',
                                     formField: 'w-full',
@@ -409,12 +409,12 @@ export default function InviteAcceptPage() {
                                 },
                                 variables: {
                                     colorPrimary: '#0c4a6e',
-                                    colorText: '#1a1a1a',
+                                    colorText: '#111827',
                                     colorTextSecondary: '#6b7280',
                                     colorBackground: 'rgba(248, 247, 244, 0.5)',
                                     colorInputBackground:
                                         'rgba(250, 249, 246, 0.5)',
-                                    colorInputText: '#1a1a1a',
+                                    colorInputText: '#111827',
                                     borderRadius: '0.5rem',
                                     fontFamily: 'inherit',
                                     fontSize: '0.875rem',

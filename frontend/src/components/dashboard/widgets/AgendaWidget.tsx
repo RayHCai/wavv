@@ -83,7 +83,7 @@ export function AgendaWidget({
                     ) : (
                         groups.map((group) => (
                             <div key={group.label}>
-                                <div className="text-[10px] font-semibold text-muted-foreground uppercase tracking-widest mb-2 px-1">
+                                <div className="text-[10px] font-semibold text-muted-foreground mb-2 px-1">
                                     {group.label}
                                 </div>
                                 <div className="space-y-1">

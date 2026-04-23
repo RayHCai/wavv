@@ -40,14 +40,14 @@ function CustomFeedHeader({
     };
 
     return (
-        <div className="flex items-center justify-between px-4 py-3 border-b border-dashboard-border">
-            <h3 className="text-sm font-semibold text-dashboard-text-primary">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200">
+            <h3 className="text-sm font-semibold text-gray-800">
                 Notifications
             </h3>
             <div className="flex items-center gap-2">
                 <button
                     onClick={handleMarkAllAsRead}
-                    className="text-xs text-dashboard-text-primary hover:text-dashboard-text-body underline underline-offset-2 cursor-pointer"
+                    className="text-xs text-gray-800 hover:text-gray-700 underline underline-offset-2 cursor-pointer"
                 >
                     Mark all as read
                 </button>
@@ -56,7 +56,7 @@ function CustomFeedHeader({
                         <Button
                             variant="ghost"
                             size="sm"
-                            className="h-7 px-2 text-xs text-dashboard-text-primary hover:bg-accent-hover gap-1"
+                            className="h-7 px-2 text-xs text-gray-800 hover:bg-gray-100 gap-1"
                         >
                             {FILTER_LABELS[filterStatus] ?? 'All'}
                             <ChevronDown className="h-3 w-3" />
@@ -96,7 +96,7 @@ export const NotificationBell = () => {
                 <Button
                     variant="ghost"
                     size="icon"
-                    className="h-9 w-9 shrink-0 text-dashboard-text-primary hover:bg-accent-hover relative"
+                    className="h-9 w-9 shrink-0 text-gray-800 hover:bg-gray-100 relative"
                     title="Notifications"
                 >
                     <Bell className="h-5 w-5" />
@@ -108,7 +108,7 @@ export const NotificationBell = () => {
             <PopoverContent
                 align="end"
                 sideOffset={8}
-                className="w-95 max-h-150 p-0 overflow-hidden bg-dashboard-surface border-dashboard-border shadow-lg"
+                className="w-95 max-h-150 p-0 overflow-hidden bg-card border-gray-200 shadow-lg"
             >
                 <NotificationFeed
                     renderHeader={(props) => <CustomFeedHeader {...props} />}

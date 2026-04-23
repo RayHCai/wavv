@@ -98,7 +98,7 @@ import {
     SheetTitle,
 } from '@/components/ui/sheet';
 import { useDocumentViewer } from '@/contexts/DocumentViewerContext';
-import { useChatPanel } from '@/contexts/ChatPanelContext';
+import { useDialogState } from '@/hooks/useDialogState';
 
 // ─── Helper: compact relative timestamps ──────────────────────────────────────
 function formatRelativeTime(date: Date): string {
@@ -494,7 +494,7 @@ const RichCommentEditor = forwardRef<
         cn(
             'h-6 w-6 inline-flex items-center justify-center rounded transition-colors',
             active
-                ? 'bg-[#5a7f9a]/5 text-[#5a7f9a]'
+                ? 'bg-[var(--accent-500)]/5 text-[var(--accent-500)]'
                 : 'text-[#a1a1aa] hover:text-[#1a1a2e] hover:bg-[#f4f4f5]',
         );
 
@@ -522,7 +522,7 @@ const RichCommentEditor = forwardRef<
                         setTimeout(() => setMentionOpen(false), 150);
                         onBlur?.(isEmpty);
                     }}
-                    className="text-sm outline-none text-[#27272a] leading-relaxed min-h-5 [&_.mention]:text-[#5a7f9a] [&_.mention]:font-medium [&_.mention]:bg-[#5a7f9a]/5 [&_.mention]:px-1 [&_.mention]:rounded [&_.mention]:text-xs"
+                    className="text-sm outline-none text-[#27272a] leading-relaxed min-h-5 [&_.mention]:text-[var(--accent-500)] [&_.mention]:font-medium [&_.mention]:bg-[var(--accent-500)]/5 [&_.mention]:px-1 [&_.mention]:rounded [&_.mention]:text-xs"
                 />
             </div>
 
@@ -564,11 +564,11 @@ const RichCommentEditor = forwardRef<
                                     className={cn(
                                         'w-full flex items-center gap-2 px-2 py-1.5 text-left transition-colors cursor-pointer',
                                         idx === mentionIndex
-                                            ? 'bg-[#5a7f9a]/5'
+                                            ? 'bg-[var(--accent-500)]/5'
                                             : 'hover:bg-white',
                                     )}
                                 >
-                                    <div className="h-6 w-6 rounded-full bg-[#5a7f9a]/5 border border-[#e4e4e7] flex items-center justify-center text-[10px] font-semibold text-[#5a7f9a] shrink-0">
+                                    <div className="h-6 w-6 rounded-full bg-[var(--accent-500)]/5 border border-[#e4e4e7] flex items-center justify-center text-[10px] font-semibold text-[var(--accent-500)] shrink-0">
                                         {initials}
                                     </div>
                                     <div className="flex-1 min-w-0">
@@ -682,7 +682,6 @@ export function TaskDetailView({
     const { getToken } = useAuth();
     const { user } = useUser();
     const { openDocument } = useDocumentViewer();
-    const { openChat } = useChatPanel();
     const orgPrefix = user?.organization?.name
         ? user.organization.name
               .replace(/[^a-zA-Z]/g, '')
@@ -697,19 +696,16 @@ export function TaskDetailView({
     const [comments, setComments] = useState<Comment[]>([]);
     const openCommentsCount = comments.filter((c) => !c.resolved).length;
     const [isLoadingComments, setIsLoadingComments] = useState(false);
-    const [uploadDialogOpen, setUploadDialogOpen] = useState(false);
+    const dialogs = useDialogState();
     const [isUploading, setIsUploading] = useState(false);
     const [stagedFiles, setStagedFiles] = useState<File[]>([]);
     const [linkedFiles, setLinkedFiles] = useState<Document[]>(
         task.linkedFiles ?? [],
     );
-    const [linkDocOpen, setLinkDocOpen] = useState(false);
     const [orgDocuments, setOrgDocuments] = useState<Document[]>([]);
     const [isLoadingOrgDocs, setIsLoadingOrgDocs] = useState(false);
     const [docSearch, setDocSearch] = useState('');
     const fileInputRef = useRef<HTMLInputElement>(null);
-    const [editDialogOpen, setEditDialogOpen] = useState(false);
-    const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
     const [newCommentContent, setNewCommentContent] = useState('');
     const [isNewCommentEmpty, setIsNewCommentEmpty] = useState(true);
     const [isCreatingThread, setIsCreatingThread] = useState(false);
@@ -718,10 +714,6 @@ export function TaskDetailView({
     const [localApprovalStatus, setLocalApprovalStatus] = useState<
         Task['approvalStatus'] | null
     >(null);
-    const [rejectDialogOpen, setRejectDialogOpen] = useState(false);
-    const [rejectNote, setRejectNote] = useState('');
-    const [activityLogOpen, setActivityLogOpen] = useState(false);
-    const [agentPanelOpen, setAgentPanelOpen] = useState(false);
     const [fetchedApprovalChain, setFetchedApprovalChain] = useState<
         Task['approvalChain'] | undefined
     >(task.approvalChain);
@@ -783,7 +775,7 @@ export function TaskDetailView({
             }
             if (successCount > 0) {
                 setStagedFiles([]);
-                setUploadDialogOpen(false);
+                dialogs.closeUpload();
             }
         } catch {
             toast.error('Failed to upload files');
@@ -816,7 +808,6 @@ export function TaskDetailView({
             const result = await documentApi.getDownloadUrl(token, documentId);
             if (result.data?.signedS3Url) {
                 openDocument(documentId, fileName, result.data.signedS3Url);
-                openChat();
             }
         } catch {
             toast.error('Failed to open file');
@@ -825,7 +816,7 @@ export function TaskDetailView({
 
     const handleOpenLinkDoc = async () => {
         setDocSearch('');
-        setLinkDocOpen(true);
+        dialogs.openLinkDoc();
         if (orgDocuments.length > 0) return;
         if (!user?.organizationId) return;
         setIsLoadingOrgDocs(true);
@@ -1208,7 +1199,7 @@ export function TaskDetailView({
             }
             await taskApi.deleteTask(token, task.projectId, task.id);
             toast.success('Task deleted successfully');
-            setDeleteDialogOpen(false);
+            dialogs.closeDelete();
             onDelete?.();
             onBack();
         } catch (error) {
@@ -1269,8 +1260,7 @@ export function TaskDetailView({
     const handleRejectTask = async (note?: string) => {
         const prevStatus = task.approvalStatus;
         setLocalApprovalStatus('IN_PREPARATION');
-        setRejectDialogOpen(false);
-        setRejectNote('');
+        dialogs.closeReject();
         try {
             setIsApprovalLoading(true);
             const token = await getToken();
@@ -1418,7 +1408,7 @@ export function TaskDetailView({
                     {canSubmit && (
                         <Button
                             size="sm"
-                            className="cursor-pointer bg-[#5a7f9a] hover:bg-[#4a6f8a] text-white h-7 text-[12px]"
+                            className="cursor-pointer bg-[var(--accent-500)] hover:bg-[#4a6f8a] text-white h-7 text-[12px]"
                             onClick={handleSubmitTask}
                             disabled={isApprovalLoading}
                         >
@@ -1429,7 +1419,7 @@ export function TaskDetailView({
                     {canForward && (
                         <Button
                             size="sm"
-                            className="cursor-pointer bg-[#5a7f9a] hover:bg-[#4a6f8a] text-white h-7 text-[12px]"
+                            className="cursor-pointer bg-[var(--accent-500)] hover:bg-[#4a6f8a] text-white h-7 text-[12px]"
                             onClick={handleSubmitTask}
                             disabled={isApprovalLoading}
                         >
@@ -1465,7 +1455,7 @@ export function TaskDetailView({
                             size="sm"
                             variant="outline"
                             className="cursor-pointer border-red-200 text-red-600 hover:bg-red-50 h-7 text-[12px]"
-                            onClick={() => setRejectDialogOpen(true)}
+                            onClick={() => dialogs.openReject()}
                             disabled={isApprovalLoading}
                         >
                             <XCircle className="h-3 w-3 mr-1.5" />
@@ -1496,7 +1486,7 @@ export function TaskDetailView({
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
                             <DropdownMenuItem
-                                onClick={() => setEditDialogOpen(true)}
+                                onClick={() => dialogs.openEdit()}
                                 disabled={isLocked}
                             >
                                 <Edit2 className="h-4 w-4 mr-2" />
@@ -1583,7 +1573,7 @@ export function TaskDetailView({
                             )}
                             {canReject && (
                                 <DropdownMenuItem
-                                    onClick={() => setRejectDialogOpen(true)}
+                                    onClick={() => dialogs.openReject()}
                                     disabled={isApprovalLoading}
                                     className="text-red-600 focus:text-red-600"
                                 >
@@ -1602,7 +1592,7 @@ export function TaskDetailView({
                             )}
                             <DropdownMenuSeparator />
                             <DropdownMenuItem
-                                onClick={() => setAgentPanelOpen(true)}
+                                onClick={() => dialogs.openAgentPanel()}
                             >
                                 <Bot className="h-4 w-4 mr-2" />
                                 Run Agent
@@ -1625,14 +1615,14 @@ export function TaskDetailView({
                             </DropdownMenuItem>
                             <DropdownMenuSeparator />
                             <DropdownMenuItem
-                                onClick={() => setActivityLogOpen(true)}
+                                onClick={() => dialogs.openActivityLog()}
                             >
                                 <Activity className="h-4 w-4 mr-2" />
                                 Activity Log
                             </DropdownMenuItem>
                             <DropdownMenuSeparator />
                             <DropdownMenuItem
-                                onClick={() => setDeleteDialogOpen(true)}
+                                onClick={() => dialogs.openDelete()}
                                 className="text-destructive focus:text-destructive"
                             >
                                 <Trash2 className="h-4 w-4 mr-2" />
@@ -1823,13 +1813,13 @@ export function TaskDetailView({
                             {/* Submit button for preparer */}
                             {canSubmit && (
                                 <div className="flex items-center gap-3 rounded-lg border border-[#e4e4e7] bg-[#fafafa] px-4 py-3">
-                                    <Send className="h-4 w-4 text-[#5a7f9a] shrink-0" />
+                                    <Send className="h-4 w-4 text-[var(--accent-500)] shrink-0" />
                                     <span className="text-[13px] text-[#52525b] flex-1">
                                         Ready to submit this task for review?
                                     </span>
                                     <Button
                                         size="sm"
-                                        className="cursor-pointer bg-[#5a7f9a] hover:bg-[#4a6f8a] text-white h-8 text-[12px]"
+                                        className="cursor-pointer bg-[var(--accent-500)] hover:bg-[#4a6f8a] text-white h-8 text-[12px]"
                                         onClick={handleSubmitTask}
                                         disabled={isApprovalLoading}
                                     >
@@ -1853,7 +1843,7 @@ export function TaskDetailView({
                                                 variant="outline"
                                                 className="cursor-pointer border-red-200 text-red-600 hover:bg-red-50 h-8 text-[12px]"
                                                 onClick={() =>
-                                                    setRejectDialogOpen(true)
+                                                    dialogs.openReject()
                                                 }
                                                 disabled={isApprovalLoading}
                                             >
@@ -1864,7 +1854,7 @@ export function TaskDetailView({
                                         {canForward && (
                                             <Button
                                                 size="sm"
-                                                className="cursor-pointer bg-[#5a7f9a] hover:bg-[#4a6f8a] text-white h-8 text-[12px]"
+                                                className="cursor-pointer bg-[var(--accent-500)] hover:bg-[#4a6f8a] text-white h-8 text-[12px]"
                                                 onClick={handleSubmitTask}
                                                 disabled={isApprovalLoading}
                                             >
@@ -1961,10 +1951,10 @@ export function TaskDetailView({
                                         key={i}
                                         className="flex gap-3 animate-pulse"
                                     >
-                                        <div className="h-8 w-8 bg-[#5a7f9a]/5 rounded-full shrink-0" />
+                                        <div className="h-8 w-8 bg-[var(--accent-500)]/5 rounded-full shrink-0" />
                                         <div className="flex-1 space-y-2">
-                                            <div className="h-3.5 bg-[#5a7f9a]/5 rounded w-1/4" />
-                                            <div className="h-12 bg-[#5a7f9a]/5 rounded-lg" />
+                                            <div className="h-3.5 bg-[var(--accent-500)]/5 rounded w-1/4" />
+                                            <div className="h-12 bg-[var(--accent-500)]/5 rounded-lg" />
                                         </div>
                                     </div>
                                 ))}
@@ -1979,9 +1969,7 @@ export function TaskDetailView({
                                         onUpdate={loadComments}
                                         taskId={task.id}
                                         projectId={task.projectId}
-                                        onAttach={() =>
-                                            setUploadDialogOpen(true)
-                                        }
+                                        onAttach={() => dialogs.openUpload()}
                                         mentionableUsers={mentionableUsers}
                                         onDeleteRoot={(id) =>
                                             setComments((prev) =>
@@ -2019,8 +2007,8 @@ export function TaskDetailView({
                             className={cn(
                                 'rounded-lg border bg-white transition-all duration-150 cursor-text',
                                 isCreatingThread
-                                    ? 'border-[#e4e4e7] shadow-sm ring-1 ring-[#5a7f9a]/15'
-                                    : 'border-[#e4e4e7] hover:border-[#5a7f9a]/20',
+                                    ? 'border-[#e4e4e7] shadow-sm ring-1 ring-[var(--accent-500)]/15'
+                                    : 'border-[#e4e4e7] hover:border-[var(--accent-500)]/20',
                             )}
                             onClick={() => {
                                 if (!isCreatingThread)
@@ -2060,9 +2048,7 @@ export function TaskDetailView({
                                                         threadStateBeforeUpload.current = true;
                                                     }}
                                                     onClick={() =>
-                                                        setUploadDialogOpen(
-                                                            true,
-                                                        )
+                                                        dialogs.openUpload()
                                                     }
                                                     className="h-6 w-6 inline-flex items-center justify-center rounded transition-colors text-[#a1a1aa] hover:text-[#1a1a2e] hover:bg-[#f4f4f5]"
                                                     title="Attach file"
@@ -2071,7 +2057,7 @@ export function TaskDetailView({
                                                 </button>
                                                 <Button
                                                     size="icon"
-                                                    className="h-6 w-6 bg-[#5a7f9a] text-white hover:bg-[#4a6f8a] disabled:opacity-40"
+                                                    className="h-6 w-6 bg-[var(--accent-500)] text-white hover:bg-[#4a6f8a] disabled:opacity-40"
                                                     onClick={
                                                         handleCreateComment
                                                     }
@@ -2194,18 +2180,16 @@ export function TaskDetailView({
                                         size="icon"
                                         onClick={handleOpenLinkDoc}
                                         title="Link from library"
-                                        className="h-5 w-5 text-[#a1a1aa] hover:text-[#5a7f9a]"
+                                        className="h-5 w-5 text-[#a1a1aa] hover:text-[var(--accent-500)]"
                                     >
                                         <Library className="h-3 w-3" />
                                     </Button>
                                     <Button
                                         variant="ghost"
                                         size="icon"
-                                        onClick={() =>
-                                            setUploadDialogOpen(true)
-                                        }
+                                        onClick={() => dialogs.openUpload()}
                                         title="Upload file"
-                                        className="h-5 w-5 text-[#a1a1aa] hover:text-[#5a7f9a]"
+                                        className="h-5 w-5 text-[#a1a1aa] hover:text-[var(--accent-500)]"
                                     >
                                         <Upload className="h-3 w-3" />
                                     </Button>
@@ -2217,7 +2201,7 @@ export function TaskDetailView({
                                 {linkedFiles.map((file) => (
                                     <div
                                         key={file.id}
-                                        className="group flex items-center gap-2 p-2 rounded-lg border border-[#e4e4e7] hover:border-[#5a7f9a]/30 hover:bg-[#f4f4f5] transition-all"
+                                        className="group flex items-center gap-2 p-2 rounded-lg border border-[#e4e4e7] hover:border-[var(--accent-500)]/30 hover:bg-[#f4f4f5] transition-all"
                                     >
                                         <button
                                             className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer"
@@ -2228,11 +2212,11 @@ export function TaskDetailView({
                                                 )
                                             }
                                         >
-                                            <div className="h-7 w-7 bg-[#5a7f9a]/5 rounded-md flex items-center justify-center text-[#5a7f9a] shrink-0">
+                                            <div className="h-7 w-7 bg-[var(--accent-500)]/5 rounded-md flex items-center justify-center text-[var(--accent-500)] shrink-0">
                                                 <FileText className="h-3.5 w-3.5" />
                                             </div>
                                             <div className="min-w-0 text-left">
-                                                <p className="font-medium text-xs text-[#27272a] group-hover:text-[#5a7f9a] transition-colors truncate">
+                                                <p className="font-medium text-xs text-[#27272a] group-hover:text-[var(--accent-500)] transition-colors truncate">
                                                     {file.originalName}
                                                 </p>
                                                 <p className="text-[10px] text-[#a1a1aa]">
@@ -2262,8 +2246,8 @@ export function TaskDetailView({
                             </p>
                         ) : (
                             <button
-                                onClick={() => setUploadDialogOpen(true)}
-                                className="w-full py-3 text-center border border-dashed border-[#e4e4e7] rounded-lg text-xs text-[#a1a1aa] hover:text-[#5a7f9a] hover:border-[#5a7f9a]/40 transition-colors cursor-pointer"
+                                onClick={() => dialogs.openUpload()}
+                                className="w-full py-3 text-center border border-dashed border-[#e4e4e7] rounded-lg text-xs text-[#a1a1aa] hover:text-[var(--accent-500)] hover:border-[var(--accent-500)]/40 transition-colors cursor-pointer"
                             >
                                 Upload a file
                             </button>
@@ -2274,9 +2258,9 @@ export function TaskDetailView({
 
             {/* ── Upload Dialog ─────────────────────────────────────────────── */}
             <Dialog
-                open={uploadDialogOpen}
+                open={dialogs.uploadDialogOpen}
                 onOpenChange={(open) => {
-                    setUploadDialogOpen(open);
+                    dialogs.setUploadOpen(open);
                     if (!open) {
                         setStagedFiles([]);
                         if (threadStateBeforeUpload.current) {
@@ -2298,7 +2282,7 @@ export function TaskDetailView({
                     </DialogHeader>
                     <div
                         className={cn(
-                            'flex flex-col items-center justify-center border-2 border-dashed border-[#e4e4e7] rounded-lg cursor-pointer hover:border-[#5a7f9a]/40 hover:bg-[#5a7f9a]/5/20 transition-colors',
+                            'flex flex-col items-center justify-center border-2 border-dashed border-[#e4e4e7] rounded-lg cursor-pointer hover:border-[var(--accent-500)]/40 hover:bg-[var(--accent-500)]/5/20 transition-colors',
                             stagedFiles.length > 0 ? 'py-4' : 'py-10',
                         )}
                         onClick={() =>
@@ -2371,7 +2355,7 @@ export function TaskDetailView({
                     <DialogFooter>
                         <Button
                             variant="outline"
-                            onClick={() => setUploadDialogOpen(false)}
+                            onClick={() => dialogs.closeUpload()}
                             disabled={isUploading}
                         >
                             Cancel
@@ -2394,7 +2378,10 @@ export function TaskDetailView({
             </Dialog>
 
             {/* ── Link from Library Dialog ──────────────────────────────── */}
-            <Dialog open={linkDocOpen} onOpenChange={setLinkDocOpen}>
+            <Dialog
+                open={dialogs.linkDocOpen}
+                onOpenChange={dialogs.setLinkDocOpen}
+            >
                 <DialogContent className="max-w-lg">
                     <DialogHeader>
                         <DialogTitle>Link from Library</DialogTitle>
@@ -2415,7 +2402,7 @@ export function TaskDetailView({
                     <div className="max-h-72 overflow-y-auto space-y-1">
                         {isLoadingOrgDocs ? (
                             <div className="py-8 flex items-center justify-center">
-                                <div className="h-5 w-5 rounded-full border-2 border-[#5a7f9a] border-t-transparent animate-spin" />
+                                <div className="h-5 w-5 rounded-full border-2 border-[var(--accent-500)] border-t-transparent animate-spin" />
                             </div>
                         ) : (
                             (() => {
@@ -2442,9 +2429,9 @@ export function TaskDetailView({
                                                 handleLinkDocument(doc)
                                             }
                                             disabled={already}
-                                            className="w-full flex items-center gap-2.5 px-2 py-2 rounded-lg hover:bg-[#5a7f9a]/5/40 disabled:opacity-50 disabled:cursor-default transition-colors text-left"
+                                            className="w-full flex items-center gap-2.5 px-2 py-2 rounded-lg hover:bg-[var(--accent-500)]/5/40 disabled:opacity-50 disabled:cursor-default transition-colors text-left"
                                         >
-                                            <div className="h-7 w-7 bg-[#5a7f9a]/5 rounded-md flex items-center justify-center text-[#5a7f9a] shrink-0">
+                                            <div className="h-7 w-7 bg-[var(--accent-500)]/5 rounded-md flex items-center justify-center text-[var(--accent-500)] shrink-0">
                                                 <FileText className="h-3.5 w-3.5" />
                                             </div>
                                             <div className="min-w-0 flex-1">
@@ -2459,7 +2446,7 @@ export function TaskDetailView({
                                                 </p>
                                             </div>
                                             {already && (
-                                                <Check className="h-3.5 w-3.5 text-[#5a7f9a] shrink-0" />
+                                                <Check className="h-3.5 w-3.5 text-[var(--accent-500)] shrink-0" />
                                             )}
                                         </button>
                                     );
@@ -2470,7 +2457,7 @@ export function TaskDetailView({
                     <DialogFooter>
                         <Button
                             variant="outline"
-                            onClick={() => setLinkDocOpen(false)}
+                            onClick={() => dialogs.closeLinkDoc()}
                         >
                             Done
                         </Button>
@@ -2479,13 +2466,16 @@ export function TaskDetailView({
             </Dialog>
 
             <EditTaskDialog
-                open={editDialogOpen}
-                onOpenChange={setEditDialogOpen}
+                open={dialogs.editDialogOpen}
+                onOpenChange={dialogs.setEditOpen}
                 task={task}
                 onSuccess={onUpdate || (() => {})}
             />
 
-            <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
+            <Dialog
+                open={dialogs.deleteDialogOpen}
+                onOpenChange={dialogs.setDeleteOpen}
+            >
                 <DialogContent>
                     <DialogHeader>
                         <DialogTitle>Delete Task</DialogTitle>
@@ -2497,7 +2487,7 @@ export function TaskDetailView({
                     <DialogFooter>
                         <Button
                             variant="outline"
-                            onClick={() => setDeleteDialogOpen(false)}
+                            onClick={() => dialogs.closeDelete()}
                             disabled={isSubmitting}
                         >
                             Cancel
@@ -2514,7 +2504,10 @@ export function TaskDetailView({
             </Dialog>
 
             {/* ── Activity Log Dialog ────────────────────────────────────── */}
-            <Dialog open={activityLogOpen} onOpenChange={setActivityLogOpen}>
+            <Dialog
+                open={dialogs.activityLogOpen}
+                onOpenChange={dialogs.setActivityLogOpen}
+            >
                 <DialogContent className="sm:max-w-lg">
                     <DialogHeader>
                         <DialogTitle className="flex items-center gap-2">
@@ -2539,7 +2532,7 @@ export function TaskDetailView({
                                                 className={cn(
                                                     'relative z-10 mt-0.5 flex h-3 w-3 shrink-0 items-center justify-center rounded-full ring-2 ring-white',
                                                     item.type === 'created' &&
-                                                        'bg-[#5a7f9a]',
+                                                        'bg-[var(--accent-500)]',
                                                     item.type === 'assigned' &&
                                                         'bg-[#8c969e]',
                                                     item.type === 'field' &&
@@ -2584,7 +2577,7 @@ export function TaskDetailView({
                     <DialogFooter>
                         <Button
                             variant="outline"
-                            onClick={() => setActivityLogOpen(false)}
+                            onClick={() => dialogs.closeActivityLog()}
                         >
                             Close
                         </Button>
@@ -2594,11 +2587,8 @@ export function TaskDetailView({
 
             {/* ── Reject / Return Dialog ─────────────────────────────────── */}
             <Dialog
-                open={rejectDialogOpen}
-                onOpenChange={(open) => {
-                    setRejectDialogOpen(open);
-                    if (!open) setRejectNote('');
-                }}
+                open={dialogs.rejectDialogOpen}
+                onOpenChange={dialogs.setRejectOpen}
             >
                 <DialogContent>
                     <DialogHeader>
@@ -2610,8 +2600,8 @@ export function TaskDetailView({
                         </DialogDescription>
                     </DialogHeader>
                     <textarea
-                        value={rejectNote}
-                        onChange={(e) => setRejectNote(e.target.value)}
+                        value={dialogs.rejectNote}
+                        onChange={(e) => dialogs.setRejectNote(e.target.value)}
                         placeholder="Rejection note (optional)…"
                         rows={4}
                         className="w-full resize-none rounded-md border border-input bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
@@ -2619,10 +2609,7 @@ export function TaskDetailView({
                     <DialogFooter>
                         <Button
                             variant="outline"
-                            onClick={() => {
-                                setRejectDialogOpen(false);
-                                setRejectNote('');
-                            }}
+                            onClick={() => dialogs.closeReject()}
                             disabled={isApprovalLoading}
                         >
                             Cancel
@@ -2630,7 +2617,9 @@ export function TaskDetailView({
                         <Button
                             variant="destructive"
                             onClick={() =>
-                                handleRejectTask(rejectNote || undefined)
+                                handleRejectTask(
+                                    dialogs.rejectNote || undefined,
+                                )
                             }
                             disabled={isApprovalLoading}
                         >
@@ -2641,7 +2630,10 @@ export function TaskDetailView({
             </Dialog>
 
             {/* ── Agent Workflows Sheet ────────────────────────────────── */}
-            <Sheet open={agentPanelOpen} onOpenChange={setAgentPanelOpen}>
+            <Sheet
+                open={dialogs.agentPanelOpen}
+                onOpenChange={dialogs.setAgentPanelOpen}
+            >
                 <SheetContent className="sm:max-w-lg overflow-y-auto">
                     <SheetHeader>
                         <SheetTitle>Agent Workflows</SheetTitle>
@@ -2793,7 +2785,7 @@ function CommentBubble({
     return (
         <div className="group/bubble relative flex items-start gap-3 min-w-0">
             <Avatar className="h-7 w-7 border border-[#e4e4e7] shrink-0 mt-0.5">
-                <AvatarFallback className="bg-[#5a7f9a]/5 text-[#5a7f9a] text-xs font-medium">
+                <AvatarFallback className="bg-[var(--accent-500)]/5 text-[var(--accent-500)] text-xs font-medium">
                     {comment.user.firstName?.[0]}
                     {comment.user.lastName?.[0]}
                 </AvatarFallback>
@@ -2832,7 +2824,7 @@ function CommentBubble({
                     />
                 ) : (
                     <div
-                        className="text-sm text-[#27272a] leading-relaxed wrap-break-word [&_b]:font-bold [&_strong]:font-bold [&_u]:underline [&_s]:line-through [&_strike]:line-through [&_img]:max-w-full [&_img]:rounded-md [&_img]:mt-1 [&_img]:block [&_img]:cursor-zoom-in [&_.mention]:text-[#5a7f9a] [&_.mention]:font-medium [&_.mention]:bg-[#5a7f9a]/5 [&_.mention]:px-1 [&_.mention]:rounded [&_.mention]:text-xs"
+                        className="text-sm text-[#27272a] leading-relaxed wrap-break-word [&_b]:font-bold [&_strong]:font-bold [&_u]:underline [&_s]:line-through [&_strike]:line-through [&_img]:max-w-full [&_img]:rounded-md [&_img]:mt-1 [&_img]:block [&_img]:cursor-zoom-in [&_.mention]:text-[var(--accent-500)] [&_.mention]:font-medium [&_.mention]:bg-[var(--accent-500)]/5 [&_.mention]:px-1 [&_.mention]:rounded [&_.mention]:text-xs"
                         dangerouslySetInnerHTML={{
                             __html: sanitizeCommentHtml(commentContent),
                         }}
@@ -2853,7 +2845,7 @@ function CommentBubble({
                                         className={cn(
                                             'inline-flex items-center gap-0.5 h-5 px-1.5 rounded-full text-[11px] border transition-colors cursor-pointer',
                                             hasReacted
-                                                ? 'bg-[#5a7f9a]/5 border-[#5a7f9a]/30 text-[#5a7f9a]'
+                                                ? 'bg-[var(--accent-500)]/5 border-[var(--accent-500)]/30 text-[var(--accent-500)]'
                                                 : 'bg-transparent border-[#e4e4e7] text-[#a1a1aa] hover:bg-[#f4f4f5]',
                                         )}
                                     >
@@ -3231,7 +3223,7 @@ function CommentThread({
             <div className="group/root relative px-4 pt-3 pb-3">
                 <div className="flex items-start gap-3">
                     <Avatar className="h-7 w-7 border border-[#e4e4e7] shrink-0 mt-0.5">
-                        <AvatarFallback className="bg-[#5a7f9a]/5 text-[#5a7f9a] text-xs font-medium">
+                        <AvatarFallback className="bg-[var(--accent-500)]/5 text-[var(--accent-500)] text-xs font-medium">
                             {comment.user.firstName?.[0]}
                             {comment.user.lastName?.[0]}
                         </AvatarFallback>
@@ -3311,7 +3303,7 @@ function CommentThread({
                                                         className={cn(
                                                             'inline-flex items-center gap-0.5 h-5 px-1.5 rounded-full text-[11px] border transition-colors cursor-pointer',
                                                             hasReacted
-                                                                ? 'bg-[#5a7f9a]/5 border-[#5a7f9a]/30 text-[#5a7f9a]'
+                                                                ? 'bg-[var(--accent-500)]/5 border-[var(--accent-500)]/30 text-[var(--accent-500)]'
                                                                 : 'bg-transparent border-[#e4e4e7] text-[#a1a1aa] hover:bg-[#f4f4f5]',
                                                         )}
                                                     >
@@ -3581,7 +3573,7 @@ function CommentThread({
                                             'h-6 w-6 rounded-full flex items-center justify-center transition-colors',
                                             isReplyEmpty || isSubmitting
                                                 ? 'bg-muted text-muted-foreground cursor-not-allowed'
-                                                : 'bg-[#5a7f9a] text-white hover:bg-[#4a6f8a] cursor-pointer',
+                                                : 'bg-[var(--accent-500)] text-white hover:bg-[#4a6f8a] cursor-pointer',
                                         )}
                                         title="Send reply (⌘↵)"
                                     >

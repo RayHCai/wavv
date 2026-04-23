@@ -30,7 +30,7 @@ function normalizePriority(priority?: PriorityLevel | number): PriorityLevel {
 const PRIORITY_COLORS: Record<PriorityLevel, string> = {
     urgent: '#e05252',
     high: '#b5880a',
-    medium: '#5a7f9a',
+    medium: 'var(--accent-500)',
     low: '#94a3b8',
     none: '#cbd5e1',
 };
@@ -54,7 +54,7 @@ export function getPriorityColor(priority?: PriorityLevel | number): string {
 export function PriorityIcon({
     priority,
     className,
-    size = 14,
+    size = 16,
 }: PriorityIconProps) {
     const level = normalizePriority(priority);
     const color = PRIORITY_COLORS[level];

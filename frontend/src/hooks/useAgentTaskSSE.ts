@@ -4,10 +4,18 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { useAuth } from '@clerk/nextjs';
 import { agentTaskApi, chatApi } from '@/lib/api';
 
+/** Snapshot of accumulated SSE state passed to `onDone` so the caller
+ *  can persist tool traces / reasoning on the Turn for post-stream display. */
+export interface DoneSnapshot {
+    toolUses: ToolUseEvent[];
+    reasoningText: string;
+    thinkingDuration: number;
+}
+
 interface UseAgentTaskSSEOptions {
     taskId: string;
     enabled: boolean;
-    onDone?: (output: string) => void;
+    onDone?: (output: string, snapshot: DoneSnapshot) => void;
     onError?: (error: string) => void;
     /**
      * Fired when the task is marked INTERRUPTED server-side. UI can use
@@ -103,6 +111,10 @@ export function useAgentTaskSSE({
     const [reasoningComplete, setReasoningComplete] = useState(false);
     const [thinkingDuration, setThinkingDuration] = useState(0);
     const thinkingStartedAtRef = useRef<number | null>(null);
+    // Refs mirroring accumulated state so the `done` handler can snapshot
+    // them synchronously even when React batches the preceding state updates.
+    const toolUsesRef = useRef<ToolUseEvent[]>([]);
+    const reasoningTextRef = useRef('');
     const cleanupRef = useRef<(() => void) | null>(null);
     const onDoneRef = useRef(onDone);
     const onErrorRef = useRef(onError);
@@ -161,6 +173,8 @@ export function useAgentTaskSSE({
                 setError(null);
                 setThinkingStartedAt(null);
                 thinkingStartedAtRef.current = null;
+                toolUsesRef.current = [];
+                reasoningTextRef.current = '';
                 setThinkingDuration(0);
                 setReasoningComplete(false);
                 lastEventSeqRef.current = 0;
@@ -211,30 +225,37 @@ export function useAgentTaskSSE({
                                 // separately from the final answer.
                                 setIsThinking(true);
                                 markThinkingStart();
-                                setReasoningText(
-                                    (prev) =>
-                                        prev + ((payload.text as string) || ''),
-                                );
+                                setReasoningText((prev) => {
+                                    const next =
+                                        prev + ((payload.text as string) || '');
+                                    reasoningTextRef.current = next;
+                                    return next;
+                                });
                                 break;
                             case 'tool_use':
                                 finalizeThinking();
                                 setReasoningComplete(true);
-                                setToolUses((prev) => [
-                                    ...prev,
-                                    {
-                                        tool_use_id: payload.tool_use_id as
-                                            | string
-                                            | undefined,
-                                        // Agent sends `tool_name`; tolerate legacy `tool` too.
-                                        tool:
-                                            ((payload.tool_name ??
-                                                payload.tool) as string) || '',
-                                        input: payload.input,
-                                        timestamp:
-                                            (payload.timestamp as string) ||
-                                            new Date().toISOString(),
-                                    },
-                                ]);
+                                setToolUses((prev) => {
+                                    const next = [
+                                        ...prev,
+                                        {
+                                            tool_use_id: payload.tool_use_id as
+                                                | string
+                                                | undefined,
+                                            // Agent sends `tool_name`; tolerate legacy `tool` too.
+                                            tool:
+                                                ((payload.tool_name ??
+                                                    payload.tool) as string) ||
+                                                '',
+                                            input: payload.input,
+                                            timestamp:
+                                                (payload.timestamp as string) ||
+                                                new Date().toISOString(),
+                                        },
+                                    ];
+                                    toolUsesRef.current = next;
+                                    return next;
+                                });
                                 break;
                             case 'tool_result':
                                 // Match the result back to its tool_use by
@@ -269,6 +290,7 @@ export function useAgentTaskSSE({
                                             },
                                         };
                                     });
+                                    toolUsesRef.current = next;
                                     return next;
                                 });
                                 break;
@@ -336,7 +358,7 @@ export function useAgentTaskSSE({
                                 });
                                 break;
                             }
-                            case 'done':
+                            case 'done': {
                                 setIsThinking(false);
                                 setIsStreaming(false);
                                 setIsDone(true);
@@ -346,10 +368,27 @@ export function useAgentTaskSSE({
                                 setStreamedText(
                                     (payload.output as string) || '',
                                 );
+                                // Capture thinking duration from ref
+                                // (finalizeThinking already computed it).
+                                const start = thinkingStartedAtRef.current;
+                                const duration = start
+                                    ? Math.max(
+                                          1,
+                                          Math.round(
+                                              (Date.now() - start) / 1000,
+                                          ),
+                                      )
+                                    : 0;
                                 onDoneRef.current?.(
                                     (payload.output as string) || '',
+                                    {
+                                        toolUses: toolUsesRef.current,
+                                        reasoningText: reasoningTextRef.current,
+                                        thinkingDuration: duration,
+                                    },
                                 );
                                 break;
+                            }
                             case 'error':
                                 setIsThinking(false);
                                 setIsStreaming(false);

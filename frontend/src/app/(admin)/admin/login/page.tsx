@@ -43,7 +43,7 @@ export default function AdminLoginPage() {
     };
 
     return (
-        <div className="min-h-screen flex items-center justify-center bg-[var(--paper-bg)]">
+        <div className="min-h-screen flex items-center justify-center bg-background">
             <motion.div
                 initial={{ opacity: 0, y: 16 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -51,13 +51,13 @@ export default function AdminLoginPage() {
             >
                 <Card className="w-full max-w-sm">
                     <CardHeader className="text-center">
-                        <div className="mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--primary)]">
-                            <Lock className="h-5 w-5 text-[#faf9f6]" />
+                        <div className="mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-lg bg-primary">
+                            <Lock className="h-5 w-5 text-white" />
                         </div>
-                        <CardTitle className="font-serif font-semibold tracking-[-0.02em] text-[color:var(--ink)]">
+                        <CardTitle className="font-semibold tracking-[-0.02em] text-gray-900">
                             Admin Dashboard
                         </CardTitle>
-                        <CardDescription className="text-[14px] text-[color:var(--ink-muted)]">
+                        <CardDescription className="text-[14px] text-gray-500">
                             Enter the admin password to continue
                         </CardDescription>
                     </CardHeader>

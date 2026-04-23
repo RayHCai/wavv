@@ -373,8 +373,8 @@ export function ProjectCalendarView({
                             className={cn(
                                 'h-7 gap-1.5 text-[10px] font-medium cursor-pointer',
                                 myTasksOnly
-                                    ? 'bg-[#5a7f9a] hover:bg-[#5a7f9a]/90 text-white border-[#5a7f9a]'
-                                    : 'border-[#e4e4e7] text-[#71717a] hover:text-[#1a1a2e] hover:border-[#5a7f9a] hover:bg-[#5a7f9a]/5',
+                                    ? 'bg-[var(--accent-500)] hover:bg-[var(--accent-500)]/90 text-white border-[var(--accent-500)]'
+                                    : 'border-[#e4e4e7] text-[#71717a] hover:text-[#1a1a2e] hover:border-[var(--accent-500)] hover:bg-[var(--accent-500)]/5',
                             )}
                         >
                             <User className="h-3 w-3" />
@@ -471,17 +471,17 @@ export function ProjectCalendarView({
                                                 (i === 0 || i === 6) &&
                                                     'bg-[#fafafa]',
                                                 isTodayDate &&
-                                                    'bg-[rgba(90,127,154,0.04)]',
+                                                    'bg-[rgba(0,0,0,0.03)]',
                                             )}
                                         >
                                             {isTodayDate && (
-                                                <div className="absolute top-0 left-0 right-0 h-0.5 bg-[#5a7f9a]" />
+                                                <div className="absolute top-0 left-0 right-0 h-0.5 bg-[var(--accent-500)]" />
                                             )}
                                             <span
                                                 className={cn(
                                                     'text-[10px] font-medium mb-1 whitespace-nowrap uppercase tracking-wider',
                                                     isTodayDate
-                                                        ? 'text-[#5a7f9a]'
+                                                        ? 'text-[var(--accent-500)]'
                                                         : 'text-[#71717a]',
                                                 )}
                                             >
@@ -491,7 +491,7 @@ export function ProjectCalendarView({
                                                 className={cn(
                                                     'h-6 w-6 rounded-full flex items-center justify-center text-xs font-semibold transition-colors',
                                                     isTodayDate
-                                                        ? 'bg-[#5a7f9a] text-white'
+                                                        ? 'bg-[var(--accent-500)] text-white'
                                                         : 'text-[#1a1a2e]',
                                                 )}
                                             >
@@ -532,7 +532,7 @@ export function ProjectCalendarView({
                                                 (i === 0 || i === 6) &&
                                                     'bg-[#fafafa]',
                                                 isToday(date) &&
-                                                    'bg-[rgba(90,127,154,0.04)]',
+                                                    'bg-[rgba(0,0,0,0.03)]',
                                             )}
                                         />
                                     ))}
@@ -840,7 +840,7 @@ export function ProjectCalendarView({
                                                                     className={cn(
                                                                         'h-5 w-5 rounded-sm flex items-center justify-start pl-0.5 text-[11px] font-medium transition-colors',
                                                                         isTodayDate &&
-                                                                            'text-[#5a7f9a] font-semibold',
+                                                                            'text-[var(--accent-500)] font-semibold',
                                                                         !isTodayDate &&
                                                                             isCurrentMonthDay &&
                                                                             'text-[#1a1a2e]',
@@ -853,7 +853,7 @@ export function ProjectCalendarView({
                                                                 </div>
                                                             </div>
                                                             {isTodayDate && (
-                                                                <div className="absolute inset-0 border-[1.5px] border-[#5a7f9a]/20 pointer-events-none bg-[rgba(90,127,154,0.04)]" />
+                                                                <div className="absolute inset-0 border-[1.5px] border-[var(--accent-500)]/20 pointer-events-none bg-[rgba(0,0,0,0.03)]" />
                                                             )}
                                                         </div>
                                                     );

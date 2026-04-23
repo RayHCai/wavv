@@ -1,19 +1,135 @@
 'use client';
 
-import { FileText } from 'lucide-react';
+import { useState, useCallback } from 'react';
+import { useAuth } from '@clerk/nextjs';
+import { FileText, Eye, Loader2 } from 'lucide-react';
 import { motion } from 'framer-motion';
+import { toast } from 'sonner';
 import {
     Tooltip,
     TooltipContent,
     TooltipProvider,
     TooltipTrigger,
 } from '@/components/ui/tooltip';
-import { type Citation } from '@/lib/api';
+import { type Citation, documentApi } from '@/lib/api';
+import { useDocumentViewer } from '@/contexts/DocumentViewerContext';
 import { phaseEntrance, noMotion } from './chat-animations';
 
 interface CitationListProps {
     citations: Citation[];
     reduceMotion?: boolean;
+}
+
+function CitationPill({ citation }: { citation: Citation }) {
+    const { getToken } = useAuth();
+    const {
+        documentId: openDocId,
+        openDocumentAtCitation,
+        navigateToCitation,
+    } = useDocumentViewer();
+    const [isLoading, setIsLoading] = useState(false);
+    const hasDocument = Boolean(citation.documentId);
+
+    const label =
+        citation.documentName ??
+        citation.documentId ??
+        citation.chunkId.slice(0, 8);
+    const page =
+        citation.pageNumber !== null && citation.pageNumber !== undefined
+            ? ` p.${citation.pageNumber}`
+            : '';
+    const tooltipText = hasDocument
+        ? `${citation.snippet ?? label} — click to preview`
+        : (citation.snippet ?? `Chunk ${citation.chunkId}`);
+
+    const handleClick = useCallback(async () => {
+        if (!citation.documentId || isLoading) return;
+
+        const citationLocation = {
+            pageNumber: citation.pageNumber ?? null,
+            snippet: citation.snippet ?? null,
+            citationId: citation.id,
+        };
+
+        // If same document is already open, just update citation location
+        if (openDocId === citation.documentId) {
+            navigateToCitation(citationLocation);
+            return;
+        }
+
+        setIsLoading(true);
+        try {
+            const token = await getToken();
+            if (!token) {
+                toast.error('Authentication required');
+                return;
+            }
+            const response = await documentApi.getDownloadUrl(
+                token,
+                citation.documentId,
+            );
+            if (!response.data) throw new Error('No download URL');
+
+            openDocumentAtCitation(
+                citation.documentId,
+                response.data.originalName ??
+                    citation.documentName ??
+                    'Document',
+                response.data.signedS3Url,
+                citationLocation,
+            );
+        } catch {
+            toast.error('Failed to load document');
+        } finally {
+            setIsLoading(false);
+        }
+    }, [
+        citation.documentId,
+        citation.pageNumber,
+        citation.snippet,
+        citation.id,
+        citation.documentName,
+        isLoading,
+        getToken,
+        label,
+        openDocId,
+        openDocumentAtCitation,
+        navigateToCitation,
+    ]);
+
+    const pillClasses = hasDocument
+        ? 'inline-flex items-center gap-1 rounded-md border border-gray-200 bg-gray-50 px-2 py-0.5 text-xs font-medium text-accent-500 cursor-pointer hover:bg-gray-100 hover:border-gray-300 transition-colors'
+        : 'inline-flex items-center gap-1 rounded-md border border-gray-200 bg-gray-50 px-2 py-0.5 text-xs font-medium text-accent-500 cursor-default hover:bg-gray-100 transition-colors';
+
+    const content = (
+        <span
+            className={pillClasses}
+            onClick={hasDocument ? handleClick : undefined}
+        >
+            {isLoading ? (
+                <Loader2 className="h-2.5 w-2.5 animate-spin text-gray-500" />
+            ) : hasDocument ? (
+                <Eye className="h-2.5 w-2.5 text-gray-500" />
+            ) : (
+                <FileText className="h-2.5 w-2.5 text-gray-500" />
+            )}
+            <span className="max-w-32 truncate">
+                {label}
+                {page}
+            </span>
+        </span>
+    );
+
+    return (
+        <TooltipProvider delayDuration={200}>
+            <Tooltip>
+                <TooltipTrigger asChild>{content}</TooltipTrigger>
+                <TooltipContent side="top" className="max-w-xs text-[10px]">
+                    {tooltipText}
+                </TooltipContent>
+            </Tooltip>
+        </TooltipProvider>
+    );
 }
 
 export function CitationList({
@@ -24,36 +140,9 @@ export function CitationList({
 
     return (
         <motion.div className="mt-2 flex flex-wrap gap-1" {...entrance}>
-            {citations.map((c) => {
-                const label =
-                    c.documentName ?? c.documentId ?? c.chunkId.slice(0, 8);
-                const page =
-                    c.pageNumber !== null && c.pageNumber !== undefined
-                        ? ` p.${c.pageNumber}`
-                        : '';
-                const tooltipText = c.snippet ?? `Chunk ${c.chunkId}`;
-                return (
-                    <TooltipProvider key={c.id} delayDuration={200}>
-                        <Tooltip>
-                            <TooltipTrigger asChild>
-                                <span className="inline-flex items-center gap-1 rounded-full border border-gray-200 bg-gray-50 px-2 py-0.5 text-[11px] font-medium text-dashboard-text-body cursor-default hover:bg-gray-100 transition-colors">
-                                    <FileText className="h-2.5 w-2.5 text-dashboard-text-muted" />
-                                    <span className="max-w-32 truncate">
-                                        {label}
-                                        {page}
-                                    </span>
-                                </span>
-                            </TooltipTrigger>
-                            <TooltipContent
-                                side="top"
-                                className="max-w-xs text-[10px]"
-                            >
-                                {tooltipText}
-                            </TooltipContent>
-                        </Tooltip>
-                    </TooltipProvider>
-                );
-            })}
+            {citations.map((c) => (
+                <CitationPill key={c.id} citation={c} />
+            ))}
         </motion.div>
     );
 }

@@ -60,14 +60,9 @@ export function DashboardContent({
     };
 
     return (
-        <div
-            className={cn(
-                'h-full flex flex-col bg-[var(--dashboard-bg)]',
-                className,
-            )}
-        >
+        <div className={cn('h-full flex flex-col bg-background', className)}>
             {/* Header - Sticky */}
-            <DashboardHeader userName={userName} className="animate-fade-up" />
+            <DashboardHeader userName={userName} />
 
             {/* Main Content Area */}
             <main className="px-8 py-6 flex-1 min-h-0 flex flex-col">
@@ -77,22 +72,19 @@ export function DashboardContent({
                     currentWeekStart={currentWeekStart}
                     onNavigate={handleNavigate}
                     onEventClick={onEventClick}
-                    className="animate-fade-up animate-delay-100"
                 />
 
                 {/* Bottom Row - Tasks + Activity */}
-                <div className="mt-4 flex-1 min-h-0 grid grid-cols-1 gap-3.5 lg:grid-cols-[2fr_1fr]">
+                <div className="mt-4 flex-1 min-h-0 grid grid-cols-1 gap-4 lg:grid-cols-[2fr_1fr]">
                     <TaskTable
                         tasks={tasks}
                         onTaskClick={onTaskClick}
                         isLoading={isLoading}
-                        className="animate-fade-up animate-delay-140"
                     />
                     <ActivityFeed
                         activities={activities}
                         stats={stats}
                         isLoading={isLoading}
-                        className="animate-fade-up animate-delay-160"
                     />
                 </div>
             </main>

@@ -18,7 +18,7 @@ import {
     type ChatTurnContext,
 } from '@/lib/api';
 import { useChatPanel } from '@/contexts/ChatPanelContext';
-import { useAgentTaskSSE } from '@/hooks/useAgentTaskSSE';
+import { useAgentTaskSSE, type DoneSnapshot } from '@/hooks/useAgentTaskSSE';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -46,15 +46,33 @@ function contextLabel(type: string): string {
     }
 }
 
+/**
+ * Extract the human-readable answer from a response string that may be
+ * a raw JSON AgentOutput envelope (`{"output_text": "...", ...}`).
+ * Returns the original string when it isn't JSON or lacks `output_text`.
+ */
+function extractOutputText(raw: string): string {
+    if (!raw.startsWith('{')) return raw;
+    try {
+        const parsed = JSON.parse(raw);
+        if (typeof parsed?.output_text === 'string') return parsed.output_text;
+    } catch {
+        /* not JSON — return as-is */
+    }
+    return raw;
+}
+
 function turnFromAgentTask(task: ChatAgentTask): Turn {
+    const rawOutput = task.response?.output ?? null;
     return {
         id: task.id,
         agentTaskId: task.id,
         prompt: task.prompt,
-        response: task.response?.output ?? null,
+        response: rawOutput ? extractOutputText(rawOutput) : null,
         citations: task.citations ?? [],
         createdAt: task.createdAt,
         interrupted: task.status === 'INTERRUPTED',
+        outputDocument: task.outputDocument ?? null,
     };
 }
 
@@ -71,7 +89,7 @@ export function GlobalChatFab() {
                     <Button
                         onClick={toggleChat}
                         size="icon"
-                        className="fixed bottom-5 right-5 z-50 h-11 w-11 rounded-xl transition-all duration-200 bg-(--accent) text-white shadow-[0_2px_16px_rgba(90,127,154,0.2)] hover:bg-accent-light hover:shadow-[0_4px_20px_rgba(90,127,154,0.3)] hover:scale-105"
+                        className="fixed bottom-5 right-5 z-50 h-10 w-10 rounded-lg transition-all duration-200 bg-primary text-white hover:bg-accent-500 hover:scale-105"
                         aria-label="Open chat"
                     >
                         <MessageSquare className="h-4.5 w-4.5" />
@@ -111,8 +129,6 @@ export function GlobalChatPanel() {
     const [input, setInput] = useState('');
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [isLoadingConversation, setIsLoadingConversation] = useState(false);
-    const [externalSearch, setExternalSearch] = useState(false);
-    const [firmKnowledge, setFirmKnowledge] = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const scrollRef = useRef<HTMLDivElement>(null);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -200,11 +216,18 @@ export function GlobalChatPanel() {
     } = useAgentTaskSSE({
         taskId: activeTaskId ?? '',
         enabled: Boolean(activeTaskId),
-        onDone: (output) => {
+        onDone: (output, snapshot: DoneSnapshot) => {
+            const cleaned = extractOutputText(output);
             setTurns((prev) =>
                 prev.map((t) =>
                     t.agentTaskId === activeTaskId
-                        ? { ...t, response: output }
+                        ? {
+                              ...t,
+                              response: cleaned,
+                              toolUses: snapshot.toolUses,
+                              reasoningText: snapshot.reasoningText,
+                              thinkingDuration: snapshot.thinkingDuration,
+                          }
                         : t,
                 ),
             );
@@ -282,10 +305,7 @@ export function GlobalChatPanel() {
                     return;
                 }
 
-                const context: ChatTurnContext = {
-                    externalSearchEnabled: externalSearch,
-                    firmKnowledge,
-                };
+                const context: ChatTurnContext = {};
                 if (pageContext.workspaceId)
                     context.workspaceId = pageContext.workspaceId;
                 if (pageContext.projectId)
@@ -314,14 +334,7 @@ export function GlobalChatPanel() {
                 setIsSubmitting(false);
             }
         },
-        [
-            conversationId,
-            activeTaskId,
-            externalSearch,
-            firmKnowledge,
-            pageContext,
-            getToken,
-        ],
+        [conversationId, activeTaskId, pageContext, getToken],
     );
 
     const handleHilSubmit = useCallback(
@@ -364,10 +377,7 @@ export function GlobalChatPanel() {
                 return;
             }
 
-            const context: ChatTurnContext = {
-                externalSearchEnabled: externalSearch,
-                firmKnowledge,
-            };
+            const context: ChatTurnContext = {};
             if (pageContext.workspaceId)
                 context.workspaceId = pageContext.workspaceId;
             if (pageContext.projectId)
@@ -419,8 +429,6 @@ export function GlobalChatPanel() {
         isSubmitting,
         activeTaskId,
         conversationId,
-        externalSearch,
-        firmKnowledge,
         pageContext,
         getToken,
     ]);
@@ -460,11 +468,11 @@ export function GlobalChatPanel() {
     if (!isOpen) return null;
 
     return (
-        <div className="flex flex-col h-full bg-white border-l border-dashboard-border">
+        <div className="flex flex-col h-full bg-white border-l border-gray-200">
             {/* Header */}
             <div className="flex items-center justify-between px-4 py-2.5 border-b border-gray-100 bg-white shrink-0">
                 <div className="flex items-center gap-2">
-                    <span className="text-[15px] font-semibold tracking-tight text-dashboard-text-primary">
+                    <span className="text-sm font-semibold tracking-tight text-gray-800">
                         Wavv
                     </span>
                 </div>
@@ -476,7 +484,7 @@ export function GlobalChatPanel() {
                                     <Button
                                         variant="ghost"
                                         size="icon"
-                                        className="h-7 w-7 text-dashboard-text-muted hover:text-dashboard-text-body hover:bg-gray-100 rounded-lg"
+                                        className="h-7 w-7 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg"
                                         onClick={handleNewChat}
                                     >
                                         <SquarePen className="h-3.5 w-3.5" />
@@ -491,7 +499,7 @@ export function GlobalChatPanel() {
                                     <Button
                                         variant="ghost"
                                         size="icon"
-                                        className="h-7 w-7 text-dashboard-text-muted hover:text-destructive hover:bg-gray-100 rounded-lg"
+                                        className="h-7 w-7 text-gray-500 hover:text-destructive hover:bg-gray-100 rounded-lg"
                                         onClick={handleDeleteConversation}
                                     >
                                         <Trash2 className="h-3.5 w-3.5" />
@@ -506,7 +514,7 @@ export function GlobalChatPanel() {
                     <Button
                         variant="ghost"
                         size="icon"
-                        className="h-7 w-7 text-dashboard-text-muted hover:text-dashboard-text-body hover:bg-gray-100 rounded-lg"
+                        className="h-7 w-7 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg"
                         onClick={closeChat}
                         aria-label="Close chat panel"
                     >
@@ -520,7 +528,7 @@ export function GlobalChatPanel() {
                 <div className="px-4 py-1.5 border-b border-gray-100 bg-gray-50/50 shrink-0">
                     <Badge
                         variant="outline"
-                        className="font-sans text-[9px] font-medium gap-1 text-(--accent) bg-transparent border-transparent px-0 py-0 h-auto"
+                        className="font-sans text-xs font-medium gap-1 text-accent-600 bg-accent-50 border-transparent px-1.5 py-0.5 h-auto"
                     >
                         <MapPin className="h-2.5 w-2.5" />
                         {contextLabel(pageContext.type)}
@@ -532,44 +540,25 @@ export function GlobalChatPanel() {
             {/* Empty state vs. message list */}
             {turns.length === 0 && !isLoadingConversation ? (
                 <div className="flex-1 min-h-0 flex flex-col items-center justify-center px-6">
-                    <div className="h-12 w-12 rounded-xl bg-[var(--primary)] flex items-center justify-center mb-5">
-                        <span className="text-[#faf9f6] font-serif italic text-xl">
-                            w
-                        </span>
+                    <div className="h-8 w-8 rounded-lg bg-primary flex items-center justify-center mb-4">
+                        <span className="text-white italic text-sm">w</span>
                     </div>
-                    <p className="font-sans text-[17px] font-semibold text-dashboard-text-primary tracking-tight">
+                    <p className="font-sans text-sm font-semibold text-gray-800 tracking-tight">
                         How can I help you?
                     </p>
-                    <p className="font-sans text-[13px] text-dashboard-text-muted mt-2 mb-8 max-w-[260px] text-center leading-relaxed">
+                    <p className="font-sans text-xs text-gray-500 mt-1.5 max-w-[260px] text-center leading-normal">
                         {pageContext.type !== 'general'
                             ? `Context: ${contextLabel(pageContext.type)}${pageContext.label ? ` - ${pageContext.label}` : ''}`
                             : 'Ask anything about your workspace'}
                     </p>
-                    <div className="w-full max-w-sm">
-                        <InputBar
-                            input={input}
-                            setInput={setInput}
-                            textareaRef={textareaRef}
-                            fileInputRef={fileInputRef}
-                            externalSearch={externalSearch}
-                            setExternalSearch={setExternalSearch}
-                            firmKnowledge={firmKnowledge}
-                            setFirmKnowledge={setFirmKnowledge}
-                            onKeyDown={handleKeyDown}
-                            onSend={handleSend}
-                            onStop={handleStop}
-                            isRunning={Boolean(activeTaskId)}
-                            disabled={isSubmitting || Boolean(activeTaskId)}
-                        />
-                    </div>
                 </div>
             ) : (
                 <ScrollArea className="flex-1 min-h-0" ref={scrollRef}>
                     <div className="px-4 py-5 space-y-5">
                         {isLoadingConversation && turns.length === 0 ? (
                             <div className="flex flex-col items-center justify-center py-12">
-                                <Loader2 className="h-5 w-5 animate-spin text-dashboard-text-muted" />
-                                <p className="font-sans text-[11px] text-dashboard-text-muted mt-2">
+                                <Loader2 className="h-5 w-5 animate-spin text-gray-500" />
+                                <p className="font-sans text-[11px] text-gray-500 mt-2">
                                     Loading conversation...
                                 </p>
                             </div>
@@ -608,26 +597,20 @@ export function GlobalChatPanel() {
                 </ScrollArea>
             )}
 
-            {/* Input at bottom once a conversation has started */}
-            {(turns.length > 0 || isLoadingConversation) && (
-                <div className="px-3 py-2.5 shrink-0 bg-white border-t border-gray-100">
-                    <InputBar
-                        input={input}
-                        setInput={setInput}
-                        textareaRef={textareaRef}
-                        fileInputRef={fileInputRef}
-                        externalSearch={externalSearch}
-                        setExternalSearch={setExternalSearch}
-                        firmKnowledge={firmKnowledge}
-                        setFirmKnowledge={setFirmKnowledge}
-                        onKeyDown={handleKeyDown}
-                        onSend={handleSend}
-                        onStop={handleStop}
-                        isRunning={Boolean(activeTaskId)}
-                        disabled={isSubmitting || Boolean(activeTaskId)}
-                    />
-                </div>
-            )}
+            {/* Input always at bottom */}
+            <div className="px-3 py-2.5 shrink-0 bg-white border-t border-gray-100">
+                <InputBar
+                    input={input}
+                    setInput={setInput}
+                    textareaRef={textareaRef}
+                    fileInputRef={fileInputRef}
+                    onKeyDown={handleKeyDown}
+                    onSend={handleSend}
+                    onStop={handleStop}
+                    isRunning={Boolean(activeTaskId)}
+                    disabled={isSubmitting || Boolean(activeTaskId)}
+                />
+            </div>
         </div>
     );
 }

@@ -97,15 +97,14 @@ export function ActivityFeed({
     return (
         <Card
             className={cn(
-                'bg-dashboard-surface rounded-xl border border-dashboard-border',
-                'transition-shadow duration-200 hover:shadow-[0_2px_16px_rgba(90,127,154,0.05)]',
+                'bg-card rounded-lg border border-gray-200',
                 'overflow-hidden gap-0 py-0',
                 expandHeight && 'h-full flex flex-col',
                 className,
             )}
         >
             <CardHeader className="px-4.5 pt-4.5 pb-4 border-b-0 gap-0 shrink-0">
-                <CardTitle className="text-[14px] font-semibold tracking-tight text-dashboard-text-primary leading-none">
+                <CardTitle className="text-[14px] font-semibold tracking-tight text-gray-800 leading-none">
                     Recent Activity
                 </CardTitle>
             </CardHeader>
@@ -128,24 +127,24 @@ export function ActivityFeed({
                             {Array.from({ length: 5 }).map((_, i) => (
                                 <div key={i}>
                                     <div className="flex gap-2.5 py-2">
-                                        <Skeleton className="shrink-0 w-6 h-6 rounded-lg bg-dashboard-border" />
+                                        <Skeleton className="shrink-0 w-8 h-8 rounded-lg bg-gray-200" />
                                         <div className="flex-1 min-w-0">
                                             <div className="flex items-center justify-between gap-2 mb-1">
-                                                <Skeleton className="h-2 w-12 bg-dashboard-border" />
-                                                <Skeleton className="h-2 w-8 bg-dashboard-border" />
+                                                <Skeleton className="h-2 w-12 bg-gray-200" />
+                                                <Skeleton className="h-2 w-8 bg-gray-200" />
                                             </div>
-                                            <Skeleton className="h-3 w-full bg-dashboard-border" />
+                                            <Skeleton className="h-3 w-full bg-gray-200" />
                                         </div>
                                     </div>
                                     {i < 4 && (
-                                        <Separator className="bg-dashboard-border-light" />
+                                        <Separator className="bg-gray-100" />
                                     )}
                                 </div>
                             ))}
                         </div>
                     ) : activities.length === 0 ? (
                         <div className="py-8 text-center">
-                            <p className="font-sans text-[12px] text-dashboard-text-muted">
+                            <p className="font-sans text-[12px] text-gray-500">
                                 No recent activity
                             </p>
                         </div>
@@ -160,14 +159,14 @@ export function ActivityFeed({
                                         <div className="flex gap-2.5 py-2">
                                             {/* Avatar with icon overlay */}
                                             <div className="relative shrink-0">
-                                                <Avatar className="w-6 h-6 rounded-lg bg-accent-subtle">
-                                                    <AvatarFallback className="rounded-lg bg-accent-subtle text-(--accent) text-[8px] font-semibold">
+                                                <Avatar className="w-8 h-8 rounded-lg bg-accent-50">
+                                                    <AvatarFallback className="rounded-lg bg-accent-50 text-(--accent) text-[10px] font-semibold">
                                                         {getInitials(
                                                             activity.user.name,
                                                         )}
                                                     </AvatarFallback>
                                                 </Avatar>
-                                                <div className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-sm bg-accent-subtle flex items-center justify-center">
+                                                <div className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-sm bg-accent-50 flex items-center justify-center">
                                                     <Icon
                                                         className="w-2 h-2 text-(--accent)"
                                                         strokeWidth={2}
@@ -189,7 +188,7 @@ export function ActivityFeed({
                                                             ]
                                                         }
                                                     </Badge>
-                                                    <span className="font-sans text-[9px] font-normal text-dashboard-text-faint">
+                                                    <span className="text-xs text-gray-400">
                                                         {formatTimestamp(
                                                             activity.timestamp,
                                                         )}
@@ -197,13 +196,13 @@ export function ActivityFeed({
                                                 </div>
 
                                                 {/* Description */}
-                                                <p className="font-sans text-[11px] leading-[1.4] text-dashboard-text-body">
+                                                <p className="text-sm leading-[1.4] text-gray-700">
                                                     {activity.description}
                                                 </p>
                                             </div>
                                         </div>
                                         {!isLast && (
-                                            <Separator className="bg-dashboard-border-light" />
+                                            <Separator className="bg-gray-100" />
                                         )}
                                     </div>
                                 );
@@ -214,37 +213,37 @@ export function ActivityFeed({
 
                 {/* Footer Stats */}
                 {(isLoading || stats.length > 0) && (
-                    <div className="shrink-0 px-4.5 pt-3 pb-4.5 border-t border-dashboard-border mt-4">
+                    <div className="shrink-0 px-4.5 pt-3 pb-4.5 border-t border-gray-200 mt-4">
                         <div className="grid grid-cols-2 gap-2">
                             {isLoading
                                 ? Array.from({ length: 2 }).map((_, i) => (
                                       <div
                                           key={i}
-                                          className="px-3 py-2.5 rounded-lg bg-accent-subtle"
+                                          className="px-3 py-2.5 rounded-lg border border-gray-200"
                                       >
-                                          <Skeleton className="h-2 w-16 bg-dashboard-border mb-2" />
-                                          <Skeleton className="h-6 w-8 bg-dashboard-border mb-1" />
-                                          <Skeleton className="h-2 w-10 bg-dashboard-border" />
+                                          <Skeleton className="h-2 w-16 bg-gray-200 mb-2" />
+                                          <Skeleton className="h-6 w-8 bg-gray-200 mb-1" />
+                                          <Skeleton className="h-2 w-10 bg-gray-200" />
                                       </div>
                                   ))
                                 : stats.map((stat, index) => (
                                       <div
                                           key={index}
-                                          className="px-3 py-2.5 rounded-lg bg-accent-subtle"
+                                          className="px-3 py-2.5 rounded-lg border border-gray-200"
                                       >
                                           {/* Label */}
-                                          <div className="font-sans text-[8px] font-medium uppercase tracking-wider text-dashboard-text-muted mb-1">
+                                          <div className="font-sans text-[8px] font-medium text-gray-500 mb-1">
                                               {stat.label}
                                           </div>
 
                                           {/* Value */}
-                                          <div className="text-lg font-semibold tracking-tight text-dashboard-text-primary">
+                                          <div className="text-lg font-semibold tracking-tight text-gray-800">
                                               {stat.value}
                                           </div>
 
                                           {/* Sub-label */}
                                           {stat.subLabel && (
-                                              <div className="font-sans text-[9px] text-dashboard-text-muted mt-0.5">
+                                              <div className="font-sans text-[9px] text-gray-500 mt-0.5">
                                                   {stat.subLabel}
                                               </div>
                                           )}
@@ -253,7 +252,7 @@ export function ActivityFeed({
                                           {stat.progress !== undefined && (
                                               <Progress
                                                   value={stat.progress}
-                                                  className="mt-1.5 h-1 bg-dashboard-border"
+                                                  className="mt-1.5 h-1 bg-gray-200"
                                               />
                                           )}
                                       </div>

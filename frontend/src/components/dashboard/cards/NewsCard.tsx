@@ -48,15 +48,15 @@ export function NewsCard({ className }: { className?: string }) {
     return (
         <div
             className={cn(
-                'bg-[var(--surface-raised)] rounded-lg border border-[color:var(--border)]',
+                'bg-card rounded-lg border border-gray-200',
                 'overflow-hidden shadow-sm',
                 'transition-shadow duration-200 hover:shadow-[0_2px_16px_rgba(12,74,110,0.06)]',
                 className,
             )}
         >
             {/* Header */}
-            <div className="flex items-center justify-between px-4 py-3 border-b border-[color:var(--border)]">
-                <h2 className="font-serif font-semibold tracking-[-0.02em] text-[14px] text-[color:var(--ink)]">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200">
+                <h2 className="font-semibold tracking-[-0.02em] text-[14px] text-gray-900">
                     News
                 </h2>
             </div>
@@ -69,22 +69,22 @@ export function NewsCard({ className }: { className?: string }) {
                             className={cn(
                                 'flex items-center gap-2.5 w-full text-left px-4 py-2.5',
                                 'transition-colors duration-150 cursor-pointer',
-                                'hover:bg-[var(--surface-subtle)]',
+                                'hover:bg-gray-50',
                             )}
                         >
                             {/* Icon */}
                             <div className="relative shrink-0">
-                                <div className="w-7 h-7 rounded-lg bg-[var(--surface-subtle)] flex items-center justify-center text-[color:var(--primary)]">
+                                <div className="w-7 h-7 rounded-lg bg-gray-50 flex items-center justify-center text-primary">
                                     {item.icon}
                                 </div>
                             </div>
 
                             {/* Text */}
                             <div className="flex-1 min-w-0">
-                                <p className="font-sans text-[13px] font-medium text-[color:var(--ink)] truncate">
+                                <p className="font-sans text-[13px] font-medium text-gray-900 truncate">
                                     {item.title}
                                 </p>
-                                <p className="font-sans text-[11px] font-normal text-[color:var(--ink-muted)] truncate">
+                                <p className="font-sans text-[11px] font-normal text-gray-500 truncate">
                                     {item.subtitle}
                                 </p>
                             </div>
@@ -98,7 +98,7 @@ export function NewsCard({ className }: { className?: string }) {
                             />
                         </button>
                         {index < NEWS_ITEMS.length - 1 && (
-                            <Separator className="bg-[color:var(--border-light)]" />
+                            <Separator className="bg-[color:var(--gray-100)]" />
                         )}
                     </React.Fragment>
                 ))}

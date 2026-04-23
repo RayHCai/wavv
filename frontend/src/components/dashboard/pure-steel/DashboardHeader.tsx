@@ -63,8 +63,8 @@ export function DashboardHeader({
             className={cn(
                 'sticky top-0 z-10 flex items-center justify-between',
                 'px-5 py-2',
-                'bg-[var(--paper-bg)]',
-                'border-b border-[color:var(--border)]',
+                'bg-background',
+                'border-b border-gray-200',
                 className,
             )}
         >
@@ -77,10 +77,10 @@ export function DashboardHeader({
             >
                 <OrgLogo />
                 <div className="flex flex-col">
-                    <h1 className="font-serif font-semibold tracking-[-0.02em] text-[14px] text-[color:var(--ink)]">
+                    <h1 className="text-base font-medium text-gray-800">
                         {greeting}, {userName}
                     </h1>
-                    <span className="text-[12px] text-[color:var(--ink-muted)]">
+                    <span className="text-[13px] text-gray-500">
                         {formattedDate}
                     </span>
                 </div>
@@ -98,13 +98,13 @@ export function DashboardHeader({
                 <Button
                     variant="ghost"
                     size="icon"
-                    className="h-9 w-9 shrink-0 text-[color:var(--ink)] hover:bg-[var(--surface-subtle)] relative"
+                    className="h-8 w-8 shrink-0 text-gray-900 hover:bg-gray-50 rounded-md relative"
                     title="Chat"
                     onClick={toggleChat}
                 >
                     <MessageCircle className="h-5 w-5" />
                     {/* Unread indicator dot — static for now */}
-                    <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[var(--primary)] ring-2 ring-[var(--paper-bg)]" />
+                    <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-primary ring-2 ring-[var(--gray-0)]" />
                 </Button>
                 <NotificationBell />
             </motion.div>

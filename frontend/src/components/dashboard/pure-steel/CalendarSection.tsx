@@ -172,15 +172,14 @@ export function CalendarSection({
     return (
         <div
             className={cn(
-                'bg-[var(--dashboard-surface)] rounded-xl border border-[var(--dashboard-border)]',
-                'transition-shadow duration-200 hover:shadow-[0_2px_16px_rgba(90,127,154,0.05)]',
+                'bg-card rounded-lg border border-gray-200',
                 className,
             )}
         >
             {/* Header */}
-            <div className="flex items-center justify-between px-[18px] py-3 border-b border-[var(--dashboard-border)]">
+            <div className="flex items-center justify-between px-[18px] py-3 border-b border-gray-200">
                 <div className="flex items-center gap-3">
-                    <h2 className="text-sm font-semibold tracking-tight text-[var(--dashboard-text-primary)]">
+                    <h2 className="text-sm font-semibold tracking-tight text-gray-800">
                         Calendar
                     </h2>
                     {/* Week / Month toggle */}
@@ -190,8 +189,8 @@ export function CalendarSection({
                             className={cn(
                                 'px-2 py-0.5 rounded text-[10px] font-medium transition-colors cursor-pointer',
                                 viewMode === 'week'
-                                    ? 'bg-background shadow-sm text-[var(--dashboard-text-primary)]'
-                                    : 'text-[var(--dashboard-text-muted)] hover:text-[var(--dashboard-text-primary)]',
+                                    ? 'bg-background shadow-sm text-gray-800'
+                                    : 'text-gray-500 hover:text-gray-800',
                             )}
                         >
                             Week
@@ -201,8 +200,8 @@ export function CalendarSection({
                             className={cn(
                                 'px-2 py-0.5 rounded text-[10px] font-medium transition-colors cursor-pointer',
                                 viewMode === 'month'
-                                    ? 'bg-background shadow-sm text-[var(--dashboard-text-primary)]'
-                                    : 'text-[var(--dashboard-text-muted)] hover:text-[var(--dashboard-text-primary)]',
+                                    ? 'bg-background shadow-sm text-gray-800'
+                                    : 'text-gray-500 hover:text-gray-800',
                             )}
                         >
                             Month
@@ -215,14 +214,14 @@ export function CalendarSection({
                     {/* Legend */}
                     <div className="hidden sm:flex items-center gap-2.5">
                         <div className="flex items-center gap-1.5">
-                            <div className="w-2 h-2 rounded-sm bg-[rgba(90,127,154,0.15)] border-[1.5px] border-[var(--accent)]" />
-                            <span className="font-sans text-[9px] text-[var(--dashboard-text-muted)]">
+                            <div className="w-2 h-2 rounded-sm bg-[rgba(0,0,0,0.08)] border-[1.5px] border-accent-500" />
+                            <span className="font-sans text-[9px] text-gray-500">
                                 Today
                             </span>
                         </div>
                         <div className="flex items-center gap-1.5">
                             <div className="w-1.5 h-1.5 rounded-full bg-[#e05252]" />
-                            <span className="font-sans text-[9px] text-[var(--dashboard-text-muted)]">
+                            <span className="font-sans text-[9px] text-gray-500">
                                 Deadline
                             </span>
                         </div>
@@ -233,9 +232,9 @@ export function CalendarSection({
                         <button
                             onClick={() => handleNavigate('prev')}
                             className={cn(
-                                'p-1 rounded-md border border-[var(--dashboard-border)]',
-                                'bg-[var(--dashboard-surface)] text-[var(--dashboard-text-muted)]',
-                                'transition-colors hover:bg-[var(--accent-hover)] cursor-pointer',
+                                'p-1 rounded-md border border-gray-200',
+                                'bg-card text-gray-500',
+                                'transition-colors hover:bg-gray-100 cursor-pointer',
                             )}
                         >
                             <ChevronLeft className="w-3.5 h-3.5" />
@@ -243,10 +242,10 @@ export function CalendarSection({
                         <button
                             onClick={() => handleNavigate('today')}
                             className={cn(
-                                'px-2.5 py-1 rounded-md border border-[var(--dashboard-border)]',
-                                'bg-[var(--dashboard-surface)] text-[var(--dashboard-text-muted)]',
+                                'px-2.5 py-1 rounded-md border border-gray-200',
+                                'bg-card text-gray-500',
                                 'text-[10px] font-sans font-medium',
-                                'transition-colors hover:bg-[var(--accent-hover)] cursor-pointer',
+                                'transition-colors hover:bg-gray-100 cursor-pointer',
                             )}
                         >
                             Today
@@ -254,9 +253,9 @@ export function CalendarSection({
                         <button
                             onClick={() => handleNavigate('next')}
                             className={cn(
-                                'p-1 rounded-md border border-[var(--dashboard-border)]',
-                                'bg-[var(--dashboard-surface)] text-[var(--dashboard-text-muted)]',
-                                'transition-colors hover:bg-[var(--accent-hover)] cursor-pointer',
+                                'p-1 rounded-md border border-gray-200',
+                                'bg-card text-gray-500',
+                                'transition-colors hover:bg-gray-100 cursor-pointer',
                             )}
                         >
                             <ChevronRight className="w-3.5 h-3.5" />
@@ -269,7 +268,7 @@ export function CalendarSection({
                 /* ── Week View ─────────────────────────────────────────────── */
                 <div className="p-3.5">
                     {/* Date range label */}
-                    <div className="text-[10px] text-[var(--dashboard-text-muted)] mb-2.5 font-medium">
+                    <div className="text-[10px] text-gray-500 mb-2.5 font-medium">
                         {headerLabel}
                     </div>
 
@@ -278,9 +277,9 @@ export function CalendarSection({
                         {DAY_NAMES.map((dayName, _i) => (
                             <div
                                 key={dayName}
-                                className="pb-2 border-b border-[var(--dashboard-border-light)]"
+                                className="pb-2 border-b border-gray-200"
                             >
-                                <span className="font-sans text-[9px] font-medium text-[var(--dashboard-text-muted)] tracking-wider">
+                                <span className="font-sans text-[9px] font-medium text-gray-500 tracking-wider">
                                     {dayName}
                                 </span>
                             </div>
@@ -304,8 +303,8 @@ export function CalendarSection({
                                         'relative min-h-[52px] p-1.5 rounded-lg',
                                         'border transition-all duration-150 cursor-pointer',
                                         isToday
-                                            ? 'border-[1.5px] border-[var(--accent)] bg-[rgba(90,127,154,0.06)]'
-                                            : 'border-transparent hover:bg-[var(--accent-hover)]',
+                                            ? 'border-[1.5px] border-accent-500 bg-[rgba(0,0,0,0.04)]'
+                                            : 'border-transparent hover:bg-gray-100',
                                     )}
                                 >
                                     <div className="mb-1">
@@ -313,10 +312,10 @@ export function CalendarSection({
                                             className={cn(
                                                 'font-sans text-[11px]',
                                                 isToday
-                                                    ? 'font-semibold text-[var(--accent)]'
+                                                    ? 'font-semibold text-accent-500'
                                                     : deadline
                                                       ? 'font-normal text-[#e05252]'
-                                                      : 'font-normal text-[var(--dashboard-text-body)]',
+                                                      : 'font-normal text-gray-700',
                                             )}
                                         >
                                             {date.getDate()}
@@ -351,7 +350,7 @@ export function CalendarSection({
                                             );
                                         })}
                                         {moreCount > 0 && (
-                                            <span className="text-[8px] font-sans text-[var(--dashboard-text-muted)] px-1">
+                                            <span className="text-[8px] font-sans text-gray-500 px-1">
                                                 +{moreCount} more
                                             </span>
                                         )}
@@ -371,7 +370,7 @@ export function CalendarSection({
                 /* ── Month View ────────────────────────────────────────────── */
                 <div className="p-3.5">
                     {/* Month label */}
-                    <div className="text-[10px] text-[var(--dashboard-text-muted)] mb-2.5 font-medium">
+                    <div className="text-[10px] text-gray-500 mb-2.5 font-medium">
                         {headerLabel}
                     </div>
 
@@ -380,9 +379,9 @@ export function CalendarSection({
                         {DAY_NAMES_SHORT.map((d, i) => (
                             <div
                                 key={i}
-                                className="pb-1 border-b border-[var(--dashboard-border-light)] text-center"
+                                className="pb-1 border-b border-gray-200 text-center"
                             >
-                                <span className="font-sans text-[9px] font-medium text-[var(--dashboard-text-muted)]">
+                                <span className="font-sans text-[9px] font-medium text-gray-500">
                                     {d}
                                 </span>
                             </div>
@@ -406,8 +405,8 @@ export function CalendarSection({
                                         'relative p-1 rounded-md min-h-[36px] transition-all',
                                         'border cursor-pointer',
                                         isToday
-                                            ? 'border-[1.5px] border-[var(--accent)] bg-[rgba(90,127,154,0.06)]'
-                                            : 'border-transparent hover:bg-[var(--accent-hover)]',
+                                            ? 'border-[1.5px] border-accent-500 bg-[rgba(0,0,0,0.04)]'
+                                            : 'border-transparent hover:bg-gray-100',
                                         !isCurrentMonth && 'opacity-30',
                                     )}
                                 >
@@ -415,8 +414,8 @@ export function CalendarSection({
                                         className={cn(
                                             'font-sans text-[10px] block leading-none',
                                             isToday
-                                                ? 'font-semibold text-[var(--accent)]'
-                                                : 'font-normal text-[var(--dashboard-text-body)]',
+                                                ? 'font-semibold text-accent-500'
+                                                : 'font-normal text-gray-700',
                                         )}
                                     >
                                         {date.getDate()}

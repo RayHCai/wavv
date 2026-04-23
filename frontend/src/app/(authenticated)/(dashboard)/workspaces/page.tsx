@@ -2,10 +2,22 @@
 
 import { useState, useEffect } from 'react';
 import { useAuth } from '@clerk/nextjs';
-import { Folder, Plus, MoreVertical, Trash2, Search } from 'lucide-react';
+import {
+    Folder,
+    FolderOpen,
+    Plus,
+    MoreVertical,
+    Trash2,
+    Search,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import Link from 'next/link';
-import { workspaceApi, workspaceUrlSegment, type Workspace } from '@/lib/api';
+import {
+    workspaceApi,
+    workspaceUrlSegment,
+    getOwnerDisplayName,
+    type Workspace,
+} from '@/lib/api';
 import { getCached, setCached, invalidateCached } from '@/lib/pageCache';
 import { useUser as useDbUser } from '@/contexts/UserContext';
 import { CreateWorkspaceDialog } from '@/components/dialogs/CreateWorkspaceDialog';
@@ -127,28 +139,171 @@ export default function WorkspacesPage() {
             w.description?.toLowerCase().includes(searchQuery.toLowerCase()),
     );
 
+    const ownedWorkspaces = filteredWorkspaces.filter(
+        (w) => w.accessType === 'owned' || !w.accessType,
+    );
+    const memberWorkspaces = filteredWorkspaces.filter(
+        (w) => w.accessType === 'member',
+    );
+    const shellWorkspaces = filteredWorkspaces.filter(
+        (w) => w.accessType === 'shell',
+    );
+
+    const renderWorkspaceRow = (workspace: Workspace, i: number) => {
+        const isOwned =
+            workspace.accessType === 'owned' || !workspace.accessType;
+        const isShell = workspace.accessType === 'shell';
+        return (
+            <motion.div
+                key={workspace.id}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{
+                    duration: 0.3,
+                    ease: EASING,
+                    delay: 0.15 + i * 0.06,
+                }}
+            >
+                <Link
+                    href={`/workspaces/${workspaceUrlSegment(workspace)}`}
+                    className="block"
+                >
+                    <div className="flex items-center gap-4 px-8 py-3.5 border-b border-gray-200 hover:bg-gray-50 transition-colors group cursor-pointer">
+                        {/* Icon */}
+                        <div className="h-9 w-9 rounded-lg bg-gray-50 border border-gray-200 flex items-center justify-center shrink-0 shadow-none">
+                            {isShell ? (
+                                <FolderOpen className="h-4 w-4 text-gray-500" />
+                            ) : (
+                                <Folder className="h-4 w-4 text-primary" />
+                            )}
+                        </div>
+
+                        {/* Name + description */}
+                        <div className="flex-1 min-w-0">
+                            <p className="text-[14px] font-medium text-gray-900 group-hover:underline decoration-[color:var(--gray-500)]/40 underline-offset-2 truncate">
+                                {workspace.name}
+                            </p>
+                            <p className="text-[12px] text-gray-500 truncate mt-0.5">
+                                {!isOwned && workspace.owner
+                                    ? `Owned by ${getOwnerDisplayName(workspace.owner)}`
+                                    : workspace.description || 'No description'}
+                            </p>
+                        </div>
+
+                        {/* Progress — hide for shell */}
+                        <div className="w-36 flex items-center gap-2 shrink-0">
+                            {!isShell && (
+                                <>
+                                    <Progress
+                                        value={workspace.progress || 0}
+                                        className="h-1.5 flex-1"
+                                    />
+                                    <span className="text-[11px] text-gray-500 w-8 text-right tabular-nums">
+                                        {workspace.progress || 0}%
+                                    </span>
+                                </>
+                            )}
+                        </div>
+
+                        {/* Projects */}
+                        <div className="w-24 flex items-center gap-1.5 text-[12px] text-gray-500 shrink-0">
+                            <Folder className="h-3.5 w-3.5" />
+                            <span>
+                                {workspace.workspaceProjects?.length ?? 0}
+                            </span>
+                        </div>
+
+                        {/* Created date */}
+                        <div className="w-28 text-[12px] text-gray-500 tabular-nums shrink-0">
+                            {new Date(workspace.createdAt).toLocaleDateString(
+                                'en-US',
+                                {
+                                    month: 'short',
+                                    day: 'numeric',
+                                    year: 'numeric',
+                                },
+                            )}
+                        </div>
+
+                        {/* More menu — only for owned */}
+                        <div className="w-8 shrink-0 flex justify-end">
+                            {isOwned && (
+                                <DropdownMenu>
+                                    <DropdownMenuTrigger asChild>
+                                        <Button
+                                            variant="ghost"
+                                            size="icon"
+                                            className="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity text-gray-500 hover:text-gray-900 cursor-pointer"
+                                            onClick={(e) => {
+                                                e.preventDefault();
+                                                e.stopPropagation();
+                                            }}
+                                        >
+                                            <MoreVertical className="h-4 w-4" />
+                                        </Button>
+                                    </DropdownMenuTrigger>
+                                    <DropdownMenuContent
+                                        align="end"
+                                        onClick={(e) => e.stopPropagation()}
+                                    >
+                                        <DropdownMenuItem
+                                            className="text-destructive focus:text-destructive"
+                                            onClick={(e) =>
+                                                handleDeleteClick(workspace, e)
+                                            }
+                                        >
+                                            <Trash2 className="mr-2 h-4 w-4" />
+                                            Delete
+                                        </DropdownMenuItem>
+                                    </DropdownMenuContent>
+                                </DropdownMenu>
+                            )}
+                        </div>
+                    </div>
+                </Link>
+            </motion.div>
+        );
+    };
+
+    const renderSectionHeader = (title: string) => (
+        <div className="flex items-center gap-4 px-8 py-2 bg-card border-b border-gray-200">
+            <div className="w-9 shrink-0" />
+            <div className="flex-1 text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
+                {title}
+            </div>
+            <div className="w-36 shrink-0" />
+            <div className="w-24 text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500 shrink-0">
+                Projects
+            </div>
+            <div className="w-28 text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500 shrink-0">
+                Created
+            </div>
+            <div className="w-8 shrink-0" />
+        </div>
+    );
+
     return (
         <>
-            <div className="flex flex-col h-full bg-[var(--paper-bg)] overflow-hidden">
+            <div className="flex flex-col h-full bg-background overflow-hidden">
                 {/* Sticky Header */}
                 <motion.div
                     initial={{ opacity: 0, y: -8 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.4, ease: EASING, delay: 0.15 }}
-                    className="sticky top-0 z-10 bg-[var(--paper-bg)]/95 backdrop-blur-xl border-b border-[color:var(--border)] px-8 py-4 flex items-center justify-between shrink-0"
+                    className="sticky top-0 z-10 bg-background/95 backdrop-blur-xl border-b border-gray-200 px-8 py-4 flex items-center justify-between shrink-0"
                 >
                     <div>
-                        <h1 className="font-serif font-semibold tracking-[-0.02em] text-[20px] text-[color:var(--ink)]">
+                        <h1 className="text-xl font-semibold text-gray-900">
                             Workspaces
                         </h1>
-                        <p className="text-[13px] text-[color:var(--ink-muted)] mt-0.5">
+                        <p className="text-[13px] text-gray-500 mt-0.5">
                             {isLoading
                                 ? 'Loading…'
                                 : `${workspaces.length} workspace${workspaces.length !== 1 ? 's' : ''}`}
                         </p>
                     </div>
                     <Button
-                        className="gap-1.5 shadow-sm cursor-pointer"
+                        className="gap-1.5 cursor-pointer"
                         onClick={() => setShowCreateDialog(true)}
                     >
                         <Plus className="h-4 w-4" />
@@ -161,13 +316,13 @@ export default function WorkspacesPage() {
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     transition={{ duration: 0.35, ease: EASING, delay: 0.21 }}
-                    className="px-8 py-3 border-b border-[color:var(--border)] bg-[var(--surface)]/50 shrink-0"
+                    className="px-8 py-3 border-b border-gray-200 bg-card/50 shrink-0"
                 >
                     <div className="relative max-w-sm">
-                        <Search className="absolute left-3 top-2.5 h-4 w-4 text-[color:var(--ink-muted)]" />
+                        <Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-500" />
                         <Input
                             placeholder="Search workspaces…"
-                            className="pl-9 bg-[var(--surface-raised)] border-[color:var(--border)] text-[color:var(--ink)] placeholder:text-[color:var(--ink-muted)]"
+                            className="pl-9 bg-card border-gray-200 text-gray-900 placeholder:text-gray-500"
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
                         />
@@ -181,7 +336,7 @@ export default function WorkspacesPage() {
                             {[...Array(5)].map((_, i) => (
                                 <div
                                     key={i}
-                                    className="flex items-center gap-4 px-8 py-4 border-b border-[color:var(--border)]"
+                                    className="flex items-center gap-4 px-8 py-4 border-b border-gray-200"
                                 >
                                     <Skeleton className="h-9 w-9 rounded-lg shrink-0" />
                                     <div className="flex-1 space-y-1.5">
@@ -196,15 +351,15 @@ export default function WorkspacesPage() {
                         </div>
                     ) : filteredWorkspaces.length === 0 ? (
                         <div className="flex flex-col items-center justify-center py-24 text-center">
-                            <div className="h-14 w-14 rounded-xl bg-[var(--surface-subtle)] border border-[color:var(--border)] flex items-center justify-center mb-4">
-                                <Folder className="h-7 w-7 text-[color:var(--primary)]" />
+                            <div className="h-14 w-14 rounded-lg bg-gray-50 border border-gray-200 flex items-center justify-center mb-4 shadow-none">
+                                <Folder className="h-7 w-7 text-primary" />
                             </div>
-                            <p className="text-[14px] font-medium text-[color:var(--ink)] mb-1">
+                            <p className="text-[14px] font-medium text-gray-900 mb-1">
                                 {searchQuery
                                     ? 'No workspaces found'
                                     : 'No workspaces yet'}
                             </p>
-                            <p className="text-[12px] text-[color:var(--ink-muted)] mb-4">
+                            <p className="text-[12px] text-gray-500 mb-4">
                                 {searchQuery
                                     ? `No results for "${searchQuery}"`
                                     : 'Create your first workspace to get started.'}
@@ -222,132 +377,35 @@ export default function WorkspacesPage() {
                         </div>
                     ) : (
                         <div>
-                            {/* Column headers */}
-                            <div className="flex items-center gap-4 px-8 py-2 bg-[var(--surface)] border-b border-[color:var(--border)]">
-                                <div className="w-9 shrink-0" />
-                                <div className="flex-1 text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
-                                    Name
-                                </div>
-                                <div className="w-36 text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)] shrink-0">
-                                    Progress
-                                </div>
-                                <div className="w-24 text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)] shrink-0">
-                                    Projects
-                                </div>
-                                <div className="w-28 text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)] shrink-0">
-                                    Created
-                                </div>
-                                <div className="w-8 shrink-0" />
-                            </div>
+                            {/* My Workspaces */}
+                            {ownedWorkspaces.length > 0 && (
+                                <>
+                                    {renderSectionHeader('My Workspaces')}
+                                    {ownedWorkspaces.map((ws, i) =>
+                                        renderWorkspaceRow(ws, i),
+                                    )}
+                                </>
+                            )}
 
-                            {filteredWorkspaces.map((workspace, i) => (
-                                <motion.div
-                                    key={workspace.id}
-                                    initial={{ opacity: 0, y: 6 }}
-                                    animate={{ opacity: 1, y: 0 }}
-                                    transition={{
-                                        duration: 0.3,
-                                        ease: EASING,
-                                        delay: 0.15 + i * 0.06,
-                                    }}
-                                >
-                                    <Link
-                                        href={`/workspaces/${workspaceUrlSegment(workspace)}`}
-                                        className="block"
-                                    >
-                                        <div className="flex items-center gap-4 px-8 py-3.5 border-b border-[color:var(--border)] hover:bg-[var(--surface-subtle)] transition-colors group cursor-pointer">
-                                            {/* Icon */}
-                                            <div className="h-9 w-9 rounded-lg bg-[var(--surface-subtle)] border border-[color:var(--border)] flex items-center justify-center shrink-0">
-                                                <Folder className="h-4 w-4 text-[color:var(--primary)]" />
-                                            </div>
+                            {/* Shared with me */}
+                            {memberWorkspaces.length > 0 && (
+                                <>
+                                    {renderSectionHeader('Shared with me')}
+                                    {memberWorkspaces.map((ws, i) =>
+                                        renderWorkspaceRow(ws, i),
+                                    )}
+                                </>
+                            )}
 
-                                            {/* Name + description */}
-                                            <div className="flex-1 min-w-0">
-                                                <p className="text-[14px] font-medium text-[color:var(--ink)] group-hover:underline decoration-[color:var(--ink-muted)]/40 underline-offset-2 truncate">
-                                                    {workspace.name}
-                                                </p>
-                                                <p className="text-[12px] text-[color:var(--ink-muted)] truncate mt-0.5">
-                                                    {workspace.description ||
-                                                        'No description'}
-                                                </p>
-                                            </div>
-
-                                            {/* Progress */}
-                                            <div className="w-36 flex items-center gap-2 shrink-0">
-                                                <Progress
-                                                    value={
-                                                        workspace.progress || 0
-                                                    }
-                                                    className="h-1.5 flex-1"
-                                                />
-                                                <span className="text-[11px] text-[color:var(--ink-muted)] w-8 text-right tabular-nums">
-                                                    {workspace.progress || 0}%
-                                                </span>
-                                            </div>
-
-                                            {/* Projects */}
-                                            <div className="w-24 flex items-center gap-1.5 text-[12px] text-[color:var(--ink-muted)] shrink-0">
-                                                <Folder className="h-3.5 w-3.5" />
-                                                <span>
-                                                    {workspace.workspaceProjects
-                                                        ?.length ?? 0}
-                                                </span>
-                                            </div>
-
-                                            {/* Created date */}
-                                            <div className="w-28 text-[12px] text-[color:var(--ink-muted)] tabular-nums shrink-0">
-                                                {new Date(
-                                                    workspace.createdAt,
-                                                ).toLocaleDateString('en-US', {
-                                                    month: 'short',
-                                                    day: 'numeric',
-                                                    year: 'numeric',
-                                                })}
-                                            </div>
-
-                                            {/* More menu */}
-                                            <div className="w-8 shrink-0 flex justify-end">
-                                                <DropdownMenu>
-                                                    <DropdownMenuTrigger
-                                                        asChild
-                                                    >
-                                                        <Button
-                                                            variant="ghost"
-                                                            size="icon"
-                                                            className="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity text-[color:var(--ink-muted)] hover:text-[color:var(--ink)] cursor-pointer"
-                                                            onClick={(e) => {
-                                                                e.preventDefault();
-                                                                e.stopPropagation();
-                                                            }}
-                                                        >
-                                                            <MoreVertical className="h-4 w-4" />
-                                                        </Button>
-                                                    </DropdownMenuTrigger>
-                                                    <DropdownMenuContent
-                                                        align="end"
-                                                        onClick={(e) =>
-                                                            e.stopPropagation()
-                                                        }
-                                                    >
-                                                        <DropdownMenuItem
-                                                            className="text-destructive focus:text-destructive"
-                                                            onClick={(e) =>
-                                                                handleDeleteClick(
-                                                                    workspace,
-                                                                    e,
-                                                                )
-                                                            }
-                                                        >
-                                                            <Trash2 className="mr-2 h-4 w-4" />
-                                                            Delete
-                                                        </DropdownMenuItem>
-                                                    </DropdownMenuContent>
-                                                </DropdownMenu>
-                                            </div>
-                                        </div>
-                                    </Link>
-                                </motion.div>
-                            ))}
+                            {/* Via project access */}
+                            {shellWorkspaces.length > 0 && (
+                                <>
+                                    {renderSectionHeader('Via project access')}
+                                    {shellWorkspaces.map((ws, i) =>
+                                        renderWorkspaceRow(ws, i),
+                                    )}
+                                </>
+                            )}
                         </div>
                     )}
                 </div>

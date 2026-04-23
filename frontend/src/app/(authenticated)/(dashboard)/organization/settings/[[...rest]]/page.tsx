@@ -213,22 +213,22 @@ export default function SettingsPage() {
         switch (status) {
             case 'READY':
                 return (
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-semibold bg-[var(--surface-subtle)] text-[color:var(--ink-soft)]">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-semibold bg-gray-50 text-gray-800">
                         Ready
                     </span>
                 );
             case 'UPLOADING':
                 return (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-semibold bg-[var(--surface-subtle)] text-[color:var(--ink-muted)]">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--ink-muted)] animate-pulse" />
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-semibold bg-gray-50 text-gray-500">
+                        <span className="w-1.5 h-1.5 rounded-full bg-gray-500 animate-pulse" />
                         Uploading
                     </span>
                 );
             case 'PROCESSING':
             case 'EMBEDDING':
                 return (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-semibold bg-[var(--surface-subtle)] text-[color:var(--ink-muted)]">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--ink-muted)] animate-pulse" />
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-semibold bg-gray-50 text-gray-500">
+                        <span className="w-1.5 h-1.5 rounded-full bg-gray-500 animate-pulse" />
                         Processing
                     </span>
                 );
@@ -246,13 +246,13 @@ export default function SettingsPage() {
             case 'DELETING':
             case 'DELETED':
                 return (
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-semibold bg-[var(--surface-subtle)] text-[color:var(--ink-soft)]">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-semibold bg-gray-50 text-gray-800">
                         {status === 'DELETING' ? 'Deleting' : 'Deleted'}
                     </span>
                 );
             default:
                 return (
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-semibold bg-[var(--surface-subtle)] text-[color:var(--ink-soft)]">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-semibold bg-gray-50 text-gray-800">
                         {status}
                     </span>
                 );
@@ -390,10 +390,10 @@ export default function SettingsPage() {
             permission="ORG_EDIT"
             redirectTo="/home"
         >
-            <div className="h-full overflow-auto bg-[var(--paper-bg)] relative">
+            <div className="h-full overflow-auto bg-background relative">
                 {/* Top Tab Bar */}
                 <motion.header
-                    className="sticky top-0 z-10 flex items-center justify-center h-[43px] bg-[var(--paper-bg)]/85 backdrop-blur-xl border-b border-[color:var(--border)]"
+                    className="sticky top-0 z-10 flex items-center justify-center h-[43px] bg-background/85 backdrop-blur-xl border-b border-gray-200"
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.5, ease: EASING, delay: 0.15 }}
@@ -408,8 +408,8 @@ export default function SettingsPage() {
                                 onClick={() => setActiveTab(tab.id)}
                                 className={`relative flex items-center gap-2 px-5 py-2 text-[11px] font-medium transition-all duration-300 ease-out cursor-pointer rounded-lg ${
                                     activeTab === tab.id
-                                        ? 'text-[color:var(--ink)] bg-[var(--surface-subtle)]'
-                                        : 'text-[color:var(--ink-muted)] hover:text-[color:var(--ink-soft)] hover:bg-[var(--surface-subtle)]/50'
+                                        ? 'text-gray-900 bg-gray-50'
+                                        : 'text-gray-500 hover:text-gray-800 hover:bg-gray-50/50'
                                 }`}
                             >
                                 <span
@@ -566,14 +566,14 @@ function DocumentsTab({
         if (['xls', 'xlsx', 'csv'].includes(ext)) {
             return {
                 icon: Table,
-                color: 'var(--ink-soft)',
-                bg: 'var(--surface-subtle)',
+                color: 'var(--gray-800)',
+                bg: 'var(--gray-50)',
             };
         }
         return {
             icon: FileText,
-            color: 'var(--ink-muted)',
-            bg: 'var(--surface-subtle)',
+            color: 'var(--gray-500)',
+            bg: 'var(--gray-50)',
         };
     };
 
@@ -602,36 +602,36 @@ function DocumentsTab({
         <>
             {/* Section Header */}
             <div className="mb-5">
-                <h2 className="font-serif font-semibold tracking-[-0.02em] text-[20px] text-[color:var(--ink)] mb-1">
+                <h2 className="font-semibold tracking-[-0.02em] text-[20px] text-gray-900 mb-1">
                     Document Management
                 </h2>
-                <p className="text-[13px] text-[color:var(--ink-muted)]">
+                <p className="text-[13px] text-gray-500">
                     View and manage documents uploaded to your organization
                 </p>
             </div>
 
             {/* Documents List Card */}
-            <div className="bg-[var(--surface-raised)] rounded-lg border border-[color:var(--border)] shadow-sm overflow-hidden">
+            <div className="bg-card rounded-lg border border-gray-200 shadow-sm overflow-hidden">
                 {/* Card Header */}
-                <div className="px-5 py-4 border-b border-[color:var(--border-light)]">
+                <div className="px-5 py-4 border-b border-[color:var(--gray-100)]">
                     {/* Search and Filter */}
                     <div className="flex items-center gap-2">
                         <div className="relative flex-1">
-                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[color:var(--ink-muted)]" />
+                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-500" />
                             <Input
                                 placeholder="Search documents..."
                                 value={documentSearch}
                                 onChange={(e) =>
                                     setDocumentSearch(e.target.value)
                                 }
-                                className="pl-9 h-8 rounded-md border border-[color:var(--border)] text-[11px] focus:border-[var(--primary)] focus:ring-1 focus:ring-[rgba(12,74,110,0.2)] bg-[var(--surface-raised)]"
+                                className="pl-9 h-8 rounded-md border border-gray-200 text-[11px] focus:border-primary focus:ring-1 focus:ring-[rgba(0,0,0,0.1)] bg-card"
                             />
                         </div>
                         <Select
                             value={statusFilter}
                             onValueChange={setStatusFilter}
                         >
-                            <SelectTrigger className="w-[120px] h-8 rounded-md border border-[color:var(--border)] text-[11px] bg-[var(--surface-raised)]">
+                            <SelectTrigger className="w-[120px] h-8 rounded-md border border-gray-200 text-[11px] bg-card">
                                 <div className="flex items-center gap-1.5">
                                     <Filter className="h-3 w-3" />
                                     <SelectValue />
@@ -664,11 +664,11 @@ function DocumentsTab({
                 {/* Card Content */}
                 <div className="p-1.5">
                     {!organizationId ? (
-                        <div className="text-center py-12 text-[color:var(--ink-muted)] text-[11px]">
+                        <div className="text-center py-12 text-gray-500 text-[11px]">
                             <p>Unable to load organization information.</p>
                         </div>
                     ) : isLoadingDocuments ? null : documents.length === 0 ? (
-                        <div className="text-center py-12 text-[color:var(--ink-muted)]">
+                        <div className="text-center py-12 text-gray-500">
                             <FileText className="h-10 w-10 mx-auto mb-2.5 opacity-40" />
                             <p className="text-[11px]">
                                 No documents found in your organization.
@@ -714,7 +714,7 @@ function DocumentsTab({
 
                             if (filteredDocuments.length === 0) {
                                 return (
-                                    <div className="text-center py-12 text-[color:var(--ink-muted)]">
+                                    <div className="text-center py-12 text-gray-500">
                                         <Search className="h-10 w-10 mx-auto mb-2.5 opacity-40" />
                                         <p className="text-[11px]">
                                             No documents match your search or
@@ -727,17 +727,17 @@ function DocumentsTab({
                             return (
                                 <div className="overflow-hidden">
                                     {/* Table Header */}
-                                    <div className="grid grid-cols-[240px_140px_80px_1fr] gap-3 px-5 py-2.5 border-b border-[color:var(--border-light)]">
-                                        <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                    <div className="grid grid-cols-[240px_140px_80px_1fr] gap-3 px-5 py-2.5 border-b border-[color:var(--gray-100)]">
+                                        <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                             Name
                                         </div>
-                                        <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                        <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                             Source
                                         </div>
-                                        <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                        <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                             Size
                                         </div>
-                                        <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                        <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                             Status
                                         </div>
                                     </div>
@@ -757,7 +757,7 @@ function DocumentsTab({
                                                     onClick={() =>
                                                         onDocumentClick(doc.id)
                                                     }
-                                                    className="grid grid-cols-[240px_140px_80px_1fr] gap-3 items-center px-5 py-3.5 border-b border-[color:var(--border-light)]/40 hover:bg-[var(--surface-subtle)] transition-colors cursor-pointer"
+                                                    className="grid grid-cols-[240px_140px_80px_1fr] gap-3 items-center px-5 py-3.5 border-b border-[color:var(--gray-100)]/40 hover:bg-gray-50 transition-colors cursor-pointer"
                                                 >
                                                     {/* File Name */}
                                                     <div className="flex items-center gap-3 min-w-0">
@@ -775,7 +775,7 @@ function DocumentsTab({
                                                         </div>
                                                         <div className="min-w-0">
                                                             <div
-                                                                className="text-[11px] font-semibold text-[color:var(--ink)] truncate"
+                                                                className="text-[11px] font-semibold text-gray-900 truncate"
                                                                 title={
                                                                     doc.originalName
                                                                 }
@@ -784,7 +784,7 @@ function DocumentsTab({
                                                                     doc.originalName
                                                                 }
                                                             </div>
-                                                            <div className="text-[9px] text-[color:var(--ink-muted)] mt-0.5">
+                                                            <div className="text-[9px] text-gray-500 mt-0.5">
                                                                 {getFileType(
                                                                     doc.originalName,
                                                                 )}
@@ -794,13 +794,13 @@ function DocumentsTab({
 
                                                     {/* Source */}
                                                     <div className="flex items-center gap-1.5 min-w-0">
-                                                        <span className="text-[color:var(--ink-muted)] shrink-0">
+                                                        <span className="text-gray-500 shrink-0">
                                                             <Database
                                                                 size={11}
                                                             />
                                                         </span>
                                                         <span
-                                                            className="text-[10px] font-medium text-[color:var(--ink-muted)] truncate"
+                                                            className="text-[10px] font-medium text-gray-500 truncate"
                                                             title={
                                                                 doc
                                                                     .sharepointSite
@@ -819,7 +819,7 @@ function DocumentsTab({
                                                     </div>
 
                                                     {/* Size */}
-                                                    <div className="text-[10px] text-[color:var(--ink-muted)] font-medium tabular-nums">
+                                                    <div className="text-[10px] text-gray-500 font-medium tabular-nums">
                                                         {formatFileSize(
                                                             doc.filesize,
                                                         )}
@@ -858,7 +858,7 @@ function DocumentsTab({
                                                                         retryingDocumentId ===
                                                                         doc.id
                                                                     }
-                                                                    className="rounded-md h-7 px-2.5 hover:bg-[var(--surface-subtle)] cursor-pointer text-[10px]"
+                                                                    className="rounded-md h-7 px-2.5 hover:bg-gray-50 cursor-pointer text-[10px]"
                                                                 >
                                                                     {retryingDocumentId ===
                                                                     doc.id ? (
@@ -906,7 +906,7 @@ function DocumentsTab({
                                                                             retryingDocumentId ===
                                                                             doc.id
                                                                         }
-                                                                        className="rounded-md h-7 px-2.5 hover:bg-[var(--surface-subtle)] cursor-pointer text-[10px]"
+                                                                        className="rounded-md h-7 px-2.5 hover:bg-gray-50 cursor-pointer text-[10px]"
                                                                     >
                                                                         {retryingDocumentId ===
                                                                         doc.id ? (
@@ -1043,21 +1043,21 @@ function DocumentDetailView({
         switch (status) {
             case 'COMPLETED':
                 return (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-semibold bg-[var(--surface-subtle)] text-[color:var(--accent-teal)]">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-semibold bg-gray-50 text-[color:var(--accent-teal)]">
                         <CheckCircle size={10} />
                         Completed
                     </span>
                 );
             case 'IN_PROGRESS':
                 return (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-semibold bg-[var(--surface-subtle)] text-[color:var(--ink-muted)]">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--ink-muted)] animate-pulse" />
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-semibold bg-gray-50 text-gray-500">
+                        <span className="w-1.5 h-1.5 rounded-full bg-gray-500 animate-pulse" />
                         In Progress
                     </span>
                 );
             case 'PENDING':
                 return (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-semibold bg-[var(--surface-subtle)] text-[color:var(--ink-muted)]">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-semibold bg-gray-50 text-gray-500">
                         <Clock size={10} />
                         Pending
                     </span>
@@ -1071,7 +1071,7 @@ function DocumentDetailView({
                 );
             default:
                 return (
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-semibold bg-[var(--surface-subtle)] text-[color:var(--ink-soft)]">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-semibold bg-gray-50 text-gray-800">
                         {status}
                     </span>
                 );
@@ -1088,7 +1088,7 @@ function DocumentDetailView({
         };
         return (
             <span
-                className={`inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-semibold ${colors[phase] || 'bg-[var(--surface-subtle)] text-[color:var(--ink-soft)]'}`}
+                className={`inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-semibold ${colors[phase] || 'bg-gray-50 text-gray-800'}`}
             >
                 {phase.charAt(0) + phase.slice(1).toLowerCase()}
             </span>
@@ -1100,14 +1100,14 @@ function DocumentDetailView({
         if (['xls', 'xlsx', 'csv'].includes(ext)) {
             return {
                 icon: Table,
-                color: 'var(--ink-soft)',
-                bg: 'var(--surface-subtle)',
+                color: 'var(--gray-800)',
+                bg: 'var(--gray-50)',
             };
         }
         return {
             icon: FileText,
-            color: 'var(--ink-muted)',
-            bg: 'var(--surface-subtle)',
+            color: 'var(--gray-500)',
+            bg: 'var(--gray-50)',
         };
     };
 
@@ -1134,12 +1134,12 @@ function DocumentDetailView({
             <div className="space-y-5">
                 <button
                     onClick={onBack}
-                    className="flex items-center gap-2 text-[11px] font-medium text-[color:var(--ink-muted)] hover:text-[color:var(--ink)] transition-colors cursor-pointer"
+                    className="flex items-center gap-2 text-[11px] font-medium text-gray-500 hover:text-gray-900 transition-colors cursor-pointer"
                 >
                     <ArrowLeft size={14} />
                     Back to Documents
                 </button>
-                <div className="text-center py-12 text-[color:var(--ink-muted)]">
+                <div className="text-center py-12 text-gray-500">
                     <AlertCircle className="h-10 w-10 mx-auto mb-2.5 opacity-40" />
                     <p className="text-[11px]">Document not found.</p>
                 </div>
@@ -1167,14 +1167,14 @@ function DocumentDetailView({
             {/* Back Button */}
             <button
                 onClick={onBack}
-                className="flex items-center gap-2 text-[11px] font-medium text-[color:var(--ink-muted)] hover:text-[color:var(--ink)] transition-colors cursor-pointer"
+                className="flex items-center gap-2 text-[11px] font-medium text-gray-500 hover:text-gray-900 transition-colors cursor-pointer"
             >
                 <ArrowLeft size={14} />
                 Back to Documents
             </button>
 
             {/* Document Info Card */}
-            <div className="bg-[var(--surface-raised)] rounded-lg border border-[color:var(--border)] shadow-sm overflow-hidden">
+            <div className="bg-card rounded-lg border border-gray-200 shadow-sm overflow-hidden">
                 <div className="px-5 py-5">
                     <div className="flex items-start gap-4">
                         <div
@@ -1187,18 +1187,18 @@ function DocumentDetailView({
                             <FileIconComponent size={20} />
                         </div>
                         <div className="flex-1 min-w-0">
-                            <h2 className="font-serif font-semibold tracking-[-0.02em] text-[14px] text-[color:var(--ink)] truncate">
+                            <h2 className="font-semibold tracking-[-0.02em] text-[14px] text-gray-900 truncate">
                                 {document.originalName}
                             </h2>
                             <div className="flex items-center gap-3 mt-1.5 flex-wrap">
-                                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-[var(--surface-subtle)] text-[color:var(--ink-muted)]">
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold bg-gray-50 text-gray-500">
                                     {getFileType(document.originalName)}
                                 </span>
                                 {getStatusBadge(document.status)}
-                                <span className="text-[10px] text-[color:var(--ink-muted)] tabular-nums">
+                                <span className="text-[10px] text-gray-500 tabular-nums">
                                     {formatFileSize(document.filesize)}
                                 </span>
-                                <span className="text-[10px] text-[color:var(--ink-muted)] flex items-center gap-1 tabular-nums">
+                                <span className="text-[10px] text-gray-500 flex items-center gap-1 tabular-nums">
                                     <Clock size={10} />
                                     {formatDate(document.createdAt)}
                                 </span>
@@ -1216,7 +1216,7 @@ function DocumentDetailView({
                                     disabled={
                                         retryingDocumentId === document.id
                                     }
-                                    className="rounded-md h-7 px-2.5 bg-[var(--surface-subtle)] hover:bg-[var(--surface-subtle)] cursor-pointer text-[10px]"
+                                    className="rounded-md h-7 px-2.5 bg-gray-50 hover:bg-gray-50 cursor-pointer text-[10px]"
                                 >
                                     {retryingDocumentId === document.id ? (
                                         <>
@@ -1248,7 +1248,7 @@ function DocumentDetailView({
                                                 retryingDocumentId ===
                                                 document.id
                                             }
-                                            className="rounded-md h-7 px-2.5 bg-[var(--surface-subtle)] hover:bg-[var(--surface-subtle)] cursor-pointer text-[10px]"
+                                            className="rounded-md h-7 px-2.5 bg-gray-50 hover:bg-gray-50 cursor-pointer text-[10px]"
                                         >
                                             {retryingDocumentId ===
                                             document.id ? (
@@ -1279,7 +1279,7 @@ function DocumentDetailView({
                                                 retryingDocumentId ===
                                                 document.id
                                             }
-                                            className="rounded-md h-7 px-2.5 bg-[var(--surface-subtle)] hover:bg-[var(--surface-subtle)] cursor-pointer text-[10px]"
+                                            className="rounded-md h-7 px-2.5 bg-gray-50 hover:bg-gray-50 cursor-pointer text-[10px]"
                                         >
                                             {retryingDocumentId ===
                                             document.id ? (
@@ -1307,27 +1307,24 @@ function DocumentDetailView({
 
             {/* Jobs Section */}
             <div>
-                <h3 className="font-serif font-semibold tracking-[-0.02em] text-[20px] text-[color:var(--ink)] mb-1">
+                <h3 className="font-semibold tracking-[-0.02em] text-[20px] text-gray-900 mb-1">
                     Processing Jobs
                 </h3>
-                <p className="text-[13px] text-[color:var(--ink-muted)] mb-4">
+                <p className="text-[13px] text-gray-500 mb-4">
                     All jobs associated with this document
                 </p>
             </div>
 
-            <div className="bg-[var(--surface-raised)] rounded-lg border border-[color:var(--border)] shadow-sm overflow-hidden">
+            <div className="bg-card rounded-lg border border-gray-200 shadow-sm overflow-hidden">
                 {/* Jobs Header */}
-                <div className="px-5 py-4 border-b border-[color:var(--border-light)] flex items-center justify-between">
+                <div className="px-5 py-4 border-b border-[color:var(--gray-100)] flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                        <Briefcase
-                            size={14}
-                            className="text-[color:var(--ink-muted)]"
-                        />
-                        <span className="text-[11px] font-semibold text-[color:var(--ink)]">
+                        <Briefcase size={14} className="text-gray-500" />
+                        <span className="text-[11px] font-semibold text-gray-900">
                             Jobs
                         </span>
                         {!isLoadingJobs && (
-                            <span className="text-[10px] text-[color:var(--ink-muted)]">
+                            <span className="text-[10px] text-gray-500">
                                 ({jobs.length})
                             </span>
                         )}
@@ -1349,7 +1346,7 @@ function DocumentDetailView({
                 {/* Jobs Content */}
                 <div className="p-1.5">
                     {isLoadingJobs ? null : jobs.length === 0 ? (
-                        <div className="text-center py-12 text-[color:var(--ink-muted)]">
+                        <div className="text-center py-12 text-gray-500">
                             <Briefcase className="h-10 w-10 mx-auto mb-2.5 opacity-40" />
                             <p className="text-[11px]">
                                 No jobs found for this document.
@@ -1358,14 +1355,14 @@ function DocumentDetailView({
                     ) : (
                         <div className="overflow-hidden">
                             {/* Table Header */}
-                            <div className="grid grid-cols-[1fr_140px_100px_120px] gap-3 px-5 py-2.5 border-b border-[color:var(--border-light)]">
-                                <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                            <div className="grid grid-cols-[1fr_140px_100px_120px] gap-3 px-5 py-2.5 border-b border-[color:var(--gray-100)]">
+                                <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                     Job
                                 </div>
-                                <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                     Phase
                                 </div>
-                                <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                     Status
                                 </div>
                                 <button
@@ -1374,7 +1371,7 @@ function DocumentDetailView({
                                             prev === 'desc' ? 'asc' : 'desc',
                                         )
                                     }
-                                    className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)] hover:text-[color:var(--ink)] transition-colors cursor-pointer"
+                                    className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500 hover:text-gray-900 transition-colors cursor-pointer"
                                 >
                                     Date
                                     {jobSortOrder === 'desc' ? (
@@ -1408,7 +1405,7 @@ function DocumentDetailView({
                                         return (
                                             <div key={job.id}>
                                                 <div
-                                                    className={`grid grid-cols-[1fr_140px_100px_120px] gap-3 items-center px-5 py-3.5 border-b border-[color:var(--border-light)]/40 hover:bg-[var(--surface-subtle)] transition-colors ${hasChildren ? 'cursor-pointer' : ''}`}
+                                                    className={`grid grid-cols-[1fr_140px_100px_120px] gap-3 items-center px-5 py-3.5 border-b border-[color:var(--gray-100)]/40 hover:bg-gray-50 transition-colors ${hasChildren ? 'cursor-pointer' : ''}`}
                                                     onClick={
                                                         hasChildren
                                                             ? () =>
@@ -1421,7 +1418,7 @@ function DocumentDetailView({
                                                     {/* Task Name & Description */}
                                                     <div className="flex items-center gap-2.5 min-w-0">
                                                         {hasChildren && (
-                                                            <span className="shrink-0 text-[color:var(--ink-muted)]">
+                                                            <span className="shrink-0 text-gray-500">
                                                                 {isExpanded ? (
                                                                     <ChevronDown
                                                                         size={
@@ -1438,18 +1435,18 @@ function DocumentDetailView({
                                                             </span>
                                                         )}
                                                         <div className="min-w-0">
-                                                            <div className="text-[11px] font-semibold text-[color:var(--ink)] truncate">
+                                                            <div className="text-[11px] font-semibold text-gray-900 truncate">
                                                                 {job.jobName}
                                                             </div>
                                                             <div
-                                                                className="text-[9px] text-[color:var(--ink-muted)] mt-0.5 truncate"
+                                                                className="text-[9px] text-gray-500 mt-0.5 truncate"
                                                                 title={
                                                                     job.description
                                                                 }
                                                             >
                                                                 {isChildJob ? (
                                                                     <>
-                                                                        <span className="text-[color:var(--ink-muted)]">
+                                                                        <span className="text-gray-500">
                                                                             Parent:{' '}
                                                                         </span>
                                                                         {
@@ -1480,7 +1477,7 @@ function DocumentDetailView({
                                                     </div>
 
                                                     {/* Date */}
-                                                    <div className="text-[10px] text-[color:var(--ink-muted)] font-medium tabular-nums">
+                                                    <div className="text-[10px] text-gray-500 font-medium tabular-nums">
                                                         {formatDate(
                                                             job.createdAt,
                                                         )}
@@ -1489,16 +1486,16 @@ function DocumentDetailView({
 
                                                 {/* Expanded Child Jobs */}
                                                 {hasChildren && isExpanded && (
-                                                    <div className="bg-[var(--surface-subtle)]/60 border-b border-[color:var(--border-light)]/40">
+                                                    <div className="bg-gray-50/60 border-b border-[color:var(--gray-100)]/40">
                                                         {job.childJobs.map(
                                                             (child) => (
                                                                 <div
                                                                     key={
                                                                         child.id
                                                                     }
-                                                                    className="grid grid-cols-[1fr_140px_100px_120px] gap-3 items-center pl-12 pr-5 py-2.5 border-b border-[color:var(--border-light)]/20 last:border-b-0"
+                                                                    className="grid grid-cols-[1fr_140px_100px_120px] gap-3 items-center pl-12 pr-5 py-2.5 border-b border-[color:var(--gray-100)]/20 last:border-b-0"
                                                                 >
-                                                                    <div className="text-[10px] text-[color:var(--ink-muted)] truncate">
+                                                                    <div className="text-[10px] text-gray-500 truncate">
                                                                         {
                                                                             child.jobName
                                                                         }
@@ -1509,7 +1506,7 @@ function DocumentDetailView({
                                                                             child.status,
                                                                         )}
                                                                     </div>
-                                                                    <div className="text-[10px] text-[color:var(--ink-muted)] font-medium tabular-nums">
+                                                                    <div className="text-[10px] text-gray-500 font-medium tabular-nums">
                                                                         {formatDate(
                                                                             child.createdAt,
                                                                         )}
@@ -1694,27 +1691,27 @@ function OrganizationTab({ organizationId }: OrganizationTabProps) {
         <>
             {/* Section Header */}
             <div className="mb-5">
-                <h2 className="font-serif font-semibold tracking-[-0.02em] text-[20px] text-[color:var(--ink)] mb-1">
+                <h2 className="font-semibold tracking-[-0.02em] text-[20px] text-gray-900 mb-1">
                     Organization
                 </h2>
-                <p className="text-[13px] text-[color:var(--ink-muted)]">
+                <p className="text-[13px] text-gray-500">
                     General settings for your organization
                 </p>
             </div>
 
             {/* Organization Name Card */}
-            <div className="bg-[var(--surface-raised)] rounded-lg border border-[color:var(--border)] shadow-sm overflow-hidden mb-4">
-                <div className="px-5 py-4 border-b border-[color:var(--border-light)]">
-                    <h3 className="font-serif font-semibold tracking-[-0.02em] text-[12px] text-[color:var(--ink)] mb-0.5">
+            <div className="bg-card rounded-lg border border-gray-200 shadow-sm overflow-hidden mb-4">
+                <div className="px-5 py-4 border-b border-[color:var(--gray-100)]">
+                    <h3 className="font-semibold tracking-[-0.02em] text-[12px] text-gray-900 mb-0.5">
                         Organization Name
                     </h3>
-                    <p className="text-[10px] text-[color:var(--ink-muted)]">
+                    <p className="text-[10px] text-gray-500">
                         The display name for your organization
                     </p>
                 </div>
                 <div className="p-5">
                     {isLoading ? (
-                        <div className="flex items-center gap-2 text-[color:var(--ink-muted)]">
+                        <div className="flex items-center gap-2 text-gray-500">
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
                             <span className="text-[11px]">Loading...</span>
                         </div>
@@ -1723,7 +1720,7 @@ function OrganizationTab({ organizationId }: OrganizationTabProps) {
                             <Input
                                 value={nameInput}
                                 onChange={(e) => setNameInput(e.target.value)}
-                                className="h-8 text-[11px] rounded-lg border-[1.5px] border-[color:var(--border)] focus:border-[var(--primary)] focus:ring-1 focus:ring-[rgba(12,74,110,0.2)] max-w-xs"
+                                className="h-8 text-[11px] rounded-lg border-[1.5px] border-gray-200 focus:border-primary focus:ring-1 focus:ring-[rgba(0,0,0,0.1)] max-w-xs"
                                 onKeyDown={(e) => {
                                     if (e.key === 'Enter') handleRename();
                                     if (e.key === 'Escape') handleCancelEdit();
@@ -1758,12 +1755,12 @@ function OrganizationTab({ organizationId }: OrganizationTabProps) {
                         </div>
                     ) : (
                         <div className="flex items-center gap-3">
-                            <span className="text-[13px] font-medium text-[color:var(--ink)]">
+                            <span className="text-[13px] font-medium text-gray-900">
                                 {displayName}
                             </span>
                             <button
                                 onClick={() => setIsEditing(true)}
-                                className="text-[color:var(--ink-muted)] hover:text-[color:var(--ink)] transition-colors cursor-pointer"
+                                className="text-gray-500 hover:text-gray-900 transition-colors cursor-pointer"
                             >
                                 <Pencil className="h-3.5 w-3.5" />
                             </button>
@@ -1774,50 +1771,50 @@ function OrganizationTab({ organizationId }: OrganizationTabProps) {
 
             {/* Organization Details Card */}
             {!isLoading && orgDetails && (
-                <div className="bg-[var(--surface-raised)] rounded-lg border border-[color:var(--border)] shadow-sm overflow-hidden">
-                    <div className="px-5 py-4 border-b border-[color:var(--border-light)]">
-                        <h3 className="font-serif font-semibold tracking-[-0.02em] text-[12px] text-[color:var(--ink)] mb-0.5">
+                <div className="bg-card rounded-lg border border-gray-200 shadow-sm overflow-hidden">
+                    <div className="px-5 py-4 border-b border-[color:var(--gray-100)]">
+                        <h3 className="font-semibold tracking-[-0.02em] text-[12px] text-gray-900 mb-0.5">
                             Details
                         </h3>
-                        <p className="text-[10px] text-[color:var(--ink-muted)]">
+                        <p className="text-[10px] text-gray-500">
                             Information about your organization
                         </p>
                     </div>
-                    <div className="divide-y divide-[color:var(--border-light)]">
+                    <div className="divide-y divide-[color:var(--gray-100)]">
                         <div className="flex items-center justify-between px-5 py-3">
-                            <span className="text-[11px] text-[color:var(--ink-muted)]">
+                            <span className="text-[11px] text-gray-500">
                                 Organization ID
                             </span>
-                            <span className="text-[11px] text-[color:var(--ink)]">
+                            <span className="text-[11px] text-gray-900">
                                 {organizationId}
                             </span>
                         </div>
                         {memberCount !== undefined && (
                             <div className="flex items-center justify-between px-5 py-3">
-                                <span className="text-[11px] text-[color:var(--ink-muted)]">
+                                <span className="text-[11px] text-gray-500">
                                     Members
                                 </span>
-                                <span className="text-[11px] text-[color:var(--ink)] tabular-nums">
+                                <span className="text-[11px] text-gray-900 tabular-nums">
                                     {memberCount}
                                 </span>
                             </div>
                         )}
                         {documentCount !== undefined && (
                             <div className="flex items-center justify-between px-5 py-3">
-                                <span className="text-[11px] text-[color:var(--ink-muted)]">
+                                <span className="text-[11px] text-gray-500">
                                     Documents
                                 </span>
-                                <span className="text-[11px] text-[color:var(--ink)] tabular-nums">
+                                <span className="text-[11px] text-gray-900 tabular-nums">
                                     {documentCount}
                                 </span>
                             </div>
                         )}
                         {createdAt && (
                             <div className="flex items-center justify-between px-5 py-3">
-                                <span className="text-[11px] text-[color:var(--ink-muted)]">
+                                <span className="text-[11px] text-gray-500">
                                     Created
                                 </span>
-                                <span className="text-[11px] text-[color:var(--ink)] tabular-nums">
+                                <span className="text-[11px] text-gray-900 tabular-nums">
                                     {new Date(createdAt).toLocaleDateString(
                                         'en-US',
                                         {
@@ -1835,13 +1832,13 @@ function OrganizationTab({ organizationId }: OrganizationTabProps) {
 
             {/* Shell Limits Card */}
             {!isLoading && orgDetails && (
-                <div className="bg-[var(--surface-raised)] rounded-lg border border-[color:var(--border)] shadow-sm overflow-hidden mt-4">
-                    <div className="flex items-center justify-between px-5 py-4 border-b border-[color:var(--border-light)]">
+                <div className="bg-card rounded-lg border border-gray-200 shadow-sm overflow-hidden mt-4">
+                    <div className="flex items-center justify-between px-5 py-4 border-b border-[color:var(--gray-100)]">
                         <div>
-                            <h3 className="font-serif font-semibold tracking-[-0.02em] text-[12px] text-[color:var(--ink)] mb-0.5">
+                            <h3 className="font-semibold tracking-[-0.02em] text-[12px] text-gray-900 mb-0.5">
                                 Shell Limits
                             </h3>
-                            <p className="text-[10px] text-[color:var(--ink-muted)]">
+                            <p className="text-[10px] text-gray-500">
                                 Maximum resources allowed for this organization
                                 (leave blank for unlimited)
                             </p>
@@ -1849,20 +1846,20 @@ function OrganizationTab({ organizationId }: OrganizationTabProps) {
                         {!isEditingLimits && (
                             <button
                                 onClick={() => setIsEditingLimits(true)}
-                                className="text-[color:var(--ink-muted)] hover:text-[color:var(--ink)] transition-colors cursor-pointer"
+                                className="text-gray-500 hover:text-gray-900 transition-colors cursor-pointer"
                             >
                                 <Pencil className="h-3.5 w-3.5" />
                             </button>
                         )}
                     </div>
-                    <div className="divide-y divide-[color:var(--border-light)]">
+                    <div className="divide-y divide-[color:var(--gray-100)]">
                         {/* Users limit row */}
                         <div className="flex items-center justify-between px-5 py-3 gap-4">
                             <div>
-                                <span className="text-[11px] text-[color:var(--ink-muted)]">
+                                <span className="text-[11px] text-gray-500">
                                     Users
                                 </span>
-                                <span className="ml-2 text-[10px] text-[color:var(--border)]">
+                                <span className="ml-2 text-[10px] text-gray-200">
                                     {memberCount ?? 0} used
                                 </span>
                             </div>
@@ -1875,10 +1872,10 @@ function OrganizationTab({ organizationId }: OrganizationTabProps) {
                                     onChange={(e) =>
                                         setUserLimitInput(e.target.value)
                                     }
-                                    className="w-28 h-7 text-[11px] rounded-lg border-[1.5px] border-[color:var(--border)] tabular-nums"
+                                    className="w-28 h-7 text-[11px] rounded-lg border-[1.5px] border-gray-200 tabular-nums"
                                 />
                             ) : (
-                                <span className="text-[11px] text-[color:var(--ink)] tabular-nums">
+                                <span className="text-[11px] text-gray-900 tabular-nums">
                                     {orgDetails.userLimit !== null &&
                                     orgDetails.userLimit !== undefined
                                         ? orgDetails.userLimit
@@ -1890,10 +1887,10 @@ function OrganizationTab({ organizationId }: OrganizationTabProps) {
                         {/* Documents limit row */}
                         <div className="flex items-center justify-between px-5 py-3 gap-4">
                             <div>
-                                <span className="text-[11px] text-[color:var(--ink-muted)]">
+                                <span className="text-[11px] text-gray-500">
                                     Documents
                                 </span>
-                                <span className="ml-2 text-[10px] text-[color:var(--border)]">
+                                <span className="ml-2 text-[10px] text-gray-200">
                                     {documentCount ?? 0} used
                                 </span>
                             </div>
@@ -1906,10 +1903,10 @@ function OrganizationTab({ organizationId }: OrganizationTabProps) {
                                     onChange={(e) =>
                                         setDocumentLimitInput(e.target.value)
                                     }
-                                    className="w-28 h-7 text-[11px] rounded-lg border-[1.5px] border-[color:var(--border)] tabular-nums"
+                                    className="w-28 h-7 text-[11px] rounded-lg border-[1.5px] border-gray-200 tabular-nums"
                                 />
                             ) : (
-                                <span className="text-[11px] text-[color:var(--ink)] tabular-nums">
+                                <span className="text-[11px] text-gray-900 tabular-nums">
                                     {orgDetails.documentLimit !== null &&
                                     orgDetails.documentLimit !== undefined
                                         ? orgDetails.documentLimit
@@ -1921,10 +1918,10 @@ function OrganizationTab({ organizationId }: OrganizationTabProps) {
                         {/* Chats limit row */}
                         <div className="flex items-center justify-between px-5 py-3 gap-4">
                             <div>
-                                <span className="text-[11px] text-[color:var(--ink-muted)]">
+                                <span className="text-[11px] text-gray-500">
                                     Chats
                                 </span>
-                                <span className="ml-2 text-[10px] text-[color:var(--border)]">
+                                <span className="ml-2 text-[10px] text-gray-200">
                                     {chatCount ?? 0} used
                                 </span>
                             </div>
@@ -1937,10 +1934,10 @@ function OrganizationTab({ organizationId }: OrganizationTabProps) {
                                     onChange={(e) =>
                                         setChatLimitInput(e.target.value)
                                     }
-                                    className="w-28 h-7 text-[11px] rounded-lg border-[1.5px] border-[color:var(--border)] tabular-nums"
+                                    className="w-28 h-7 text-[11px] rounded-lg border-[1.5px] border-gray-200 tabular-nums"
                                 />
                             ) : (
-                                <span className="text-[11px] text-[color:var(--ink)] tabular-nums">
+                                <span className="text-[11px] text-gray-900 tabular-nums">
                                     {orgDetails.chatLimit !== null &&
                                     orgDetails.chatLimit !== undefined
                                         ? orgDetails.chatLimit
@@ -1951,7 +1948,7 @@ function OrganizationTab({ organizationId }: OrganizationTabProps) {
                     </div>
 
                     {isEditingLimits && (
-                        <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-[color:var(--border-light)]">
+                        <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-[color:var(--gray-100)]">
                             <Button
                                 size="sm"
                                 variant="ghost"
@@ -2006,23 +2003,23 @@ function SharePointTab({
         <>
             {/* Section Header */}
             <div className="mb-5">
-                <h2 className="font-serif font-semibold tracking-[-0.02em] text-[20px] text-[color:var(--ink)] mb-1">
+                <h2 className="font-semibold tracking-[-0.02em] text-[20px] text-gray-900 mb-1">
                     SharePoint Integration
                 </h2>
-                <p className="text-[13px] text-[color:var(--ink-muted)]">
+                <p className="text-[13px] text-gray-500">
                     Configure SharePoint sites for AI auditing
                 </p>
             </div>
 
             {/* SharePoint Sites Card */}
-            <div className="bg-[var(--surface-raised)] rounded-lg border border-[color:var(--border)] shadow-sm overflow-hidden">
+            <div className="bg-card rounded-lg border border-gray-200 shadow-sm overflow-hidden">
                 {/* Card Header */}
-                <div className="flex items-center justify-between px-5 py-4 border-b border-[color:var(--border-light)]">
+                <div className="flex items-center justify-between px-5 py-4 border-b border-[color:var(--gray-100)]">
                     <div>
-                        <h3 className="font-serif font-semibold tracking-[-0.02em] text-[12px] text-[color:var(--ink)] mb-0.5">
+                        <h3 className="font-semibold tracking-[-0.02em] text-[12px] text-gray-900 mb-0.5">
                             SharePoint Sites
                         </h3>
-                        <p className="text-[10px] text-[color:var(--ink-muted)]">
+                        <p className="text-[10px] text-gray-500">
                             Select which sites are available for AI auditing
                         </p>
                     </div>
@@ -2049,7 +2046,7 @@ function SharePointTab({
                     )}
 
                     {isLoadingSites ? null : sites.length === 0 ? (
-                        <div className="text-center py-10 text-[color:var(--ink-muted)] text-[11px]">
+                        <div className="text-center py-10 text-gray-500 text-[11px]">
                             <p>
                                 No SharePoint sites found. Make sure you have
                                 access to SharePoint sites.
@@ -2064,8 +2061,8 @@ function SharePointTab({
                                         key={site.id}
                                         className={`p-3 rounded-lg cursor-pointer transition-all duration-200 ${
                                             isSelected
-                                                ? 'bg-[var(--surface-subtle)]/60'
-                                                : 'hover:bg-[var(--surface-subtle)]'
+                                                ? 'bg-gray-50/60'
+                                                : 'hover:bg-gray-50'
                                         }`}
                                         onClick={() => toggleSite(site.id)}
                                     >
@@ -2074,21 +2071,21 @@ function SharePointTab({
                                                 <div
                                                     className={`h-4 w-4 rounded-full border-2 flex items-center justify-center transition-all duration-200 ${
                                                         isSelected
-                                                            ? 'border-[var(--primary)] bg-[var(--primary)]'
-                                                            : 'border-[color:var(--border)]'
+                                                            ? 'border-primary bg-primary'
+                                                            : 'border-gray-200'
                                                     }`}
                                                 >
                                                     {isSelected && (
-                                                        <div className="h-1.5 w-1.5 rounded-full bg-[#faf9f6]" />
+                                                        <div className="h-1.5 w-1.5 rounded-full bg-white" />
                                                     )}
                                                 </div>
                                             </div>
                                             <div className="flex-1 min-w-0">
-                                                <h4 className="text-[11px] font-semibold text-[color:var(--ink)]">
+                                                <h4 className="text-[11px] font-semibold text-gray-900">
                                                     {site.displayName ||
                                                         site.name}
                                                 </h4>
-                                                <p className="text-[10px] text-[color:var(--ink-muted)] truncate mt-0.5">
+                                                <p className="text-[10px] text-gray-500 truncate mt-0.5">
                                                     {site.webUrl}
                                                 </p>
                                             </div>
@@ -2102,8 +2099,8 @@ function SharePointTab({
 
                 {/* Card Footer */}
                 {sites.length > 0 && (
-                    <div className="flex items-center justify-between px-5 py-3 border-t border-[color:var(--border-light)]">
-                        <span className="text-[10px] text-[color:var(--ink-muted)] font-medium tabular-nums">
+                    <div className="flex items-center justify-between px-5 py-3 border-t border-[color:var(--gray-100)]">
+                        <span className="text-[10px] text-gray-500 font-medium tabular-nums">
                             {selectedSiteIds.size} site
                             {selectedSiteIds.size !== 1 ? 's' : ''} selected
                         </span>

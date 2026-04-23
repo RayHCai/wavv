@@ -58,17 +58,16 @@ export function TaskTable({
     const triggerClass = cn(
         'relative px-3 py-1.5 font-sans text-xs rounded-none border-0 h-auto',
         'data-[state=active]:bg-transparent data-[state=active]:text-(--accent) data-[state=active]:font-medium',
-        'data-[state=inactive]:text-dashboard-text-muted data-[state=inactive]:font-normal',
-        'hover:text-(--dashboard-text-steel-alt-800ody)',
+        'data-[state=inactive]:text-gray-500 data-[state=inactive]:font-normal',
+        'hover:text-gray-700',
         'after:bg-[#6A9AB8] after:h-[1.5px] after:bottom-0',
     );
 
     return (
         <div
             className={cn(
-                'bg-[var(--dashboard-surface)] rounded-xl border border-dashboard-border',
+                'bg-card rounded-lg border border-gray-200',
                 'overflow-hidden flex flex-col',
-                'transition-shadow duration-200 hover:shadow-[0_2px_16px_rgba(90,127,154,0.05)]',
                 className,
             )}
         >
@@ -78,16 +77,16 @@ export function TaskTable({
                 className="flex flex-col flex-1 min-h-0 gap-0"
             >
                 {/* Header */}
-                <div className="flex items-center justify-between px-4.5 py-3 border-b border-dashboard-border">
+                <div className="flex items-center justify-between px-4.5 py-3 border-b border-gray-200">
                     {/* Title */}
-                    <h2 className="text-[14px] font-semibold tracking-tight text-dashboard-text-primary">
+                    <h2 className="text-[14px] font-semibold tracking-tight text-gray-800">
                         Tasks
                     </h2>
 
                     {/* Tabs */}
                     <TabsList
                         variant="line"
-                        className="h-auto p-0 bg-transparent border-b border-dashboard-border rounded-none gap-0"
+                        className="h-auto p-0 bg-transparent border-b border-gray-200 rounded-none gap-0"
                     >
                         <TabsTrigger value="all" className={triggerClass}>
                             All Tasks
@@ -110,11 +109,11 @@ export function TaskTable({
                     >
                         <Table className="table-fixed">
                             <TableHeader>
-                                <TableRow className="border-b border-dashboard-border-light hover:bg-transparent">
-                                    <TableHead className="px-4.5 py-2 h-auto font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted w-auto">
+                                <TableRow className="border-b border-gray-100 hover:bg-transparent">
+                                    <TableHead className="px-3 py-2.5 h-auto text-xs font-medium text-gray-500 w-auto">
                                         Client &amp; Form
                                     </TableHead>
-                                    <TableHead className="px-0 py-2 h-auto font-sans text-[8px] font-semibold uppercase tracking-wider text-dashboard-text-muted w-27">
+                                    <TableHead className="px-3 py-2.5 h-auto text-xs font-medium text-gray-500 w-27">
                                         Status
                                     </TableHead>
                                 </TableRow>
@@ -124,16 +123,16 @@ export function TaskTable({
                                     Array.from({ length: 4 }).map((_, i) => (
                                         <TableRow
                                             key={i}
-                                            className="border-b border-dashboard-border-light hover:bg-transparent"
+                                            className="border-b border-gray-100 hover:bg-transparent h-10"
                                         >
-                                            <TableCell className="px-4.5 py-2">
+                                            <TableCell className="px-3 py-2.5">
                                                 <div className="flex flex-col gap-1 justify-center">
-                                                    <Skeleton className="h-3 w-28 bg-dashboard-border" />
-                                                    <Skeleton className="h-2.5 w-14 bg-dashboard-border" />
+                                                    <Skeleton className="h-3 w-28 bg-gray-200" />
+                                                    <Skeleton className="h-2.5 w-14 bg-gray-200" />
                                                 </div>
                                             </TableCell>
-                                            <TableCell className="px-0 py-2">
-                                                <Skeleton className="h-4 w-16 rounded-full bg-dashboard-border" />
+                                            <TableCell className="px-3 py-2.5">
+                                                <Skeleton className="h-4 w-16 rounded-full bg-gray-200" />
                                             </TableCell>
                                         </TableRow>
                                     ))
@@ -156,26 +155,26 @@ export function TaskTable({
                                             key={task.id}
                                             onClick={() => onTaskClick?.(task)}
                                             className={cn(
-                                                'border-b border-dashboard-border-light last:border-0',
+                                                'border-b border-gray-100 last:border-0 h-10',
                                                 'transition-colors duration-150',
-                                                'hover:bg-accent-row-hover',
+                                                'hover:bg-gray-100',
                                                 'cursor-pointer',
                                             )}
                                         >
                                             {/* Client & Form */}
-                                            <TableCell className="px-4.5 py-2">
+                                            <TableCell className="px-3 py-2.5">
                                                 <div className="flex flex-col gap-0.5">
-                                                    <span className="font-sans text-[12px] font-[450] text-dashboard-text-primary">
+                                                    <span className="text-sm font-medium text-gray-800">
                                                         {task.clientName}
                                                     </span>
-                                                    <span className="font-sans text-[10px] font-normal text-dashboard-text-muted">
+                                                    <span className="text-[13px] text-gray-500">
                                                         {task.formType}
                                                     </span>
                                                 </div>
                                             </TableCell>
 
                                             {/* Status */}
-                                            <TableCell className="px-0 py-2">
+                                            <TableCell className="px-3 py-2.5">
                                                 <StatusBadge
                                                     status={task.status}
                                                     size="sm"

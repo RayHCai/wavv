@@ -11,7 +11,7 @@ const EASING = [0.22, 0.8, 0.26, 1] as const;
 
 export default function SignInClient() {
     return (
-        <div className="min-h-screen bg-[var(--paper-bg)] text-[color:var(--ink)] overflow-x-hidden">
+        <div className="min-h-screen bg-background text-gray-900 overflow-x-hidden">
             <div className="fixed inset-0 z-0 pointer-events-none">
                 <RetroWaterAnimation intensity="medium" />
             </div>
@@ -40,9 +40,9 @@ export default function SignInClient() {
                             }}
                         />
 
-                        <div className="relative bg-[var(--surface-raised)]/90 backdrop-blur-md border border-[color:var(--border)] rounded-2xl shadow-2xl shadow-black/5 overflow-hidden">
+                        <div className="relative bg-card/90 backdrop-blur-md border border-gray-200 rounded-2xl shadow-2xl shadow-black/5 overflow-hidden">
                             {/* Header */}
-                            <div className="px-8 pt-8 pb-6 text-center border-b border-[color:var(--border)]">
+                            <div className="px-8 pt-8 pb-6 text-center border-b border-gray-200">
                                 <motion.div
                                     initial={{ opacity: 0, y: 10 }}
                                     animate={{ opacity: 1, y: 0 }}
@@ -53,10 +53,10 @@ export default function SignInClient() {
                                     }}
                                     className="mb-1"
                                 >
-                                    <h1 className="text-2xl font-serif font-semibold tracking-[-0.02em] mb-2 text-[color:var(--ink)]">
+                                    <h1 className="text-2xl font-semibold tracking-[-0.02em] mb-2 text-gray-900">
                                         Welcome Back
                                     </h1>
-                                    <p className="text-[14px] leading-[1.7] text-[color:var(--ink-muted)]">
+                                    <p className="text-[14px] leading-[1.7] text-gray-500">
                                         Sign in to access your intelligent tax
                                         workspace
                                     </p>
@@ -92,7 +92,7 @@ export default function SignInClient() {
                                                     '!bg-transparent w-full !p-0 !flex !flex-col !items-center',
 
                                                 socialButtonsBlockButton:
-                                                    '!relative !overflow-visible !border !bg-[var(--surface-raised)]/50 !w-full !flex !items-center !justify-center !gap-2 !h-10 !rounded-lg !mb-0 !shadow-sm transition-all hover:!shadow-md hover:!scale-[1.01] !px-4',
+                                                    '!relative !overflow-visible !border !bg-card/50 !w-full !flex !items-center !justify-center !gap-2 !h-10 !rounded-lg !mb-0 !shadow-sm transition-all hover:!shadow-md hover:!scale-[1.01] !px-4',
                                                 socialButtonsBlockButtonText:
                                                     '!font-medium !text-sm',
                                                 socialButtons:
@@ -112,7 +112,7 @@ export default function SignInClient() {
                                                 formFieldLabel:
                                                     '!text-sm !font-medium !mb-2 !text-left !block !w-full',
                                                 formFieldInput:
-                                                    '!w-full !h-10 !rounded-lg !border !bg-[var(--surface-raised)]/50 !px-4 !text-sm focus:!ring-2 transition-all !box-border',
+                                                    '!w-full !h-10 !rounded-lg !border !bg-card/50 !px-4 !text-sm focus:!ring-2 transition-all !box-border',
 
                                                 formButtonPrimary:
                                                     '!w-full !h-11 !rounded-lg !text-base !font-medium hover:!shadow-lg transition-all hover:!scale-[1.02] hover:!brightness-95 !shadow-sm !mt-2 !px-4',
@@ -136,13 +136,13 @@ export default function SignInClient() {
                                             },
                                             variables: {
                                                 colorPrimary: '#0c4a6e',
-                                                colorText: '#1a1a1a',
+                                                colorText: '#111827',
                                                 colorTextSecondary: '#6b7280',
                                                 colorBackground:
                                                     'rgba(248, 247, 244, 0.5)',
                                                 colorInputBackground:
                                                     'rgba(250, 249, 246, 0.5)',
-                                                colorInputText: '#1a1a1a',
+                                                colorInputText: '#111827',
                                                 borderRadius: '0.5rem',
                                                 fontFamily: 'inherit',
                                                 fontSize: '0.875rem',
@@ -150,12 +150,12 @@ export default function SignInClient() {
                                         }}
                                     />
 
-                                    <div className="mt-5 pt-4 border-t border-[color:var(--border)] w-full">
-                                        <p className="text-[14px] text-center text-[color:var(--ink-muted)]">
+                                    <div className="mt-5 pt-4 border-t border-gray-200 w-full">
+                                        <p className="text-[14px] text-center text-gray-500">
                                             Don&apos;t have an account?{' '}
                                             <Link
                                                 href="/contact"
-                                                className="font-medium text-[color:var(--primary-light)] transition-colors hover:underline"
+                                                className="font-medium text-accent-500 transition-colors hover:underline"
                                             >
                                                 Request access
                                             </Link>

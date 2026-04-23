@@ -102,21 +102,21 @@ export default function InboxPage() {
         <div className="flex flex-col h-full">
             {/* Header */}
             <motion.div
-                className="border-b border-[color:var(--border)] px-6 py-4"
+                className="border-b border-gray-200 px-6 py-4"
                 initial={{ opacity: 0, y: -6 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.4, ease: EASING, delay: 0.15 }}
             >
                 <div className="flex items-center gap-3">
-                    <Inbox className="h-5 w-5 text-[color:var(--ink-muted)]" />
+                    <Inbox className="h-5 w-5 text-gray-500" />
                     <div>
-                        <h1 className="font-serif font-semibold tracking-[-0.02em] text-[color:var(--ink)]">
+                        <h1 className="font-semibold tracking-[-0.02em] text-gray-900">
                             Inbox
                         </h1>
-                        <p className="text-[12px] text-[color:var(--ink-muted)]">
+                        <p className="text-[12px] text-gray-500">
                             Notifications for projects assigned to you.
                             {metadata.unread_count > 0 && (
-                                <span className="ml-1 font-medium text-[color:var(--ink)]">
+                                <span className="ml-1 font-medium text-gray-900">
                                     {metadata.unread_count} unread
                                 </span>
                             )}
@@ -132,7 +132,7 @@ export default function InboxPage() {
                         {[1, 2, 3, 4].map((i) => (
                             <div
                                 key={i}
-                                className="flex items-start gap-3 p-4 rounded-lg border border-[color:var(--border)]"
+                                className="flex items-start gap-3 p-4 rounded-lg border border-gray-200"
                             >
                                 <Skeleton className="h-9 w-9 rounded-full shrink-0" />
                                 <div className="flex-1 space-y-2">
@@ -163,7 +163,7 @@ export default function InboxPage() {
                             visible: { transition: { staggerChildren: 0.06 } },
                         }}
                     >
-                        <p className="text-[12px] text-[color:var(--ink-muted)] mb-3">
+                        <p className="text-[12px] text-gray-500 mb-3">
                             {visibleItems.length} notification
                             {visibleItems.length !== 1 ? 's' : ''}
                         </p>
@@ -189,18 +189,18 @@ export default function InboxPage() {
                                     }}
                                     className={`flex items-start gap-3 p-4 rounded-lg border transition-colors ${
                                         isUnread
-                                            ? 'border-[color:var(--primary)]/20 bg-[var(--primary)]/5'
-                                            : 'border-[color:var(--border)]'
+                                            ? 'border-primary/20 bg-primary/5'
+                                            : 'border-gray-200'
                                     }`}
                                 >
                                     {/* Actor avatar placeholder */}
-                                    <div className="flex-shrink-0 h-9 w-9 rounded-full bg-[var(--surface-subtle)] flex items-center justify-center">
-                                        <User className="h-4 w-4 text-[color:var(--ink-muted)]" />
+                                    <div className="flex-shrink-0 h-9 w-9 rounded-full bg-gray-50 flex items-center justify-center">
+                                        <User className="h-4 w-4 text-gray-500" />
                                     </div>
 
                                     {/* Content */}
                                     <div className="flex-1 min-w-0">
-                                        <p className="text-[14px] text-[color:var(--ink)]">
+                                        <p className="text-[14px] text-gray-900">
                                             <span className="font-medium">
                                                 {actorName}
                                             </span>{' '}
@@ -209,7 +209,7 @@ export default function InboxPage() {
                                                 {projectName}
                                             </span>
                                         </p>
-                                        <p className="text-[12px] text-[color:var(--ink-muted)] mt-0.5 tabular-nums">
+                                        <p className="text-[12px] text-gray-500 mt-0.5 tabular-nums">
                                             {formatTimestamp(item.inserted_at)}
                                         </p>
                                     </div>

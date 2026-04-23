@@ -57,7 +57,7 @@ const sections = [
 
 export default function TermsClient() {
     return (
-        <div className="min-h-screen bg-[var(--paper-bg)] text-[var(--ink)] overflow-x-hidden">
+        <div className="min-h-screen bg-background text-gray-900 overflow-x-hidden">
             <AppBar navItems={[]} />
 
             <main className="max-w-4xl mx-auto px-6 pt-32 pb-16">
@@ -68,23 +68,23 @@ export default function TermsClient() {
                 >
                     <Link
                         href="/"
-                        className="inline-flex items-center gap-2 text-sm mb-8 transition-colors text-[var(--ink-muted)] hover:text-[var(--ink)]"
+                        className="inline-flex items-center gap-2 text-sm mb-8 transition-colors text-gray-500 hover:text-gray-900"
                     >
                         <ArrowLeft className="w-4 h-4" />
                         Back to home
                     </Link>
 
                     <div className="mb-12">
-                        <h1 className="font-serif tracking-heading text-4xl md:text-5xl mb-4 text-[var(--ink)]">
+                        <h1 className="tracking-tight font-bold text-4xl md:text-5xl mb-4 text-gray-900">
                             Terms of Service
                         </h1>
-                        <p className="text-[var(--ink-muted)] text-[15px]">
+                        <p className="text-gray-500 text-[15px]">
                             Last updated: January 29, 2026
                         </p>
                     </div>
 
                     <div className="prose prose-neutral max-w-none">
-                        <p className="text-[17px] leading-body mb-12 text-[var(--ink-muted)]">
+                        <p className="text-[17px] leading-body mb-12 text-gray-500">
                             Welcome to Wavv. These Terms of Service govern your
                             use of our platform and services. Please read these
                             terms carefully before using our services. By using
@@ -103,7 +103,7 @@ export default function TermsClient() {
                                         delay: 0.15 + index * 0.06,
                                         ease: EASING,
                                     }}
-                                    className="rounded-lg border p-6 shadow-sm hover:shadow-md transition-shadow bg-[var(--surface-raised)] border-[var(--border)]"
+                                    className="rounded-lg border p-6 shadow-sm hover:shadow-md transition-shadow bg-card border-gray-200"
                                 >
                                     <div className="flex items-start gap-4">
                                         <div
@@ -113,15 +113,15 @@ export default function TermsClient() {
                                                     'var(--primary)',
                                             }}
                                         >
-                                            <div className="text-[#faf9f6]">
+                                            <div className="text-white">
                                                 {section.icon}
                                             </div>
                                         </div>
                                         <div>
-                                            <h2 className="font-serif text-xl mb-3 text-[var(--ink)]">
+                                            <h2 className="text-xl mb-3 text-gray-900">
                                                 {section.title}
                                             </h2>
-                                            <p className="text-[15px] leading-body text-[var(--ink-muted)]">
+                                            <p className="text-[15px] leading-body text-gray-500">
                                                 {section.content}
                                             </p>
                                         </div>
@@ -138,17 +138,17 @@ export default function TermsClient() {
                                 delay: 0.15 + sections.length * 0.06,
                                 ease: EASING,
                             }}
-                            className="mt-12 p-6 rounded-lg border bg-[var(--surface)] border-[var(--border)]"
+                            className="mt-12 p-6 rounded-lg border bg-card border-gray-200"
                         >
-                            <h2 className="font-serif text-xl mb-3 text-[var(--ink)]">
+                            <h2 className="text-xl mb-3 text-gray-900">
                                 Questions?
                             </h2>
-                            <p className="text-[15px] leading-body text-[var(--ink-muted)]">
+                            <p className="text-[15px] leading-body text-gray-500">
                                 If you have any questions about these Terms of
                                 Service, please contact us at{' '}
                                 <a
                                     href="mailto:legal@wavv.ai"
-                                    className="underline hover:no-underline text-[var(--primary-light)]"
+                                    className="underline hover:no-underline text-accent-500"
                                 >
                                     legal@wavv.ai
                                 </a>

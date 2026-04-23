@@ -23,7 +23,7 @@ interface StatusIconProps {
     size?: number;
 }
 
-export function StatusIcon({ status, className, size = 14 }: StatusIconProps) {
+export function StatusIcon({ status, className, size = 16 }: StatusIconProps) {
     switch (status) {
         case 'COMPLETED':
             return (

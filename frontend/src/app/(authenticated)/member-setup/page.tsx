@@ -100,7 +100,7 @@ export default function MemberSetupPage() {
         `${firstName[0] || ''}${lastName[0] || ''}`.toUpperCase() || undefined;
 
     return (
-        <div className="min-h-screen bg-[var(--paper-bg)] flex flex-col items-center justify-center p-6">
+        <div className="min-h-screen bg-background flex flex-col items-center justify-center p-6">
             <div className="w-full max-w-md space-y-6">
                 {/* Brand */}
                 <motion.div
@@ -109,12 +109,10 @@ export default function MemberSetupPage() {
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.5, delay: 0.15, ease: EASING }}
                 >
-                    <div className="w-9 h-9 rounded bg-[var(--primary)] flex items-center justify-center mx-auto mb-3">
-                        <span className="text-[#faf9f6] font-serif italic text-base">
-                            w
-                        </span>
+                    <div className="w-9 h-9 rounded bg-primary flex items-center justify-center mx-auto mb-3">
+                        <span className="text-white italic text-base">w</span>
                     </div>
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                         wavv
                     </p>
                 </motion.div>
@@ -124,21 +122,21 @@ export default function MemberSetupPage() {
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.5, delay: 0.21, ease: EASING }}
                 >
-                    <Card className="border-[color:var(--border)] shadow-sm">
+                    <Card className="border-gray-200 shadow-sm">
                         <CardHeader className="text-center pb-4">
                             <div className="flex justify-center mb-4">
                                 <Avatar className="h-16 w-16">
-                                    <AvatarFallback className="bg-[var(--surface-subtle)] text-[color:var(--primary)] text-lg font-semibold">
+                                    <AvatarFallback className="bg-gray-50 text-primary text-lg font-semibold">
                                         {initials || (
                                             <User className="h-7 w-7" />
                                         )}
                                     </AvatarFallback>
                                 </Avatar>
                             </div>
-                            <CardTitle className="font-serif font-semibold tracking-[-0.02em] text-[color:var(--ink)] text-xl">
+                            <CardTitle className="font-semibold tracking-[-0.02em] text-gray-900 text-xl">
                                 Complete Your Profile
                             </CardTitle>
-                            <CardDescription className="text-[15px] leading-[1.7] text-[color:var(--ink-muted)]">
+                            <CardDescription className="text-[15px] leading-[1.7] text-gray-500">
                                 Please provide your name to continue to your
                                 dashboard
                             </CardDescription>

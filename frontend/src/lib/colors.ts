@@ -51,11 +51,11 @@ export const colors = {
 
     // Accent Colors (Steel Blue)
     accent: {
-        primary: '#5a7f9a',
+        primary: 'var(--accent-500)',
         light: '#7ba3bf',
-        subtle: 'rgba(90, 127, 154, 0.07)',
-        hover: 'rgba(90, 127, 154, 0.05)',
-        rowHover: 'rgba(90, 127, 154, 0.025)',
+        subtle: 'rgba(0, 0, 0, 0.04)',
+        hover: 'rgba(0, 0, 0, 0.03)',
+        rowHover: 'rgba(0, 0, 0, 0.015)',
     },
 
     // Status Colors

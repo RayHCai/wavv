@@ -91,8 +91,8 @@ export function StatusPill({
     const pill = (
         <span
             className={cn(
-                'inline-flex items-center gap-1.5 rounded-full font-medium transition-colors',
-                compact ? 'px-1.5 py-px text-[9px]' : 'px-2 py-0.5 text-[10px]',
+                'inline-flex items-center gap-1.5 rounded-md font-medium transition-colors text-xs',
+                compact ? 'px-1.5 py-px' : 'px-2 py-0.5',
                 colors
                     ? `${colors.bg} ${colors.text}`
                     : 'bg-muted/50 text-muted-foreground hover:bg-muted',

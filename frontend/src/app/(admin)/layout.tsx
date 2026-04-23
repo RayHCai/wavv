@@ -19,7 +19,7 @@ function AdminGuard({ children }: { children: React.ReactNode }) {
     if (isLoading) {
         return (
             <div className="min-h-screen flex items-center justify-center bg-[var(--background)]">
-                <div className="h-8 w-8 animate-spin rounded-full border-4 border-[var(--border)] border-t-[var(--ink)]" />
+                <div className="h-8 w-8 animate-spin rounded-full border-4 border-gray-200 border-t-gray-900" />
             </div>
         );
     }

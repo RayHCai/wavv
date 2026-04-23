@@ -34,8 +34,8 @@ export function HilPrompt({
 
     return (
         <motion.div {...entrance}>
-            <div className="flex-1 min-w-0 rounded-xl border border-gray-200 bg-gray-50 p-3">
-                <p className="font-sans text-[12px] font-medium text-dashboard-text-primary">
+            <div className="flex-1 min-w-0 rounded-md border border-gray-200 bg-gray-50 p-3">
+                <p className="font-sans text-[12px] font-medium text-gray-800">
                     {request.question}
                 </p>
                 {request.options && request.options.length > 0 ? (
@@ -47,7 +47,7 @@ export function HilPrompt({
                                 variant="outline"
                                 disabled={submitting}
                                 onClick={() => submit(opt)}
-                                className="h-7 px-2.5 font-sans text-[11px] rounded-full"
+                                className="h-7 px-2.5 font-sans text-xs rounded-md"
                             >
                                 {opt}
                             </Button>
@@ -67,13 +67,13 @@ export function HilPrompt({
                             placeholder="Type your reply..."
                             disabled={submitting}
                             rows={1}
-                            className="flex-1 min-h-7 max-h-24 resize-none rounded-md border border-gray-200 bg-white px-2 py-1 font-sans text-[12px] leading-snug text-dashboard-text-body placeholder:text-dashboard-text-muted focus:outline-none focus:border-gray-300"
+                            className="flex-1 min-h-7 max-h-24 resize-none rounded-md border border-gray-200 bg-white px-3 py-1.5 font-sans text-sm leading-snug text-gray-700 placeholder:text-sm placeholder:text-gray-400 focus:outline-none focus:border-gray-300"
                         />
                         <Button
                             size="icon"
                             disabled={!reply.trim() || submitting}
                             onClick={() => submit(reply.trim())}
-                            className="shrink-0 h-7 w-7 rounded-full bg-dashboard-text-primary text-white hover:bg-dashboard-text-body disabled:opacity-40 cursor-pointer"
+                            className="shrink-0 h-7 w-7 rounded-md bg-gray-800 text-white hover:bg-gray-700 disabled:opacity-40 cursor-pointer"
                         >
                             {submitting ? (
                                 <Loader2 className="h-3 w-3 animate-spin" />

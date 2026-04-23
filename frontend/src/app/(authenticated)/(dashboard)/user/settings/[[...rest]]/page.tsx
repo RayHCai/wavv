@@ -9,11 +9,11 @@ const clerkAppearance = {
     variables: {
         colorPrimary: '#0c4a6e',
         colorBackground: '#f8f7f4',
-        colorInputBackground: '#faf9f6',
-        colorInputText: '#1a1a1a',
-        colorText: '#1a1a1a',
+        colorInputBackground: '#ffffff',
+        colorInputText: '#111827',
+        colorText: '#111827',
         colorTextSecondary: '#6b7280',
-        colorTextOnPrimaryBackground: '#faf9f6',
+        colorTextOnPrimaryBackground: '#ffffff',
         colorDanger: '#b91c1c',
         colorSuccess: '#0d9488',
         colorWarning: '#b5880a',
@@ -31,66 +31,62 @@ const clerkAppearance = {
         pageScrollBox: 'flex-1 overflow-y-auto p-0',
         header: 'hidden',
         profileSection:
-            'bg-[var(--surface-raised)] rounded-lg border border-[color:var(--border)] p-5 mb-3 shadow-sm',
+            'bg-card rounded-lg border border-gray-200 p-5 mb-3 shadow-sm',
         profileSectionTitle:
-            'text-[15px] font-medium text-[color:var(--ink)] pb-3 mb-3 border-b border-[color:var(--border-light)]',
-        profileSectionContent: 'text-[color:var(--ink-soft)] text-[13px]',
+            'text-[15px] font-medium text-gray-900 pb-3 mb-3 border-b border-[color:var(--gray-100)]',
+        profileSectionContent: 'text-gray-800 text-[13px]',
         profileSectionPrimaryButton:
-            'text-[color:var(--primary-light)] hover:text-[color:var(--primary)] text-[13px] font-medium transition-colors',
+            'text-accent-500 hover:text-primary text-[13px] font-medium transition-colors',
         formButtonPrimary:
-            'bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[#faf9f6] shadow-sm hover:shadow-md transition-all rounded-md text-[13px] font-medium px-4 py-2',
+            'bg-primary hover:bg-primary/90 text-white shadow-sm hover:shadow-md transition-all rounded-md text-[13px] font-medium px-4 py-2',
         formButtonReset:
-            'text-[color:var(--ink-muted)] hover:text-[color:var(--ink)] text-[13px] transition-colors border border-[color:var(--border)] rounded-md px-4 py-2',
-        formFieldLabel:
-            'text-[color:var(--ink-soft)] text-[12px] font-medium mb-1',
+            'text-gray-500 hover:text-gray-900 text-[13px] transition-colors border border-gray-200 rounded-md px-4 py-2',
+        formFieldLabel: 'text-gray-800 text-[12px] font-medium mb-1',
         formFieldInput:
-            'border border-[color:var(--border)] bg-[var(--surface-raised)] rounded-md focus:border-[var(--primary)] focus:ring-2 focus:ring-[rgba(12,74,110,0.15)] text-[color:var(--ink)] text-[13px] transition-all placeholder:text-[color:var(--ink-muted)]',
+            'border border-gray-200 bg-card rounded-md focus:border-primary focus:ring-2 focus:ring-[rgba(0,0,0,0.08)] text-gray-900 text-[13px] transition-all placeholder:text-gray-500',
         formFieldInputShowPasswordButton:
-            'text-[color:var(--ink-muted)] hover:text-[color:var(--ink)] transition-colors',
+            'text-gray-500 hover:text-gray-900 transition-colors',
         formFieldErrorText: 'text-[color:var(--destructive)] text-[11px] mt-1',
         formFieldWarningText: 'text-[#b5880a] text-[11px] mt-1',
         formFieldSuccessText:
             'text-[color:var(--accent-teal)] text-[11px] mt-1',
-        badge: 'bg-[rgba(12,74,110,0.07)] text-[color:var(--primary)] border border-[rgba(12,74,110,0.2)] rounded-md text-[11px] font-medium',
-        avatarBox:
-            'border-2 border-[color:var(--border)] shadow-sm rounded-full',
+        badge: 'bg-[rgba(12,74,110,0.07)] text-primary border border-[rgba(0,0,0,0.1)] rounded-md text-[11px] font-medium',
+        avatarBox: 'border-2 border-gray-200 shadow-sm rounded-full',
         avatarImageActionsUpload:
-            'text-[color:var(--primary-light)] hover:text-[color:var(--primary)] transition-colors',
+            'text-accent-500 hover:text-primary transition-colors',
         dividerRow:
-            'before:border-[color:var(--border-light)] after:border-[color:var(--border-light)]',
-        identityPreviewText: 'text-[color:var(--ink-soft)] text-[13px]',
+            'before:border-[color:var(--gray-100)] after:border-[color:var(--gray-100)]',
+        identityPreviewText: 'text-gray-800 text-[13px]',
         identityPreviewEditButton:
-            'text-[color:var(--primary-light)] hover:text-[color:var(--primary)] transition-colors',
+            'text-accent-500 hover:text-primary transition-colors',
         accordionTriggerButton:
-            'text-[color:var(--ink)] hover:bg-[var(--surface-subtle)] rounded-md transition-colors',
-        menuList:
-            'border border-[color:var(--border)] shadow-md rounded-lg bg-[var(--surface-raised)]',
-        menuItem:
-            'text-[color:var(--ink-soft)] hover:bg-[var(--surface-subtle)] text-[13px] rounded-md',
+            'text-gray-900 hover:bg-gray-50 rounded-md transition-colors',
+        menuList: 'border border-gray-200 shadow-md rounded-lg bg-card',
+        menuItem: 'text-gray-800 hover:bg-gray-50 text-[13px] rounded-md',
         menuItemDestructive:
             'text-[color:var(--destructive)] hover:bg-[rgba(185,28,28,0.05)]',
         actionCard:
-            'border border-[color:var(--border)] rounded-lg bg-[var(--surface-raised)] shadow-sm text-[color:var(--ink-soft)]',
-        alert: 'border border-[color:var(--border)] rounded-lg bg-[var(--surface-subtle)] text-[color:var(--ink-soft)]',
-        alertText: 'text-[color:var(--ink-soft)] text-[13px]',
+            'border border-gray-200 rounded-lg bg-card shadow-sm text-gray-800',
+        alert: 'border border-gray-200 rounded-lg bg-gray-50 text-gray-800',
+        alertText: 'text-gray-800 text-[13px]',
     },
 };
 
 export default function UserSettingsPage() {
     return (
-        <div className="h-full w-full bg-[var(--paper-bg)] flex flex-col">
+        <div className="h-full w-full bg-background flex flex-col">
             {/* Header - Fixed */}
             <motion.header
-                className="shrink-0 flex items-center px-7 py-3.5 bg-[var(--paper-bg)]/85 backdrop-blur-xl border-b border-[color:var(--border)]"
+                className="shrink-0 flex items-center px-7 py-3.5 bg-background/85 backdrop-blur-xl border-b border-gray-200"
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.5, ease: EASING, delay: 0.15 }}
             >
                 <div className="flex flex-col gap-1">
-                    <h1 className="font-serif font-semibold tracking-[-0.02em] text-[20px] text-[color:var(--ink)]">
+                    <h1 className="font-semibold tracking-[-0.02em] text-[20px] text-gray-900">
                         <span className="italic">Profile</span> Settings
                     </h1>
-                    <p className="font-sans text-[11px] font-normal text-[color:var(--ink-muted)]">
+                    <p className="font-sans text-[11px] font-normal text-gray-500">
                         Manage your personal account settings
                     </p>
                 </div>

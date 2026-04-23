@@ -80,7 +80,7 @@ export default function ContactClient() {
     };
 
     return (
-        <div className="min-h-screen text-[color:var(--ink)] overflow-x-hidden bg-[var(--paper-bg)]">
+        <div className="min-h-screen text-gray-900 overflow-x-hidden bg-background">
             <div className="fixed inset-0 z-0 pointer-events-none">
                 <RetroWaterAnimation intensity="medium" />
             </div>
@@ -89,7 +89,7 @@ export default function ContactClient() {
 
             <section className="relative pt-20 pb-16 min-h-screen flex items-center justify-center z-10">
                 <div className="max-w-6xl mx-auto px-6 w-full">
-                    <div className="rounded-2xl p-6 md:p-10 scale-[0.85] bg-[var(--surface-raised)]/95 backdrop-blur-sm">
+                    <div className="rounded-2xl p-6 md:p-10 scale-[0.85] bg-card/95 backdrop-blur-sm">
                         <div className="grid lg:grid-cols-2 gap-16 items-center">
                             {/* Left Column */}
                             <div>
@@ -105,7 +105,7 @@ export default function ContactClient() {
                                     <Button
                                         variant="ghost"
                                         size="sm"
-                                        className="mb-8 -ml-2 text-[color:var(--ink-muted)] hover:text-[color:var(--ink)]"
+                                        className="mb-8 -ml-2 text-gray-500 hover:text-gray-900"
                                         asChild
                                     >
                                         <Link href="/">
@@ -124,16 +124,16 @@ export default function ContactClient() {
                                         delay: 0.21,
                                     }}
                                 >
-                                    <div className="section-label mb-4">
+                                    <div className="text-xs font-medium text-gray-400 mb-4">
                                         Request Access
                                     </div>
-                                    <h1 className="text-4xl md:text-5xl lg:text-6xl font-serif font-semibold tracking-[-0.02em] leading-[1.12] mb-6 text-[color:var(--ink)]">
+                                    <h1 className="text-4xl md:text-5xl lg:text-6xl font-semibold tracking-[-0.02em] leading-[1.12] mb-6 text-gray-900">
                                         Let&apos;s talk about <br />
-                                        <span className="italic text-[color:var(--ink-muted)]">
+                                        <span className="italic text-gray-500">
                                             your firm.
                                         </span>
                                     </h1>
-                                    <p className="text-[17px] max-w-md leading-[1.7] text-[color:var(--ink-muted)]">
+                                    <p className="text-[17px] max-w-md leading-[1.7] text-gray-500">
                                         Ready to transform how your team works?
                                         Fill out the form and we&apos;ll be in
                                         touch within 24 hours to schedule a
@@ -159,7 +159,7 @@ export default function ContactClient() {
                                     ].map((item) => (
                                         <div
                                             key={item}
-                                            className="flex items-center gap-3 text-[15px] text-[color:var(--ink-muted)]"
+                                            className="flex items-center gap-3 text-[15px] text-gray-500"
                                         >
                                             <CheckCircle2 className="w-4 h-4 text-[color:var(--accent-teal)] shrink-0" />
                                             {item}
@@ -178,9 +178,9 @@ export default function ContactClient() {
                                     delay: 0.33,
                                 }}
                             >
-                                <Card className="border-[color:var(--border)] shadow-2xl">
+                                <Card className="border-gray-200 shadow-2xl">
                                     <CardHeader>
-                                        <CardTitle className="text-xl font-serif font-semibold tracking-[-0.02em] text-[color:var(--ink)]">
+                                        <CardTitle className="text-xl font-semibold tracking-[-0.02em] text-gray-900">
                                             Get in touch
                                         </CardTitle>
                                         <CardDescription>
@@ -202,13 +202,13 @@ export default function ContactClient() {
                                                 transition={{ ease: EASING }}
                                                 className="py-12 text-center space-y-4"
                                             >
-                                                <div className="w-16 h-16 rounded-full bg-[var(--surface-subtle)] flex items-center justify-center mx-auto">
-                                                    <Send className="w-8 h-8 text-[color:var(--primary)]" />
+                                                <div className="w-16 h-16 rounded-full bg-gray-50 flex items-center justify-center mx-auto">
+                                                    <Send className="w-8 h-8 text-primary" />
                                                 </div>
-                                                <h3 className="text-2xl font-serif font-semibold tracking-[-0.02em] text-[color:var(--ink)]">
+                                                <h3 className="text-2xl font-semibold tracking-[-0.02em] text-gray-900">
                                                     Thank you!
                                                 </h3>
-                                                <p className="text-[15px] text-[color:var(--ink-muted)]">
+                                                <p className="text-[15px] text-gray-500">
                                                     We&apos;ll be in touch soon.
                                                 </p>
                                             </motion.div>

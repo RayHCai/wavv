@@ -7,7 +7,11 @@ import {
     forwardRef,
     useLayoutEffect,
     useMemo,
+    useCallback,
 } from 'react';
+import { useFieldCreation } from '@/hooks/useFieldCreation';
+import { useBulkOperations } from '@/hooks/useBulkOperations';
+import { useTaskListOptimistic } from '@/hooks/useTaskListOptimistic';
 import {
     DndContext,
     DragOverlay,
@@ -568,7 +572,7 @@ function SortableRow({
             style={{ transform: CSS.Transform.toString(transform), transition }}
         >
             {isDragging ? (
-                <div className="h-9 border border-dashed border-[#5a7f9a]/20 rounded bg-[#5a7f9a]/5 mx-0.5 my-px" />
+                <div className="h-9 border border-dashed border-[var(--accent-500)]/20 rounded bg-[var(--accent-500)]/5 mx-0.5 my-px" />
             ) : (
                 children({ ...attributes, ...listeners })
             )}
@@ -676,7 +680,7 @@ function ColumnResizeHandle({
         <div
             onPointerDown={handlePointerDown}
             onClick={(e) => e.stopPropagation()}
-            className="absolute right-0 top-0 h-full w-1 cursor-col-resize opacity-0 group-hover:opacity-100 hover:opacity-100 hover:bg-[#5a7f9a]/30 transition-opacity z-10 select-none"
+            className="absolute right-0 top-0 h-full w-1 cursor-col-resize opacity-0 group-hover:opacity-100 hover:opacity-100 hover:bg-[var(--accent-500)]/30 transition-opacity z-10 select-none"
         />
     );
 }
@@ -724,16 +728,22 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                 ? `${orgPrefix}-${String(taskNumber).padStart(3, '0')}`
                 : null;
         const { saveTemplateFromTask } = useCustomFieldTemplates(workspaceId);
-        const [isCreatingField, setIsCreatingField] = useState(false);
-        const [fieldName, setFieldName] = useState('');
-        const [fieldType, setFieldType] = useState<DataType>('STRING');
-        const [showRoleSelection, setShowRoleSelection] = useState(false);
-        const [roleName, setRoleName] = useState<string>('');
-        const [selectedApprovalRole, setSelectedApprovalRole] = useState<
-            'NONE' | 'PREPARER' | 'REVIEWER_1' | 'REVIEWER_2'
-        >('NONE');
-        const [allowMultiple, setAllowMultiple] = useState(false);
-        const [isSubmitting, setIsSubmitting] = useState(false);
+        const { state: fieldCreation, dispatch: fieldDispatch } =
+            useFieldCreation();
+        const {
+            isCreatingField,
+            fieldName,
+            fieldType,
+            showRoleSelection,
+            roleName,
+            selectedApprovalRole,
+            allowMultiple,
+            isSubmitting,
+            fieldToDelete,
+            isDeletingField,
+            templateTask,
+            templateName,
+        } = fieldCreation;
 
         const MULTIPLE_SUPPORTED_TYPES: DataType[] = [
             'USER',
@@ -742,35 +752,26 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
             'CUSTOM',
         ];
 
-        // Delete field state
-        const [fieldToDelete, setFieldToDelete] = useState<CustomField | null>(
-            null,
-        );
-        const [isDeletingField, setIsDeletingField] = useState(false);
-
-        // Save-as-template state
-        const [templateTask, setTemplateTask] = useState<Task | null>(null);
-        const [templateName, setTemplateName] = useState('');
-
-        // Optimistic updates: store pending field value changes
-        // Key format: "taskId:fieldId" -> value
-        const [optimisticUpdates, setOptimisticUpdates] = useState<
-            Record<string, string>
-        >({});
-
-        // Optimistic task name overrides (taskId -> name), cleared after server refresh
-        const [optimisticTaskNames, setOptimisticTaskNames] = useState<
-            Record<string, string>
-        >({});
-
-        // Optimistic approval status overrides (taskId -> ApprovalStatus)
-        const [optimisticApprovalStatus, setOptimisticApprovalStatus] =
-            useState<Record<string, Task['approvalStatus']>>({});
-
-        // Local field name overrides (fieldId -> name), cleared when customFields prop refreshes
-        const [localFieldNameOverrides, setLocalFieldNameOverrides] = useState<
-            Record<string, string>
-        >({});
+        // Optimistic state management
+        const {
+            optimisticUpdates,
+            optimisticTaskNames,
+            optimisticApprovalStatus,
+            localFieldNameOverrides,
+            setOptimisticUpdates,
+            setOptimisticTaskNames,
+            setOptimisticApprovalStatus: _setOptimisticApprovalStatus,
+            setLocalFieldNameOverrides: _setLocalFieldNameOverrides,
+            setFieldValue: setOptimisticFieldValue,
+            clearFieldValue: clearOptimisticFieldValue,
+            setTaskName: setOptimisticTaskName,
+            clearTaskName: clearOptimisticTaskName,
+            setApprovalStatus: setOptimisticApprovalStatusValue,
+            clearApprovalStatus: clearOptimisticApprovalStatusValue,
+            setFieldName: setOptimisticFieldName,
+            clearFieldName: clearOptimisticFieldName,
+            clearAllFieldNameOverrides,
+        } = useTaskListOptimistic();
 
         // Deduplicate members to avoid key collision errors
         const uniqueMembers = useMemo(() => {
@@ -810,8 +811,8 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                 const added = incoming.filter((id) => !prevSet.has(id));
                 return [...kept, ...added];
             });
-            setLocalFieldNameOverrides({});
-        }, [customFields]);
+            clearAllFieldNameOverrides();
+        }, [customFields, clearAllFieldNameOverrides]);
 
         // Column widths (fieldId -> px width), seeded from backend
         const [columnWidths, setColumnWidths] = useState<
@@ -1203,16 +1204,12 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
             if (!name || name === previousName) return;
 
             // Apply optimistic update immediately so UI reflects the change at once
-            setOptimisticTaskNames((prev) => ({ ...prev, [task.id]: name }));
+            setOptimisticTaskName(task.id, name);
 
             try {
                 const token = await getToken();
                 if (!token) {
-                    setOptimisticTaskNames((prev) => {
-                        const next = { ...prev };
-                        delete next[task.id];
-                        return next;
-                    });
+                    clearOptimisticTaskName(task.id);
                     return;
                 }
                 await taskApi.updateTask(token, projectId, task.id, { name });
@@ -1220,11 +1217,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
             } catch {
                 toast.error('Failed to rename task');
                 // Revert optimistic update on error
-                setOptimisticTaskNames((prev) => {
-                    const next = { ...prev };
-                    delete next[task.id];
-                    return next;
-                });
+                clearOptimisticTaskName(task.id);
             }
         };
 
@@ -1349,38 +1342,46 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
             }
         };
 
-        // Bulk selection state
-        const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(
-            new Set(),
+        // Bulk operations
+        const {
+            selectedTaskIds,
+            bulkDeleteDialogOpen,
+            bulkMoveSectionOpen,
+            bulkFieldOpen,
+            bulkFieldId,
+            bulkFieldValue,
+            toggleTask: toggleTaskSelection,
+            deselectAll,
+            openDeleteDialog,
+            closeDeleteDialog,
+            setBulkFieldId,
+            setBulkFieldValue,
+            setSelectedTaskIds,
+            setBulkDeleteDialogOpen,
+            setBulkMoveSectionOpen,
+            setBulkFieldOpen,
+        } = useBulkOperations();
+
+        const toggleAllTasks = useCallback(
+            (selected: boolean) => {
+                if (selected) {
+                    setSelectedTaskIds(new Set(tasks.map((t) => t.id)));
+                } else {
+                    setSelectedTaskIds(new Set());
+                }
+            },
+            [tasks, setSelectedTaskIds],
         );
-        const [bulkDeleteDialogOpen, setBulkDeleteDialogOpen] = useState(false);
-
-        const toggleTaskSelection = (taskId: string, selected: boolean) => {
-            setSelectedTaskIds((prev) => {
-                const next = new Set(prev);
-                if (selected) next.add(taskId);
-                else next.delete(taskId);
-                return next;
-            });
-        };
-
-        const toggleAllTasks = (selected: boolean) => {
-            if (selected) {
-                setSelectedTaskIds(new Set(tasks.map((t) => t.id)));
-            } else {
-                setSelectedTaskIds(new Set());
-            }
-        };
 
         const handleBulkDelete = () => {
             if (selectedTaskIds.size === 0) return;
-            setBulkDeleteDialogOpen(true);
+            openDeleteDialog();
         };
 
         const confirmBulkDelete = async () => {
             const idsToDelete = Array.from(selectedTaskIds);
-            setBulkDeleteDialogOpen(false);
-            setSelectedTaskIds(new Set());
+            closeDeleteDialog();
+            deselectAll();
             onTasksRemoved?.(idsToDelete);
             try {
                 const token = await getToken();
@@ -1403,13 +1404,10 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
             }
         };
 
-        // Bulk move to section
-        const [bulkMoveSectionOpen, setBulkMoveSectionOpen] = useState(false);
-
         const handleBulkMoveSection = async (sectionId: string | null) => {
             const ids = Array.from(selectedTaskIds);
             setBulkMoveSectionOpen(false);
-            setSelectedTaskIds(new Set());
+            deselectAll();
             try {
                 const token = await getToken();
                 if (!token) return;
@@ -1436,18 +1434,13 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
             }
         };
 
-        // Bulk set field value
-        const [bulkFieldOpen, setBulkFieldOpen] = useState(false);
-        const [bulkFieldId, setBulkFieldId] = useState<string | null>(null);
-        const [bulkFieldValue, setBulkFieldValue] = useState('');
-
         const handleBulkSetField = async () => {
             if (!bulkFieldId || !bulkFieldValue) return;
             const ids = Array.from(selectedTaskIds);
             setBulkFieldOpen(false);
             setBulkFieldId(null);
             setBulkFieldValue('');
-            setSelectedTaskIds(new Set());
+            deselectAll();
             try {
                 const token = await getToken();
                 if (!token) return;
@@ -1507,84 +1500,54 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
         // Task action handlers for the row menu
         const handleSubmitTask = async (task: Task) => {
             const prevStatus = task.approvalStatus;
-            setOptimisticApprovalStatus((prev) => ({
-                ...prev,
-                [task.id]: 'IN_REVIEW',
-            }));
+            setOptimisticApprovalStatusValue(task.id, 'IN_REVIEW');
             try {
                 const token = await getToken();
                 if (!token) {
-                    setOptimisticApprovalStatus((prev) => {
-                        const next = { ...prev };
-                        delete next[task.id];
-                        return next;
-                    });
+                    clearOptimisticApprovalStatusValue(task.id);
                     return;
                 }
                 await approvalApi.submitTask(token, projectId, task.id);
                 toast.success('Task submitted for review');
                 onTaskCreated();
             } catch {
-                setOptimisticApprovalStatus((prev) => ({
-                    ...prev,
-                    [task.id]: prevStatus,
-                }));
+                setOptimisticApprovalStatusValue(task.id, prevStatus);
                 toast.error('Failed to submit task');
             }
         };
 
         const handleRejectTask = async (task: Task) => {
             const prevStatus = task.approvalStatus;
-            setOptimisticApprovalStatus((prev) => ({
-                ...prev,
-                [task.id]: 'IN_PREPARATION',
-            }));
+            setOptimisticApprovalStatusValue(task.id, 'IN_PREPARATION');
             try {
                 const token = await getToken();
                 if (!token) {
-                    setOptimisticApprovalStatus((prev) => {
-                        const next = { ...prev };
-                        delete next[task.id];
-                        return next;
-                    });
+                    clearOptimisticApprovalStatusValue(task.id);
                     return;
                 }
                 await approvalApi.rejectTask(token, projectId, task.id);
                 toast.success('Task rejected');
                 onTaskCreated();
             } catch {
-                setOptimisticApprovalStatus((prev) => ({
-                    ...prev,
-                    [task.id]: prevStatus,
-                }));
+                setOptimisticApprovalStatusValue(task.id, prevStatus);
                 toast.error('Failed to reject task');
             }
         };
 
         const handleReopenTask = async (task: Task) => {
             const prevStatus = task.approvalStatus;
-            setOptimisticApprovalStatus((prev) => ({
-                ...prev,
-                [task.id]: 'IN_PREPARATION',
-            }));
+            setOptimisticApprovalStatusValue(task.id, 'IN_PREPARATION');
             try {
                 const token = await getToken();
                 if (!token) {
-                    setOptimisticApprovalStatus((prev) => {
-                        const next = { ...prev };
-                        delete next[task.id];
-                        return next;
-                    });
+                    clearOptimisticApprovalStatusValue(task.id);
                     return;
                 }
                 await approvalApi.reopenTask(token, projectId, task.id);
                 toast.success('Task reopened');
                 onTaskCreated();
             } catch {
-                setOptimisticApprovalStatus((prev) => ({
-                    ...prev,
-                    [task.id]: prevStatus,
-                }));
+                setOptimisticApprovalStatusValue(task.id, prevStatus);
                 toast.error('Failed to reopen task');
             }
         };
@@ -1611,20 +1574,13 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
             if (currentValue === value) return;
 
             // Apply optimistic update immediately
-            setOptimisticUpdates((prev) => ({
-                ...prev,
-                [optimisticKey]: value,
-            }));
+            setOptimisticFieldValue(task.id, fieldId, value);
 
             try {
                 const token = await getToken();
                 if (!token) {
                     // Revert optimistic update on auth failure
-                    setOptimisticUpdates((prev) => {
-                        const next = { ...prev };
-                        delete next[optimisticKey];
-                        return next;
-                    });
+                    clearOptimisticFieldValue(task.id, fieldId);
                     return;
                 }
 
@@ -1642,11 +1598,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                 toast.error('Failed to update field');
 
                 // Revert optimistic update on error
-                setOptimisticUpdates((prev) => {
-                    const next = { ...prev };
-                    delete next[optimisticKey];
-                    return next;
-                });
+                clearOptimisticFieldValue(task.id, fieldId);
             }
         };
 
@@ -1666,14 +1618,20 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
         };
 
         const handleFieldTypeSelect = (type: DataType) => {
-            setFieldType(type);
-            setAllowMultiple(false);
+            fieldDispatch({ type: 'SET_FIELD_TYPE', payload: type });
+            fieldDispatch({ type: 'SET_ALLOW_MULTIPLE', payload: false });
             if (type === 'USER') {
-                setShowRoleSelection(true);
-                setRoleName('');
+                fieldDispatch({
+                    type: 'SET_SHOW_ROLE_SELECTION',
+                    payload: true,
+                });
+                fieldDispatch({ type: 'SET_ROLE_NAME', payload: '' });
             } else {
-                setShowRoleSelection(false);
-                setRoleName('');
+                fieldDispatch({
+                    type: 'SET_SHOW_ROLE_SELECTION',
+                    payload: false,
+                });
+                fieldDispatch({ type: 'SET_ROLE_NAME', payload: '' });
                 // Auto-create if field name is already filled
                 if (fieldName.trim()) {
                     handleCreateFieldWithType(type);
@@ -1693,7 +1651,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
             }
 
             try {
-                setIsSubmitting(true);
+                fieldDispatch({ type: 'SET_IS_SUBMITTING', payload: true });
                 const token = await getToken();
                 if (!token) {
                     toast.error('Authentication required');
@@ -1815,37 +1773,25 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                 }
 
                 toast.success('Custom field created successfully');
-                setFieldName('');
-                setFieldType('STRING');
-                setRoleName('');
-                setSelectedApprovalRole('NONE');
-                setShowRoleSelection(false);
-                setAllowMultiple(false);
-                setIsCreatingField(false);
+                fieldDispatch({ type: 'CANCEL_FIELD_CREATION' });
                 onCustomFieldCreated();
             } catch (error) {
                 console.error('Failed to create custom field:', error);
                 toast.error('Failed to create custom field');
             } finally {
-                setIsSubmitting(false);
+                fieldDispatch({ type: 'SET_IS_SUBMITTING', payload: false });
             }
         };
 
         const handleCancelFieldCreation = () => {
-            setFieldName('');
-            setFieldType('STRING');
-            setRoleName('');
-            setSelectedApprovalRole('NONE');
-            setShowRoleSelection(false);
-            setAllowMultiple(false);
-            setIsCreatingField(false);
+            fieldDispatch({ type: 'CANCEL_FIELD_CREATION' });
         };
 
         const handleDeleteField = async () => {
             if (!fieldToDelete) return;
-            const { id: fieldId, name: fieldName } = fieldToDelete;
+            const { id: fieldId, name: deletedFieldName } = fieldToDelete;
             setFieldOrder((prev) => prev.filter((id) => id !== fieldId));
-            setFieldToDelete(null);
+            fieldDispatch({ type: 'SET_FIELD_TO_DELETE', payload: null });
             try {
                 const token = await getToken();
                 if (!token) {
@@ -1857,14 +1803,17 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                     projectId,
                     fieldId,
                 );
-                toast.success(`"${fieldName}" field deleted`);
+                toast.success(`"${deletedFieldName}" field deleted`);
                 onCustomFieldCreated();
             } catch (error) {
                 console.error('Failed to delete custom field:', error);
                 onCustomFieldCreated();
                 toast.error('Failed to delete field');
             } finally {
-                setIsDeletingField(false);
+                fieldDispatch({
+                    type: 'SET_IS_DELETING_FIELD',
+                    payload: false,
+                });
             }
         };
 
@@ -1883,19 +1832,12 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                 return;
             }
 
-            setLocalFieldNameOverrides((prev) => ({
-                ...prev,
-                [fieldId]: trimmedName,
-            }));
+            setOptimisticFieldName(fieldId, trimmedName);
 
             try {
                 const token = await getToken();
                 if (!token) {
-                    setLocalFieldNameOverrides((prev) => {
-                        const next = { ...prev };
-                        delete next[fieldId];
-                        return next;
-                    });
+                    clearOptimisticFieldName(fieldId);
                     return;
                 }
 
@@ -1910,11 +1852,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                 onCustomFieldCreated(); // Refresh fields (will clear overrides via useLayoutEffect)
             } catch (error) {
                 console.error('Failed to update field name:', error);
-                setLocalFieldNameOverrides((prev) => {
-                    const next = { ...prev };
-                    delete next[fieldId];
-                    return next;
-                });
+                clearOptimisticFieldName(fieldId);
                 toast.error('Failed to update field name');
             }
         };
@@ -2347,7 +2285,11 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                 <AlertDialog
                     open={!!fieldToDelete}
                     onOpenChange={(open) => {
-                        if (!open) setFieldToDelete(null);
+                        if (!open)
+                            fieldDispatch({
+                                type: 'SET_FIELD_TO_DELETE',
+                                payload: null,
+                            });
                     }}
                 >
                     <AlertDialogContent>
@@ -2383,8 +2325,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                     open={!!templateTask}
                     onOpenChange={(open) => {
                         if (!open) {
-                            setTemplateTask(null);
-                            setTemplateName('');
+                            fieldDispatch({ type: 'CLEAR_TEMPLATE' });
                         }
                     }}
                 >
@@ -2403,7 +2344,10 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                 type="text"
                                 value={templateName}
                                 onChange={(e) =>
-                                    setTemplateName(e.target.value)
+                                    fieldDispatch({
+                                        type: 'SET_TEMPLATE_NAME',
+                                        payload: e.target.value,
+                                    })
                                 }
                                 placeholder="Template name..."
                                 className="w-full px-3 py-2 text-sm border border-border rounded-md bg-background outline-none focus:ring-1 focus:ring-ring"
@@ -2422,8 +2366,9 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                         toast.success(
                                             `Template "${templateName.trim()}" saved`,
                                         );
-                                        setTemplateTask(null);
-                                        setTemplateName('');
+                                        fieldDispatch({
+                                            type: 'CLEAR_TEMPLATE',
+                                        });
                                     }
                                 }}
                             />
@@ -2432,8 +2377,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                             <Button
                                 variant="ghost"
                                 onClick={() => {
-                                    setTemplateTask(null);
-                                    setTemplateName('');
+                                    fieldDispatch({ type: 'CLEAR_TEMPLATE' });
                                 }}
                             >
                                 Cancel
@@ -2450,8 +2394,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                     toast.success(
                                         `Template "${templateName.trim()}" saved`,
                                     );
-                                    setTemplateTask(null);
-                                    setTemplateName('');
+                                    fieldDispatch({ type: 'CLEAR_TEMPLATE' });
                                 }}
                             >
                                 Save Template
@@ -2469,7 +2412,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                         <div className="sticky top-0 z-30 flex border-b border-[#e4e4e7] bg-white">
                             {/* Bulk Action Bar Overlay */}
                             {selectedTaskIds.size > 0 && (
-                                <div className="absolute inset-0 z-50 bg-[#5a7f9a]/8 backdrop-blur-sm flex items-center justify-between px-4 border-b border-[#e4e4e7]">
+                                <div className="absolute inset-0 z-50 bg-[var(--accent-500)]/8 backdrop-blur-sm flex items-center justify-between px-4 border-b border-[#e4e4e7]">
                                     <div className="flex items-center gap-3">
                                         <Checkbox
                                             checked={true}
@@ -2776,9 +2719,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                         <Button
                                             variant="ghost"
                                             size="icon"
-                                            onClick={() =>
-                                                setSelectedTaskIds(new Set())
-                                            }
+                                            onClick={deselectAll}
                                             className="h-7 w-7 text-[#a1a1aa] cursor-pointer"
                                         >
                                             <X className="h-3.5 w-3.5" />
@@ -2945,8 +2886,12 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                     <DropdownMenuItem
                                                                         className="text-destructive focus:text-destructive focus:bg-destructive/10"
                                                                         onSelect={() =>
-                                                                            setFieldToDelete(
-                                                                                field,
+                                                                            fieldDispatch(
+                                                                                {
+                                                                                    type: 'SET_FIELD_TO_DELETE',
+                                                                                    payload:
+                                                                                        field,
+                                                                                },
                                                                             )
                                                                         }
                                                                     >
@@ -2984,7 +2929,12 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                 <div className="w-[150px] shrink-0 px-2 py-1 bg-white border-r border-[#e4e4e7]">
                                     <Popover
                                         open={isCreatingField}
-                                        onOpenChange={setIsCreatingField}
+                                        onOpenChange={(open) =>
+                                            fieldDispatch({
+                                                type: 'SET_IS_CREATING_FIELD',
+                                                payload: open,
+                                            })
+                                        }
                                     >
                                         <PopoverTrigger asChild>
                                             <Button
@@ -3011,9 +2961,12 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                         type="text"
                                                         value={fieldName}
                                                         onChange={(e) =>
-                                                            setFieldName(
-                                                                e.target.value,
-                                                            )
+                                                            fieldDispatch({
+                                                                type: 'SET_FIELD_NAME',
+                                                                payload:
+                                                                    e.target
+                                                                        .value,
+                                                            })
                                                         }
                                                         placeholder="Type property name..."
                                                         className="w-full px-2 py-1.5 text-sm border border-border rounded-md bg-background outline-none focus:outline-none focus-visible:outline-none focus:ring-0 focus:border-ring"
@@ -3120,10 +3073,12 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                             type="text"
                                                             value={roleName}
                                                             onChange={(e) =>
-                                                                setRoleName(
-                                                                    e.target
-                                                                        .value,
-                                                                )
+                                                                fieldDispatch({
+                                                                    type: 'SET_ROLE_NAME',
+                                                                    payload:
+                                                                        e.target
+                                                                            .value,
+                                                                })
                                                             }
                                                             placeholder="Label..."
                                                             className="w-full px-2 py-1.5 text-sm border border-border rounded-md bg-background outline-none focus:ring-0 focus:border-ring"
@@ -3174,14 +3129,22 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                     }
                                                                     type="button"
                                                                     onClick={() => {
-                                                                        setSelectedApprovalRole(
-                                                                            opt.value,
+                                                                        fieldDispatch(
+                                                                            {
+                                                                                type: 'SET_SELECTED_APPROVAL_ROLE',
+                                                                                payload:
+                                                                                    opt.value,
+                                                                            },
                                                                         );
                                                                         if (
                                                                             !roleName.trim()
                                                                         ) {
-                                                                            setRoleName(
-                                                                                opt.label,
+                                                                            fieldDispatch(
+                                                                                {
+                                                                                    type: 'SET_ROLE_NAME',
+                                                                                    payload:
+                                                                                        opt.label,
+                                                                                },
                                                                             );
                                                                         }
                                                                     }}
@@ -3492,7 +3455,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                                       }
                                                                                   }}
                                                                               >
-                                                                                  <span className="text-[13px] font-medium text-[#1a1a2e] truncate flex items-center gap-2 hover:text-[#5a7f9a] transition-colors">
+                                                                                  <span className="text-[13px] font-medium text-[#1a1a2e] truncate flex items-center gap-2 hover:text-[var(--accent-500)] transition-colors">
                                                                                       {formatTaskId(
                                                                                           task.taskNumber,
                                                                                       ) && (
@@ -3517,7 +3480,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                               </button>
                                                                           )}
                                                                           <button
-                                                                              className="opacity-0 group-hover:opacity-60 hover:!opacity-100 transition-opacity shrink-0 ml-1 text-[#a1a1aa] hover:text-[#5a7f9a] cursor-pointer"
+                                                                              className="opacity-0 group-hover:opacity-60 hover:!opacity-100 transition-opacity shrink-0 ml-1 text-[#a1a1aa] hover:text-[var(--accent-500)] cursor-pointer"
                                                                               onClick={(
                                                                                   e,
                                                                               ) => {
@@ -3991,7 +3954,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                       }
                                                                   }}
                                                               >
-                                                                  <span className="text-[13px] font-medium text-[#1a1a2e] truncate flex items-center gap-2 hover:text-[#5a7f9a] transition-colors">
+                                                                  <span className="text-[13px] font-medium text-[#1a1a2e] truncate flex items-center gap-2 hover:text-[var(--accent-500)] transition-colors">
                                                                       {formatTaskId(
                                                                           task.taskNumber,
                                                                       ) && (
@@ -4016,7 +3979,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                               </button>
                                                           )}
                                                           <button
-                                                              className="opacity-0 group-hover:opacity-60 hover:!opacity-100 transition-opacity shrink-0 ml-1 text-[#a1a1aa] hover:text-[#5a7f9a] cursor-pointer"
+                                                              className="opacity-0 group-hover:opacity-60 hover:!opacity-100 transition-opacity shrink-0 ml-1 text-[#a1a1aa] hover:text-[var(--accent-500)] cursor-pointer"
                                                               onClick={(e) => {
                                                                   e.stopPropagation();
                                                                   onTaskClick(
@@ -4339,7 +4302,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                               }}
                                           >
                                               <div
-                                                  className="sticky left-0 z-20 shrink-0 px-3 py-1 border-r border-[#f0f0f2] bg-white group-hover:bg-[#f8f9fa] transition-colors shadow-[1px_0_0_0_#f0f0f2] flex items-center gap-2 text-[13px] text-[#a1a1aa] group-hover:text-[#5a7f9a]"
+                                                  className="sticky left-0 z-20 shrink-0 px-3 py-1 border-r border-[#f0f0f2] bg-white group-hover:bg-[#f8f9fa] transition-colors shadow-[1px_0_0_0_#f0f0f2] flex items-center gap-2 text-[13px] text-[#a1a1aa] group-hover:text-[var(--accent-500)]"
                                                   style={{
                                                       width: nameColWidth,
                                                   }}
@@ -4374,10 +4337,10 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                       ) => (
                                           <div
                                               key={`creating-${sectionId}`}
-                                              className="flex border-b border-[#f0f0f2] bg-[#5a7f9a]/5 min-w-max animate-in fade-in slide-in-from-top-1 duration-150"
+                                              className="flex border-b border-[#f0f0f2] bg-[var(--accent-500)]/5 min-w-max animate-in fade-in slide-in-from-top-1 duration-150"
                                           >
                                               <div
-                                                  className="sticky left-0 z-20 shrink-0 px-3 py-1 border-r border-[#f0f0f2] bg-[#5a7f9a]/5 shadow-[1px_0_0_0_#f0f0f2]"
+                                                  className="sticky left-0 z-20 shrink-0 px-3 py-1 border-r border-[#f0f0f2] bg-[var(--accent-500)]/5 shadow-[1px_0_0_0_#f0f0f2]"
                                                   style={{
                                                       width: nameColWidth,
                                                   }}
@@ -4458,10 +4421,10 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                       {isCreatingTask ? (
                                                           <div
                                                               key="creating-root"
-                                                              className="flex border-b border-[#f0f0f2] bg-[#5a7f9a]/5 min-w-max animate-in fade-in slide-in-from-top-1 duration-150"
+                                                              className="flex border-b border-[#f0f0f2] bg-[var(--accent-500)]/5 min-w-max animate-in fade-in slide-in-from-top-1 duration-150"
                                                           >
                                                               <div
-                                                                  className="sticky left-0 z-20 shrink-0 px-3 py-1 border-r border-[#f0f0f2] bg-[#5a7f9a]/5 shadow-[1px_0_0_0_#f0f0f2]"
+                                                                  className="sticky left-0 z-20 shrink-0 px-3 py-1 border-r border-[#f0f0f2] bg-[var(--accent-500)]/5 shadow-[1px_0_0_0_#f0f0f2]"
                                                                   style={{
                                                                       width: nameColWidth,
                                                                   }}
@@ -4520,8 +4483,8 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                       }}
                                                   >
                                                       {activeTask ? (
-                                                          <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-white border border-[#5a7f9a]/30 rounded-lg shadow-lg shadow-[#5a7f9a]/10 ring-2 ring-[#5a7f9a]/20 w-fit max-w-50 cursor-grabbing">
-                                                              <GripVertical className="h-3 w-3 text-[#5a7f9a]/60 shrink-0" />
+                                                          <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-white border border-[var(--accent-500)]/30 rounded-lg shadow-lg shadow-[var(--accent-500)]/10 ring-2 ring-[var(--accent-500)]/20 w-fit max-w-50 cursor-grabbing">
+                                                              <GripVertical className="h-3 w-3 text-[var(--accent-500)]/60 shrink-0" />
                                                               <span className="text-xs font-medium text-foreground truncate">
                                                                   {activeTask.name ||
                                                                       'Untitled'}
@@ -4556,7 +4519,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                   className={cn(
                                                                       'transition-colors',
                                                                       isDropOver &&
-                                                                          'outline-2 outline-[#5a7f9a]/30 -outline-offset-2 rounded-sm bg-[#5a7f9a]/5',
+                                                                          'outline-2 outline-[var(--accent-500)]/30 -outline-offset-2 rounded-sm bg-[var(--accent-500)]/5',
                                                                   )}
                                                               >
                                                                   {unsectionedOrdered.map(
@@ -4570,7 +4533,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                               className={cn(
                                                                                   'h-10 flex items-center justify-center text-xs rounded-sm mx-2 my-1 border border-dashed transition-colors',
                                                                                   isDropOver
-                                                                                      ? 'text-[#5a7f9a]/80 border-[#5a7f9a]/40 bg-[#5a7f9a]/8'
+                                                                                      ? 'text-[var(--accent-500)]/80 border-[var(--accent-500)]/40 bg-[var(--accent-500)]/8'
                                                                                       : 'text-muted-foreground/40 border-muted-foreground/20',
                                                                               )}
                                                                           >
@@ -4624,7 +4587,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                                           '100%',
                                                                                       backgroundColor:
                                                                                           isDropOver
-                                                                                              ? 'color-mix(in srgb, #5a7f9a 8%, white)'
+                                                                                              ? 'color-mix(in srgb, var(--accent-500) 8%, white)'
                                                                                               : sectionColors[
                                                                                                     section
                                                                                                         .id
@@ -4637,7 +4600,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                                       style={{
                                                                                           backgroundColor:
                                                                                               isDropOver
-                                                                                                  ? 'color-mix(in srgb, #5a7f9a 8%, white)'
+                                                                                                  ? 'color-mix(in srgb, var(--accent-500) 8%, white)'
                                                                                                   : sectionColors[
                                                                                                         section
                                                                                                             .id
@@ -4702,7 +4665,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                                           />
                                                                                       ) : (
                                                                                           <span
-                                                                                              className="text-[13px] font-semibold text-[#1a1a2e] truncate cursor-pointer hover:text-[#5a7f9a]"
+                                                                                              className="text-[13px] font-semibold text-[#1a1a2e] truncate cursor-pointer hover:text-[var(--accent-500)]"
                                                                                               onClick={() =>
                                                                                                   startRenamingSection(
                                                                                                       section,
@@ -4887,7 +4850,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                   }}
                                               >
                                                   {activeTask ? (
-                                                      <div className="flex items-center h-9 px-3 gap-3 bg-white border border-[#5a7f9a]/30 rounded shadow-lg shadow-black/10 min-w-75 opacity-95 cursor-grabbing">
+                                                      <div className="flex items-center h-9 px-3 gap-3 bg-white border border-[var(--accent-500)]/30 rounded shadow-lg shadow-black/10 min-w-75 opacity-95 cursor-grabbing">
                                                           <GripVertical className="h-3.5 w-3.5 text-muted-foreground/40 shrink-0" />
                                                           <span className="text-sm font-medium text-[#1a1a2e] truncate">
                                                               {activeTask.name ||

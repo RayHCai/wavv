@@ -45,13 +45,13 @@ function ResizeHandle({
     return (
         <div
             onMouseDown={onMouseDown}
-            className="shrink-0 w-px bg-dashboard-border cursor-col-resize relative flex items-center justify-center group hover:bg-[var(--accent)]/30 active:bg-[var(--accent)]/40 transition-colors"
+            className="shrink-0 w-px bg-gray-200 cursor-col-resize relative flex items-center justify-center group hover:bg-accent-500/30 active:bg-accent-500/40 transition-colors"
         >
             {/* Wider hit area */}
             <div className="absolute inset-y-0 -left-1.5 -right-1.5" />
             {/* Grip indicator */}
-            <div className="absolute z-10 flex h-6 w-3.5 items-center justify-center rounded-sm border border-dashboard-border bg-[var(--surface-raised)] opacity-0 group-hover:opacity-100 transition-opacity">
-                <GripVertical className="h-3 w-3 text-dashboard-text-muted" />
+            <div className="absolute z-10 flex h-6 w-3.5 items-center justify-center rounded-sm border border-gray-200 bg-card opacity-0 group-hover:opacity-100 transition-opacity">
+                <GripVertical className="h-3 w-3 text-gray-500" />
             </div>
         </div>
     );
@@ -113,12 +113,12 @@ function DashboardContent({ children }: { children: React.ReactNode }) {
 
     return (
         <SidebarInset
-            className={`min-w-0 overflow-hidden bg-dashboard-bg h-svh flex flex-col ${isImpersonating ? 'pt-8' : ''}`}
+            className={`min-w-0 overflow-hidden bg-background h-svh flex flex-col ${isImpersonating ? 'pt-8' : ''}`}
         >
             <ImpersonationBanner />
             {/* Mobile sidebar trigger */}
             <div className="md:hidden fixed left-3 top-3 z-40">
-                <SidebarTrigger className="h-8 w-8 text-dashboard-text-primary hover:bg-accent-hover rounded-lg" />
+                <SidebarTrigger className="h-8 w-8 text-gray-800 hover:bg-gray-100 rounded-lg" />
             </div>
             <UniversalSearch />
 
@@ -127,19 +127,6 @@ function DashboardContent({ children }: { children: React.ReactNode }) {
                 <div className="flex-1 min-w-0 h-full overflow-auto">
                     {children}
                 </div>
-
-                {/* Document viewer panel */}
-                {docOpen && (
-                    <>
-                        <ResizeHandle onMouseDown={doc.onResizeStart} />
-                        <div
-                            className="shrink-0 h-full"
-                            style={{ width: doc.width }}
-                        >
-                            <DocumentViewerPanel />
-                        </div>
-                    </>
-                )}
 
                 {/* Chat panel */}
                 {chatOpen && (
@@ -150,6 +137,19 @@ function DashboardContent({ children }: { children: React.ReactNode }) {
                             style={{ width: chat.width }}
                         >
                             <GlobalChatPanel />
+                        </div>
+                    </>
+                )}
+
+                {/* Document viewer panel */}
+                {docOpen && (
+                    <>
+                        <ResizeHandle onMouseDown={doc.onResizeStart} />
+                        <div
+                            className="shrink-0 h-full"
+                            style={{ width: doc.width }}
+                        >
+                            <DocumentViewerPanel />
                         </div>
                     </>
                 )}

@@ -72,7 +72,7 @@ export function FormDialogField({
 }: FormDialogFieldProps) {
     return (
         <div className="grid gap-2">
-            <Label htmlFor={name}>
+            <Label htmlFor={name} className="text-sm text-gray-500">
                 {label}
                 {required && <span className="text-destructive ml-1">*</span>}
             </Label>

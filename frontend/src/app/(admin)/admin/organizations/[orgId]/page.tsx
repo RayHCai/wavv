@@ -264,7 +264,7 @@ export default function OrgDetailPage() {
 
     if (loading) {
         return (
-            <div className="min-h-screen bg-[var(--paper-bg)]">
+            <div className="min-h-screen bg-background">
                 <AdminNav />
                 <main className="mx-auto max-w-7xl px-6 py-6">
                     <Skeleton className="mb-4 h-6 w-40" />
@@ -277,19 +277,17 @@ export default function OrgDetailPage() {
 
     if (!org) {
         return (
-            <div className="min-h-screen bg-[var(--paper-bg)]">
+            <div className="min-h-screen bg-background">
                 <AdminNav />
                 <main className="mx-auto max-w-7xl px-6 py-6">
-                    <p className="text-[color:var(--ink-muted)]">
-                        Organization not found
-                    </p>
+                    <p className="text-gray-500">Organization not found</p>
                 </main>
             </div>
         );
     }
 
     return (
-        <div className="min-h-screen bg-[var(--paper-bg)]">
+        <div className="min-h-screen bg-background">
             <AdminNav />
             <main className="mx-auto max-w-7xl px-6 py-6">
                 {/* Back link + header */}
@@ -300,20 +298,20 @@ export default function OrgDetailPage() {
                 >
                     <Link
                         href="/admin"
-                        className="mb-4 inline-flex items-center gap-1 text-[14px] text-[color:var(--ink-muted)] hover:text-[color:var(--ink)]"
+                        className="mb-4 inline-flex items-center gap-1 text-[14px] text-gray-500 hover:text-gray-900"
                     >
                         <ArrowLeft className="h-4 w-4" />
                         Back to Organizations
                     </Link>
 
                     <div className="mb-6 flex items-center gap-3">
-                        <h1 className="font-serif text-[24px] font-semibold tracking-[-0.02em] text-[color:var(--ink)]">
+                        <h1 className="text-[24px] font-semibold tracking-[-0.02em] text-gray-900">
                             {org.name}
                         </h1>
                         <Badge variant={org.active ? 'default' : 'secondary'}>
                             {org.active ? 'Active' : 'Inactive'}
                         </Badge>
-                        <span className="text-[13px] text-[color:var(--ink-muted)]">
+                        <span className="text-[13px] text-gray-500">
                             {org.id}
                         </span>
                     </div>
@@ -342,10 +340,10 @@ export default function OrgDetailPage() {
                     ].map((s) => (
                         <Card key={s.label}>
                             <CardContent className="p-3">
-                                <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                     {s.label}
                                 </p>
-                                <p className="text-xl font-semibold tabular-nums text-[color:var(--ink)]">
+                                <p className="text-xl font-semibold tabular-nums text-gray-900">
                                     {s.value.toLocaleString()}
                                 </p>
                             </CardContent>
@@ -379,22 +377,22 @@ export default function OrgDetailPage() {
                                     <Table>
                                         <TableHeader>
                                             <TableRow>
-                                                <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                     Name
                                                 </TableHead>
-                                                <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                     Status
                                                 </TableHead>
-                                                <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                     Source
                                                 </TableHead>
-                                                <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                     Size
                                                 </TableHead>
-                                                <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                     Created
                                                 </TableHead>
-                                                <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                     Actions
                                                 </TableHead>
                                             </TableRow>
@@ -404,7 +402,7 @@ export default function OrgDetailPage() {
                                                 <TableRow>
                                                     <TableCell
                                                         colSpan={6}
-                                                        className="text-center text-[color:var(--ink-muted)]"
+                                                        className="text-center text-gray-500"
                                                     >
                                                         No documents
                                                     </TableCell>
@@ -412,7 +410,7 @@ export default function OrgDetailPage() {
                                             ) : (
                                                 docs.map((doc) => (
                                                     <TableRow key={doc.id}>
-                                                        <TableCell className="text-[14px] font-medium text-[color:var(--ink)]">
+                                                        <TableCell className="text-[14px] font-medium text-gray-900">
                                                             {renamingDoc ===
                                                             doc.id ? (
                                                                 <div className="flex items-center gap-1">
@@ -501,15 +499,15 @@ export default function OrgDetailPage() {
                                                                 {doc.status}
                                                             </Badge>
                                                         </TableCell>
-                                                        <TableCell className="text-[13px] text-[color:var(--ink-muted)]">
+                                                        <TableCell className="text-[13px] text-gray-500">
                                                             {doc.source}
                                                         </TableCell>
-                                                        <TableCell className="text-right tabular-nums text-[13px] text-[color:var(--ink-muted)]">
+                                                        <TableCell className="text-right tabular-nums text-[13px] text-gray-500">
                                                             {formatBytes(
                                                                 doc.filesize,
                                                             )}
                                                         </TableCell>
-                                                        <TableCell className="tabular-nums text-[13px] text-[color:var(--ink-muted)]">
+                                                        <TableCell className="tabular-nums text-[13px] text-gray-500">
                                                             {new Date(
                                                                 doc.createdAt,
                                                             ).toLocaleDateString()}
@@ -601,7 +599,7 @@ export default function OrgDetailPage() {
                                 {/* Members */}
                                 <Card>
                                     <CardHeader>
-                                        <CardTitle className="text-base font-serif font-semibold tracking-[-0.02em] text-[color:var(--ink)]">
+                                        <CardTitle className="text-base font-semibold tracking-[-0.02em] text-gray-900">
                                             Members
                                         </CardTitle>
                                     </CardHeader>
@@ -609,19 +607,19 @@ export default function OrgDetailPage() {
                                         <Table>
                                             <TableHeader>
                                                 <TableRow>
-                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         Name
                                                     </TableHead>
-                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         Email
                                                     </TableHead>
-                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         Role
                                                     </TableHead>
-                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         Joined
                                                     </TableHead>
-                                                    <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         Actions
                                                     </TableHead>
                                                 </TableRow>
@@ -632,11 +630,11 @@ export default function OrgDetailPage() {
                                                     : org.users
                                                 ).map((user) => (
                                                     <TableRow key={user.id}>
-                                                        <TableCell className="text-[14px] font-medium text-[color:var(--ink)]">
+                                                        <TableCell className="text-[14px] font-medium text-gray-900">
                                                             {user.firstName}{' '}
                                                             {user.lastName}
                                                         </TableCell>
-                                                        <TableCell className="text-[13px] text-[color:var(--ink-muted)]">
+                                                        <TableCell className="text-[13px] text-gray-500">
                                                             {user.email}
                                                         </TableCell>
                                                         <TableCell>
@@ -656,7 +654,7 @@ export default function OrgDetailPage() {
                                                                 }
                                                             </Badge>
                                                         </TableCell>
-                                                        <TableCell className="tabular-nums text-[13px] text-[color:var(--ink-muted)]">
+                                                        <TableCell className="tabular-nums text-[13px] text-gray-500">
                                                             {new Date(
                                                                 user.createdAt,
                                                             ).toLocaleDateString()}
@@ -695,7 +693,7 @@ export default function OrgDetailPage() {
                                 {/* Access Links / Invitations */}
                                 <Card>
                                     <CardHeader className="flex flex-row items-center justify-between">
-                                        <CardTitle className="text-base font-serif font-semibold tracking-[-0.02em] text-[color:var(--ink)]">
+                                        <CardTitle className="text-base font-semibold tracking-[-0.02em] text-gray-900">
                                             Invitations
                                         </CardTitle>
                                         <div className="flex items-center gap-2">
@@ -736,19 +734,19 @@ export default function OrgDetailPage() {
                                         <Table>
                                             <TableHeader>
                                                 <TableRow>
-                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         Email
                                                     </TableHead>
-                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         Type
                                                     </TableHead>
-                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         Status
                                                     </TableHead>
-                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         Created
                                                     </TableHead>
-                                                    <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         Actions
                                                     </TableHead>
                                                 </TableRow>
@@ -758,7 +756,7 @@ export default function OrgDetailPage() {
                                                     <TableRow>
                                                         <TableCell
                                                             colSpan={5}
-                                                            className="text-center text-[color:var(--ink-muted)]"
+                                                            className="text-center text-gray-500"
                                                         >
                                                             No invitations
                                                         </TableCell>
@@ -766,7 +764,7 @@ export default function OrgDetailPage() {
                                                 ) : (
                                                     accessLinks.map((link) => (
                                                         <TableRow key={link.id}>
-                                                            <TableCell className="text-[14px] font-medium text-[color:var(--ink)]">
+                                                            <TableCell className="text-[14px] font-medium text-gray-900">
                                                                 {link.email}
                                                             </TableCell>
                                                             <TableCell>
@@ -785,7 +783,7 @@ export default function OrgDetailPage() {
                                                                     }
                                                                 </Badge>
                                                             </TableCell>
-                                                            <TableCell className="tabular-nums text-[13px] text-[color:var(--ink-muted)]">
+                                                            <TableCell className="tabular-nums text-[13px] text-gray-500">
                                                                 {new Date(
                                                                     link.createdAt,
                                                                 ).toLocaleDateString()}
@@ -824,7 +822,7 @@ export default function OrgDetailPage() {
                                 {/* Agent Tasks */}
                                 <Card>
                                     <CardHeader>
-                                        <CardTitle className="text-base font-serif font-semibold tracking-[-0.02em] text-[color:var(--ink)]">
+                                        <CardTitle className="text-base font-semibold tracking-[-0.02em] text-gray-900">
                                             Agent Tasks
                                         </CardTitle>
                                     </CardHeader>
@@ -832,16 +830,16 @@ export default function OrgDetailPage() {
                                         <Table>
                                             <TableHeader>
                                                 <TableRow>
-                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         Prompt
                                                     </TableHead>
-                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         User
                                                     </TableHead>
-                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         Status
                                                     </TableHead>
-                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         Created
                                                     </TableHead>
                                                 </TableRow>
@@ -851,7 +849,7 @@ export default function OrgDetailPage() {
                                                     <TableRow>
                                                         <TableCell
                                                             colSpan={4}
-                                                            className="text-center text-[color:var(--ink-muted)]"
+                                                            className="text-center text-gray-500"
                                                         >
                                                             No agent tasks
                                                         </TableCell>
@@ -859,10 +857,10 @@ export default function OrgDetailPage() {
                                                 ) : (
                                                     agentTasks.map((task) => (
                                                         <TableRow key={task.id}>
-                                                            <TableCell className="max-w-md truncate text-[14px] font-medium text-[color:var(--ink)]">
+                                                            <TableCell className="max-w-md truncate text-[14px] font-medium text-gray-900">
                                                                 {task.prompt}
                                                             </TableCell>
-                                                            <TableCell className="text-[13px] text-[color:var(--ink-muted)]">
+                                                            <TableCell className="text-[13px] text-gray-500">
                                                                 {
                                                                     task
                                                                         .createdBy
@@ -892,7 +890,7 @@ export default function OrgDetailPage() {
                                                                     }
                                                                 </Badge>
                                                             </TableCell>
-                                                            <TableCell className="tabular-nums text-[13px] text-[color:var(--ink-muted)]">
+                                                            <TableCell className="tabular-nums text-[13px] text-gray-500">
                                                                 {new Date(
                                                                     task.createdAt,
                                                                 ).toLocaleDateString()}
@@ -908,7 +906,7 @@ export default function OrgDetailPage() {
                                 {/* Chats */}
                                 <Card>
                                     <CardHeader>
-                                        <CardTitle className="text-base font-serif font-semibold tracking-[-0.02em] text-[color:var(--ink)]">
+                                        <CardTitle className="text-base font-semibold tracking-[-0.02em] text-gray-900">
                                             Chat Conversations
                                         </CardTitle>
                                     </CardHeader>
@@ -916,16 +914,16 @@ export default function OrgDetailPage() {
                                         <Table>
                                             <TableHeader>
                                                 <TableRow>
-                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         ID
                                                     </TableHead>
-                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         User
                                                     </TableHead>
-                                                    <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         Turns
                                                     </TableHead>
-                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         Last Active
                                                     </TableHead>
                                                 </TableRow>
@@ -935,7 +933,7 @@ export default function OrgDetailPage() {
                                                     <TableRow>
                                                         <TableCell
                                                             colSpan={4}
-                                                            className="text-center text-[color:var(--ink-muted)]"
+                                                            className="text-center text-gray-500"
                                                         >
                                                             No chat
                                                             conversations
@@ -944,14 +942,14 @@ export default function OrgDetailPage() {
                                                 ) : (
                                                     chats.map((chat) => (
                                                         <TableRow key={chat.id}>
-                                                            <TableCell className="text-[11px] text-[color:var(--ink-muted)]">
+                                                            <TableCell className="text-[11px] text-gray-500">
                                                                 {chat.id.slice(
                                                                     0,
                                                                     8,
                                                                 )}
                                                                 ...
                                                             </TableCell>
-                                                            <TableCell className="text-[13px] text-[color:var(--ink-muted)]">
+                                                            <TableCell className="text-[13px] text-gray-500">
                                                                 {
                                                                     chat
                                                                         .createdBy
@@ -969,7 +967,7 @@ export default function OrgDetailPage() {
                                                                         .agentTasks
                                                                 }
                                                             </TableCell>
-                                                            <TableCell className="tabular-nums text-[13px] text-[color:var(--ink-muted)]">
+                                                            <TableCell className="tabular-nums text-[13px] text-gray-500">
                                                                 {new Date(
                                                                     chat.updatedAt,
                                                                 ).toLocaleDateString()}

@@ -290,14 +290,14 @@ export default function SystemPage() {
     );
 
     return (
-        <div className="min-h-screen bg-[var(--paper-bg)]">
+        <div className="min-h-screen bg-background">
             <AdminNav />
             <main className="mx-auto max-w-7xl px-6 py-6">
                 <motion.h1
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.5, delay: 0.15, ease: EASING }}
-                    className="mb-6 font-serif text-[24px] font-semibold tracking-[-0.02em] text-[color:var(--ink)]"
+                    className="mb-6 text-[24px] font-semibold tracking-[-0.02em] text-gray-900"
                 >
                     System
                 </motion.h1>
@@ -334,22 +334,22 @@ export default function SystemPage() {
                                         <Table>
                                             <TableHeader>
                                                 <TableRow>
-                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         Job Name
                                                     </TableHead>
-                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         Organization
                                                     </TableHead>
-                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         Status
                                                     </TableHead>
-                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         Document
                                                     </TableHead>
-                                                    <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         Sub-jobs
                                                     </TableHead>
-                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         Created
                                                     </TableHead>
                                                 </TableRow>
@@ -359,7 +359,7 @@ export default function SystemPage() {
                                                     <TableRow>
                                                         <TableCell
                                                             colSpan={6}
-                                                            className="text-center text-[color:var(--ink-muted)]"
+                                                            className="text-center text-gray-500"
                                                         >
                                                             No service jobs
                                                         </TableCell>
@@ -367,10 +367,10 @@ export default function SystemPage() {
                                                 ) : (
                                                     jobs.map((job) => (
                                                         <TableRow key={job.id}>
-                                                            <TableCell className="font-medium text-[14px] text-[color:var(--ink)]">
+                                                            <TableCell className="font-medium text-[14px] text-gray-900">
                                                                 {job.jobName}
                                                             </TableCell>
-                                                            <TableCell className="text-[13px] text-[color:var(--ink-muted)]">
+                                                            <TableCell className="text-[13px] text-gray-500">
                                                                 {
                                                                     job
                                                                         .organization
@@ -386,7 +386,7 @@ export default function SystemPage() {
                                                                     {job.status}
                                                                 </Badge>
                                                             </TableCell>
-                                                            <TableCell className="text-[13px] text-[color:var(--ink-muted)]">
+                                                            <TableCell className="text-[13px] text-gray-500">
                                                                 {job.document
                                                                     ?.originalName ??
                                                                     '—'}
@@ -397,7 +397,7 @@ export default function SystemPage() {
                                                                         .childJobs
                                                                 }
                                                             </TableCell>
-                                                            <TableCell className="text-[13px] text-[color:var(--ink-muted)] tabular-nums">
+                                                            <TableCell className="text-[13px] text-gray-500 tabular-nums">
                                                                 {new Date(
                                                                     job.createdAt,
                                                                 ).toLocaleDateString()}
@@ -422,25 +422,25 @@ export default function SystemPage() {
                                         <Table>
                                             <TableHeader>
                                                 <TableRow>
-                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         Name
                                                     </TableHead>
-                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         Status
                                                     </TableHead>
-                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         Source
                                                     </TableHead>
-                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         Organization
                                                     </TableHead>
-                                                    <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         Size
                                                     </TableHead>
-                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         Created
                                                     </TableHead>
-                                                    <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         Actions
                                                     </TableHead>
                                                 </TableRow>
@@ -450,7 +450,7 @@ export default function SystemPage() {
                                                     <TableRow>
                                                         <TableCell
                                                             colSpan={7}
-                                                            className="text-center text-[color:var(--ink-muted)]"
+                                                            className="text-center text-gray-500"
                                                         >
                                                             No WAVV documents
                                                         </TableCell>
@@ -458,7 +458,7 @@ export default function SystemPage() {
                                                 ) : (
                                                     wavvDocs.map((doc) => (
                                                         <TableRow key={doc.id}>
-                                                            <TableCell className="font-medium text-[14px] text-[color:var(--ink)]">
+                                                            <TableCell className="font-medium text-[14px] text-gray-900">
                                                                 {renamingDoc ===
                                                                 doc.id ? (
                                                                     <div className="flex items-center gap-1">
@@ -543,21 +543,21 @@ export default function SystemPage() {
                                                                     {doc.status}
                                                                 </Badge>
                                                             </TableCell>
-                                                            <TableCell className="text-[13px] text-[color:var(--ink-muted)]">
+                                                            <TableCell className="text-[13px] text-gray-500">
                                                                 {doc.source}
                                                             </TableCell>
-                                                            <TableCell className="text-[13px] text-[color:var(--ink-muted)]">
+                                                            <TableCell className="text-[13px] text-gray-500">
                                                                 {doc
                                                                     .organization
                                                                     ?.name ??
                                                                     '—'}
                                                             </TableCell>
-                                                            <TableCell className="text-right text-[13px] text-[color:var(--ink-muted)] tabular-nums">
+                                                            <TableCell className="text-right text-[13px] text-gray-500 tabular-nums">
                                                                 {formatBytes(
                                                                     doc.filesize,
                                                                 )}
                                                             </TableCell>
-                                                            <TableCell className="text-[13px] text-[color:var(--ink-muted)] tabular-nums">
+                                                            <TableCell className="text-[13px] text-gray-500 tabular-nums">
                                                                 {new Date(
                                                                     doc.createdAt,
                                                                 ).toLocaleDateString()}
@@ -650,7 +650,7 @@ export default function SystemPage() {
                                 {/* Trigger Crawl */}
                                 <Card>
                                     <CardHeader>
-                                        <CardTitle className="text-base font-serif font-semibold tracking-[-0.02em] text-[color:var(--ink)]">
+                                        <CardTitle className="text-base font-semibold tracking-[-0.02em] text-gray-900">
                                             Trigger Crawl
                                         </CardTitle>
                                     </CardHeader>
@@ -677,14 +677,14 @@ export default function SystemPage() {
                                                     )}
                                                     Crawl All Sources
                                                 </Button>
-                                                <span className="text-[11px] text-[color:var(--ink-muted)]">
+                                                <span className="text-[11px] text-gray-500">
                                                     Triggers all eligible
                                                     (non-suspended) sources
                                                 </span>
                                             </div>
 
                                             <div className="border-t pt-4">
-                                                <p className="mb-2 text-[11px] font-medium text-[color:var(--ink-muted)]">
+                                                <p className="mb-2 text-[11px] font-medium text-gray-500">
                                                     Or trigger a specific
                                                     source:
                                                 </p>
@@ -696,7 +696,7 @@ export default function SystemPage() {
                                                                 e.target.value,
                                                             )
                                                         }
-                                                        className="h-9 rounded-md border border-[color:var(--border)] bg-[var(--surface-raised)] px-3 text-sm"
+                                                        className="h-9 rounded-md border border-gray-200 bg-card px-3 text-sm"
                                                     >
                                                         <option value="">
                                                             Select crawl
@@ -745,7 +745,7 @@ export default function SystemPage() {
                                                             e.target.value,
                                                         )
                                                     }
-                                                    className="mt-2 h-20 w-full rounded-md border border-[color:var(--border)] bg-[var(--surface-raised)] px-3 py-2 text-sm"
+                                                    className="mt-2 h-20 w-full rounded-md border border-gray-200 bg-card px-3 py-2 text-sm"
                                                 />
                                             </div>
                                         </div>
@@ -755,7 +755,7 @@ export default function SystemPage() {
                                 {/* Crawl Sources */}
                                 <Card>
                                     <CardHeader>
-                                        <CardTitle className="text-base font-serif font-semibold tracking-[-0.02em] text-[color:var(--ink)]">
+                                        <CardTitle className="text-base font-semibold tracking-[-0.02em] text-gray-900">
                                             Crawl Sources
                                         </CardTitle>
                                     </CardHeader>
@@ -766,22 +766,22 @@ export default function SystemPage() {
                                             <Table>
                                                 <TableHeader>
                                                     <TableRow>
-                                                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                             Name
                                                         </TableHead>
-                                                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                             Domain
                                                         </TableHead>
-                                                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                             Tier
                                                         </TableHead>
-                                                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                             Status
                                                         </TableHead>
-                                                        <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                        <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                             URLs
                                                         </TableHead>
-                                                        <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                        <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                             Cycles
                                                         </TableHead>
                                                     </TableRow>
@@ -792,7 +792,7 @@ export default function SystemPage() {
                                                         <TableRow>
                                                             <TableCell
                                                                 colSpan={6}
-                                                                className="text-center text-[color:var(--ink-muted)]"
+                                                                className="text-center text-gray-500"
                                                             >
                                                                 No crawl sources
                                                             </TableCell>
@@ -803,12 +803,12 @@ export default function SystemPage() {
                                                                 <TableRow
                                                                     key={src.id}
                                                                 >
-                                                                    <TableCell className="font-medium text-[14px] text-[color:var(--ink)]">
+                                                                    <TableCell className="font-medium text-[14px] text-gray-900">
                                                                         {
                                                                             src.name
                                                                         }
                                                                     </TableCell>
-                                                                    <TableCell className="text-[13px] text-[color:var(--ink-muted)]">
+                                                                    <TableCell className="text-[13px] text-gray-500">
                                                                         {
                                                                             src.domain
                                                                         }
@@ -856,7 +856,7 @@ export default function SystemPage() {
                                 {/* Crawl Cycles */}
                                 <Card>
                                     <CardHeader>
-                                        <CardTitle className="text-base font-serif font-semibold tracking-[-0.02em] text-[color:var(--ink)]">
+                                        <CardTitle className="text-base font-semibold tracking-[-0.02em] text-gray-900">
                                             Recent Crawl Cycles
                                         </CardTitle>
                                     </CardHeader>
@@ -867,22 +867,22 @@ export default function SystemPage() {
                                             <Table>
                                                 <TableHeader>
                                                     <TableRow>
-                                                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                             Source
                                                         </TableHead>
-                                                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                             Domain
                                                         </TableHead>
-                                                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                             Status
                                                         </TableHead>
-                                                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                             Triggered By
                                                         </TableHead>
-                                                        <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                        <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                             Pages
                                                         </TableHead>
-                                                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                             Started
                                                         </TableHead>
                                                     </TableRow>
@@ -893,7 +893,7 @@ export default function SystemPage() {
                                                         <TableRow>
                                                             <TableCell
                                                                 colSpan={6}
-                                                                className="text-center text-[color:var(--ink-muted)]"
+                                                                className="text-center text-gray-500"
                                                             >
                                                                 No crawl cycles
                                                             </TableCell>
@@ -906,14 +906,14 @@ export default function SystemPage() {
                                                                         cycle.id
                                                                     }
                                                                 >
-                                                                    <TableCell className="font-medium text-[14px] text-[color:var(--ink)]">
+                                                                    <TableCell className="font-medium text-[14px] text-gray-900">
                                                                         {
                                                                             cycle
                                                                                 .source
                                                                                 .name
                                                                         }
                                                                     </TableCell>
-                                                                    <TableCell className="text-[13px] text-[color:var(--ink-muted)]">
+                                                                    <TableCell className="text-[13px] text-gray-500">
                                                                         {
                                                                             cycle
                                                                                 .source
@@ -931,7 +931,7 @@ export default function SystemPage() {
                                                                             }
                                                                         </Badge>
                                                                     </TableCell>
-                                                                    <TableCell className="text-[13px] text-[color:var(--ink-muted)]">
+                                                                    <TableCell className="text-[13px] text-gray-500">
                                                                         {
                                                                             cycle.triggeredBy
                                                                         }
@@ -945,7 +945,7 @@ export default function SystemPage() {
                                                                             cycle.budgetMaxPages
                                                                         }
                                                                     </TableCell>
-                                                                    <TableCell className="text-[13px] text-[color:var(--ink-muted)] tabular-nums">
+                                                                    <TableCell className="text-[13px] text-gray-500 tabular-nums">
                                                                         {new Date(
                                                                             cycle.startedAt,
                                                                         ).toLocaleDateString()}
@@ -966,7 +966,7 @@ export default function SystemPage() {
                         <TabsContent value="url-registry">
                             <Card>
                                 <CardHeader className="flex flex-row items-center justify-between">
-                                    <CardTitle className="text-base font-serif font-semibold tracking-[-0.02em] text-[color:var(--ink)]">
+                                    <CardTitle className="text-base font-semibold tracking-[-0.02em] text-gray-900">
                                         URL Registry
                                     </CardTitle>
                                     <Button
@@ -982,7 +982,7 @@ export default function SystemPage() {
                                 </CardHeader>
                                 <CardContent>
                                     {showAddUrl && (
-                                        <div className="mb-4 flex items-center gap-2 rounded-lg border border-[color:var(--border)] bg-[var(--surface-subtle)]/50 p-3">
+                                        <div className="mb-4 flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-50/50 p-3">
                                             <Input
                                                 placeholder="URL"
                                                 value={newUrlForm.url}
@@ -1003,7 +1003,7 @@ export default function SystemPage() {
                                                             e.target.value,
                                                     }))
                                                 }
-                                                className="h-8 rounded-md border border-[color:var(--border)] bg-[var(--surface-raised)] px-3 text-sm"
+                                                className="h-8 rounded-md border border-gray-200 bg-card px-3 text-sm"
                                             >
                                                 <option value="">
                                                     Select source...
@@ -1043,22 +1043,22 @@ export default function SystemPage() {
                                         <Table>
                                             <TableHeader>
                                                 <TableRow>
-                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         URL
                                                     </TableHead>
-                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         Source
                                                     </TableHead>
-                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         Type
                                                     </TableHead>
-                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         Render
                                                     </TableHead>
-                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         Status
                                                     </TableHead>
-                                                    <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         Actions
                                                     </TableHead>
                                                 </TableRow>
@@ -1068,7 +1068,7 @@ export default function SystemPage() {
                                                     <TableRow>
                                                         <TableCell
                                                             colSpan={6}
-                                                            className="text-center text-[color:var(--ink-muted)]"
+                                                            className="text-center text-gray-500"
                                                         >
                                                             No URL registry
                                                             entries
@@ -1082,7 +1082,7 @@ export default function SystemPage() {
                                                             <TableCell className="max-w-xs truncate text-[11px]">
                                                                 {entry.url}
                                                             </TableCell>
-                                                            <TableCell className="text-[13px] text-[color:var(--ink-muted)]">
+                                                            <TableCell className="text-[13px] text-gray-500">
                                                                 {
                                                                     entry.source
                                                                         .name
@@ -1095,7 +1095,7 @@ export default function SystemPage() {
                                                                     }
                                                                 </Badge>
                                                             </TableCell>
-                                                            <TableCell className="text-[13px] text-[color:var(--ink-muted)]">
+                                                            <TableCell className="text-[13px] text-gray-500">
                                                                 {
                                                                     entry.renderMode
                                                                 }
@@ -1154,19 +1154,19 @@ export default function SystemPage() {
                                         <Table>
                                             <TableHeader>
                                                 <TableRow>
-                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         Token
                                                     </TableHead>
-                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         Operation
                                                     </TableHead>
-                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         Resource ID
                                                     </TableHead>
-                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         Expires
                                                     </TableHead>
-                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                                    <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                                         Created
                                                     </TableHead>
                                                 </TableRow>
@@ -1177,7 +1177,7 @@ export default function SystemPage() {
                                                     <TableRow>
                                                         <TableCell
                                                             colSpan={5}
-                                                            className="text-center text-[color:var(--ink-muted)]"
+                                                            className="text-center text-gray-500"
                                                         >
                                                             No idempotency
                                                             tokens
@@ -1199,17 +1199,17 @@ export default function SystemPage() {
                                                                         }
                                                                     </Badge>
                                                                 </TableCell>
-                                                                <TableCell className="text-[11px] text-[color:var(--ink-muted)]">
+                                                                <TableCell className="text-[11px] text-gray-500">
                                                                     {
                                                                         tk.resourceId
                                                                     }
                                                                 </TableCell>
-                                                                <TableCell className="text-[13px] text-[color:var(--ink-muted)] tabular-nums">
+                                                                <TableCell className="text-[13px] text-gray-500 tabular-nums">
                                                                     {new Date(
                                                                         tk.expiresAt,
                                                                     ).toLocaleString()}
                                                                 </TableCell>
-                                                                <TableCell className="text-[13px] text-[color:var(--ink-muted)] tabular-nums">
+                                                                <TableCell className="text-[13px] text-gray-500 tabular-nums">
                                                                     {new Date(
                                                                         tk.createdAt,
                                                                     ).toLocaleString()}

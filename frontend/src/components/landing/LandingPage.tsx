@@ -64,7 +64,7 @@ const EASING = [0.22, 0.8, 0.26, 1] as const;
 
 export function LandingPage() {
     return (
-        <div className="min-h-screen overflow-x-hidden bg-[var(--paper-bg)]">
+        <div className="min-h-screen overflow-x-hidden bg-background">
             {/* Navigation - no login button */}
             <AppBar navItems={NAV_ITEMS} showLoginLink={false} />
 
@@ -169,12 +169,15 @@ function HeroSection() {
             </div>
 
             {/* Two-column hero layout — content left, background right */}
-            <div className="min-h-screen grid grid-cols-1 lg:grid-cols-[80%_32%] relative z-10">
+            <div className="min-h-screen grid grid-cols-1 lg:grid-cols-[70%_32%] relative z-10">
                 {/* Left column — hero content */}
                 <div className="flex items-center justify-center px-5 lg:pl-12 xl:pl-16 lg:pr-4 py-24 lg:py-0">
                     <div
-                        className="w-full backdrop-blur-md rounded-xl py-8 px-6 lg:py-11 lg:px-8 xl:px-10 border border-[var(--border)]/60 shadow-xl"
-                        style={{ backgroundColor: 'rgba(250, 249, 246, 0.92)' }}
+                        className="w-full backdrop-blur-md rounded-lg py-8 px-6 lg:py-11 lg:px-8 xl:px-10 border border-gray-200/60"
+                        style={{
+                            backgroundColor: 'rgba(250, 249, 246, 0.92)',
+                            boxShadow: '0 8px 24px rgba(0,0,0,0.10)',
+                        }}
                     >
                         {/* Main Headline with rotating typewriter */}
                         <motion.h1
@@ -185,7 +188,7 @@ function HeroSection() {
                                 delay: 0.05,
                                 ease: EASING,
                             }}
-                            className="font-serif tracking-heading text-3xl md:text-4xl xl:text-5xl mb-4 leading-[1.35] text-[var(--ink)] text-center lg:text-left"
+                            className="tracking-tight font-bold text-3xl md:text-4xl xl:text-5xl mb-4 leading-[1.35] text-gray-900 text-center lg:text-left"
                         >
                             {text1}
                             {!showPart2 && (
@@ -197,11 +200,11 @@ function HeroSection() {
                                         times: [0, 0.5, 0.5, 1],
                                         ease: 'linear',
                                     }}
-                                    className="inline-block w-[2px] h-[0.85em] bg-[var(--primary)] ml-[1px] align-middle"
+                                    className="inline-block w-[2px] h-[0.85em] bg-primary ml-[1px] align-middle"
                                 />
                             )}
                             {showPart2 && (
-                                <span className="italic font-normal text-[var(--ink-muted)]">
+                                <span className="italic font-normal text-gray-500">
                                     {' '}
                                     {text2}
                                     <motion.span
@@ -212,7 +215,7 @@ function HeroSection() {
                                             times: [0, 0.5, 0.5, 1],
                                             ease: 'linear',
                                         }}
-                                        className="inline-block w-[2px] h-[0.85em] bg-[var(--primary)] ml-[1px] align-middle"
+                                        className="inline-block w-[2px] h-[0.85em] bg-primary ml-[1px] align-middle"
                                     />
                                 </span>
                             )}
@@ -227,7 +230,7 @@ function HeroSection() {
                                 delay: 0.1,
                                 ease: EASING,
                             }}
-                            className="text-[15px] leading-body mb-6 text-[var(--ink-muted)] text-center lg:text-left"
+                            className="text-[15px] leading-body mb-6 text-gray-500 text-center lg:text-left"
                         >
                             The unified AI workspace where tax professionals
                             find answers, automate reviews, and reclaim time.
@@ -247,7 +250,7 @@ function HeroSection() {
                             <Link href="/contact">
                                 <Button
                                     size="lg"
-                                    className="h-11 px-8 text-sm font-medium rounded-lg"
+                                    className="h-9 px-6 text-sm font-medium rounded-md"
                                 >
                                     Request Access
                                     <ArrowRight className="w-4 h-4 ml-2" />
@@ -346,7 +349,7 @@ function DashboardPreview() {
         >
             {/* Subtle glow */}
             <div
-                className="absolute -inset-5 rounded-2xl blur-3xl opacity-20"
+                className="absolute -inset-5 rounded-lg blur-3xl opacity-20"
                 style={{
                     background:
                         'radial-gradient(circle at center, rgba(30,41,59,0.15), transparent 70%)',
@@ -355,10 +358,10 @@ function DashboardPreview() {
 
             {/* Main container */}
             <div
-                className="relative rounded-xl border shadow-2xl overflow-hidden"
+                className="relative rounded-lg border overflow-hidden"
                 style={{
-                    backgroundColor: 'var(--surface-raised)',
-                    borderColor: 'var(--border)',
+                    backgroundColor: 'var(--gray-50)',
+                    borderColor: 'var(--gray-200)',
                     boxShadow:
                         '0 25px 60px -12px rgba(0,0,0,0.15), 0 0 0 1px rgba(0,0,0,0.04)',
                 }}
@@ -367,8 +370,8 @@ function DashboardPreview() {
                 <div
                     className="h-9 px-4 flex items-center gap-2 border-b"
                     style={{
-                        backgroundColor: 'var(--surface-subtle)',
-                        borderColor: 'var(--border)',
+                        backgroundColor: 'var(--gray-50)',
+                        borderColor: 'var(--gray-200)',
                     }}
                 >
                     <div className="flex gap-1.5">
@@ -379,8 +382,8 @@ function DashboardPreview() {
                     <div
                         className="flex-1 mx-8 h-5 rounded flex items-center px-3 text-[11px]"
                         style={{
-                            backgroundColor: 'var(--surface-raised)',
-                            color: 'var(--ink-muted)',
+                            backgroundColor: 'var(--gray-50)',
+                            color: 'var(--gray-500)',
                         }}
                     >
                         wavvtax.com/workspaces/q4-review
@@ -393,28 +396,28 @@ function DashboardPreview() {
                     <div
                         className="hidden md:flex flex-col w-52 border-r shrink-0"
                         style={{
-                            backgroundColor: 'var(--surface)',
-                            borderColor: 'var(--border)',
+                            backgroundColor: 'var(--gray-50)',
+                            borderColor: 'var(--gray-200)',
                         }}
                     >
                         {/* User header */}
                         <div
                             className="px-3 py-3 border-b flex items-center gap-2"
-                            style={{ borderColor: 'var(--border)' }}
+                            style={{ borderColor: 'var(--gray-200)' }}
                         >
                             <div
                                 className="w-6 h-6 rounded flex items-center justify-center shrink-0"
                                 style={{ backgroundColor: 'var(--primary)' }}
                             >
-                                <span className="text-[#faf9f6] font-serif italic text-[11px] font-semibold">
+                                <span className="text-white italic text-[11px] font-semibold">
                                     w
                                 </span>
                             </div>
                             <div className="min-w-0">
-                                <div className="text-[12px] font-semibold text-[var(--ink)] leading-tight truncate">
+                                <div className="text-[12px] font-semibold text-gray-900 leading-tight truncate">
                                     Sarah Chen
                                 </div>
-                                <div className="text-[10px] text-[var(--ink-muted)] leading-tight truncate">
+                                <div className="text-[10px] text-gray-500 leading-tight truncate">
                                     Meridian Tax Group
                                 </div>
                             </div>
@@ -440,10 +443,10 @@ function DashboardPreview() {
                                     className="flex items-center gap-2 px-2 py-1.5 rounded text-[12px] transition-colors"
                                     style={{
                                         color: item.active
-                                            ? 'var(--ink)'
-                                            : 'var(--ink-muted)',
+                                            ? 'var(--gray-900)'
+                                            : 'var(--gray-500)',
                                         backgroundColor: item.active
-                                            ? 'var(--surface-subtle)'
+                                            ? 'var(--gray-50)'
                                             : 'transparent',
                                     }}
                                 >
@@ -455,7 +458,7 @@ function DashboardPreview() {
 
                         {/* Workspaces section */}
                         <div className="px-2 pt-4">
-                            <div className="section-label px-2 mb-1.5">
+                            <div className="text-xs font-medium text-gray-400 px-2 mb-1.5">
                                 Workspaces
                             </div>
                             <div className="space-y-0.5">
@@ -478,10 +481,10 @@ function DashboardPreview() {
                                         className="flex items-center gap-2 px-2 py-1.5 rounded text-[12px]"
                                         style={{
                                             color: ws.active
-                                                ? 'var(--ink)'
-                                                : 'var(--ink-muted)',
+                                                ? 'var(--gray-900)'
+                                                : 'var(--gray-500)',
                                             backgroundColor: ws.active
-                                                ? 'var(--surface-subtle)'
+                                                ? 'var(--gray-50)'
                                                 : 'transparent',
                                             fontWeight: ws.active ? 500 : 400,
                                         }}
@@ -491,7 +494,7 @@ function DashboardPreview() {
                                             style={{
                                                 color: ws.active
                                                     ? 'var(--primary)'
-                                                    : 'var(--ink-muted)',
+                                                    : 'var(--gray-500)',
                                             }}
                                         />
                                         <span className="truncate">
@@ -506,34 +509,34 @@ function DashboardPreview() {
                     {/* Main content */}
                     <div
                         className="flex-1 flex flex-col overflow-hidden"
-                        style={{ backgroundColor: 'var(--surface-raised)' }}
+                        style={{ backgroundColor: 'var(--gray-50)' }}
                     >
                         {/* Project header */}
                         <div
                             className="px-5 py-3 border-b flex items-center justify-between gap-3"
-                            style={{ borderColor: 'var(--border)' }}
+                            style={{ borderColor: 'var(--gray-200)' }}
                         >
                             <div className="flex items-center gap-2 min-w-0">
-                                <ChevronLeft className="w-4 h-4 text-[var(--ink-muted)] shrink-0" />
+                                <ChevronLeft className="w-4 h-4 text-gray-500 shrink-0" />
                                 <div className="min-w-0">
-                                    <div className="text-[13px] font-semibold text-[var(--ink)] truncate">
+                                    <div className="text-[13px] font-semibold text-gray-900 truncate">
                                         Q4 Tax Review — Meridian Tax
                                     </div>
-                                    <div className="text-[10px] text-[var(--ink-muted)]">
+                                    <div className="text-[10px] text-gray-500">
                                         4 tasks · 1 complete
                                     </div>
                                 </div>
                             </div>
                             <div className="flex items-center gap-2 shrink-0">
                                 <div
-                                    className="flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] text-[var(--ink-muted)]"
-                                    style={{ borderColor: 'var(--border)' }}
+                                    className="flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] text-gray-500"
+                                    style={{ borderColor: 'var(--gray-200)' }}
                                 >
                                     <Filter className="w-3 h-3" />
                                     Filter
                                 </div>
                                 <div
-                                    className="flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] text-[#faf9f6] font-medium"
+                                    className="flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] text-white font-medium"
                                     style={{
                                         backgroundColor: 'var(--primary)',
                                     }}
@@ -548,9 +551,9 @@ function DashboardPreview() {
                         <div className="flex-1 overflow-y-auto">
                             {/* Column headers */}
                             <div
-                                className="grid px-5 py-2 border-b text-[10px] font-medium uppercase tracking-wider text-[var(--ink-muted)]"
+                                className="grid px-5 py-2 border-b text-xs font-medium text-gray-500"
                                 style={{
-                                    borderColor: 'var(--border-light)',
+                                    borderColor: 'var(--gray-100)',
                                     gridTemplateColumns: '1fr 90px 48px 56px',
                                 }}
                             >
@@ -574,9 +577,9 @@ function DashboardPreview() {
                                             delay: 0.15 + i * 0.07,
                                             ease: 'easeOut',
                                         }}
-                                        className="grid px-5 py-3 border-b items-center hover:bg-[var(--surface)] transition-colors cursor-pointer"
+                                        className="grid px-5 py-3 border-b items-center hover:bg-card transition-colors cursor-pointer"
                                         style={{
-                                            borderColor: 'var(--border-light)',
+                                            borderColor: 'var(--gray-100)',
                                             gridTemplateColumns:
                                                 '1fr 90px 48px 56px',
                                         }}
@@ -604,8 +607,8 @@ function DashboardPreview() {
                                                     color:
                                                         task.status ===
                                                         'complete'
-                                                            ? 'var(--ink-muted)'
-                                                            : 'var(--ink)',
+                                                            ? 'var(--gray-500)'
+                                                            : 'var(--gray-900)',
                                                     textDecoration:
                                                         task.status ===
                                                         'complete'
@@ -620,7 +623,7 @@ function DashboardPreview() {
                                         {/* Status badge */}
                                         <div>
                                             <span
-                                                className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium"
+                                                className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium"
                                                 style={{
                                                     backgroundColor: colors.bg,
                                                     color: colors.text,
@@ -634,7 +637,7 @@ function DashboardPreview() {
                                         <div>
                                             {task.assignee !== '—' ? (
                                                 <div
-                                                    className="w-6 h-6 rounded-full flex items-center justify-center text-[9px] font-semibold text-[#faf9f6]"
+                                                    className="w-6 h-6 rounded-full flex items-center justify-center text-[9px] font-semibold text-white"
                                                     style={{
                                                         backgroundColor:
                                                             'var(--primary)',
@@ -643,14 +646,14 @@ function DashboardPreview() {
                                                     {task.assignee}
                                                 </div>
                                             ) : (
-                                                <span className="text-[11px] text-[var(--ink-muted)]">
+                                                <span className="text-[11px] text-gray-500">
                                                     —
                                                 </span>
                                             )}
                                         </div>
 
                                         {/* Due date */}
-                                        <div className="text-[11px] text-[var(--ink-muted)]">
+                                        <div className="text-[11px] text-gray-500">
                                             {task.date}
                                         </div>
                                     </motion.div>
@@ -658,7 +661,7 @@ function DashboardPreview() {
                             })}
 
                             {/* Add task row */}
-                            <div className="px-5 py-2.5 flex items-center gap-2.5 text-[12px] text-[var(--ink-muted)]/60 hover:text-[var(--ink-muted)] cursor-pointer transition-colors">
+                            <div className="px-5 py-2.5 flex items-center gap-2.5 text-[12px] text-gray-500/60 hover:text-gray-500 cursor-pointer transition-colors">
                                 <Plus className="w-3.5 h-3.5" />
                                 Add task...
                             </div>
@@ -699,7 +702,7 @@ function ProblemSection() {
     return (
         <section
             ref={ref}
-            className="py-20 md:py-24 relative overflow-hidden bg-[var(--surface)]"
+            className="py-20 md:py-24 relative overflow-hidden bg-card"
         >
             <div className="max-w-5xl mx-auto px-5">
                 <motion.div
@@ -708,10 +711,10 @@ function ProblemSection() {
                     transition={{ duration: 0.65, ease: EASING }}
                     className="text-center mb-12"
                 >
-                    <h2 className="font-serif tracking-heading text-3xl md:text-4xl mb-4 leading-section text-[var(--ink)]">
+                    <h2 className="tracking-tight text-3xl md:text-4xl mb-4 leading-section text-gray-900">
                         The Reality of Tax Work
                     </h2>
-                    <p className="text-[15px] max-w-2xl mx-auto leading-body text-[var(--ink-muted)]">
+                    <p className="text-[15px] max-w-2xl mx-auto leading-body text-gray-500">
                         Your profession demands precision. Your tools should
                         rise to meet it.
                     </p>
@@ -729,7 +732,7 @@ function ProblemSection() {
                                 ease: EASING,
                             }}
                         >
-                            <Card className="h-full rounded-lg border shadow-none gap-0 py-0 bg-[var(--surface-raised)] border-[var(--border)]">
+                            <Card className="h-full rounded-lg border shadow-none gap-0 py-0 bg-card border-gray-200">
                                 <CardHeader className="px-5 pt-5 pb-0">
                                     <div
                                         className="w-7 h-7 rounded-lg flex items-center justify-center mb-3"
@@ -737,14 +740,14 @@ function ProblemSection() {
                                             backgroundColor: 'var(--primary)',
                                         }}
                                     >
-                                        <problem.icon className="w-4 h-4 text-[#faf9f6]" />
+                                        <problem.icon className="w-4 h-4 text-white" />
                                     </div>
-                                    <CardTitle className="font-serif text-base text-[var(--ink)]">
+                                    <CardTitle className="text-base text-gray-900">
                                         {problem.title}
                                     </CardTitle>
                                 </CardHeader>
                                 <CardContent className="px-5 pb-5 pt-2">
-                                    <p className="leading-body text-[13px] text-[var(--ink-muted)]">
+                                    <p className="leading-body text-[13px] text-gray-500">
                                         {problem.description}
                                     </p>
                                 </CardContent>
@@ -797,7 +800,7 @@ function SolutionSection() {
         <section
             id="features"
             ref={ref}
-            className="min-h-screen py-20 md:py-24 scroll-mt-20 relative overflow-hidden flex items-center bg-[var(--paper-bg)]"
+            className="min-h-screen py-20 md:py-24 scroll-mt-20 relative overflow-hidden flex items-center bg-background"
         >
             {/* Subtle grid overlay */}
             <ExcelGridBackground className="z-0 opacity-50" />
@@ -809,10 +812,10 @@ function SolutionSection() {
                     transition={{ duration: 0.65, ease: EASING }}
                     className="text-center mb-12"
                 >
-                    <h2 className="font-serif tracking-heading text-3xl md:text-4xl mb-4 leading-section text-[var(--ink)]">
+                    <h2 className="tracking-tight text-3xl md:text-4xl mb-4 leading-section text-gray-900">
                         One Hub. All Answers.
                     </h2>
-                    <p className="text-[15px] max-w-2xl mx-auto leading-body text-[var(--ink-muted)]">
+                    <p className="text-[15px] max-w-2xl mx-auto leading-body text-gray-500">
                         Stop switching between twelve tabs. Wavv unifies your
                         internal knowledge with external tax authority in a
                         single, intelligent search.
@@ -838,7 +841,7 @@ function SolutionSection() {
                                 closeDelay={100}
                             >
                                 <HoverCardTrigger asChild>
-                                    <div className="flex gap-2 p-4 rounded-lg border transition-all hover:shadow-md hover:border-[var(--border)] cursor-pointer bg-[var(--surface-raised)] border-[var(--border)]">
+                                    <div className="flex gap-2 p-4 rounded-lg border transition-all hover:shadow-md hover:border-gray-200 cursor-pointer bg-card border-gray-200">
                                         <Tooltip>
                                             <TooltipTrigger asChild>
                                                 <div
@@ -848,7 +851,7 @@ function SolutionSection() {
                                                             'var(--primary)',
                                                     }}
                                                 >
-                                                    <feature.icon className="w-4 h-4 text-[#faf9f6]" />
+                                                    <feature.icon className="w-4 h-4 text-white" />
                                                 </div>
                                             </TooltipTrigger>
                                             <TooltipContent
@@ -859,10 +862,10 @@ function SolutionSection() {
                                             </TooltipContent>
                                         </Tooltip>
                                         <div>
-                                            <h4 className="font-serif text-sm mb-1 text-[var(--ink)]">
+                                            <h4 className="text-sm mb-1 text-gray-900">
                                                 {feature.title}
                                             </h4>
-                                            <p className="text-[13px] leading-body text-[var(--ink-muted)]">
+                                            <p className="text-[13px] leading-body text-gray-500">
                                                 {feature.description}
                                             </p>
                                         </div>
@@ -870,7 +873,7 @@ function SolutionSection() {
                                 </HoverCardTrigger>
                                 <HoverCardContent
                                     side="right"
-                                    className="w-72 border-[var(--border)] shadow-lg bg-[var(--surface-raised)]"
+                                    className="w-72 border-gray-200 shadow-lg bg-card"
                                 >
                                     <div className="flex items-start gap-3">
                                         <div
@@ -880,13 +883,13 @@ function SolutionSection() {
                                                     'var(--primary)',
                                             }}
                                         >
-                                            <feature.icon className="w-4 h-4 text-[#faf9f6]" />
+                                            <feature.icon className="w-4 h-4 text-white" />
                                         </div>
                                         <div>
-                                            <p className="font-serif text-sm mb-1 text-[var(--ink)]">
+                                            <p className="text-sm mb-1 text-gray-900">
                                                 {feature.title}
                                             </p>
-                                            <p className="text-xs leading-body text-[var(--ink-muted)]">
+                                            <p className="text-xs leading-body text-gray-500">
                                                 {feature.description}
                                             </p>
                                         </div>
@@ -966,7 +969,7 @@ function KnowledgeGraphVisualization() {
     ];
 
     return (
-        <div className="aspect-square relative rounded-lg border p-8 z-20 bg-[var(--surface-raised)] border-[var(--border)]">
+        <div className="aspect-square relative rounded-lg border p-8 z-20 bg-card border-gray-200">
             {/* Connection lines */}
             <svg className="absolute inset-0 w-full h-full pointer-events-none z-0">
                 <circle
@@ -974,7 +977,7 @@ function KnowledgeGraphVisualization() {
                     cy="50%"
                     r="105"
                     fill="none"
-                    stroke="var(--border)"
+                    stroke="var(--gray-200)"
                     strokeWidth="1"
                     strokeDasharray="4 4"
                     opacity="0.6"
@@ -997,7 +1000,7 @@ function KnowledgeGraphVisualization() {
                         height: 60,
                     }}
                 >
-                    <Brain className="w-7 h-7 text-[#faf9f6]" />
+                    <Brain className="w-7 h-7 text-white" />
                 </motion.div>
             </div>
 
@@ -1021,7 +1024,7 @@ function KnowledgeGraphVisualization() {
                             <HoverCardTrigger asChild>
                                 <div className="flex flex-col items-center gap-2 cursor-pointer">
                                     <Avatar
-                                        className="w-9 h-9 rounded-lg border border-[var(--border)] shadow-sm"
+                                        className="w-9 h-9 rounded-lg border border-gray-200 shadow-sm"
                                         style={{
                                             backgroundColor: node.color,
                                         }}
@@ -1038,16 +1041,15 @@ function KnowledgeGraphVisualization() {
                                     <span
                                         className="text-[10px] font-medium whitespace-nowrap px-1.5 py-0.5 rounded"
                                         style={{
-                                            backgroundColor:
-                                                'var(--surface-subtle)',
-                                            color: 'var(--ink-muted)',
+                                            backgroundColor: 'var(--gray-50)',
+                                            color: 'var(--gray-500)',
                                         }}
                                     >
                                         {node.label}
                                     </span>
                                 </div>
                             </HoverCardTrigger>
-                            <HoverCardContent className="w-52 border-[var(--border)] shadow-lg text-xs bg-[var(--surface-raised)]">
+                            <HoverCardContent className="w-52 border-gray-200 shadow-lg text-xs bg-card">
                                 <div className="flex items-start gap-2">
                                     <div
                                         className="w-7 h-7 rounded-md flex items-center justify-center shrink-0"
@@ -1055,13 +1057,13 @@ function KnowledgeGraphVisualization() {
                                             backgroundColor: node.color,
                                         }}
                                     >
-                                        <node.icon className="w-3.5 h-3.5 text-[#faf9f6]" />
+                                        <node.icon className="w-3.5 h-3.5 text-white" />
                                     </div>
                                     <div>
-                                        <p className="font-serif text-sm mb-1 text-[var(--ink)]">
+                                        <p className="text-sm mb-1 text-gray-900">
                                             {node.label}
                                         </p>
-                                        <p className="text-[var(--ink-muted)]">
+                                        <p className="text-gray-500">
                                             {node.description}
                                         </p>
                                     </div>
@@ -1092,7 +1094,7 @@ function FeaturesSection() {
         <section
             id="how-it-works"
             ref={ref}
-            className="min-h-screen py-20 md:py-24 scroll-mt-20 relative overflow-hidden flex items-center bg-[var(--surface)]"
+            className="min-h-screen py-20 md:py-24 scroll-mt-20 relative overflow-hidden flex items-center bg-card"
         >
             <div className="max-w-5xl mx-auto px-5 relative z-10">
                 <motion.div
@@ -1101,10 +1103,10 @@ function FeaturesSection() {
                     transition={{ duration: 0.65, ease: EASING }}
                     className="text-center mb-12"
                 >
-                    <h2 className="font-serif tracking-heading text-3xl md:text-4xl mb-4 leading-section text-[var(--ink)]">
+                    <h2 className="tracking-tight text-3xl md:text-4xl mb-4 leading-section text-gray-900">
                         Built for How You Work
                     </h2>
-                    <p className="text-[15px] max-w-2xl mx-auto leading-body text-[var(--ink-muted)]">
+                    <p className="text-[15px] max-w-2xl mx-auto leading-body text-gray-500">
                         From task creation to multi-level review approval, Wavv
                         streamlines your entire workflow.
                     </p>
@@ -1121,7 +1123,7 @@ function FeaturesSection() {
                             ease: EASING,
                         }}
                     >
-                        <h3 className="font-serif tracking-heading text-xl md:text-2xl mb-5 leading-section text-[var(--ink)]">
+                        <h3 className="tracking-tight text-xl md:text-2xl mb-5 leading-section text-gray-900">
                             Automated Review Workflows
                         </h3>
 
@@ -1146,18 +1148,18 @@ function FeaturesSection() {
                                             backgroundColor: 'var(--primary)',
                                         }}
                                     >
-                                        <Check className="w-3 h-3 text-[#faf9f6]" />
+                                        <Check className="w-3 h-3 text-white" />
                                     </div>
-                                    <span className="text-[15px] text-[var(--ink-muted)]">
+                                    <span className="text-[15px] text-gray-500">
                                         {item}
                                     </span>
                                 </motion.div>
                             ))}
                         </div>
 
-                        <Separator className="my-6 bg-[var(--border)]" />
+                        <Separator className="my-6 bg-gray-200" />
 
-                        <p className="text-[14px] leading-body italic text-[var(--ink-muted)]">
+                        <p className="text-[14px] leading-body italic text-gray-500">
                             Designed with tax professionals in mind — every step
                             of the review process is tracked, auditable, and
                             built for compliance.
@@ -1192,7 +1194,7 @@ function TestimonialSection() {
         <section
             id="why-wavv"
             ref={ref}
-            className="py-20 md:py-24 scroll-mt-20 relative overflow-hidden bg-[var(--paper-bg)]"
+            className="py-20 md:py-24 scroll-mt-20 relative overflow-hidden bg-background"
         >
             <div className="max-w-4xl mx-auto px-5">
                 <motion.div
@@ -1201,13 +1203,13 @@ function TestimonialSection() {
                     transition={{ duration: 0.65, ease: EASING }}
                     className="text-center mb-11"
                 >
-                    <div className="section-label inline-flex items-center gap-2 mb-4">
+                    <div className="text-xs font-medium text-gray-400 inline-flex items-center gap-2 mb-4">
                         Backed by Industry Veterans
                     </div>
-                    <h2 className="font-serif tracking-heading text-3xl md:text-4xl leading-section text-[var(--ink)]">
+                    <h2 className="tracking-tight text-3xl md:text-4xl leading-section text-gray-900">
                         Built with practitioners,
                         <br />
-                        <span className="italic font-normal text-[var(--ink-muted)]">
+                        <span className="italic font-normal text-gray-500">
                             for practitioners.
                         </span>
                     </h2>
@@ -1220,18 +1222,18 @@ function TestimonialSection() {
                     className="relative"
                 >
                     {/* Quote card */}
-                    <div className="rounded-xl border p-6 md:p-8 relative overflow-hidden bg-[var(--surface-raised)] border-[var(--border)]">
+                    <div className="rounded-lg border p-6 md:p-8 relative overflow-hidden bg-card border-gray-200">
                         {/* Large decorative quote mark */}
                         <div
-                            className="absolute top-5 left-6 font-serif text-[90px] leading-none select-none pointer-events-none"
-                            style={{ color: 'var(--border)' }}
+                            className="absolute top-5 left-6 text-[90px] leading-none select-none pointer-events-none"
+                            style={{ color: 'var(--gray-200)' }}
                             aria-hidden
                         >
                             &ldquo;
                         </div>
 
                         <div className="relative z-10">
-                            <blockquote className="text-[17px] leading-body text-[var(--ink-soft)] mb-6">
+                            <blockquote className="text-[17px] leading-body text-gray-800 mb-6">
                                 I've spent over two decades navigating some of
                                 the most complex tax environments in the world —
                                 Big 4 firms, Fortune 500 treasury departments.
@@ -1245,7 +1247,7 @@ function TestimonialSection() {
                             <div className="flex items-center gap-4">
                                 {/* Avatar */}
                                 <div
-                                    className="w-9 h-9 rounded-full flex items-center justify-center text-[#faf9f6] font-sans font-bold text-sm shrink-0"
+                                    className="w-9 h-9 rounded-full flex items-center justify-center text-white font-sans font-bold text-sm shrink-0"
                                     style={{
                                         backgroundColor: 'var(--primary)',
                                     }}
@@ -1254,30 +1256,30 @@ function TestimonialSection() {
                                 </div>
 
                                 <div>
-                                    <div className="font-semibold text-[var(--ink)] text-sm">
+                                    <div className="font-semibold text-gray-900 text-sm">
                                         Frank C., CPA
                                     </div>
-                                    <div className="text-[13px] text-[var(--ink-muted)] mt-0.5">
+                                    <div className="text-[13px] text-gray-500 mt-0.5">
                                         20+ Year Tax Veteran · Big 4 · Fortune
                                         500
                                     </div>
                                     <div className="flex items-center gap-1.5 mt-2">
                                         <Badge
-                                            className="text-[10px] px-2 py-0.5 font-medium rounded border-0"
+                                            className="text-xs px-2 py-0.5 font-medium rounded-md border-0"
                                             style={{
                                                 backgroundColor:
-                                                    'rgba(13, 148, 136, 0.1)',
-                                                color: 'var(--accent-teal)',
+                                                    'var(--accent-50)',
+                                                color: 'var(--accent-500)',
                                             }}
                                         >
                                             Advisor &amp; Investor
                                         </Badge>
                                         <Badge
-                                            className="text-[10px] px-2 py-0.5 font-medium rounded border-0"
+                                            className="text-xs px-2 py-0.5 font-medium rounded-md border-0"
                                             style={{
                                                 backgroundColor:
-                                                    'var(--surface-subtle)',
-                                                color: 'var(--ink-muted)',
+                                                    'var(--gray-100)',
+                                                color: 'var(--gray-500)',
                                             }}
                                         >
                                             Tax Strategy
@@ -1327,7 +1329,7 @@ function FAQSection() {
     return (
         <section
             ref={ref}
-            className="py-20 md:py-24 relative overflow-hidden bg-[var(--surface)]"
+            className="py-20 md:py-24 relative overflow-hidden bg-card"
         >
             <div className="max-w-2xl mx-auto px-5">
                 <motion.div
@@ -1336,16 +1338,16 @@ function FAQSection() {
                     transition={{ duration: 0.65, ease: EASING }}
                     className="text-center mb-12"
                 >
-                    <h2 className="font-serif tracking-heading text-3xl md:text-4xl mb-4 leading-section text-[var(--ink)]">
+                    <h2 className="tracking-tight text-3xl md:text-4xl mb-4 leading-section text-gray-900">
                         Common Questions
                     </h2>
-                    <p className="text-[15px] max-w-xl mx-auto leading-body text-[var(--ink-muted)]">
+                    <p className="text-[15px] max-w-xl mx-auto leading-body text-gray-500">
                         Everything you need to know before bringing Wavv to your
                         firm.
                     </p>
                 </motion.div>
 
-                <Separator className="mb-6 bg-[var(--border)]" />
+                <Separator className="mb-6 bg-gray-200" />
 
                 <motion.div
                     initial={{ opacity: 0, y: 20 }}
@@ -1357,12 +1359,12 @@ function FAQSection() {
                             <AccordionItem
                                 key={faq.value}
                                 value={faq.value}
-                                className="border-b border-[var(--border)]"
+                                className="border-b border-gray-200"
                             >
-                                <AccordionTrigger className="font-serif text-sm text-left hover:no-underline py-5 text-[var(--ink)] cursor-pointer">
+                                <AccordionTrigger className="text-sm text-left hover:no-underline py-5 text-gray-900 cursor-pointer">
                                     {faq.question}
                                 </AccordionTrigger>
-                                <AccordionContent className="text-[14px] leading-body pb-5 text-[var(--ink-muted)]">
+                                <AccordionContent className="text-[14px] leading-body pb-5 text-gray-500">
                                     {faq.answer}
                                 </AccordionContent>
                             </AccordionItem>
@@ -1370,7 +1372,7 @@ function FAQSection() {
                     </Accordion>
                 </motion.div>
 
-                <Separator className="mt-6 bg-[var(--border)]" />
+                <Separator className="mt-6 bg-gray-200" />
             </div>
         </section>
     );
@@ -1384,7 +1386,7 @@ function CTASection() {
     return (
         <section
             ref={ref}
-            className="py-24 md:py-32 relative overflow-hidden bg-[var(--paper-bg)]"
+            className="py-24 md:py-32 relative overflow-hidden bg-background"
         >
             <div className="max-w-3xl mx-auto px-5 relative z-10">
                 <motion.div
@@ -1402,14 +1404,14 @@ function CTASection() {
                             delay: 0.1,
                             ease: EASING,
                         }}
-                        className="h-px mx-auto mb-8 bg-[var(--primary)]"
+                        className="h-px mx-auto mb-8 bg-primary"
                     />
 
-                    <h2 className="font-serif tracking-heading text-3xl md:text-4xl lg:text-5xl mb-5 leading-section text-[var(--ink)]">
+                    <h2 className="tracking-tight text-3xl md:text-4xl lg:text-5xl mb-5 leading-section text-gray-900">
                         Join the firms that work like the 1%.
                     </h2>
 
-                    <p className="text-[17px] mb-10 max-w-2xl mx-auto leading-body text-[var(--ink-muted)]">
+                    <p className="text-[17px] mb-10 max-w-2xl mx-auto leading-body text-gray-500">
                         See how Wavv transforms tax practice. Schedule a
                         personalized demo with our team.
                     </p>
@@ -1417,7 +1419,7 @@ function CTASection() {
                     <Link href="/contact">
                         <Button
                             size="lg"
-                            className="h-13 px-12 text-base font-medium rounded-lg transition-all hover:scale-[1.02] shadow-sm group"
+                            className="h-10 px-10 text-sm font-medium rounded-md transition-all hover:scale-[1.02] group"
                         >
                             Request Access
                             <ArrowRight className="w-5 h-5 ml-2 transition-transform group-hover:translate-x-1" />

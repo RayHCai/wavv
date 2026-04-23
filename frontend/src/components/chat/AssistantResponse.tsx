@@ -1,7 +1,7 @@
 'use client';
 
 import { AnimatePresence } from 'framer-motion';
-import { type Citation } from '@/lib/api';
+import { type Citation, type Document } from '@/lib/api';
 import {
     type ToolUseEvent,
     type PendingHilRequest,
@@ -11,6 +11,7 @@ import { ReasoningBlock } from './ReasoningBlock';
 import { ToolUseList } from './ToolUseList';
 import { HilPrompt } from './HilPrompt';
 import { StreamingContent } from './StreamingContent';
+import { DocumentCard } from './DocumentCard';
 import { InterruptedMarker } from './InterruptedMarker';
 
 interface AssistantResponseProps {
@@ -25,6 +26,7 @@ interface AssistantResponseProps {
     pendingHil: PendingHilRequest | null;
     error: string | null;
     citations: Citation[];
+    outputDocument: Document | null;
     showInterrupted: boolean;
     canContinue: boolean;
     onHilSubmit: (response: unknown) => Promise<void>;
@@ -45,6 +47,7 @@ export function AssistantResponse({
     pendingHil,
     error,
     citations,
+    outputDocument,
     showInterrupted,
     canContinue,
     onHilSubmit,
@@ -57,6 +60,7 @@ export function AssistantResponse({
     const showTools = toolUses.length > 0;
     const showContent = Boolean(streamedText) || Boolean(error);
     const showCitations = citations.length > 0 && !isStreaming && !isThinking;
+    const showDocument = outputDocument !== null && !isStreaming && !isThinking;
 
     // If nothing to show, render nothing
     if (
@@ -73,8 +77,8 @@ export function AssistantResponse({
     return (
         <div className="flex gap-3 items-start">
             {/* Wavv assistant icon — appears once for the entire response */}
-            <div className="h-6 w-6 rounded-lg bg-[var(--primary)] flex items-center justify-center shrink-0 mt-0.5">
-                <span className="text-[#faf9f6] font-serif italic text-[10px] leading-none">
+            <div className="h-6 w-6 rounded-lg bg-primary flex items-center justify-center shrink-0 mt-0.5">
+                <span className="text-white italic text-[10px] leading-none">
                     w
                 </span>
             </div>
@@ -134,7 +138,15 @@ export function AssistantResponse({
                     />
                 )}
 
-                {/* 6. Interrupted marker */}
+                {/* 6. Output document card */}
+                {showDocument && outputDocument && (
+                    <DocumentCard
+                        document={outputDocument}
+                        reduceMotion={reduceMotion}
+                    />
+                )}
+
+                {/* 7. Interrupted marker */}
                 {showInterrupted && (
                     <InterruptedMarker
                         canContinue={canContinue}

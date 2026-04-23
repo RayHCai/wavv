@@ -139,11 +139,11 @@ export function MemberPickerDialog({
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent className="sm:max-w-md">
                 <DialogHeader>
-                    <DialogTitle className="flex items-center gap-2">
-                        <UserPlus className="h-4 w-4 text-dashboard-text-muted" />
+                    <DialogTitle className="text-base font-medium flex items-center gap-2">
+                        <UserPlus className="h-4 w-4 text-gray-500" />
                         Add Members
                     </DialogTitle>
-                    <DialogDescription>
+                    <DialogDescription className="text-[13px] text-gray-500">
                         Add organization members to{' '}
                         <strong>{targetName}</strong>
                     </DialogDescription>
@@ -152,12 +152,12 @@ export function MemberPickerDialog({
                 <div className="space-y-3">
                     {/* Search */}
                     <div className="relative">
-                        <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-dashboard-text-muted pointer-events-none" />
+                        <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-500 pointer-events-none" />
                         <Input
                             placeholder="Search by name or email..."
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
-                            className="pl-8 bg-dashboard-surface border-dashboard-border"
+                            className="pl-8 bg-card border-gray-200"
                             autoFocus
                         />
                     </div>
@@ -166,11 +166,11 @@ export function MemberPickerDialog({
                     <div className="max-h-72 overflow-y-auto -mx-1 space-y-0.5 pr-1">
                         {isLoading ? (
                             <div className="flex items-center justify-center py-10">
-                                <Loader2 className="h-5 w-5 animate-spin text-dashboard-text-muted" />
+                                <Loader2 className="h-5 w-5 animate-spin text-gray-500" />
                             </div>
                         ) : fetchError ? (
                             <div className="flex flex-col items-center justify-center py-10 gap-3">
-                                <p className="text-sm text-dashboard-text-muted">
+                                <p className="text-sm text-gray-500">
                                     Failed to load organization members
                                 </p>
                                 <Button
@@ -183,7 +183,7 @@ export function MemberPickerDialog({
                                 </Button>
                             </div>
                         ) : availableMembers.length === 0 ? (
-                            <div className="text-center py-10 text-sm text-dashboard-text-muted">
+                            <div className="text-center py-10 text-sm text-gray-500">
                                 {searchQuery.trim()
                                     ? 'No members match your search'
                                     : 'All organization members have already been added'}
@@ -192,19 +192,19 @@ export function MemberPickerDialog({
                             availableMembers.map((member) => (
                                 <div
                                     key={member.id}
-                                    className="flex items-center gap-3 px-2 py-2.5 rounded-lg hover:bg-dashboard-surface transition-colors"
+                                    className="flex items-center gap-3 px-2 py-2.5 rounded-lg hover:bg-card transition-colors"
                                 >
                                     {/* Avatar */}
-                                    <div className="h-8 w-8 rounded-full bg-accent-subtle border border-dashboard-border flex items-center justify-center text-xs font-semibold text-accent-blue shrink-0">
+                                    <div className="h-8 w-8 rounded-full bg-accent-50 border border-gray-200 flex items-center justify-center text-xs font-semibold text-accent-600 shrink-0">
                                         {getInitials(member)}
                                     </div>
 
                                     {/* Name + email */}
                                     <div className="flex-1 min-w-0">
-                                        <p className="text-sm font-medium text-dashboard-text-primary truncate">
+                                        <p className="text-sm font-medium text-gray-800 truncate">
                                             {getDisplayName(member)}
                                         </p>
-                                        <p className="text-xs text-dashboard-text-muted truncate">
+                                        <p className="text-xs text-gray-500 truncate">
                                             {member.email}
                                         </p>
                                     </div>
@@ -215,11 +215,11 @@ export function MemberPickerDialog({
                                         className={cn(
                                             'text-xs shrink-0',
                                             member.organizationRole === 'ADMIN'
-                                                ? 'bg-accent-subtle text-accent-blue border-accent-blue/20'
+                                                ? 'bg-accent-50 text-accent-600 border-accent-500/20'
                                                 : member.organizationRole ===
                                                     'GUEST'
                                                   ? 'bg-amber-50 text-amber-600 border-amber-200'
-                                                  : 'bg-dashboard-surface text-dashboard-text-muted border-dashboard-border',
+                                                  : 'bg-card text-gray-500 border-gray-200',
                                         )}
                                     >
                                         {member.organizationRole === 'ADMIN'
@@ -235,7 +235,7 @@ export function MemberPickerDialog({
                                         size="sm"
                                         onClick={() => handleAdd(member)}
                                         disabled={addingIds.has(member.id)}
-                                        className="h-7 px-3 text-xs bg-accent-blue hover:bg-accent-light text-white shrink-0 cursor-pointer"
+                                        className="h-7 px-3 text-xs bg-accent-500 hover:bg-accent-500 text-white shrink-0 cursor-pointer"
                                     >
                                         {addingIds.has(member.id) ? (
                                             <Loader2 className="h-3 w-3 animate-spin" />
@@ -250,8 +250,8 @@ export function MemberPickerDialog({
 
                     {/* Added count */}
                     {addedIds.size > 0 && (
-                        <div className="border-t border-dashboard-border pt-3">
-                            <p className="text-xs text-dashboard-text-muted flex items-center gap-1.5">
+                        <div className="border-t border-gray-200 pt-3">
+                            <p className="text-xs text-gray-500 flex items-center gap-1.5">
                                 <Check className="h-3.5 w-3.5 text-green-500" />
                                 {addedIds.size} member
                                 {addedIds.size !== 1 ? 's' : ''} added

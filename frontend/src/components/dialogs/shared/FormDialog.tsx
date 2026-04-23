@@ -93,14 +93,19 @@ export function FormDialog({
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent
                 className={cn(
+                    'p-4 rounded-lg',
                     maxWidthClasses[maxWidth],
                     scrollable && 'max-h-[85vh] overflow-y-auto',
                 )}
             >
                 <DialogHeader>
-                    <DialogTitle>{title}</DialogTitle>
+                    <DialogTitle className="text-base font-medium">
+                        {title}
+                    </DialogTitle>
                     {description && (
-                        <DialogDescription>{description}</DialogDescription>
+                        <DialogDescription className="text-[13px] text-gray-500">
+                            {description}
+                        </DialogDescription>
                     )}
                 </DialogHeader>
                 {children}

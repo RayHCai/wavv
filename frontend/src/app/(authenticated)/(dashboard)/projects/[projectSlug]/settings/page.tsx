@@ -63,8 +63,8 @@ export default function ProjectSettingsPage() {
 
     if (isLoading) {
         return (
-            <div className="flex items-center justify-center h-full bg-[var(--paper-bg)]">
-                <Loader2 className="h-6 w-6 animate-spin text-[color:var(--ink-muted)]" />
+            <div className="flex items-center justify-center h-full bg-background">
+                <Loader2 className="h-6 w-6 animate-spin text-gray-500" />
             </div>
         );
     }
@@ -95,9 +95,9 @@ export default function ProjectSettingsPage() {
     ];
 
     return (
-        <div className="h-full overflow-auto bg-[var(--paper-bg)] relative">
+        <div className="h-full overflow-auto bg-background relative">
             {/* Top Tab Bar */}
-            <header className="sticky top-0 z-10 flex items-center h-[43px] bg-[var(--paper-bg)]/90 backdrop-blur-xl border-b border-[color:var(--border)] px-5">
+            <header className="sticky top-0 z-10 flex items-center h-[43px] bg-background/90 backdrop-blur-xl border-b border-gray-200 px-5">
                 <Button
                     variant="ghost"
                     size="icon-sm"
@@ -109,10 +109,10 @@ export default function ProjectSettingsPage() {
 
                 <div className="flex items-center gap-3 mr-6 shrink-0">
                     <div className="flex flex-col">
-                        <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)] leading-none mb-0.5">
+                        <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500 leading-none mb-0.5">
                             Project Settings
                         </span>
-                        <span className="text-[13px] font-semibold text-[color:var(--ink)] leading-tight">
+                        <span className="text-[13px] font-semibold text-gray-900 leading-tight">
                             {project.name}
                         </span>
                     </div>
@@ -128,8 +128,8 @@ export default function ProjectSettingsPage() {
                             onClick={() => setActiveTab(tab.key)}
                             className={`relative flex items-center gap-2 px-5 py-2 text-[11px] font-medium transition-all duration-300 ease-out cursor-pointer rounded-lg ${
                                 activeTab === tab.key
-                                    ? 'text-[color:var(--ink)] bg-[var(--surface-subtle)]/50'
-                                    : 'text-[color:var(--ink-muted)] hover:text-[color:var(--ink-soft)] hover:bg-[var(--surface-subtle)]/30'
+                                    ? 'text-gray-900 bg-gray-50/50'
+                                    : 'text-gray-500 hover:text-gray-800 hover:bg-gray-50/30'
                             }`}
                         >
                             <span
@@ -179,34 +179,34 @@ export default function ProjectSettingsPage() {
 
 function ProjectGeneralTab({ project }: { project: Project }) {
     return (
-        <div className="bg-[var(--surface-raised)] rounded-2xl shadow-sm overflow-hidden p-5 border border-[color:var(--border)]">
-            <h3 className="font-serif font-semibold tracking-[-0.02em] text-[15px] text-[color:var(--ink)] mb-3">
+        <div className="bg-card rounded-2xl shadow-sm overflow-hidden p-5 border border-gray-200">
+            <h3 className="font-semibold tracking-[-0.02em] text-[15px] text-gray-900 mb-3">
                 Project Details
             </h3>
             <div className="space-y-3">
                 <div>
-                    <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)] mb-1">
+                    <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500 mb-1">
                         Name
                     </div>
-                    <div className="text-[13px] text-[color:var(--ink)]">
+                    <div className="text-[13px] text-gray-900">
                         {project.name}
                     </div>
                 </div>
                 {project.description && (
                     <div>
-                        <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)] mb-1">
+                        <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500 mb-1">
                             Description
                         </div>
-                        <div className="text-[13px] text-[color:var(--ink)]">
+                        <div className="text-[13px] text-gray-900">
                             {project.description}
                         </div>
                     </div>
                 )}
                 <div>
-                    <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)] mb-1">
+                    <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500 mb-1">
                         Created
                     </div>
-                    <div className="text-[13px] text-[color:var(--ink)] tabular-nums">
+                    <div className="text-[13px] text-gray-900 tabular-nums">
                         {new Date(project.createdAt).toLocaleDateString()}
                     </div>
                 </div>

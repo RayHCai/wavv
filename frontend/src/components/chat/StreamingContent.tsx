@@ -39,7 +39,7 @@ export function StreamingContent({
     return (
         <motion.div {...entrance}>
             <div className="flex-1 min-w-0">
-                <div className="prose prose-sm dark:prose-invert max-w-none font-sans text-[13px] leading-[1.7] text-dashboard-text-body [&_p]:mb-2 [&_p:last-child]:mb-0 [&_ul]:my-1.5 [&_li]:my-0 prose-code:text-[12px] prose-code:bg-gray-100 prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded prose-code:text-dashboard-text-primary prose-a:text-(--accent) prose-strong:text-dashboard-text-primary">
+                <div className="prose prose-sm max-w-none font-sans text-sm leading-normal text-gray-700 [&_p]:mb-2 [&_p:last-child]:mb-0 [&_ul]:my-1.5 [&_li]:my-0 prose-code:text-[13px] prose-code:bg-gray-50 prose-code:border prose-code:border-gray-200 prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded-md prose-code:text-gray-800 prose-pre:bg-gray-50 prose-pre:border prose-pre:border-gray-200 prose-pre:rounded-md prose-pre:p-3 prose-pre:text-[13px] prose-a:text-(--accent) prose-strong:text-gray-800">
                     <ReactMarkdown remarkPlugins={[remarkGfm]}>
                         {text}
                     </ReactMarkdown>

@@ -2,7 +2,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 
 export default function Loading() {
     return (
-        <div className="h-full bg-[var(--paper-bg)] p-8 overflow-y-auto">
+        <div className="h-full bg-background p-8 overflow-y-auto">
             <div className="max-w-7xl mx-auto">
                 <div className="mb-8">
                     <Skeleton className="h-9 w-48 mb-2" />
@@ -12,7 +12,7 @@ export default function Loading() {
                     {[...Array(4)].map((_, i) => (
                         <div
                             key={i}
-                            className="bg-[var(--surface-raised)] border border-[color:var(--border)] rounded-xl p-6 flex flex-col gap-3"
+                            className="bg-card border border-gray-200 rounded-xl p-6 flex flex-col gap-3"
                         >
                             <Skeleton className="h-12 w-12 rounded-lg" />
                             <Skeleton className="h-5 w-3/4" />

@@ -96,7 +96,7 @@ export default function AdminDashboardPage() {
         : [];
 
     return (
-        <div className="min-h-screen bg-[var(--paper-bg)]">
+        <div className="min-h-screen bg-background">
             <AdminNav />
             <main className="mx-auto max-w-7xl px-6 py-6">
                 {/* Stats */}
@@ -118,13 +118,13 @@ export default function AdminDashboardPage() {
                         : statCards.map((s) => (
                               <Card key={s.label}>
                                   <CardContent className="p-4">
-                                      <div className="flex items-center gap-2 text-[13px] text-[color:var(--ink-muted)]">
-                                          <div className="flex h-6 w-6 items-center justify-center rounded bg-[var(--surface-subtle)]">
-                                              <s.icon className="h-3.5 w-3.5 text-[color:var(--primary)]" />
+                                      <div className="flex items-center gap-2 text-[13px] text-gray-500">
+                                          <div className="flex h-6 w-6 items-center justify-center rounded bg-gray-50">
+                                              <s.icon className="h-3.5 w-3.5 text-primary" />
                                           </div>
                                           {s.label}
                                       </div>
-                                      <p className="mt-1 text-2xl font-semibold tabular-nums text-[color:var(--ink)]">
+                                      <p className="mt-1 text-2xl font-semibold tabular-nums text-gray-900">
                                           {s.value.toLocaleString()}
                                       </p>
                                   </CardContent>
@@ -140,7 +140,7 @@ export default function AdminDashboardPage() {
                 >
                     <Card>
                         <CardHeader className="flex flex-row items-center justify-between pb-4">
-                            <CardTitle className="font-serif font-semibold tracking-[-0.02em] text-[color:var(--ink)]">
+                            <CardTitle className="font-semibold tracking-[-0.02em] text-gray-900">
                                 Organizations
                             </CardTitle>
                             <Input
@@ -154,25 +154,25 @@ export default function AdminDashboardPage() {
                             <Table>
                                 <TableHeader>
                                     <TableRow>
-                                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                             Name
                                         </TableHead>
-                                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                             Slug
                                         </TableHead>
-                                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                             Status
                                         </TableHead>
-                                        <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                        <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                             Users
                                         </TableHead>
-                                        <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                        <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                             Documents
                                         </TableHead>
-                                        <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                        <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                             Projects
                                         </TableHead>
-                                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ink-muted)]">
+                                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                             Created
                                         </TableHead>
                                     </TableRow>
@@ -196,7 +196,7 @@ export default function AdminDashboardPage() {
                                         <TableRow>
                                             <TableCell
                                                 colSpan={7}
-                                                className="text-center text-[color:var(--ink-muted)]"
+                                                className="text-center text-gray-500"
                                             >
                                                 No organizations found
                                             </TableCell>
@@ -205,17 +205,17 @@ export default function AdminDashboardPage() {
                                         orgs.map((org) => (
                                             <TableRow
                                                 key={org.id}
-                                                className="cursor-pointer hover:bg-[var(--surface-subtle)]"
+                                                className="cursor-pointer hover:bg-gray-50"
                                                 onClick={() =>
                                                     router.push(
                                                         `/admin/organizations/${org.id}`,
                                                     )
                                                 }
                                             >
-                                                <TableCell className="text-[14px] font-medium text-[color:var(--ink)]">
+                                                <TableCell className="text-[14px] font-medium text-gray-900">
                                                     {org.name}
                                                 </TableCell>
-                                                <TableCell className="text-[13px] text-[color:var(--ink-muted)]">
+                                                <TableCell className="text-[13px] text-gray-500">
                                                     {org.slug}
                                                 </TableCell>
                                                 <TableCell>
@@ -231,16 +231,16 @@ export default function AdminDashboardPage() {
                                                             : 'Inactive'}
                                                     </Badge>
                                                 </TableCell>
-                                                <TableCell className="text-right tabular-nums text-[13px] text-[color:var(--ink)]">
+                                                <TableCell className="text-right tabular-nums text-[13px] text-gray-900">
                                                     {org._count.users}
                                                 </TableCell>
-                                                <TableCell className="text-right tabular-nums text-[13px] text-[color:var(--ink)]">
+                                                <TableCell className="text-right tabular-nums text-[13px] text-gray-900">
                                                     {org._count.documents}
                                                 </TableCell>
-                                                <TableCell className="text-right tabular-nums text-[13px] text-[color:var(--ink)]">
+                                                <TableCell className="text-right tabular-nums text-[13px] text-gray-900">
                                                     {org._count.projects}
                                                 </TableCell>
-                                                <TableCell className="tabular-nums text-[13px] text-[color:var(--ink-muted)]">
+                                                <TableCell className="tabular-nums text-[13px] text-gray-500">
                                                     {new Date(
                                                         org.createdAt,
                                                     ).toLocaleDateString()}

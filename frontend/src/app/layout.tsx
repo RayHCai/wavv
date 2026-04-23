@@ -1,6 +1,6 @@
 import { type Metadata } from 'next';
 import { ClerkProvider } from '@clerk/nextjs';
-import { Inter, Source_Serif_4 } from 'next/font/google';
+import { Inter } from 'next/font/google';
 import { Analytics } from '@vercel/analytics/next';
 import { Toaster } from '@/components/ui/sonner';
 import './globals.css';
@@ -12,12 +12,6 @@ const inter = Inter({
     variable: '--font-inter',
     subsets: ['latin'],
     weight: ['300', '400', '500', '600', '700'],
-});
-
-const sourceSerif4 = Source_Serif_4({
-    variable: '--font-source-serif-4',
-    subsets: ['latin'],
-    weight: ['400', '600'],
 });
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://wavv.app';
@@ -66,9 +60,7 @@ export default function RootLayout({
     return (
         <ClerkProvider>
             <html lang="en">
-                <body
-                    className={`${inter.variable} ${sourceSerif4.variable} antialiased`}
-                >
+                <body className={`${inter.variable} antialiased`}>
                     {children}
                     <Toaster />
                     <Analytics />

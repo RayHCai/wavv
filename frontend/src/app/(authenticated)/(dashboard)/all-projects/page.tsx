@@ -82,18 +82,18 @@ export default function AllProjectsPage() {
         <div className="flex flex-col h-full">
             {/* Header */}
             <motion.div
-                className="border-b border-[color:var(--border)] px-6 py-4"
+                className="border-b border-gray-200 px-6 py-4"
                 initial={{ opacity: 0, y: -8 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.4, ease: EASING, delay: 0.15 }}
             >
                 <div className="flex items-center gap-3 mb-4">
-                    <Layers className="h-5 w-5 text-[color:var(--ink-muted)]" />
+                    <Layers className="h-5 w-5 text-gray-500" />
                     <div>
-                        <h1 className="font-serif font-semibold tracking-[-0.02em] text-[20px] text-[color:var(--ink)]">
+                        <h1 className="font-semibold tracking-[-0.02em] text-[20px] text-gray-900">
                             All Projects
                         </h1>
-                        <p className="text-[13px] text-[color:var(--ink-muted)] mt-0.5">
+                        <p className="text-[13px] text-gray-500 mt-0.5">
                             All projects in your organization
                         </p>
                     </div>
@@ -102,7 +102,7 @@ export default function AllProjectsPage() {
                 <div className="flex items-center gap-3">
                     {/* Search */}
                     <div className="relative max-w-sm">
-                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[color:var(--ink-muted)]" />
+                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-500" />
                         <Input
                             placeholder="Search projects..."
                             value={search}
@@ -152,7 +152,7 @@ export default function AllProjectsPage() {
                         {[1, 2, 3, 4].map((i) => (
                             <div
                                 key={i}
-                                className="flex items-center gap-3 p-3 rounded-md border border-[color:var(--border)]"
+                                className="flex items-center gap-3 p-3 rounded-md border border-gray-200"
                             >
                                 <Skeleton className="h-8 w-8 rounded" />
                                 <div className="flex-1 space-y-1.5">
@@ -188,7 +188,7 @@ export default function AllProjectsPage() {
                     />
                 ) : (
                     <div className="space-y-1.5">
-                        <p className="text-[12px] text-[color:var(--ink-muted)] mb-3 tabular-nums">
+                        <p className="text-[12px] text-gray-500 mb-3 tabular-nums">
                             {projects.length} project
                             {projects.length !== 1 ? 's' : ''}
                             {debouncedSearch
@@ -199,7 +199,7 @@ export default function AllProjectsPage() {
                             <motion.button
                                 key={project.id}
                                 onClick={() => handleProjectClick(project)}
-                                className="w-full flex items-center gap-3 p-3 rounded-md border border-[color:var(--border)] hover:bg-[var(--surface-subtle)] transition-colors text-left group cursor-pointer"
+                                className="w-full flex items-center gap-3 p-3 rounded-md border border-gray-200 hover:bg-gray-50 transition-colors text-left group cursor-pointer"
                                 initial={{ opacity: 0, y: 6 }}
                                 animate={{ opacity: 1, y: 0 }}
                                 transition={{
@@ -208,12 +208,12 @@ export default function AllProjectsPage() {
                                     delay: 0.15 + index * 0.06,
                                 }}
                             >
-                                <div className="flex-shrink-0 h-8 w-8 rounded bg-[var(--surface-subtle)] flex items-center justify-center">
-                                    <Folder className="h-4 w-4 text-[color:var(--ink-muted)]" />
+                                <div className="flex-shrink-0 h-8 w-8 rounded bg-gray-50 flex items-center justify-center">
+                                    <Folder className="h-4 w-4 text-gray-500" />
                                 </div>
                                 <div className="flex-1 min-w-0">
                                     <div className="flex items-center gap-2">
-                                        <span className="text-[14px] font-medium text-[color:var(--ink)] truncate">
+                                        <span className="text-[14px] font-medium text-gray-900 truncate">
                                             {project.name}
                                         </span>
                                         {project.isArchived && (
@@ -226,7 +226,7 @@ export default function AllProjectsPage() {
                                         )}
                                     </div>
                                     <div className="flex items-center gap-3 mt-0.5">
-                                        <span className="flex items-center gap-1 text-[12px] text-[color:var(--ink-muted)] shrink-0">
+                                        <span className="flex items-center gap-1 text-[12px] text-gray-500 shrink-0">
                                             <Clock className="h-3 w-3" />
                                             <span className="tabular-nums">
                                                 {project.isArchived

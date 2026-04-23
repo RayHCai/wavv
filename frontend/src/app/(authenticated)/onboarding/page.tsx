@@ -442,11 +442,11 @@ export default function OnboardingPage() {
             case 0:
                 return (
                     <>
-                        <CardHeader className="border-b border-[color:var(--border-light)] pb-4">
-                            <CardTitle className="font-serif font-semibold tracking-[-0.02em] text-[color:var(--ink)]">
+                        <CardHeader className="border-b border-[color:var(--gray-100)] pb-4">
+                            <CardTitle className="font-semibold tracking-[-0.02em] text-gray-900">
                                 Your Profile
                             </CardTitle>
-                            <CardDescription className="text-[14px] leading-[1.7] text-[color:var(--ink-muted)] mt-1.5">
+                            <CardDescription className="text-[14px] leading-[1.7] text-gray-500 mt-1.5">
                                 Tell us your name to get started.
                             </CardDescription>
                         </CardHeader>
@@ -455,7 +455,7 @@ export default function OnboardingPage() {
                                 <div className="space-y-2">
                                     <Label
                                         htmlFor="first-name"
-                                        className="text-[13px] font-medium text-[color:var(--ink)]"
+                                        className="text-[13px] font-medium text-gray-900"
                                     >
                                         First Name *
                                     </Label>
@@ -466,13 +466,13 @@ export default function OnboardingPage() {
                                         onChange={(e) =>
                                             setFirstName(e.target.value)
                                         }
-                                        className="h-9 px-3.5 font-sans text-[13px] bg-[var(--surface-raised)] border-[color:var(--border)] text-[color:var(--ink)] placeholder:text-[color:var(--ink-muted)] focus:border-[color:var(--primary)] focus:ring-[color:var(--primary)] transition-colors rounded-lg"
+                                        className="h-9 px-3.5 font-sans text-[13px] bg-card border-gray-200 text-gray-900 placeholder:text-gray-500 focus:border-primary focus:ring-[color:var(--primary)] transition-colors rounded-lg"
                                     />
                                 </div>
                                 <div className="space-y-2">
                                     <Label
                                         htmlFor="last-name"
-                                        className="text-[13px] font-medium text-[color:var(--ink)]"
+                                        className="text-[13px] font-medium text-gray-900"
                                     >
                                         Last Name *
                                     </Label>
@@ -483,7 +483,7 @@ export default function OnboardingPage() {
                                         onChange={(e) =>
                                             setLastName(e.target.value)
                                         }
-                                        className="h-9 px-3.5 font-sans text-[13px] bg-[var(--surface-raised)] border-[color:var(--border)] text-[color:var(--ink)] placeholder:text-[color:var(--ink-muted)] focus:border-[color:var(--primary)] focus:ring-[color:var(--primary)] transition-colors rounded-lg"
+                                        className="h-9 px-3.5 font-sans text-[13px] bg-card border-gray-200 text-gray-900 placeholder:text-gray-500 focus:border-primary focus:ring-[color:var(--primary)] transition-colors rounded-lg"
                                     />
                                 </div>
                             </div>
@@ -494,7 +494,7 @@ export default function OnboardingPage() {
                                         !firstName.trim() || !lastName.trim()
                                     }
                                     size="lg"
-                                    className="h-9 px-[25px] font-sans text-[13px] font-medium bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[#faf9f6] rounded-lg transition-all shadow-sm hover:shadow-md disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                                    className="h-9 px-[25px] font-sans text-[13px] font-medium bg-primary hover:bg-primary/90 text-white rounded-lg transition-all shadow-sm hover:shadow-md disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                                 >
                                     Continue
                                     <ChevronRight className="ml-2 h-4 w-4" />
@@ -507,11 +507,11 @@ export default function OnboardingPage() {
             case 1:
                 return (
                     <>
-                        <CardHeader className="border-b border-[color:var(--border-light)] pb-4">
-                            <CardTitle className="font-serif font-semibold tracking-[-0.02em] text-[color:var(--ink)]">
+                        <CardHeader className="border-b border-[color:var(--gray-100)] pb-4">
+                            <CardTitle className="font-semibold tracking-[-0.02em] text-gray-900">
                                 Create Your Organization
                             </CardTitle>
-                            <CardDescription className="text-[14px] leading-[1.7] text-[color:var(--ink-muted)] mt-1.5">
+                            <CardDescription className="text-[14px] leading-[1.7] text-gray-500 mt-1.5">
                                 Set up your organization to get started with
                                 Wavv.
                             </CardDescription>
@@ -520,7 +520,7 @@ export default function OnboardingPage() {
                             <div className="space-y-2">
                                 <Label
                                     htmlFor="org-name"
-                                    className="text-[13px] font-medium text-[color:var(--ink)]"
+                                    className="text-[13px] font-medium text-gray-900"
                                 >
                                     Organization Name *
                                 </Label>
@@ -530,14 +530,14 @@ export default function OnboardingPage() {
                                     value={orgName}
                                     onChange={(e) => setOrgName(e.target.value)}
                                     disabled={isOrgCreated}
-                                    className="h-9 px-3.5 font-sans text-[13px] bg-[var(--surface-raised)] border-[color:var(--border)] text-[color:var(--ink)] placeholder:text-[color:var(--ink-muted)] focus:border-[color:var(--primary)] focus:ring-[color:var(--primary)] transition-colors rounded-lg"
+                                    className="h-9 px-3.5 font-sans text-[13px] bg-card border-gray-200 text-gray-900 placeholder:text-gray-500 focus:border-primary focus:ring-[color:var(--primary)] transition-colors rounded-lg"
                                 />
                             </div>
                             <div className="grid grid-cols-2 gap-4">
                                 <div className="space-y-2">
                                     <Label
                                         htmlFor="org-industry"
-                                        className="text-[13px] font-medium text-[color:var(--ink)]"
+                                        className="text-[13px] font-medium text-gray-900"
                                     >
                                         Industry
                                     </Label>
@@ -548,7 +548,7 @@ export default function OnboardingPage() {
                                     >
                                         <SelectTrigger
                                             id="org-industry"
-                                            className="h-9 px-3.5 font-sans text-[13px] bg-[var(--surface-raised)] border-[color:var(--border)] text-[color:var(--ink)] rounded-lg"
+                                            className="h-9 px-3.5 font-sans text-[13px] bg-card border-gray-200 text-gray-900 rounded-lg"
                                         >
                                             <SelectValue placeholder="Select industry" />
                                         </SelectTrigger>
@@ -567,7 +567,7 @@ export default function OnboardingPage() {
                                 <div className="space-y-2">
                                     <Label
                                         htmlFor="org-size"
-                                        className="text-[13px] font-medium text-[color:var(--ink)]"
+                                        className="text-[13px] font-medium text-gray-900"
                                     >
                                         Company Size
                                     </Label>
@@ -578,7 +578,7 @@ export default function OnboardingPage() {
                                     >
                                         <SelectTrigger
                                             id="org-size"
-                                            className="h-9 px-3.5 font-sans text-[13px] bg-[var(--surface-raised)] border-[color:var(--border)] text-[color:var(--ink)] rounded-lg"
+                                            className="h-9 px-3.5 font-sans text-[13px] bg-card border-gray-200 text-gray-900 rounded-lg"
                                         >
                                             <SelectValue placeholder="Select size" />
                                         </SelectTrigger>
@@ -598,7 +598,7 @@ export default function OnboardingPage() {
                             <div className="space-y-2">
                                 <Label
                                     htmlFor="org-description"
-                                    className="text-[13px] font-medium text-[color:var(--ink)]"
+                                    className="text-[13px] font-medium text-gray-900"
                                 >
                                     Description
                                 </Label>
@@ -611,15 +611,15 @@ export default function OnboardingPage() {
                                     }
                                     disabled={isOrgCreated}
                                     rows={3}
-                                    className="px-3.5 font-sans text-[13px] bg-[var(--surface-raised)] border-[color:var(--border)] text-[color:var(--ink)] placeholder:text-[color:var(--ink-muted)] focus:border-[color:var(--primary)] focus:ring-[color:var(--primary)] transition-colors rounded-lg resize-none"
+                                    className="px-3.5 font-sans text-[13px] bg-card border-gray-200 text-gray-900 placeholder:text-gray-500 focus:border-primary focus:ring-[color:var(--primary)] transition-colors rounded-lg resize-none"
                                 />
                             </div>
-                            <div className="flex items-center justify-between pt-2 border-t border-[color:var(--border-light)]">
+                            <div className="flex items-center justify-between pt-2 border-t border-[color:var(--gray-100)]">
                                 <Button
                                     variant="outline"
                                     onClick={() => setCurrentStep(0)}
                                     disabled={isSaving}
-                                    className="h-8 px-3.5 font-sans text-[13px] font-medium border-[color:var(--border)] text-[color:var(--ink)] hover:bg-[var(--surface-subtle)] hover:border-[color:var(--primary)] transition-colors rounded-lg cursor-pointer"
+                                    className="h-8 px-3.5 font-sans text-[13px] font-medium border-gray-200 text-gray-900 hover:bg-gray-50 hover:border-primary transition-colors rounded-lg cursor-pointer"
                                 >
                                     <ChevronLeft className="mr-1.5 h-4 w-4" />
                                     Back
@@ -632,7 +632,7 @@ export default function OnboardingPage() {
                                         isOrgCreated
                                     }
                                     size="lg"
-                                    className="h-9 px-[25px] font-sans text-[13px] font-medium bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[#faf9f6] rounded-lg transition-all shadow-sm hover:shadow-md disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                                    className="h-9 px-[25px] font-sans text-[13px] font-medium bg-primary hover:bg-primary/90 text-white rounded-lg transition-all shadow-sm hover:shadow-md disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                                 >
                                     {isSaving ? (
                                         <>
@@ -662,11 +662,11 @@ export default function OnboardingPage() {
             case 2:
                 return (
                     <>
-                        <CardHeader className="border-b border-[color:var(--border-light)] pb-4">
-                            <CardTitle className="font-serif font-semibold tracking-[-0.02em] text-[color:var(--ink)]">
+                        <CardHeader className="border-b border-[color:var(--gray-100)] pb-4">
+                            <CardTitle className="font-semibold tracking-[-0.02em] text-gray-900">
                                 Connect SharePoint Sites
                             </CardTitle>
-                            <CardDescription className="text-[14px] leading-[1.7] text-[color:var(--ink-muted)] mt-1.5">
+                            <CardDescription className="text-[14px] leading-[1.7] text-gray-500 mt-1.5">
                                 Choose the SharePoint sites you want to audit
                                 with AI.
                             </CardDescription>
@@ -678,16 +678,16 @@ export default function OnboardingPage() {
                                         size="lg"
                                         className="text-(--accent)"
                                     />
-                                    <p className="font-sans text-[13px] text-[var(--ink-muted)] mt-3">
+                                    <p className="font-sans text-[13px] text-gray-500 mt-3">
                                         Loading SharePoint sites...
                                     </p>
                                 </div>
                             ) : sites.length === 0 ? (
                                 <div className="text-center py-10">
-                                    <div className="w-14 h-14 mx-auto mb-3 rounded-xl bg-[var(--surface-subtle)] flex items-center justify-center">
-                                        <Share2 className="w-7 h-7 text-[color:var(--primary)]" />
+                                    <div className="w-14 h-14 mx-auto mb-3 rounded-xl bg-gray-50 flex items-center justify-center">
+                                        <Share2 className="w-7 h-7 text-primary" />
                                     </div>
-                                    <p className="font-sans text-[13px] text-[var(--ink-soft)] mb-3">
+                                    <p className="font-sans text-[13px] text-gray-800 mb-3">
                                         No SharePoint sites found. Make sure you
                                         have access to SharePoint sites.
                                     </p>
@@ -695,14 +695,14 @@ export default function OnboardingPage() {
                                         <Button
                                             variant="outline"
                                             onClick={loadSites}
-                                            className="h-8 px-[18px] font-sans text-[13px] font-medium border-[color:var(--border)] text-[color:var(--ink)] hover:bg-[var(--surface-subtle)] hover:border-[color:var(--primary)] transition-colors rounded-lg cursor-pointer"
+                                            className="h-8 px-[18px] font-sans text-[13px] font-medium border-gray-200 text-gray-900 hover:bg-gray-50 hover:border-primary transition-colors rounded-lg cursor-pointer"
                                         >
                                             Retry
                                         </Button>
                                         <Button
                                             variant="outline"
                                             onClick={handleSharePointSkip}
-                                            className="h-8 px-[18px] font-sans text-[13px] font-medium border-[color:var(--border)] text-[color:var(--ink-muted)] hover:bg-[var(--surface-subtle)] hover:border-[color:var(--primary)] transition-colors rounded-lg cursor-pointer"
+                                            className="h-8 px-[18px] font-sans text-[13px] font-medium border-gray-200 text-gray-500 hover:bg-gray-50 hover:border-primary transition-colors rounded-lg cursor-pointer"
                                         >
                                             Skip for now
                                         </Button>
@@ -722,8 +722,8 @@ export default function OnboardingPage() {
                                                         key={site.id}
                                                         className={`p-2.5 border rounded-lg cursor-pointer transition-all duration-200 ${
                                                             isSelected
-                                                                ? 'border-[color:var(--primary)] bg-[var(--surface-subtle)] shadow-sm'
-                                                                : 'border-[color:var(--border)] hover:border-[color:var(--primary)] hover:bg-[var(--surface-subtle)]'
+                                                                ? 'border-primary bg-gray-50 shadow-sm'
+                                                                : 'border-gray-200 hover:border-primary hover:bg-gray-50'
                                                         }`}
                                                         onClick={() =>
                                                             toggleSite(site.id)
@@ -732,23 +732,23 @@ export default function OnboardingPage() {
                                                         <div className="flex items-start gap-2">
                                                             <div className="mt-0.5">
                                                                 {isSelected ? (
-                                                                    <CheckCircle2 className="h-4 w-4 text-[color:var(--primary)]" />
+                                                                    <CheckCircle2 className="h-4 w-4 text-primary" />
                                                                 ) : (
-                                                                    <div className="h-4 w-4 rounded-full border-2 border-[color:var(--ink-muted)]" />
+                                                                    <div className="h-4 w-4 rounded-full border-2 border-[color:var(--gray-500)]" />
                                                                 )}
                                                             </div>
                                                             <div className="flex-1 min-w-0">
-                                                                <h3 className="text-[13px] font-medium text-[color:var(--ink)] truncate">
+                                                                <h3 className="text-[13px] font-medium text-gray-900 truncate">
                                                                     {site.displayName ||
                                                                         site.name}
                                                                 </h3>
-                                                                <p className="font-sans text-[11px] text-[var(--ink-muted)] truncate mt-0.5">
+                                                                <p className="font-sans text-[11px] text-gray-500 truncate mt-0.5">
                                                                     {
                                                                         site.webUrl
                                                                     }
                                                                 </p>
                                                                 {site.description && (
-                                                                    <p className="font-sans text-[11px] text-[var(--ink-soft)] mt-1 line-clamp-1">
+                                                                    <p className="font-sans text-[11px] text-gray-800 mt-1 line-clamp-1">
                                                                         {
                                                                             site.description
                                                                         }
@@ -762,19 +762,19 @@ export default function OnboardingPage() {
                                         </div>
                                     </ScrollArea>
 
-                                    <div className="flex items-center justify-between pt-4 border-t border-[color:var(--border-light)]">
+                                    <div className="flex items-center justify-between pt-4 border-t border-[color:var(--gray-100)]">
                                         <div className="flex items-center gap-2">
                                             <Button
                                                 variant="outline"
                                                 onClick={() =>
                                                     setCurrentStep(1)
                                                 }
-                                                className="h-8 px-3.5 font-sans text-[13px] font-medium border-[color:var(--border)] text-[color:var(--ink)] hover:bg-[var(--surface-subtle)] hover:border-[color:var(--primary)] transition-colors rounded-lg cursor-pointer"
+                                                className="h-8 px-3.5 font-sans text-[13px] font-medium border-gray-200 text-gray-900 hover:bg-gray-50 hover:border-primary transition-colors rounded-lg cursor-pointer"
                                             >
                                                 <ChevronLeft className="mr-1.5 h-4 w-4" />
                                                 Back
                                             </Button>
-                                            <p className="font-sans text-[11px] text-[var(--ink-muted)]">
+                                            <p className="font-sans text-[11px] text-gray-500">
                                                 {selectedSiteIds.size} site
                                                 {selectedSiteIds.size !== 1
                                                     ? 's'
@@ -789,7 +789,7 @@ export default function OnboardingPage() {
                                                     onClick={
                                                         handleSharePointSkip
                                                     }
-                                                    className="h-9 px-3.5 font-sans text-[13px] font-medium border-[color:var(--border)] text-[color:var(--ink-muted)] hover:bg-[var(--surface-subtle)] hover:border-[color:var(--primary)] transition-colors rounded-lg cursor-pointer"
+                                                    className="h-9 px-3.5 font-sans text-[13px] font-medium border-gray-200 text-gray-500 hover:bg-gray-50 hover:border-primary transition-colors rounded-lg cursor-pointer"
                                                 >
                                                     Skip for now
                                                 </Button>
@@ -800,7 +800,7 @@ export default function OnboardingPage() {
                                                     selectedSiteIds.size === 0
                                                 }
                                                 size="lg"
-                                                className="h-9 px-[25px] font-sans text-[13px] font-medium bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[#faf9f6] rounded-lg transition-all shadow-sm hover:shadow-md disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                                                className="h-9 px-[25px] font-sans text-[13px] font-medium bg-primary hover:bg-primary/90 text-white rounded-lg transition-all shadow-sm hover:shadow-md disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                                             >
                                                 Continue
                                                 <ChevronRight className="ml-1.5 h-4 w-4" />
@@ -816,11 +816,11 @@ export default function OnboardingPage() {
             case 3:
                 return (
                     <>
-                        <CardHeader className="border-b border-[color:var(--border-light)] pb-4">
-                            <CardTitle className="font-serif font-semibold tracking-[-0.02em] text-[color:var(--ink)]">
+                        <CardHeader className="border-b border-[color:var(--gray-100)] pb-4">
+                            <CardTitle className="font-semibold tracking-[-0.02em] text-gray-900">
                                 Invite Team Members
                             </CardTitle>
-                            <CardDescription className="text-[14px] leading-[1.7] text-[color:var(--ink-muted)] mt-1.5">
+                            <CardDescription className="text-[14px] leading-[1.7] text-gray-500 mt-1.5">
                                 Invite colleagues to join your organization
                                 (optional).
                             </CardDescription>
@@ -839,7 +839,7 @@ export default function OnboardingPage() {
                                                     e.target.value,
                                                 )
                                             }
-                                            className="h-9 px-3.5 font-sans text-[13px] bg-[var(--surface-raised)] border-[color:var(--border)] text-[color:var(--ink)] placeholder:text-[color:var(--ink-muted)] focus:border-[color:var(--primary)] focus:ring-[color:var(--primary)] transition-colors rounded-lg"
+                                            className="h-9 px-3.5 font-sans text-[13px] bg-card border-gray-200 text-gray-900 placeholder:text-gray-500 focus:border-primary focus:ring-[color:var(--primary)] transition-colors rounded-lg"
                                         />
                                         {memberEmails.length > 1 && (
                                             <Button
@@ -848,7 +848,7 @@ export default function OnboardingPage() {
                                                 onClick={() =>
                                                     handleRemoveEmail(index)
                                                 }
-                                                className="h-9 w-9 border-[color:var(--border)] text-[color:var(--ink-muted)] hover:border-[color:var(--destructive)] hover:text-[color:var(--destructive)] hover:bg-[var(--surface-subtle)] transition-colors rounded-lg cursor-pointer"
+                                                className="h-9 w-9 border-gray-200 text-gray-500 hover:border-destructive hover:text-destructive hover:bg-gray-50 transition-colors rounded-lg cursor-pointer"
                                             >
                                                 <X className="h-4 w-4" />
                                             </Button>
@@ -859,16 +859,16 @@ export default function OnboardingPage() {
                             <Button
                                 variant="outline"
                                 onClick={handleAddEmail}
-                                className="w-full h-10 font-sans text-[13px] font-medium border-[color:var(--border)] text-[color:var(--ink)] hover:bg-[var(--surface-subtle)] hover:border-[color:var(--primary)] transition-colors rounded-lg cursor-pointer"
+                                className="w-full h-10 font-sans text-[13px] font-medium border-gray-200 text-gray-900 hover:bg-gray-50 hover:border-primary transition-colors rounded-lg cursor-pointer"
                             >
                                 <UserPlus className="mr-2 h-4 w-4" />
                                 Add Another Email
                             </Button>
-                            <div className="flex items-center justify-between pt-4 border-t border-[color:var(--border-light)]">
+                            <div className="flex items-center justify-between pt-4 border-t border-[color:var(--gray-100)]">
                                 <Button
                                     variant="outline"
                                     onClick={() => setCurrentStep(2)}
-                                    className="h-8 px-3.5 font-sans text-[13px] font-medium border-[color:var(--border)] text-[color:var(--ink)] hover:bg-[var(--surface-subtle)] hover:border-[color:var(--primary)] transition-colors rounded-lg cursor-pointer"
+                                    className="h-8 px-3.5 font-sans text-[13px] font-medium border-gray-200 text-gray-900 hover:bg-gray-50 hover:border-primary transition-colors rounded-lg cursor-pointer"
                                 >
                                     <ChevronLeft className="mr-1.5 h-4 w-4" />
                                     Back
@@ -877,7 +877,7 @@ export default function OnboardingPage() {
                                     onClick={handleFinish}
                                     disabled={isSaving}
                                     size="lg"
-                                    className="h-9 px-[25px] font-sans text-[13px] font-medium bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[#faf9f6] rounded-lg transition-all shadow-sm hover:shadow-md disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                                    className="h-9 px-[25px] font-sans text-[13px] font-medium bg-primary hover:bg-primary/90 text-white rounded-lg transition-all shadow-sm hover:shadow-md disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                                 >
                                     {isSaving ? (
                                         <>
@@ -905,7 +905,7 @@ export default function OnboardingPage() {
     };
 
     return (
-        <div className="h-screen bg-[var(--paper-bg)] flex items-center justify-center overflow-hidden">
+        <div className="h-screen bg-background flex items-center justify-center overflow-hidden">
             <div className="container mx-auto px-5">
                 <div className="max-w-4xl mx-auto space-y-5">
                     {/* Header Section */}
@@ -919,13 +919,11 @@ export default function OnboardingPage() {
                             ease: EASING,
                         }}
                     >
-                        <h1 className="font-serif text-[32px] font-normal tracking-[-0.02em] leading-[1.25] text-[color:var(--ink)]">
+                        <h1 className="text-[32px] font-normal tracking-[-0.02em] leading-[1.25] text-gray-900">
                             Welcome to{' '}
-                            <span className="italic font-serif text-[color:var(--primary)]">
-                                Wavv
-                            </span>
+                            <span className="italic text-primary">Wavv</span>
                         </h1>
-                        <p className="text-[14px] leading-[1.7] text-[color:var(--ink-soft)] mt-1">
+                        <p className="text-[14px] leading-[1.7] text-gray-800 mt-1">
                             Let's get you set up in just a few steps
                         </p>
                     </motion.div>
@@ -933,7 +931,7 @@ export default function OnboardingPage() {
                     {/* Progress Bar */}
                     <Progress
                         value={((currentStep + 1) / STEPS.length) * 100}
-                        className="h-1 mb-6 bg-[color:var(--border)] *:data-[slot=progress-indicator]:bg-[var(--primary)]"
+                        className="h-1 mb-6 bg-gray-200 *:data-[slot=progress-indicator]:bg-primary"
                     />
 
                     {/* Step Indicator */}
@@ -963,10 +961,10 @@ export default function OnboardingPage() {
                                         <div
                                             className={`w-10 h-10 rounded-lg flex items-center justify-center transition-all duration-300 shadow-sm ${
                                                 isActive
-                                                    ? 'bg-[var(--primary)] text-[#faf9f6] scale-105'
+                                                    ? 'bg-primary text-white scale-105'
                                                     : isCompleted
-                                                      ? 'bg-[var(--surface-subtle)] text-[color:var(--primary)] border-2 border-[color:var(--primary)]'
-                                                      : 'bg-[var(--surface-raised)] text-[color:var(--ink-muted)] border border-[color:var(--border)]'
+                                                      ? 'bg-gray-50 text-primary border-2 border-primary'
+                                                      : 'bg-card text-gray-500 border border-gray-200'
                                             }`}
                                         >
                                             {isCompleted ? (
@@ -978,8 +976,8 @@ export default function OnboardingPage() {
                                         <span
                                             className={`font-sans text-[11px] font-medium text-center transition-colors ${
                                                 isActive
-                                                    ? 'text-[color:var(--ink)]'
-                                                    : 'text-[color:var(--ink-muted)]'
+                                                    ? 'text-gray-900'
+                                                    : 'text-gray-500'
                                             }`}
                                         >
                                             {step.title}
@@ -989,8 +987,8 @@ export default function OnboardingPage() {
                                         <div
                                             className={`w-[58px] h-[2px] mb-5 mx-2 transition-all duration-300 ${
                                                 isCompleted
-                                                    ? 'bg-[var(--primary)]'
-                                                    : 'bg-[color:var(--border)]'
+                                                    ? 'bg-primary'
+                                                    : 'bg-gray-200'
                                             }`}
                                         />
                                     )}
@@ -1009,14 +1007,14 @@ export default function OnboardingPage() {
                             ease: EASING,
                         }}
                     >
-                        <Card className="overflow-hidden relative bg-[var(--surface-raised)] border-[color:var(--border)] shadow-sm rounded-xl">
+                        <Card className="overflow-hidden relative bg-card border-gray-200 shadow-sm rounded-xl">
                             {/* Exit Button */}
                             <Button
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => setShowExitDialog(true)}
                                 disabled={isExiting || isSaving}
-                                className="absolute top-4 right-4 z-10 text-[color:var(--ink-muted)] hover:text-[color:var(--ink)] hover:bg-[var(--surface-subtle)] transition-colors cursor-pointer"
+                                className="absolute top-4 right-4 z-10 text-gray-500 hover:text-gray-900 hover:bg-gray-50 transition-colors cursor-pointer"
                             >
                                 <X className="h-3.5 w-3.5 mr-1.5" />
                                 <span className="font-sans text-[11px]">
@@ -1035,12 +1033,12 @@ export default function OnboardingPage() {
                         open={showExitDialog}
                         onOpenChange={setShowExitDialog}
                     >
-                        <DialogContent className="bg-[var(--surface-raised)] border-[color:var(--border)] rounded-xl shadow-sm">
+                        <DialogContent className="bg-card border-gray-200 rounded-xl shadow-sm">
                             <DialogHeader>
-                                <DialogTitle className="font-serif font-semibold tracking-[-0.02em] text-[color:var(--ink)]">
+                                <DialogTitle className="font-semibold tracking-[-0.02em] text-gray-900">
                                     Exit Setup?
                                 </DialogTitle>
-                                <DialogDescription className="text-[14px] leading-[1.7] text-[color:var(--ink-muted)] mt-1.5">
+                                <DialogDescription className="text-[14px] leading-[1.7] text-gray-500 mt-1.5">
                                     Are you sure you want to exit the setup
                                     process? Any progress you've made will be
                                     lost.
@@ -1051,7 +1049,7 @@ export default function OnboardingPage() {
                                     variant="outline"
                                     onClick={() => setShowExitDialog(false)}
                                     disabled={isExiting}
-                                    className="h-8 px-[18px] font-sans text-[13px] font-medium border-[color:var(--border)] text-[color:var(--ink)] hover:bg-[var(--surface-subtle)] hover:border-[color:var(--primary)] transition-colors rounded-lg cursor-pointer"
+                                    className="h-8 px-[18px] font-sans text-[13px] font-medium border-gray-200 text-gray-900 hover:bg-gray-50 hover:border-primary transition-colors rounded-lg cursor-pointer"
                                 >
                                     Continue Setup
                                 </Button>
@@ -1059,7 +1057,7 @@ export default function OnboardingPage() {
                                     variant="destructive"
                                     onClick={handleExitOnboarding}
                                     disabled={isExiting}
-                                    className="h-8 px-[18px] font-sans text-[13px] font-medium bg-[var(--destructive)] hover:bg-[var(--destructive)]/90 text-[#faf9f6] rounded-lg transition-all shadow-sm hover:shadow-md disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                                    className="h-8 px-[18px] font-sans text-[13px] font-medium bg-[var(--destructive)] hover:bg-[var(--destructive)]/90 text-white rounded-lg transition-all shadow-sm hover:shadow-md disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                                 >
                                     {isExiting ? (
                                         <>

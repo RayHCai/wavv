@@ -19,14 +19,14 @@ export default function TaxLibraryPage() {
 
     if (!isLoaded || isUserLoading) {
         return (
-            <div className="flex items-center justify-center h-full bg-[var(--paper-bg)]">
-                <Loader2 className="h-6 w-6 animate-spin text-[color:var(--ink-muted)]" />
+            <div className="flex items-center justify-center h-full bg-background">
+                <Loader2 className="h-6 w-6 animate-spin text-gray-500" />
             </div>
         );
     }
 
     return (
-        <div className="flex-1 overflow-auto bg-[var(--paper-bg)]">
+        <div className="flex-1 overflow-auto bg-background">
             <div className="max-w-[1080px] mx-auto px-6 py-8">
                 <motion.div
                     className="mb-6"
@@ -34,10 +34,10 @@ export default function TaxLibraryPage() {
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.5, ease: EASING, delay: 0.15 }}
                 >
-                    <h1 className="font-serif font-semibold tracking-[-0.02em] text-[20px] text-[color:var(--ink)]">
+                    <h1 className="font-semibold tracking-[-0.02em] text-[20px] text-gray-900">
                         Tax Library
                     </h1>
-                    <p className="text-[13px] text-[color:var(--ink-muted)] mt-1">
+                    <p className="text-[13px] text-gray-500 mt-1">
                         Upload and manage your organization&apos;s tax reference
                         documents
                     </p>

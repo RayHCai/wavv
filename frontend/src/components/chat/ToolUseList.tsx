@@ -17,8 +17,8 @@ export function ToolUseList({ tools, reduceMotion = false }: ToolUseListProps) {
     return (
         <motion.div className="space-y-1.5" {...entrance}>
             <div className="flex items-center gap-1.5 mb-1.5">
-                <Wrench className="h-3 w-3 text-dashboard-text-muted" />
-                <span className="font-sans text-[11px] font-medium text-dashboard-text-muted">
+                <Wrench className="h-3 w-3 text-gray-500" />
+                <span className="font-sans text-[11px] font-medium text-gray-500">
                     Tool activity
                 </span>
             </div>
@@ -26,11 +26,11 @@ export function ToolUseList({ tools, reduceMotion = false }: ToolUseListProps) {
                 {tools.map((t, idx) => (
                     <motion.div
                         key={t.tool_use_id ?? `${t.tool}-${idx}`}
-                        initial={reduceMotion ? false : { opacity: 0, y: 6 }}
+                        initial={reduceMotion ? false : { opacity: 0, y: 4 }}
                         animate={{ opacity: 1, y: 0 }}
                         transition={{
                             duration: 0.2,
-                            delay: reduceMotion ? 0 : Math.min(idx, 10) * 0.05,
+                            ease: 'easeOut',
                         }}
                     >
                         <ToolUseCard tool={t} />
