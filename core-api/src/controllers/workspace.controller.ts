@@ -128,6 +128,22 @@ export class WorkspaceController {
             const user = await requireUser(req, res);
             if (!user) return;
 
+            // Fetch workspace first so we can org-scope before access checks
+            const workspace = await WorkspaceService.getWorkspaceById(id);
+
+            // Org-scoping: return 404 for workspaces outside the user's org
+            if (
+                !workspace ||
+                workspace.organizationId !== user.organizationId
+            ) {
+                return ResponseUtil.error(
+                    res,
+                    'Workspace not found',
+                    404,
+                    ErrorCode.NOT_FOUND,
+                );
+            }
+
             const accessType = await WorkspaceService.getWorkspaceAccessType(
                 id,
                 user.id,
@@ -141,9 +157,6 @@ export class WorkspaceController {
                     ErrorCode.FORBIDDEN,
                 );
             }
-
-            const workspace = await WorkspaceService.getWorkspaceById(id);
-            if (!requireResource(workspace, res, 'Workspace')) return;
 
             // For shell access, filter to only accessible projects
             const result: any = { ...workspace, accessType };

@@ -156,6 +156,18 @@ export function resolveProjectParam(paramName: string = 'id') {
             }
 
             if (/^c[a-z0-9]{20,}$/.test(param)) {
+                // Verify CUID belongs to the user's org
+                const project = await prisma.project.findUnique({
+                    where: { id: param },
+                    select: { id: true, organizationId: true },
+                });
+                if (
+                    !project ||
+                    project.organizationId !== req.authContext.organizationId
+                ) {
+                    next(new NotFoundError('Project not found'));
+                    return;
+                }
                 next();
                 return;
             }
@@ -170,10 +182,14 @@ export function resolveProjectParam(paramName: string = 'id') {
                 })) ??
                 (await prisma.project.findUnique({
                     where: { id: param },
-                    select: { id: true },
+                    select: { id: true, organizationId: true },
                 }));
 
-            if (!project) {
+            if (
+                !project ||
+                ('organizationId' in project &&
+                    project.organizationId !== req.authContext.organizationId)
+            ) {
                 next(new NotFoundError('Project not found'));
                 return;
             }
