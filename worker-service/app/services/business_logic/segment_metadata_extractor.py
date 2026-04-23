@@ -10,12 +10,12 @@ This module derives segment-specific metadata via:
 import re
 
 import structlog
-import tiktoken
 
 from app.core.config import settings
 from app.services.business_logic.haiku_helpers import call_haiku_batch
 from app.services.business_logic.metadata_extractor import DocumentMetadata
 from app.services.business_logic.patterns import strip_boilerplate
+from app.services.business_logic.text_utils import get_tiktoken_encoding
 
 logger = structlog.get_logger()
 
@@ -94,7 +94,7 @@ def _gather_segment_text(
     if not raw:
         return ''
 
-    encoding = tiktoken.get_encoding('cl100k_base')
+    encoding = get_tiktoken_encoding()
     tokens = len(encoding.encode(raw))
     if tokens <= max_tokens:
         return raw
@@ -182,9 +182,6 @@ async def extract_segment_metadata_batch(
 
     Returns a list aligned with input segments.
     """
-    if not settings.ENABLE_PER_SEGMENT_METADATA:
-        return [None] * len(segments)
-
     if not settings.ANTHROPIC_API_KEY:
         return [None] * len(segments)
 

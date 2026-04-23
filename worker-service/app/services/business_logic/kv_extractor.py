@@ -12,7 +12,7 @@ from dataclasses import asdict, dataclass, field
 import structlog
 
 from app.core.config import settings
-from app.services.langfuse_client import langfuse_generation
+from app.services.business_logic.haiku_helpers import call_haiku, parse_json_response
 
 logger = structlog.get_logger()
 
@@ -94,8 +94,6 @@ async def extract_structured_kv(
     Returns:
         StructuredData with extracted line items, or None
     """
-    import anthropic
-
     if not settings.ANTHROPIC_API_KEY:
         logger.warning('anthropic_api_key_not_configured_skipping_kv_extraction')
         return None
@@ -115,41 +113,24 @@ async def extract_structured_kv(
         content_length=len(chunk_content),
     )
 
-    messages = [{'role': 'user', 'content': prompt}]
-
     try:
-        async with langfuse_generation(
-            name='structured_kv_extraction',
+        response_text = await call_haiku(
+            prompt=prompt,
+            max_tokens=settings.KV_EXTRACTION_MAX_TOKENS,
             model=settings.KV_EXTRACTION_MODEL,
-            input_payload={'messages': messages},
-            model_parameters={
-                'max_tokens': settings.KV_EXTRACTION_MAX_TOKENS,
-            },
+            operation='structured_kv_extraction',
             metadata={
                 'doc_type': doc_type,
                 'tax_year': tax_year,
                 'content_length': len(chunk_content),
             },
-        ) as gen:
-            async with anthropic.AsyncAnthropic(
-                api_key=settings.ANTHROPIC_API_KEY
-            ) as client:
-                response = await client.messages.create(
-                    model=settings.KV_EXTRACTION_MODEL,
-                    max_tokens=settings.KV_EXTRACTION_MAX_TOKENS,
-                    messages=messages,
-                )
+        )
 
-            response_text = response.content[0].text
-            usage = getattr(response, 'usage', None)
-            usage_details = None
-            if usage is not None:
-                usage_details = {
-                    'input': getattr(usage, 'input_tokens', 0),
-                    'output': getattr(usage, 'output_tokens', 0),
-                }
-            gen.set_output(response_text, usage_details=usage_details)
-            return _parse_kv_response(response_text, doc_type, tax_year)
+        if not response_text:
+            logger.warning('kv_extraction_empty_response', doc_type=doc_type)
+            return None
+
+        return _parse_kv_response(response_text, doc_type, tax_year)
 
     except Exception as e:
         logger.warning(
@@ -192,19 +173,17 @@ def _parse_kv_response(
     tax_year: int,
 ) -> StructuredData:
     """Parse Haiku's JSON array response into StructuredData."""
-    cleaned = response_text.strip()
-
-    # Strip markdown code fences — extract content between ``` markers
-    fence_match = re.search(r'```\w*\n(.*?)```', cleaned, re.DOTALL)
-    if fence_match:
-        cleaned = fence_match.group(1).strip()
-    elif cleaned.startswith('```'):
-        # Truncated response with opening fence but no closing fence
-        cleaned = re.sub(r'^```\w*\n', '', cleaned).strip()
-
     try:
-        items_raw = json.loads(cleaned)
+        items_raw = parse_json_response(response_text)
     except json.JSONDecodeError:
+        # parse_json_response already stripped fences; strip again for salvage
+        cleaned = response_text.strip()
+        fence_match = re.search(r'```\w*\n(.*?)```', cleaned, re.DOTALL)
+        if fence_match:
+            cleaned = fence_match.group(1).strip()
+        elif cleaned.startswith('```'):
+            cleaned = re.sub(r'^```\w*\n', '', cleaned).strip()
+
         items_raw = _salvage_truncated_json(cleaned)
         if items_raw is None:
             logger.warning('kv_json_parse_failed', response=response_text[:200])

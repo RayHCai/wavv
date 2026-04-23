@@ -8,7 +8,6 @@ from dataclasses import asdict, dataclass, field
 from typing import Any, Never
 
 import structlog
-import tiktoken
 import voyageai
 import weaviate
 from tenacity import (
@@ -32,6 +31,7 @@ from app.services.business_logic.patterns import (
     extract_page_number,
     strip_boilerplate,
 )
+from app.services.business_logic.text_utils import get_tiktoken_encoding
 from app.services.langfuse_client import langfuse_generation
 from app.services.weaviate_client import (
     create_weaviate_client,
@@ -190,7 +190,7 @@ def chunk_to_properties(
         chunk: The DocumentChunk to serialize.
         stored_content: The text stored in the ``content`` field (may differ from
             ``chunk.content`` when ENABLE_SEPARATE_BM25_FIELD is off).
-        searchable_content: The enriched text stored in ``content_searchable``.
+        searchable_content: The enriched text stored in ``content_bm25``.
     """
     return {
         # Core identity
@@ -275,7 +275,7 @@ def count_tokens(text: str, encoding_name: str = 'cl100k_base') -> int:
     Returns:
         Number of tokens in the text
     """
-    encoding = tiktoken.get_encoding(encoding_name)
+    encoding = get_tiktoken_encoding(encoding_name)
     return len(encoding.encode(text))
 
 
@@ -1267,7 +1267,7 @@ def _build_searchable_content(content: str, description: str) -> str:
     Returns:
         Enriched content if feature enabled, otherwise raw content
     """
-    if not settings.ENABLE_ENRICHED_CONTENT_STORAGE or not description:
+    if not description:
         return content
     return f'{description}\n\n{content}'
 
@@ -1763,10 +1763,8 @@ async def chunk_docling_document(
         # relaxed expectations (many workpapers lack form boundaries)
         segments = split_document_by_forms(texts, tables)
     # tax_return / spreadsheet_schedule: full two-pass detection
-    elif settings.ENABLE_HAIKU_FORM_DETECTION:
-        segments = await split_document_by_forms_enhanced(texts, tables)
     else:
-        segments = split_document_by_forms(texts, tables)
+        segments = await split_document_by_forms_enhanced(texts, tables)
 
     # Per-segment metadata extraction (Phase 1.5 Stage B)
     segment_metadata_list = None
@@ -2047,6 +2045,7 @@ async def embed_chunk(chunk: DocumentChunk) -> list[float]:
 async def embed_chunks_batch(
     chunk_dicts: list[dict[str, Any]],
     organization_id: str,
+    collection_name: str | None = None,
 ) -> dict[str, Any]:
     """Embed and insert a batch of chunks into Weaviate.
 
@@ -2057,6 +2056,8 @@ async def embed_chunks_batch(
     Args:
         chunk_dicts: List of serialized chunk dictionaries
         organization_id: Organization ID (used as tenant)
+        collection_name: Weaviate collection name.  Defaults to
+            ``settings.WEAVIATE_COLLECTION_NAME``.
 
     Returns:
         Dictionary with batch results
@@ -2096,11 +2097,14 @@ async def embed_chunks_batch(
     insertion_result = await insert_chunks_to_vector_db(
         chunks=chunks,
         organization_id=organization_id,
+        collection_name=collection_name,
     )
 
     # Cross-reference form lines after insertion (non-fatal)
     try:
-        await _cross_reference_form_lines(chunks, organization_id)
+        await _cross_reference_form_lines(
+            chunks, organization_id, collection_name=collection_name
+        )
     except Exception as e:
         logger.warning('cross_reference_step_failed', error=str(e))
 
@@ -2350,6 +2354,7 @@ def _cross_ref_workpaper_to_returns(
 async def _cross_reference_form_lines(
     chunks: list[DocumentChunk],
     organization_id: str,
+    collection_name: str | None = None,
 ) -> None:
     """Cross-reference workpapers with return line items by matching dollar amounts.
 
@@ -2385,9 +2390,11 @@ async def _cross_reference_form_lines(
     # Determine if this is a return or workpaper
     is_return = bool(re.match(r'Form\s+', doc_type, re.IGNORECASE))
 
+    if collection_name is None:
+        collection_name = settings.WEAVIATE_COLLECTION_NAME
     client = create_weaviate_client()
     try:
-        collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
+        collection = client.collections.get(collection_name)
         existing_tenants = collection.tenants.get()
         if organization_id not in list(existing_tenants or []):
             return
@@ -2422,6 +2429,7 @@ async def _cross_reference_form_lines(
 async def get_existing_chunk_ids_from_weaviate(
     document_id: str,
     organization_id: str,
+    collection_name: str | None = None,
 ) -> set[str]:
     """Query Weaviate for all chunk_id values belonging to a document.
 
@@ -2431,14 +2439,18 @@ async def get_existing_chunk_ids_from_weaviate(
     Args:
         document_id: Document identifier
         organization_id: Organization ID (used as tenant)
+        collection_name: Weaviate collection name.  Defaults to
+            ``settings.WEAVIATE_COLLECTION_NAME``.
 
     Returns:
         Set of chunk_id strings already stored in Weaviate
     """
+    if collection_name is None:
+        collection_name = settings.WEAVIATE_COLLECTION_NAME
     client = create_weaviate_client()
 
     try:
-        collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
+        collection = client.collections.get(collection_name)
 
         # Check if tenant exists
         existing_tenants = collection.tenants.get()
@@ -2505,12 +2517,15 @@ async def get_existing_chunk_ids_from_weaviate(
 async def delete_document_from_weaviate(
     document_id: str,
     organization_id: str,
+    collection_name: str | None = None,
 ) -> dict[str, Any]:
     """Delete all chunks for a document from Weaviate.
 
     Args:
         document_id: Document identifier
         organization_id: Organization ID (used as tenant)
+        collection_name: Weaviate collection name.  Defaults to
+            ``settings.WEAVIATE_COLLECTION_NAME``.
 
     Returns:
         Dictionary with deletion results
@@ -2521,10 +2536,12 @@ async def delete_document_from_weaviate(
         organization_id=organization_id,
     )
 
+    if collection_name is None:
+        collection_name = settings.WEAVIATE_COLLECTION_NAME
     client = create_weaviate_client()
 
     try:
-        collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
+        collection = client.collections.get(collection_name)
 
         # Check if tenant exists
         existing_tenants = collection.tenants.get()
@@ -2592,17 +2609,9 @@ async def delete_document_from_weaviate(
 _WEAVIATE_UUID_NAMESPACE = _uuid.UUID('b1f7c9a3-2d4e-5f68-9012-a3b4c5d6e7f8')
 
 
-def _chunk_id_to_weaviate_uuid(chunk_id: str) -> str:
+def chunk_id_to_weaviate_uuid(chunk_id: str) -> str:
     """Convert a deterministic chunk_id to a deterministic UUID5 for Weaviate."""
     return str(_uuid.uuid5(_WEAVIATE_UUID_NAMESPACE, chunk_id))
-
-
-def chunk_id_to_weaviate_uuid(chunk_id: str) -> str:
-    """Convert a deterministic chunk_id to a deterministic UUID5 for Weaviate.
-
-    Public wrapper for cross-module use (e.g. parent chunk lookup).
-    """
-    return _chunk_id_to_weaviate_uuid(chunk_id)
 
 
 def _raise_batch_insert_error(
@@ -2633,14 +2642,11 @@ def _batch_insert_chunks(
                 searchable_content = _build_searchable_content(
                     chunk.content, chunk.chunk_description or ''
                 )
-                if settings.ENABLE_SEPARATE_BM25_FIELD:
-                    stored_content = chunk.content
-                else:
-                    stored_content = searchable_content
+                stored_content = chunk.content
                 properties = chunk_to_properties(
                     chunk, stored_content, searchable_content
                 )
-                weaviate_uuid = _chunk_id_to_weaviate_uuid(chunk.chunk_id)
+                weaviate_uuid = chunk_id_to_weaviate_uuid(chunk.chunk_id)
 
                 if chunk.embedding is not None:
                     vector = chunk.embedding
@@ -2703,12 +2709,21 @@ def _batch_insert_chunks(
 async def insert_chunks_to_vector_db(
     chunks: list[DocumentChunk],
     organization_id: str,
+    collection_name: str | None = None,
 ) -> dict[str, Any]:
     """Insert document chunks into Weaviate vector database.
 
     Tenant must already exist — created by the orchestrator via
     ensure_tenant_exists() before dispatching chord tasks.
+
+    Args:
+        chunks: Document chunks to insert.
+        organization_id: Organization ID (used as tenant).
+        collection_name: Weaviate collection name.  Defaults to
+            ``settings.WEAVIATE_COLLECTION_NAME``.
     """
+    if collection_name is None:
+        collection_name = settings.WEAVIATE_COLLECTION_NAME
     logger.info(
         'inserting_chunks_to_vector_db',
         total_chunks=len(chunks),
@@ -2722,7 +2737,7 @@ async def insert_chunks_to_vector_db(
     for outer_attempt in range(3):
         client = create_weaviate_client()
         try:
-            collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
+            collection = client.collections.get(collection_name)
             # NOTE: tenant creation + shard warmup is handled by the
             # orchestrator (embed_document_task Step 6.5) *before* any chord
             # tasks or non-embeddable inserts are dispatched.  Calling

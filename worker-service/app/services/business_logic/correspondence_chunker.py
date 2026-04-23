@@ -21,6 +21,7 @@ from app.services.business_logic.patterns import (
     CHUNK_LEVEL_TEXT,
     strip_boilerplate,
 )
+from app.services.business_logic.text_utils import get_tiktoken_encoding
 
 logger = structlog.get_logger()
 
@@ -270,9 +271,7 @@ def _chunk_text_by_sentences(
     overlap_tokens: int,
 ) -> list[str]:
     """Chunk text respecting sentence boundaries."""
-    import tiktoken
-
-    encoding = tiktoken.get_encoding('cl100k_base')
+    encoding = get_tiktoken_encoding()
 
     sentences = re.split(r'(?<=[.!?])\s+', text)
     chunks: list[str] = []

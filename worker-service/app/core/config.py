@@ -123,6 +123,7 @@ class Settings(BaseSettings):
     WEAVIATE_COLLECTION_NAME: str = 'TaxDocuments'
     WEAVIATE_CLIENT_DOCS_COLLECTION_NAME: str = 'TaxDocuments'
     WEAVIATE_TAX_RESEARCH_COLLECTION_NAME: str = 'TaxLibrary'
+    WEAVIATE_TAX_LAW_COLLECTION_NAME: str = 'TaxLaw'
 
     # Metadata Extraction (P0)
     METADATA_EXTRACTION_MODEL: str = 'claude-haiku-4-5-20251001'
@@ -247,7 +248,7 @@ class Settings(BaseSettings):
     # Intent-Aware Doc Type Filter (Phase 9.1)
     # When document_category and doc_type conflict (e.g. user wants workpapers
     # but doc_type is a form number), drop the doc_type metadata filter so the
-    # form number is matched by BM25 via content_searchable instead.
+    # form number is matched by BM25 via content_bm25 instead.
     ENABLE_INTENT_AWARE_DOC_TYPE_FILTER: bool = True
 
     # Content-Aware Token Budget (Phase 10)

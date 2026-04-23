@@ -18,7 +18,7 @@ from app.services.business_logic.metadata_extractor import (
     EntityReference,
 )
 from app.services.business_logic.string_similarity import pre_score_candidate
-from app.services.core_api_client import CoreAPIClient
+from app.services.core_api_client import CoreAPIClient, get_core_api_client
 
 logger = structlog.get_logger()
 
@@ -245,7 +245,7 @@ async def _resolve_single_reference(
 
     Returns resolved entityId string, or None on failure.
     """
-    client = CoreAPIClient()
+    client = get_core_api_client()
     alias = ref.name.strip()
     if not alias:
         return None

@@ -80,18 +80,53 @@ class ChunkEditDialog:
         uuid_text.grid(row=row, column=0, columnspan=2, sticky=(tk.W, tk.E), padx=10, pady=(0, 10))
         row += 1
 
-        # Editable fields
+        # Editable fields — kept in sync with weaviate_schema.py PROP_* constants
         editable_fields = [
+            # Core identity
             ('chunk_id', 'Chunk ID:', 'text'),
             ('document_id', 'Document ID:', 'text'),
             ('parent_id', 'Parent ID:', 'text'),
-            ('section_header', 'Section Header:', 'text'),
             ('chunk_level', 'Chunk Level (0-2):', 'int'),
+            # Structure / quality
+            ('section_header', 'Section Header:', 'text'),
             ('page_number', 'Page Number:', 'int'),
             ('is_table', 'Is Table (true/false):', 'bool'),
+            ('content_type', 'Content Type:', 'text'),
+            ('ocr_quality_score', 'OCR Quality Score:', 'float'),
+            # Document-level metadata
             ('doc_type', 'Document Type:', 'text'),
             ('tax_year', 'Tax Year:', 'int'),
+            ('document_category', 'Document Category:', 'text'),
+            ('is_amended', 'Is Amended (true/false):', 'bool'),
+            ('filing_period_start', 'Filing Period Start:', 'text'),
+            ('filing_period_end', 'Filing Period End:', 'text'),
+            ('original_filename', 'Original Filename:', 'text'),
+            ('document_number', 'Document Number:', 'text'),
+            # Entity fields
+            ('entity_name', 'Entity Name:', 'text'),
+            ('entity_id', 'Entity ID:', 'text'),
+            ('resolved_entity_id', 'Resolved Entity ID:', 'text'),
+            ('filer_code', 'Filer Code:', 'text'),
+            ('binder_code', 'Binder Code:', 'text'),
+            # Jurisdiction
+            ('jurisdiction', 'Jurisdiction:', 'text'),
+            ('jurisdictions', 'Jurisdictions (comma-separated):', 'text_array'),
+            # Descriptions
+            ('doc_description', 'Doc Description:', 'multiline'),
+            ('retrieval_description', 'Retrieval Description:', 'multiline'),
+            ('chunk_description', 'Chunk Description:', 'multiline'),
+            # Correspondence metadata
+            ('correspondence_sender', 'Correspondence Sender:', 'text'),
+            ('correspondence_recipient', 'Correspondence Recipient:', 'text'),
+            ('correspondence_date', 'Correspondence Date:', 'text'),
+            ('correspondence_subject', 'Correspondence Subject:', 'text'),
+            ('notice_type', 'Notice Type:', 'text'),
+            # Structured KV extraction
+            ('structured_data', 'Structured Data:', 'multiline'),
+            ('supports_form_line', 'Supports Form Line:', 'text'),
+            # Content (last)
             ('content', 'Content:', 'multiline'),
+            ('content_bm25', 'Content Searchable:', 'multiline'),
         ]
 
         for field_name, label_text, field_type in editable_fields:
@@ -116,6 +151,8 @@ class ChunkEditDialog:
                 current_value = properties.get(field_name, '')
                 if field_type == 'bool':
                     current_value = str(current_value).lower() if current_value else 'false'
+                elif field_type == 'text_array':
+                    current_value = ', '.join(current_value) if isinstance(current_value, list) else str(current_value)
                 entry.insert(0, str(current_value))
                 entry.grid(row=row, column=0, columnspan=2, sticky=(tk.W, tk.E), padx=10, pady=(0, 5))
                 self.fields[field_name] = (field_type, entry)
@@ -151,8 +188,12 @@ class ChunkEditDialog:
                 # Type conversion
                 if field_type == 'int':
                     updated_props[field_name] = int(value) if value else 0
+                elif field_type == 'float':
+                    updated_props[field_name] = float(value) if value else 0.0
                 elif field_type == 'bool':
                     updated_props[field_name] = value.lower() in ('true', '1', 'yes')
+                elif field_type == 'text_array':
+                    updated_props[field_name] = [s.strip() for s in value.split(',') if s.strip()] if value else []
                 else:
                     updated_props[field_name] = value
 
@@ -696,7 +737,7 @@ Average Chunk Size: {total_content_length // len(chunks) if chunks else 0} chara
             'structured_data', 'supports_form_line',
         ]
         _content_fields = [
-            'content', 'content_searchable',
+            'content', 'content_bm25',
         ]
 
         _ordered = (
@@ -728,7 +769,7 @@ Average Chunk Size: {total_content_length // len(chunks) if chunks else 0} chara
         lines.append(f'Content:\n{"-" * 40}')
         lines.append(props.get('content', 'No content'))
 
-        searchable = props.get('content_searchable', '')
+        searchable = props.get('content_bm25', '')
         if searchable and searchable != props.get('content', ''):
             lines.append(f'\nContent Searchable:\n{"-" * 40}')
             lines.append(searchable)
@@ -979,7 +1020,7 @@ Average Chunk Size: {total_content_length // len(chunks) if chunks else 0} chara
                 'structured_data': props.get('structured_data', ''),
                 'supports_form_line': props.get('supports_form_line', False),
                 'content': props.get('content', ''),
-                'content_searchable': props.get('content_searchable', ''),
+                'content_bm25': props.get('content_bm25', ''),
             }
 
             level = props.get('chunk_level', 0)

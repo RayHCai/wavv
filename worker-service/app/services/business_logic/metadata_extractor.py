@@ -10,22 +10,25 @@ import re
 from dataclasses import asdict, dataclass, field
 
 import structlog
-import tiktoken
 
 from app.core.config import settings
 from app.services.business_logic.entity_normalization import normalize_entity_name
 from app.services.business_logic.haiku_helpers import call_haiku, parse_json_response
-from app.services.business_logic.jurisdiction_utils import US_STATE_ABBREVS, US_STATES
+from app.services.business_logic.jurisdiction_utils import (
+    ABBREV_TO_FULL,
+    US_STATE_ABBREVS,
+    US_STATES,
+    detect_states_in_text,
+)
 from app.services.business_logic.patterns import strip_boilerplate
 from app.services.business_logic.text_utils import (
+    MIN_PARTIAL_TOKENS,
     gather_docling_text,
+    get_tiktoken_encoding,
     truncate_to_tokens,
 )
 
 logger = structlog.get_logger()
-
-# Minimum remaining tokens to bother with partial text
-MIN_PARTIAL_TOKENS = 50
 
 # Standard EIN length (digits only, before formatting as XX-XXXXXXX)
 EIN_DIGIT_COUNT = 9
@@ -116,31 +119,10 @@ def _normalize_jurisdiction(raw: str) -> str:
     # 2-letter abbreviation → expand to full name
     upper = cleaned.upper()
     if upper in US_STATE_ABBREVS:
-        from app.services.business_logic.jurisdiction_utils import ABBREV_TO_FULL
-
         return ABBREV_TO_FULL.get(upper, upper)
     # Unrecognized — store raw value, don't reject
     logger.debug('unrecognized_jurisdiction_stored', raw_value=raw)
     return cleaned
-
-
-def _validate_jurisdiction(raw: str) -> str:
-    """Return the jurisdiction if it's a valid US state or special value, else ''.
-
-    Legacy whitelist-based validator. Used when ENABLE_FREE_TEXT_JURISDICTION is False.
-    """
-    if not raw:
-        return ''
-    lower = raw.strip().lower()
-    if lower in _VALID_SPECIAL_JURISDICTIONS:
-        return raw.strip()
-    if lower in US_STATES:
-        return lower.title()
-    upper = raw.strip().upper()
-    if upper in US_STATE_ABBREVS:
-        return upper
-    logger.warning('invalid_jurisdiction_rejected', raw_value=raw)
-    return ''
 
 
 @dataclass
@@ -183,7 +165,46 @@ class DocumentMetadata:
         return asdict(self)
 
 
-EXTRACTION_PROMPT_TEMPLATE = """\
+_ENTITY_EXCLUSION_RULES = """\
+IMPORTANT — Do NOT include these as entity references:
+- Government agencies, tax authorities, and regulatory bodies (e.g., IRS, \
+Department of Revenue, Franchise Tax Board, FTB, CTCAC, California Tax Credit \
+Allocation Committee, EDD, Board of Equalization, CDTFA, Maine Revenue Service, \
+Comptroller of Public Accounts, Secretary of State, HUD, Social Security \
+Administration, Department of the Treasury, State Tax Commission)
+- Elected officials or form signatories (e.g., Gavin Newsom, Glenn Hegar) — \
+these appear on forms but are not entities associated with the filing
+- Contact persons, tax preparers, authorized representatives, and non-taxpayer \
+signatories (e.g., "Prepared by John Smith", "Contact: Jane Doe", "Authorized \
+Signature: M. Johnson") — only extract a person as an entity if they are the \
+actual taxpayer or filer named on the return, NOT someone who merely signed, \
+prepared, or is listed as a contact on the document
+- Form names or numbers (e.g., Form 4891, Form 4905, Schedule C) — these belong \
+in doc_type, not entity_references
+- Generic placeholders (e.g., PARENT, COMPANY A, Member A, Taxpayer ABC, \
+Filer, Spouse)
+- Entity classification types (e.g., C Corporation, C CORP, S Corporation, LLC, \
+Partnership) — these describe business structure, not entity names
+- Jurisdictions used as entity names (e.g., do not list "California" or \
+"Connecticut" as a COMPANY — those are jurisdictions, not resolvable entities)
+
+If text appears concatenated (e.g., "NatSmith WAVV LLC Northwest Registered \
+Agent, LLC"), split it into separate entity references — one per real-world \
+entity. Do not extract the concatenated string as a single reference.
+
+If a name appears truncated due to OCR or page boundaries (e.g., "Corporati", \
+"Smith & Asso", "First Nat"), prefer the longest and most complete version of \
+that name found elsewhere in the document. Do NOT extract obviously incomplete \
+fragments when no complete version is available — skip them entirely.
+
+For is_amended: set true if this is an amended return (Form 1040-X, 1120-X, \
+or if the document says "Amended", "Superseding", "As Corrected", or "Amended \
+Return"). Set false for original filings.
+
+Return ONLY the JSON object, no other text."""
+
+EXTRACTION_PROMPT_TEMPLATE = (
+    """\
 You are a document metadata extraction assistant. Analyze the following document \
 text and extract structured metadata.
 
@@ -226,44 +247,12 @@ any secondary entities, abbreviated names, filer codes, and EINs. Each gets its 
 entry in entity_references. For alias_type, use PERSON for individuals (names on W-2s, \
 K-1s, personal returns) and COMPANY for businesses, LLCs, corporations, trusts, etc.
 
-IMPORTANT — Do NOT include these as entity references:
-- Government agencies, tax authorities, and regulatory bodies (e.g., IRS, \
-Department of Revenue, Franchise Tax Board, FTB, CTCAC, California Tax Credit \
-Allocation Committee, EDD, Board of Equalization, CDTFA, Maine Revenue Service, \
-Comptroller of Public Accounts, Secretary of State, HUD, Social Security \
-Administration, Department of the Treasury, State Tax Commission)
-- Elected officials or form signatories (e.g., Gavin Newsom, Glenn Hegar) — \
-these appear on forms but are not entities associated with the filing
-- Contact persons, tax preparers, authorized representatives, and non-taxpayer \
-signatories (e.g., "Prepared by John Smith", "Contact: Jane Doe", "Authorized \
-Signature: M. Johnson") — only extract a person as an entity if they are the \
-actual taxpayer or filer named on the return, NOT someone who merely signed, \
-prepared, or is listed as a contact on the document
-- Form names or numbers (e.g., Form 4891, Form 4905, Schedule C) — these belong \
-in doc_type, not entity_references
-- Generic placeholders (e.g., PARENT, COMPANY A, Member A, Taxpayer ABC, \
-Filer, Spouse)
-- Entity classification types (e.g., C Corporation, C CORP, S Corporation, LLC, \
-Partnership) — these describe business structure, not entity names
-- Jurisdictions used as entity names (e.g., do not list "California" or \
-"Connecticut" as a COMPANY — those are jurisdictions, not resolvable entities)
+"""
+    + _ENTITY_EXCLUSION_RULES
+)
 
-If text appears concatenated (e.g., "NatSmith WAVV LLC Northwest Registered \
-Agent, LLC"), split it into separate entity references — one per real-world \
-entity. Do not extract the concatenated string as a single reference.
-
-If a name appears truncated due to OCR or page boundaries (e.g., "Corporati", \
-"Smith & Asso", "First Nat"), prefer the longest and most complete version of \
-that name found elsewhere in the document. Do NOT extract obviously incomplete \
-fragments when no complete version is available — skip them entirely.
-
-For is_amended: set true if this is an amended return (Form 1040-X, 1120-X, \
-or if the document says "Amended", "Superseding", "As Corrected", or "Amended \
-Return"). Set false for original filings.
-
-Return ONLY the JSON object, no other text."""
-
-EXCEL_EXTRACTION_PROMPT_TEMPLATE = """\
+EXCEL_EXTRACTION_PROMPT_TEMPLATE = (
+    """\
 You are a document metadata extraction assistant. Analyze the following Excel \
 workbook content and extract structured metadata.
 
@@ -318,42 +307,9 @@ any secondary entities, abbreviated names, filer codes, and EINs. Each gets its 
 entry in entity_references. For alias_type, use PERSON for individuals and COMPANY \
 for businesses, LLCs, corporations, trusts, etc.
 
-IMPORTANT — Do NOT include these as entity references:
-- Government agencies, tax authorities, and regulatory bodies (e.g., IRS, \
-Department of Revenue, Franchise Tax Board, FTB, CTCAC, California Tax Credit \
-Allocation Committee, EDD, Board of Equalization, CDTFA, Maine Revenue Service, \
-Comptroller of Public Accounts, Secretary of State, HUD, Social Security \
-Administration, Department of the Treasury, State Tax Commission)
-- Elected officials or form signatories (e.g., Gavin Newsom, Glenn Hegar) — \
-these appear on forms but are not entities associated with the filing
-- Contact persons, tax preparers, authorized representatives, and non-taxpayer \
-signatories (e.g., "Prepared by John Smith", "Contact: Jane Doe", "Authorized \
-Signature: M. Johnson") — only extract a person as an entity if they are the \
-actual taxpayer or filer named on the return, NOT someone who merely signed, \
-prepared, or is listed as a contact on the document
-- Form names or numbers (e.g., Form 4891, Form 4905, Schedule C) — these belong \
-in doc_type, not entity_references
-- Generic placeholders (e.g., PARENT, COMPANY A, Member A, Taxpayer ABC, \
-Filer, Spouse)
-- Entity classification types (e.g., C Corporation, C CORP, S Corporation, LLC, \
-Partnership) — these describe business structure, not entity names
-- Jurisdictions used as entity names (e.g., do not list "California" or \
-"Connecticut" as a COMPANY — those are jurisdictions, not resolvable entities)
-
-If text appears concatenated (e.g., "NatSmith WAVV LLC Northwest Registered \
-Agent, LLC"), split it into separate entity references — one per real-world \
-entity. Do not extract the concatenated string as a single reference.
-
-If a name appears truncated due to OCR or page boundaries (e.g., "Corporati", \
-"Smith & Asso", "First Nat"), prefer the longest and most complete version of \
-that name found elsewhere in the document. Do NOT extract obviously incomplete \
-fragments when no complete version is available — skip them entirely.
-
-For is_amended: set true if this is an amended return (Form 1040-X, 1120-X, \
-or if the document says "Amended", "Superseding", "As Corrected", or "Amended \
-Return"). Set false for original filings.
-
-Return ONLY the JSON object, no other text."""
+"""
+    + _ENTITY_EXCLUSION_RULES
+)
 
 
 def _gather_text_sample(
@@ -371,7 +327,7 @@ def _gather_text_sample(
             sequentially from the start (legacy behavior).
     """
     if multi_position:
-        encoding = tiktoken.get_encoding('cl100k_base')
+        encoding = get_tiktoken_encoding()
         return _gather_multi_position_sample(docling_json, max_tokens, encoding)
 
     return gather_docling_text(docling_json, max_tokens=max_tokens)
@@ -610,10 +566,7 @@ def _parse_metadata_response(response_text: str) -> DocumentMetadata:
 
     # Normalize entity name for consistent storage/matching
     raw_entity_name = str(data.get('entity_name', ''))
-    if settings.ENABLE_ENTITY_NAME_NORMALIZATION:
-        entity_name = normalize_entity_name(raw_entity_name)
-    else:
-        entity_name = raw_entity_name
+    entity_name = normalize_entity_name(raw_entity_name)
 
     # Validate and repair entity_id if it looks like an EIN
     raw_entity_id = str(data.get('entity_id', ''))
@@ -631,11 +584,7 @@ def _parse_metadata_response(response_text: str) -> DocumentMetadata:
         entity_name=entity_name,
         entity_id=entity_id,
         tax_year=tax_year,
-        jurisdiction=(
-            _normalize_jurisdiction(str(data.get('jurisdiction', '')))
-            if settings.ENABLE_FREE_TEXT_JURISDICTION
-            else _validate_jurisdiction(str(data.get('jurisdiction', '')))
-        ),
+        jurisdiction=_normalize_jurisdiction(str(data.get('jurisdiction', ''))),
         filing_period_start=str(data.get('filing_period_start', '')),
         filing_period_end=str(data.get('filing_period_end', '')),
         sheet_names=data.get('sheet_names', []) or [],
@@ -920,10 +869,6 @@ def _validate_metadata_against_text(
         'federal',
         'multi-state',
     ):
-        from app.services.business_logic.jurisdiction_utils import (
-            detect_states_in_text,
-        )
-
         detected_states = detect_states_in_text(text_sample)
         if not any(metadata.jurisdiction.lower() == s.lower() for s in detected_states):
             logger.warning(

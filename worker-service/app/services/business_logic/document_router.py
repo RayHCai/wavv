@@ -12,8 +12,6 @@ import re
 
 import structlog
 
-from app.core.config import settings
-
 logger = structlog.get_logger()
 
 
@@ -43,9 +41,6 @@ def classify_document_track(
     Returns:
         Final doc_category for chunk_docling_document routing
     """
-    if not settings.ENABLE_DOCUMENT_ROUTING:
-        return classifier_category or 'tax_return'
-
     # Spreadsheet detection is file-type-based and highly reliable — trust it
     if classifier_category == 'spreadsheet_schedule':
         return 'spreadsheet_schedule'

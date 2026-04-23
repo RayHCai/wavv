@@ -1,7 +1,6 @@
 import json
 import re
 import subprocess
-from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
@@ -24,7 +23,8 @@ from app.services.business_logic.jurisdiction_utils import (
     ABBREV_TO_FULL,
     US_STATE_ABBREVS,
 )
-from app.services.core_api_client import CoreAPIClient
+from app.services.business_logic.patterns import _fix_mojibake
+from app.services.core_api_client import get_core_api_client
 
 logger = structlog.get_logger()
 
@@ -226,7 +226,6 @@ def split_pdf_batch(
 def split_pdf_all_batches(
     file_path: str,
     batch_ranges: list[tuple[int, int]],
-    timeout: int = 120,  # noqa: ARG001 — kept for API compatibility
 ) -> list[str]:
     """Split a PDF into all batch files using pikepdf.
 
@@ -238,8 +237,6 @@ def split_pdf_all_batches(
         file_path: Path to the source PDF
         batch_ranges: List of (start_page, end_page) tuples (1-indexed,
             inclusive) as returned by ``calculate_batch_ranges``
-        timeout: Unused — kept for API compatibility with the former
-            qpdf-subprocess implementation
 
     Returns:
         List of output file paths, one per batch (same order as
@@ -826,26 +823,6 @@ def convert_xls_to_xlsx(xls_path: str) -> str:
         raise RuntimeError(msg)
 
     return xlsx_path
-
-
-def _fix_mojibake(text: str) -> str:
-    """Repair common UTF-8 double-encoding (mojibake) in text.
-
-    When UTF-8 text is misread as Latin-1/Windows-1252 and then re-encoded
-    as UTF-8, characters like § (U+00A7) appear as "Â§" (0xC3 0x82 0xC2 0xA7).
-    This function detects and reverses that transformation.
-
-    Returns the repaired text, or the original if no mojibake is detected.
-    """
-    # Fast path: skip if no high-byte Latin-1 artifact characters present
-    if 'Â' not in text and 'Ã' not in text:
-        return text
-    try:
-        # Encode as Latin-1 (reverses the wrong decode), then decode as UTF-8
-        return text.encode('latin-1').decode('utf-8')
-    except (UnicodeDecodeError, UnicodeEncodeError):
-        # Not a simple mojibake case — return unchanged
-        return text
 
 
 def _excel_row_to_strings(
@@ -2382,7 +2359,7 @@ def _render_formula_lines(
     line.  When a formula is applied across multiple columns, a column
     count annotation is appended to reduce repetition.
     """
-    grouped: OrderedDict[str, list[tuple[str, int]]] = OrderedDict()
+    grouped: dict[str, list[tuple[str, int]]] = {}
     for label, simplified, col_count in formula_entries:
         grouped.setdefault(simplified, []).append((label, col_count))
 
@@ -2935,7 +2912,7 @@ async def _create_upload_child_job(
     job_name = f'Upload Processed Document: {filename}'
 
     try:
-        core_api_client = CoreAPIClient()
+        core_api_client = get_core_api_client()
 
         # Check if a completed upload job already exists for this document
         # (The Core API's createServiceJob only deduplicates PENDING/IN_PROGRESS)
@@ -3023,7 +3000,7 @@ async def _update_job_status(
         failure_details: Additional failure context (when status is FAILED)
     """
     try:
-        core_api_client = CoreAPIClient()
+        core_api_client = get_core_api_client()
         data: dict[str, Any] = {'status': status}
         if status == 'FAILED' and (
             failure_reason or failure_message or failure_details
@@ -3072,7 +3049,7 @@ async def complete_and_upload_document(
     logger.info('completing_and_uploading_document', document_key=document_key)
 
     # Notify core API that processing is complete and get signed S3 URL
-    core_api_client = CoreAPIClient()
+    core_api_client = get_core_api_client()
     response = await core_api_client.post(
         endpoint='/api/v1/documents/complete',
         data={'key': document_key},

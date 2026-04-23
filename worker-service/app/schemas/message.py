@@ -41,50 +41,46 @@ class TaskStatusResponse(BaseModel):
     completed_at: datetime | None = Field(None, description='Task completion timestamp')
 
 
-class DocumentProcessingRequest(BaseModel):
-    """Request schema for document processing tasks."""
+class _DocumentRequestBase(BaseModel):
+    """Shared fields across document task request models."""
 
     document_key: str = Field(..., description='Unique document identifier (S3 key)')
     document_url: str = Field(..., description='URL to the document')
-    processing_options: dict[str, Any] = Field(
-        default_factory=dict, description='Document processing options'
-    )
     parent_job_id: str | None = Field(
         None, description='Parent ServiceJob ID for tracking'
     )
     child_job_id: str | None = Field(
         None, description='Child ServiceJob ID for status updates'
+    )
+    filename: str | None = Field(None, description='Filename for job description')
+
+
+class DocumentProcessingRequest(_DocumentRequestBase):
+    """Request schema for document processing tasks."""
+
+    processing_options: dict[str, Any] = Field(
+        default_factory=dict, description='Document processing options'
     )
     document_id: str | None = Field(None, description='Document ID for job creation')
     organization_id: str | None = Field(
         None, description='Organization ID for job creation'
     )
-    filename: str | None = Field(None, description='Filename for job description')
 
 
-class DocumentEmbedRequest(BaseModel):
+class DocumentEmbedRequest(_DocumentRequestBase):
     """Request schema for document embedding tasks."""
 
     document_id: str = Field(
         ..., description='Unique parent document identifier (UUID)'
     )
-    document_key: str = Field(..., description='Unique document identifier (S3 key)')
-    document_url: str = Field(..., description='URL to the document')
     embedding_options: dict[str, Any] = Field(
         default_factory=dict, description='Document embedding options'
-    )
-    parent_job_id: str | None = Field(
-        None, description='Parent ServiceJob ID for tracking'
-    )
-    child_job_id: str | None = Field(
-        None, description='Child ServiceJob ID for status updates'
     )
     organization_id: str = Field(..., description='Organization ID (used as tenant)')
     sharepoint_site_id: str | None = Field(
         None,
         description='SharePoint site ID (optional, not all documents are from SharePoint)',
     )
-    filename: str | None = Field(None, description='Filename for job description')
     original_filename: str | None = Field(
         None,
         description='Original filename of the uploaded document, stored in embedding metadata',
@@ -93,24 +89,22 @@ class DocumentEmbedRequest(BaseModel):
         default=False,
         description='If true, skip chunks already in Weaviate instead of re-embedding everything',
     )
+    collection_name: str | None = Field(
+        None,
+        description=(
+            'Weaviate collection to insert into. '
+            'Defaults to TaxDocuments. Use TaxLibrary or TaxLaw for other sources.'
+        ),
+    )
 
 
-class DocumentMetadataRequest(BaseModel):
+class DocumentMetadataRequest(_DocumentRequestBase):
     """Request schema for document metadata extraction tasks."""
 
     document_id: str = Field(
         ..., description='Unique parent document identifier (UUID)'
     )
-    document_key: str = Field(..., description='Unique document identifier (S3 key)')
-    document_url: str = Field(..., description='URL to the document')
-    parent_job_id: str | None = Field(
-        None, description='Parent ServiceJob ID for tracking'
-    )
-    child_job_id: str | None = Field(
-        None, description='Child ServiceJob ID for status updates'
-    )
     organization_id: str = Field(..., description='Organization ID (used as tenant)')
-    filename: str | None = Field(None, description='Filename for job description')
     original_filename: str | None = Field(
         None,
         description='Original filename of the uploaded document',

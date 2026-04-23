@@ -4,8 +4,18 @@ import tiktoken
 
 from app.services.business_logic.patterns import strip_boilerplate
 
+_ENCODING_CACHE: dict[str, tiktoken.Encoding] = {}
+
+
+def get_tiktoken_encoding(name: str = 'cl100k_base') -> tiktoken.Encoding:
+    """Return a cached tiktoken encoding instance."""
+    if name not in _ENCODING_CACHE:
+        _ENCODING_CACHE[name] = tiktoken.get_encoding(name)
+    return _ENCODING_CACHE[name]
+
+
 # Minimum remaining tokens to bother with partial text
-_DEFAULT_MIN_PARTIAL_TOKENS = 50
+MIN_PARTIAL_TOKENS = 50
 
 
 def truncate_to_tokens(text: str, max_tokens: int, encoding) -> str:
@@ -25,7 +35,7 @@ def truncate_to_tokens(text: str, max_tokens: int, encoding) -> str:
 def gather_docling_text(
     docling_json: dict,
     max_tokens: int = 2000,
-    min_partial_tokens: int = _DEFAULT_MIN_PARTIAL_TOKENS,
+    min_partial_tokens: int = MIN_PARTIAL_TOKENS,
 ) -> str:
     """Gather text from a Docling JSON output up to a token budget.
 
@@ -41,7 +51,7 @@ def gather_docling_text(
     Returns:
         Cleaned text sample within the token budget
     """
-    encoding = tiktoken.get_encoding('cl100k_base')
+    encoding = get_tiktoken_encoding()
 
     text_parts: list[str] = []
     total_tokens = 0

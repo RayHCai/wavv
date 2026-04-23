@@ -6,6 +6,8 @@ from app.services.base_client import BaseAPIClient
 
 logger = structlog.get_logger()
 
+_instance: 'CoreAPIClient | None' = None
+
 
 class CoreAPIClient(BaseAPIClient):
     def __init__(self):
@@ -30,3 +32,17 @@ class CoreAPIClient(BaseAPIClient):
             method=method,
         )
         raise e
+
+
+def get_core_api_client() -> CoreAPIClient:
+    """Return a module-level CoreAPIClient singleton.
+
+    The client is stateless (no persistent connection pool) so sharing
+    a single instance avoids redundant object construction without
+    affecting thread safety — each ``make_request`` call creates its
+    own ``httpx.AsyncClient`` context.
+    """
+    global _instance  # noqa: PLW0603
+    if _instance is None:
+        _instance = CoreAPIClient()
+    return _instance

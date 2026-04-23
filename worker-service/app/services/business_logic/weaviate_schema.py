@@ -23,6 +23,21 @@ at boot time so missing wiring fails loudly instead of silently dropping data.
 
 from typing import Any
 
+from app.core.config import settings
+
+# ---------------------------------------------------------------------------
+# Collection name constants — canonical names for each Weaviate collection.
+# Use these instead of bare strings to catch typos at import time.
+# ---------------------------------------------------------------------------
+COLLECTION_TAX_DOCUMENTS = settings.WEAVIATE_CLIENT_DOCS_COLLECTION_NAME
+COLLECTION_TAX_LIBRARY = settings.WEAVIATE_TAX_RESEARCH_COLLECTION_NAME
+COLLECTION_TAX_LAW = settings.WEAVIATE_TAX_LAW_COLLECTION_NAME
+
+#: All supported collection names — used by setup_weaviate to create them all.
+ALL_COLLECTIONS: frozenset[str] = frozenset(
+    {COLLECTION_TAX_DOCUMENTS, COLLECTION_TAX_LIBRARY, COLLECTION_TAX_LAW}
+)
+
 # ---------------------------------------------------------------------------
 # Core chunk identity
 # ---------------------------------------------------------------------------
@@ -35,7 +50,7 @@ PROP_CHUNK_LEVEL = 'chunk_level'
 # Content fields
 # ---------------------------------------------------------------------------
 PROP_CONTENT = 'content'
-PROP_CONTENT_SEARCHABLE = 'content_searchable'
+PROP_CONTENT_SEARCHABLE = 'content_bm25'
 
 # ---------------------------------------------------------------------------
 # Chunk structure / quality signals

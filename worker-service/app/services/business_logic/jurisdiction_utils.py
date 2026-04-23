@@ -72,9 +72,6 @@ ABBREV_TO_FULL: dict[str, str] = {
     abbr: name.title() for name, abbr in US_STATES.items()
 }
 ABBREV_TO_FULL['DC'] = 'District of Columbia'
-ABBREV_TO_FULL['VI'] = 'Virgin Islands'
-ABBREV_TO_FULL['MP'] = 'Northern Mariana Islands'
-ABBREV_TO_FULL['AS'] = 'American Samoa'
 
 # All valid two-letter abbreviations
 US_STATE_ABBREVS: set[str] = set(US_STATES.values())
@@ -93,10 +90,6 @@ _STATE_NAME_PATTERN = re.compile(rf'\b({_NAME_ALTS})\b', re.IGNORECASE)
 
 _SPECIAL_TITLE_CASES: dict[str, str] = {
     'district of columbia': 'District of Columbia',
-    'northern mariana islands': 'Northern Mariana Islands',
-    'american samoa': 'American Samoa',
-    'virgin islands': 'Virgin Islands',
-    'puerto rico': 'Puerto Rico',
 }
 
 
@@ -124,31 +117,3 @@ def detect_states_in_text(text: str) -> set[str]:
 
     # Return title-cased (with special handling for multi-word names)
     return {_SPECIAL_TITLE_CASES.get(name, name.title()) for name in found}
-
-
-def extract_jurisdiction_from_query(query: str) -> str | None:
-    """Extract a single US state jurisdiction from a query string.
-
-    Returns the 2-letter abbreviation (e.g., 'CT') or 'Federal', or None.
-    Checks abbreviations first (more specific), then full names.
-    """
-    if not query:
-        return None
-
-    # Check for "federal" keyword
-    if re.search(r'\bfederal\b', query, re.IGNORECASE):
-        return 'Federal'
-
-    # Check for abbreviations first (more precise in query context)
-    for m in _STATE_ABBREV_PATTERN.finditer(query):
-        abbr = m.group(1) or m.group(2)
-        if abbr in US_STATE_ABBREVS:
-            return abbr
-
-    # Check for full state names
-    m = _STATE_NAME_PATTERN.search(query)
-    if m:
-        name_lower = m.group(1).lower()
-        return US_STATES.get(name_lower)
-
-    return None

@@ -7,7 +7,6 @@ from functools import reduce
 from operator import or_
 from typing import Any
 
-import redis.asyncio as aioredis
 import structlog
 import voyageai
 import weaviate
@@ -18,10 +17,11 @@ from app.services.business_logic.document_embedder import chunk_id_to_weaviate_u
 from app.services.business_logic.entity_normalization import normalize_entity_name
 from app.services.business_logic.haiku_helpers import parse_json_response
 from app.services.business_logic.patterns import CHUNK_LEVEL_TEXT
-from app.services.core_api_client import CoreAPIClient
+from app.services.core_api_client import get_core_api_client
 from app.services.langfuse_client import (
     langfuse_generation,
 )
+from app.services.redis_pool import get_async_redis, get_async_redis_text
 from app.services.weaviate_client import create_weaviate_client, ensure_tenant_ready
 
 logger = structlog.get_logger()
@@ -30,9 +30,6 @@ logger = structlog.get_logger()
 REDIS_CACHE_TTL = 3600  # 1 hour cache for embeddings
 MIN_WORKPAPER_COUNT = 2
 MIN_RETURN_RATIO = 0.7
-_IDENTIFIER_HIGH_COUNT = 3
-_IDENTIFIER_MEDIUM_COUNT = 2
-
 # Entity-related filter keys used in relaxation and broadening
 _ENTITY_FILTER_KEYS = frozenset(
     {_ws.PROP_ENTITY_ID, _ws.PROP_ENTITY_NAME, _ws.PROP_FILER_CODE}
@@ -61,8 +58,6 @@ _BM25_QUERY_PROPERTIES: list[str] = sorted(
     for k, v in vars(_ws).items()
     if k.startswith('PROP_') and v not in _NON_TEXT_PROPERTIES
 )
-
-_AMBIGUOUS_MIN_ALPHA = 0.6
 
 QUERY_ANALYSIS_SYSTEM_PROMPT = """Extract search filters from a user query about tax/financial documents. Return ONLY a JSON object with these fields:
 
@@ -136,7 +131,6 @@ class QueryIntent:
     suggested_top_k: int  # Query-type-specific top_k
     broaden_search: bool = False  # LLM-determined: user wants supporting docs
     kv_reference: dict[str, str] | None = None  # LLM-extracted form/part/line ref
-    token_budget: int = 20_000  # Context window budget from query type
     doc_type_category: str | None = (
         None  # LLM free-text: what doc type the query targets
     )
@@ -371,11 +365,6 @@ async def _analyze_query_llm(query: str) -> SearchParameters:
     )
 
 
-async def _analyze_query(query: str) -> SearchParameters:
-    """Analyze query using Haiku to extract structured search parameters."""
-    return await _analyze_query_llm(query)
-
-
 # ---------------------------------------------------------------------------
 # Dynamic alpha prompt — only used for genuinely ambiguous cases
 # ---------------------------------------------------------------------------
@@ -443,88 +432,59 @@ async def _compute_dynamic_alpha(
         if filters.get(k)
     )
 
-    if settings.ENABLE_CONTINUOUS_ALPHA:
-        # Phase 7: Continuous alpha adjustment instead of discrete caps
-        # Each signal nudges alpha toward keyword-heavy (lower alpha)
-        has_dollar = bool(re.search(r'\$[\d,]+', query))
-        has_form = bool(filters.get('doc_type'))
+    # Continuous alpha adjustment: each signal nudges alpha toward keyword-heavy
+    has_dollar = bool(re.search(r'\$[\d,]+', query))
+    has_form = bool(filters.get('doc_type'))
 
-        alpha -= 0.05 * identifier_count  # more identifiers → more keyword
-        alpha -= 0.10 * int(has_dollar)  # dollar amounts are exact-match
-        alpha -= 0.05 * int(has_form)  # form numbers benefit from keywords
-        alpha -= 0.05 * int(doc_type_category is not None)
-        alpha = max(0.15, min(0.85, alpha))
+    alpha -= 0.05 * identifier_count  # more identifiers → more keyword
+    alpha -= 0.10 * int(has_dollar)  # dollar amounts are exact-match
+    alpha -= 0.05 * int(has_form)  # form numbers benefit from keywords
+    alpha -= 0.05 * int(doc_type_category is not None)
+    alpha = max(0.15, min(0.85, alpha))
 
-        logger.debug(
-            'continuous_alpha_computed',
-            base=base_alpha,
-            identifiers=identifier_count,
-            has_dollar=has_dollar,
-            has_form=has_form,
-            doc_type_category=doc_type_category,
-            result=alpha,
+    logger.debug(
+        'continuous_alpha_computed',
+        base=base_alpha,
+        identifiers=identifier_count,
+        has_dollar=has_dollar,
+        has_form=has_form,
+        doc_type_category=doc_type_category,
+        result=alpha,
+    )
+
+    # Refine alpha with Haiku
+    try:
+        from app.services.business_logic.haiku_helpers import call_haiku
+
+        prompt = DYNAMIC_ALPHA_PROMPT.format(
+            query=query,
+            query_type=query_type,
+            filters=json.dumps(filters, default=str),
         )
-    else:
-        # Legacy: discrete caps
-        if identifier_count >= _IDENTIFIER_HIGH_COUNT:
-            alpha = min(alpha, 0.4)
-        elif identifier_count >= _IDENTIFIER_MEDIUM_COUNT:
-            alpha = min(alpha, 0.5)
-
-        if doc_type_category is not None:
-            alpha = min(alpha, settings.STRUCTURED_CONTENT_ALPHA)
-            logger.debug(
-                'doc_type_category_alpha_cap',
-                query_type=query_type,
-                doc_type_category=doc_type_category,
-                capped_alpha=alpha,
-            )
-
-    # Determine whether to call Haiku for dynamic alpha
-    should_call_haiku = False
-    if settings.ENABLE_DEFAULT_DYNAMIC_ALPHA:
-        should_call_haiku = True
-    elif settings.ENABLE_DYNAMIC_ALPHA:
-        # Legacy narrow trigger
-        should_call_haiku = (
-            query_type == 'conceptual'
-            and identifier_count >= 1
-            and base_alpha >= _AMBIGUOUS_MIN_ALPHA
+        response = await call_haiku(
+            prompt,
+            max_tokens=64,
+            model=settings.FORM_DETECTION_MODEL,
+            operation='dynamic_alpha_tuning',
+            metadata={
+                'query_type': query_type,
+                'identifier_count': identifier_count,
+            },
         )
-
-    if should_call_haiku:
-        try:
-            from app.services.business_logic.haiku_helpers import call_haiku
-
-            prompt = DYNAMIC_ALPHA_PROMPT.format(
-                query=query,
+        if response:
+            parsed = parse_json_response(response)
+            if not isinstance(parsed, dict):
+                parsed = {}
+            haiku_alpha = float(parsed.get('alpha', alpha))
+            alpha = max(0.0, min(1.0, haiku_alpha))
+            logger.info(
+                'dynamic_alpha_from_haiku',
                 query_type=query_type,
-                filters=json.dumps(filters, default=str),
+                base_alpha=base_alpha,
+                haiku_alpha=alpha,
             )
-            response = await call_haiku(
-                prompt,
-                max_tokens=64,
-                model=settings.FORM_DETECTION_MODEL,
-                operation='dynamic_alpha_tuning',
-                metadata={
-                    'query_type': query_type,
-                    'identifier_count': identifier_count,
-                },
-            )
-            if response:
-                parsed = parse_json_response(response)
-                if not isinstance(parsed, dict):
-                    parsed = {}
-                haiku_alpha = float(parsed.get('alpha', alpha))
-                alpha = max(0.0, min(1.0, haiku_alpha))
-                logger.info(
-                    'dynamic_alpha_from_haiku',
-                    query_type=query_type,
-                    base_alpha=base_alpha,
-                    haiku_alpha=alpha,
-                )
-        except Exception:
-            logger.debug('dynamic_alpha_haiku_fallback', base_alpha=alpha)
+    except Exception:
+        logger.debug('dynamic_alpha_haiku_fallback', base_alpha=alpha)
 
     return alpha
 
@@ -543,22 +503,19 @@ async def _dispatch_query(query: str) -> QueryIntent:
         QueryIntent with all search parameters and routing decisions
     """
     # Step 1: Extract filters and classify query type (LLM or regex fallback)
-    search_params = await _analyze_query(query)
+    search_params = await _analyze_query_llm(query)
 
     # Step 2: Use LLM-classified query_type directly
     query_type = search_params.query_type
 
     # Step 3: Dynamic alpha computation
-    if settings.ENABLE_DYNAMIC_ALPHA:
-        alpha = await _compute_dynamic_alpha(
-            query,
-            query_type,
-            search_params.filters,
-            search_params.alpha,
-            doc_type_category=search_params.doc_type_category,
-        )
-    else:
-        alpha = search_params.alpha
+    alpha = await _compute_dynamic_alpha(
+        query,
+        query_type,
+        search_params.filters,
+        search_params.alpha,
+        doc_type_category=search_params.doc_type_category,
+    )
 
     # Step 4: Structured search routing — triggered by kv_reference presence
     should_search_structured = search_params.kv_reference is not None
@@ -571,10 +528,6 @@ async def _dispatch_query(query: str) -> QueryIntent:
     else:
         suggested_top_k = settings.HYBRID_SEARCH_TOP_K
 
-    # Step 6: Deterministic token budget (retained on QueryIntent for
-    # back-compat consumers, but no longer used by the retrieve-only flow).
-    token_budget = 20_000
-
     intent = QueryIntent(
         query_type=query_type,
         alpha=alpha,
@@ -584,7 +537,6 @@ async def _dispatch_query(query: str) -> QueryIntent:
         suggested_top_k=suggested_top_k,
         broaden_search=search_params.broaden_search,
         kv_reference=search_params.kv_reference,
-        token_budget=token_budget,
         doc_type_category=search_params.doc_type_category,
         filter_confidence=search_params.filter_confidence,
     )
@@ -598,7 +550,6 @@ async def _dispatch_query(query: str) -> QueryIntent:
         suggested_top_k=intent.suggested_top_k,
         broaden_search=intent.broaden_search,
         kv_reference=intent.kv_reference,
-        token_budget=intent.token_budget,
     )
 
     return intent
@@ -630,16 +581,12 @@ async def _get_query_embedding(query: str) -> list[float]:
 
     # Try to get from Redis cache
     try:
-        redis_client = await aioredis.from_url(
-            settings.CELERY_BROKER_URL, decode_responses=False
-        )
+        redis_client = get_async_redis()
         cached_embedding = await redis_client.get(cache_key)
 
         if cached_embedding:
             logger.info('query_embedding_cache_hit', query_hash=query_hash)
-            embedding = json.loads(cached_embedding)
-            await redis_client.close()
-            return embedding
+            return json.loads(cached_embedding)
 
         logger.info('query_embedding_cache_miss', query_hash=query_hash)
 
@@ -681,8 +628,6 @@ async def _get_query_embedding(query: str) -> list[float]:
             logger.info('query_embedding_cached', query_hash=query_hash)
         except Exception as e:
             logger.warning('redis_cache_set_error', error=str(e))
-        finally:
-            await redis_client.close()
 
     logger.info(
         'query_embedding_generated',
@@ -752,9 +697,7 @@ async def _resolve_query_entity(
     )
     redis_client = None
     try:
-        redis_client = await aioredis.from_url(
-            settings.CELERY_BROKER_URL, decode_responses=True
-        )
+        redis_client = get_async_redis_text()
         cached = await redis_client.get(cache_key)
         if cached is not None:
             logger.debug('query_entity_cache_hit', cache_key=cache_key)
@@ -763,7 +706,7 @@ async def _resolve_query_entity(
         redis_client = None
 
     resolved_id: str | None = None
-    client = CoreAPIClient()
+    client = get_core_api_client()
 
     # 1. Try filer_code exact match
     if filer_code:
@@ -1181,7 +1124,7 @@ async def _hybrid_search(
         logger.info('searching_tenant', tenant_id=organization_id)
 
         # Execute hybrid search
-        # Phase 5: Route BM25 to content_searchable when separate fields are enabled
+        # Phase 5: Route BM25 to content_bm25 when separate fields are enabled
         hybrid_kwargs: dict[str, Any] = {
             'query': query_text,
             'vector': query_embedding,
@@ -1398,10 +1341,8 @@ def _should_drop_doc_type_filter(filters: dict[str, Any]) -> bool:
     When document_category and doc_type are both present but disagree (e.g. user
     wants workpapers but doc_type is a form number like "1120"), the doc_type
     filter would incorrectly exclude supporting documents.  The form number is
-    still in the query text and will be matched by BM25 via content_searchable.
+    still in the query text and will be matched by BM25 via content_bm25.
     """
-    if not settings.ENABLE_INTENT_AWARE_DOC_TYPE_FILTER:
-        return False
     doc_type = filters.get('doc_type')
     document_category = filters.get('document_category')
     if not doc_type or not document_category:

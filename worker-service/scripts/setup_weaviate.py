@@ -82,7 +82,7 @@ def _desired_properties() -> list[Property]:
         # Phase 4: Document-type classification
         Property(name='document_category', data_type=DataType.TEXT, tokenization=Tokenization.FIELD),
         # Phase 5: Enriched content for BM25 (separate from raw content for embedding)
-        Property(name='content_searchable', data_type=DataType.TEXT),
+        Property(name='content_bm25', data_type=DataType.TEXT),
         # Phase 3: Per-chunk content classification and quality signals
         Property(name='retrieval_description', data_type=DataType.TEXT),
         Property(name='content_type', data_type=DataType.TEXT),
@@ -97,7 +97,11 @@ def _desired_properties() -> list[Property]:
     ]
 
 
-def _migrate_schema(client: weaviate.WeaviateClient, desired: list[Property]) -> None:
+def _migrate_schema(
+    client: weaviate.WeaviateClient,
+    desired: list[Property],
+    collection_name: str | None = None,
+) -> None:
     """
     Add missing properties and fix type mismatches on an existing collection.
 
@@ -106,7 +110,9 @@ def _migrate_schema(client: weaviate.WeaviateClient, desired: list[Property]) ->
     Existing values for mismatched properties are already unreadable (Weaviate
     silently drops non-UUID strings on insert), so there is no data regression.
     """
-    collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
+    if collection_name is None:
+        collection_name = settings.WEAVIATE_COLLECTION_NAME
+    collection = client.collections.get(collection_name)
 
     try:
         config = collection.config.get()
@@ -116,7 +122,6 @@ def _migrate_schema(client: weaviate.WeaviateClient, desired: list[Property]) ->
     existing: dict[str, object] = {p.name: p.data_type for p in config.properties}
 
     added: list[str] = []
-    migrated: list[str] = []
     skipped: list[str] = []
 
     for prop in desired:
@@ -140,10 +145,6 @@ def _migrate_schema(client: weaviate.WeaviateClient, desired: list[Property]) ->
 
     if added:
         print(f'  Added {len(added)} missing properties: {", ".join(added)}')  # noqa: T201
-    if migrated:
-        print(f'  Migrated {len(migrated)} type mismatches:')  # noqa: T201
-        for m in migrated:
-            print(f'    - {m}')  # noqa: T201
     if skipped:
         print(f'\n  [WARN] TYPE MISMATCH — Weaviate does not support in-place property type changes.')  # noqa: T201
         print(f'  To fix, drop and recreate the collection:')  # noqa: T201
@@ -151,7 +152,7 @@ def _migrate_schema(client: weaviate.WeaviateClient, desired: list[Property]) ->
         print(f'  Mismatched properties ({len(skipped)}):')  # noqa: T201
         for s in skipped:
             print(f'    - {s}')  # noqa: T201
-    if not added and not migrated and not skipped:
+    if not added and not skipped:
         print('  Schema is up to date — no changes needed.')  # noqa: T201
 
     # Note: Property-level tokenization changes (e.g. word → field) cannot
@@ -164,122 +165,126 @@ def _migrate_schema(client: weaviate.WeaviateClient, desired: list[Property]) ->
     logger.info(
         'schema_migration_complete',
         added=len(added),
-        migrated=len(migrated),
         skipped=len(skipped),
     )
 
 
+def _create_or_migrate_collection(
+    client: weaviate.WeaviateClient,
+    collection_name: str,
+    properties: list[Property],
+) -> bool:
+    """Create a single collection or migrate its schema if it already exists.
+
+    Returns True if the collection was freshly created, False if migrated.
+    """
+    if client.collections.exists(collection_name):
+        logger.info('collection_already_exists', collection_name=collection_name)
+        print(f'\nMigrating schema for "{collection_name}"...')  # noqa: T201
+        _migrate_schema(client, properties, collection_name=collection_name)
+        return False
+
+    logger.info('creating_collection', collection_name=collection_name)
+
+    client.collections.create(
+        name=collection_name,
+        properties=properties,
+        multi_tenancy_config=Configure.multi_tenancy(enabled=True),
+        replication_config=Configure.replication(factor=1),
+        vector_config=Configure.Vectors.self_provided(
+            vector_index_config=Configure.VectorIndex.hnsw(
+                distance_metric=VectorDistances.COSINE,
+                ef_construction=128,
+                max_connections=64,
+            ),
+        ),
+        inverted_index_config=Configure.inverted_index(
+            bm25_b=0.75,
+            bm25_k1=1.2,
+            index_null_state=False,
+            index_property_length=False,
+            index_timestamps=False,
+        ),
+    )
+
+    logger.info('collection_created_successfully', collection_name=collection_name)
+    return True
+
+
 def setup_weaviate_collection() -> bool:
     """
-    Set up Weaviate collection with multi-tenant support and hybrid search.
-    When the collection already exists, performs additive schema migration:
-    adds missing properties and fixes type mismatches (e.g. UUID → TEXT).
+    Set up all Weaviate collections with multi-tenant support and hybrid search.
+
+    Creates or migrates TaxDocuments, TaxLibrary, and TaxLaw collections.
+    All share the same schema (properties, vector config, inverted index).
 
     Returns:
-        bool: True if collection was created, False if it already existed
+        bool: True if any collection was created, False if all already existed
     """
+    from app.services.business_logic.weaviate_schema import ALL_COLLECTIONS
+
     logger.info('connecting_to_weaviate', url=settings.WEAVIATE_URL)
 
     client = create_weaviate_client()
     properties = _desired_properties()
 
     try:
-        if client.collections.exists(settings.WEAVIATE_COLLECTION_NAME):
-            logger.info(
-                'collection_already_exists',
-                collection_name=settings.WEAVIATE_COLLECTION_NAME,
-            )
-            print(f'\nMigrating schema for "{settings.WEAVIATE_COLLECTION_NAME}"...')  # noqa: T201
-            _migrate_schema(client, properties)
-            return False
+        any_created = False
+        for name in sorted(ALL_COLLECTIONS):
+            try:
+                created = _create_or_migrate_collection(client, name, properties)
+                if created:
+                    any_created = True
+            except UnexpectedStatusCodeError as e:
+                logger.exception(
+                    'weaviate_error',
+                    collection_name=name,
+                    error=str(e),
+                    status_code=e.status_code if hasattr(e, 'status_code') else None,
+                )
+                raise
+            except Exception as e:
+                logger.exception('unexpected_error', collection_name=name, error=str(e))
+                raise
 
-        logger.info(
-            'creating_collection',
-            collection_name=settings.WEAVIATE_COLLECTION_NAME,
-        )
-
-        # Create collection with multi-tenancy and hybrid search enabled
-        client.collections.create(
-            name=settings.WEAVIATE_COLLECTION_NAME,
-            properties=properties,
-            # Enable multi-tenancy
-            multi_tenancy_config=Configure.multi_tenancy(enabled=True),
-            # RF=1 for Sandbox clusters (single-node); use factor=3 for production
-            replication_config=Configure.replication(factor=1),
-            # Configure vector: bring-your-own vectors (VoyageAI embeddings)
-            vector_config=Configure.Vectors.self_provided(
-                vector_index_config=Configure.VectorIndex.hnsw(
-                    distance_metric=VectorDistances.COSINE,
-                    ef_construction=128,
-                    max_connections=64,
-                ),
-            ),
-            # Enable inverted index for hybrid search (BM25)
-            inverted_index_config=Configure.inverted_index(
-                bm25_b=0.75,
-                bm25_k1=1.2,
-                index_null_state=False,
-                index_property_length=False,
-                index_timestamps=False,
-            ),
-        )
-
-        logger.info(
-            'collection_created_successfully',
-            collection_name=settings.WEAVIATE_COLLECTION_NAME,
-        )
-
-    except UnexpectedStatusCodeError as e:
-        logger.exception(
-            'weaviate_error',
-            error=str(e),
-            status_code=e.status_code if hasattr(e, 'status_code') else None,
-        )
-        raise
-    except Exception as e:
-        logger.exception('unexpected_error', error=str(e))
-        raise
-    else:
-        return True
+        return any_created
     finally:
         client.close()
 
 
 def verify_collection() -> None:
-    """Verify that the collection was created successfully."""
-    logger.info(
-        'verifying_collection', collection_name=settings.WEAVIATE_COLLECTION_NAME
-    )
+    """Verify that all collections were created successfully."""
+    from app.services.business_logic.weaviate_schema import ALL_COLLECTIONS
 
     client = create_weaviate_client()
 
     try:
-        collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
+        for collection_name in sorted(ALL_COLLECTIONS):
+            logger.info('verifying_collection', collection_name=collection_name)
 
-        # Use simple=True to avoid client/server enum mismatches
-        # (e.g. 'TimeBasedResolution' not recognized by older clients)
-        simple = False
-        try:
-            config = collection.config.get()
-        except (ValueError, KeyError):
-            config = collection.config.get(simple=True)
-            simple = True
+            collection = client.collections.get(collection_name)
 
-        log_kwargs: dict = {
-            'collection_name': settings.WEAVIATE_COLLECTION_NAME,
-            'properties_count': len(config.properties),
-        }
-        if not simple:
-            log_kwargs['multi_tenancy_enabled'] = config.multi_tenancy_config.enabled
-        logger.info('collection_verified', **log_kwargs)
+            simple = False
+            try:
+                config = collection.config.get()
+            except (ValueError, KeyError):
+                config = collection.config.get(simple=True)
+                simple = True
 
-        # Print collection details
-        print(f'\n=== Collection: {settings.WEAVIATE_COLLECTION_NAME} ===')  # noqa: T201
-        if not simple:
-            print(f'Multi-tenancy enabled: {config.multi_tenancy_config.enabled}')  # noqa: T201
-        print('Properties:')  # noqa: T201
-        for prop in config.properties:
-            print(f'  - {prop.name} ({prop.data_type})')  # noqa: T201
+            log_kwargs: dict = {
+                'collection_name': collection_name,
+                'properties_count': len(config.properties),
+            }
+            if not simple:
+                log_kwargs['multi_tenancy_enabled'] = config.multi_tenancy_config.enabled
+            logger.info('collection_verified', **log_kwargs)
+
+            print(f'\n=== Collection: {collection_name} ===')  # noqa: T201
+            if not simple:
+                print(f'Multi-tenancy enabled: {config.multi_tenancy_config.enabled}')  # noqa: T201
+            print(f'Properties ({len(config.properties)}):')  # noqa: T201
+            for prop in config.properties:
+                print(f'  - {prop.name} ({prop.data_type})')  # noqa: T201
 
     finally:
         client.close()
@@ -287,29 +292,35 @@ def verify_collection() -> None:
 
 def drop_and_recreate_collection() -> None:
     """
-    Drop the existing collection and recreate it from scratch.
+    Drop all collections and recreate them from scratch.
     WARNING: This deletes all indexed data. Re-index all documents after running this.
     """
+    from app.services.business_logic.weaviate_schema import ALL_COLLECTIONS
+
     client = create_weaviate_client()
     try:
-        if client.collections.exists(settings.WEAVIATE_COLLECTION_NAME):
-            logger.info('dropping_collection', collection_name=settings.WEAVIATE_COLLECTION_NAME)
-            client.collections.delete(settings.WEAVIATE_COLLECTION_NAME)
-            print(f'  Dropped collection "{settings.WEAVIATE_COLLECTION_NAME}"')  # noqa: T201
-        else:
-            print(f'  Collection "{settings.WEAVIATE_COLLECTION_NAME}" does not exist, nothing to drop.')  # noqa: T201
+        for collection_name in sorted(ALL_COLLECTIONS):
+            if client.collections.exists(collection_name):
+                logger.info('dropping_collection', collection_name=collection_name)
+                client.collections.delete(collection_name)
+                print(f'  Dropped collection "{collection_name}"')  # noqa: T201
+            else:
+                print(f'  Collection "{collection_name}" does not exist, nothing to drop.')  # noqa: T201
     finally:
         client.close()
 
 
 def main() -> None:
     """Main entry point."""
+    from app.services.business_logic.weaviate_schema import ALL_COLLECTIONS
+
     drop_and_recreate = '--drop-and-recreate' in sys.argv
 
     if drop_and_recreate:
+        names = ', '.join(sorted(ALL_COLLECTIONS))
         print(  # noqa: T201
             f'\n[WARN] WARNING: This will permanently delete all data in '
-            f'"{settings.WEAVIATE_COLLECTION_NAME}" and recreate the schema.\n'
+            f'{names} and recreate the schemas.\n'
             f'All indexed documents will need to be re-embedded.\n'
         )
         confirm = input('Type "yes" to confirm: ').strip().lower()
@@ -324,13 +335,9 @@ def main() -> None:
         created = setup_weaviate_collection()
 
         if created:
-            print(
-                f'\n[OK] Collection "{settings.WEAVIATE_COLLECTION_NAME}" created successfully'
-            )
+            print('\n[OK] Collections created successfully')  # noqa: T201
         else:
-            print(
-                f'\n[OK] Collection "{settings.WEAVIATE_COLLECTION_NAME}" schema migration complete'
-            )
+            print('\n[OK] All collection schemas up to date')  # noqa: T201
 
         verify_collection()
 

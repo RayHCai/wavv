@@ -1,6 +1,7 @@
 """Shared Weaviate client factory."""
 
 import time
+from contextlib import contextmanager
 
 import structlog
 import weaviate
@@ -11,6 +12,38 @@ from app.core.config import settings
 from app.services.business_logic import weaviate_schema as _ws
 
 logger = structlog.get_logger()
+
+
+@contextmanager
+def tenant_collection(
+    organization_id: str,
+    collection_name: str | None = None,
+):
+    """Context manager that yields a tenant-scoped Weaviate collection.
+
+    Handles client creation, tenant readiness, and cleanup::
+
+        with tenant_collection(org_id) as coll:
+            coll.query.fetch_objects(...)
+
+    Args:
+        organization_id: Tenant ID (usually the org ID).
+        collection_name: Weaviate collection name.  Defaults to
+            ``settings.WEAVIATE_CLIENT_DOCS_COLLECTION_NAME``.
+
+    Yields:
+        A tenant-scoped ``Collection`` object.
+    """
+    if collection_name is None:
+        collection_name = settings.WEAVIATE_CLIENT_DOCS_COLLECTION_NAME
+
+    client = create_weaviate_client()
+    try:
+        collection = client.collections.get(collection_name)
+        ensure_tenant_ready(collection, organization_id)
+        yield collection.with_tenant(organization_id)
+    finally:
+        client.close()
 
 
 def create_weaviate_client() -> weaviate.WeaviateClient:

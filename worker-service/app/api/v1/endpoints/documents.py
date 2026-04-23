@@ -105,7 +105,10 @@ def _process_all_tenants(collection, document_id: str) -> int:
     status_code=status.HTTP_200_OK,
     summary='Delete all vector embeddings for a document',
 )
-async def delete_document_vectors(document_id: str):
+async def delete_document_vectors(
+    document_id: str,
+    collection_name: str | None = None,
+):
     """
     Delete all vector embeddings for a document from Weaviate.
 
@@ -114,6 +117,7 @@ async def delete_document_vectors(document_id: str):
 
     Args:
         document_id: Unique document identifier
+        collection_name: Weaviate collection name (defaults to TaxDocuments)
 
     Returns:
         Success response with count of chunks deleted
@@ -121,7 +125,12 @@ async def delete_document_vectors(document_id: str):
     Raises:
         HTTPException: If there's an error connecting to Weaviate
     """
-    logger.info('deleting_document_vectors', document_id=document_id)
+    effective_collection = collection_name or settings.WEAVIATE_COLLECTION_NAME
+    logger.info(
+        'deleting_document_vectors',
+        document_id=document_id,
+        collection_name=effective_collection,
+    )
 
     try:
         # Create Weaviate client
@@ -129,7 +138,7 @@ async def delete_document_vectors(document_id: str):
 
         try:
             # Get collection
-            collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
+            collection = client.collections.get(effective_collection)
 
             # Process all tenants and delete chunks
             total_deleted = _process_all_tenants(collection, document_id)

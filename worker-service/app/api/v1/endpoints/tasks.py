@@ -1,3 +1,5 @@
+from typing import Any
+
 import structlog
 from celery.result import AsyncResult
 from fastapi import APIRouter, status
@@ -27,6 +29,38 @@ logger = structlog.get_logger()
 router = APIRouter()
 
 
+def _submit_celery_task(
+    task: Any,
+    kwargs: dict[str, Any],
+    task_name: str,
+    document_key: str,
+    child_job_id: str | None,
+) -> TaskSubmissionResponse:
+    """Submit a Celery task and return a standardised response."""
+    logger.info(
+        'submitting_%s',
+        task_name,
+        document_key=document_key,
+        child_job_id=child_job_id,
+    )
+
+    result = task.apply_async(kwargs=kwargs)
+
+    logger.info(
+        '%s_submitted',
+        task_name,
+        task_id=result.id,
+        document_key=document_key,
+        child_job_id=child_job_id,
+    )
+
+    return TaskSubmissionResponse(
+        task_id=result.id,
+        status=TaskStatus.PENDING,
+        message=f'{task_name.replace("_", " ").title()} submitted for document {document_key}',
+    )
+
+
 @router.post(
     '/document',
     response_model=TaskSubmissionResponse,
@@ -36,26 +70,9 @@ router = APIRouter()
 async def submit_document_task(
     request: DocumentProcessingRequest,
 ) -> TaskSubmissionResponse:
-    """
-    Submit a document processing task via Celery.
-
-    Dispatches the orchestrator task to the default queue. The orchestrator
-    downloads the document, checks size, and routes to the gpu queue for
-    Docling processing (either as a single task or a chord of batch tasks).
-
-    Args:
-        request: Document processing request
-
-    Returns:
-        Task submission response with Celery task ID
-    """
-    logger.info(
-        'submitting_document_task',
-        document_key=request.document_key,
-        child_job_id=request.child_job_id,
-    )
-
-    result = process_document_task.apply_async(
+    """Submit a document processing task via Celery."""
+    return _submit_celery_task(
+        task=process_document_task,
         kwargs={
             'document_key': request.document_key,
             'document_url': request.document_url,
@@ -65,20 +82,10 @@ async def submit_document_task(
             'document_id': request.document_id,
             'organization_id': request.organization_id,
             'filename': request.filename,
-        }
-    )
-
-    logger.info(
-        'document_task_submitted',
-        task_id=result.id,
+        },
+        task_name='document_task',
         document_key=request.document_key,
         child_job_id=request.child_job_id,
-    )
-
-    return TaskSubmissionResponse(
-        task_id=result.id,
-        status=TaskStatus.PENDING,
-        message=f'Document processing task submitted for document {request.document_key}',
     )
 
 
@@ -91,23 +98,9 @@ async def submit_document_task(
 async def submit_document_metadata_task(
     request: DocumentMetadataRequest,
 ) -> TaskSubmissionResponse:
-    """
-    Submit a document metadata extraction task via Celery.
-
-    Args:
-        request: Document metadata request
-
-    Returns:
-        Task submission response with Celery task ID
-    """
-    logger.info(
-        'submitting_document_metadata_task',
-        document_id=request.document_id,
-        document_key=request.document_key,
-        child_job_id=request.child_job_id,
-    )
-
-    result = document_metadata_task.apply_async(
+    """Submit a document metadata extraction task via Celery."""
+    return _submit_celery_task(
+        task=document_metadata_task,
         kwargs={
             'document_id': request.document_id,
             'document_key': request.document_key,
@@ -118,20 +111,10 @@ async def submit_document_metadata_task(
             'filename': request.filename,
             'original_filename': request.original_filename,
             'source': request.source,
-        }
-    )
-
-    logger.info(
-        'document_metadata_task_submitted',
-        task_id=result.id,
+        },
+        task_name='document_metadata_task',
         document_key=request.document_key,
         child_job_id=request.child_job_id,
-    )
-
-    return TaskSubmissionResponse(
-        task_id=result.id,
-        status=TaskStatus.PENDING,
-        message=f'Document metadata task submitted for document {request.document_key}',
     )
 
 
@@ -224,22 +207,9 @@ async def revoke_task(task_id: str, terminate: bool = False) -> dict[str, str]:
 async def submit_document_embed_task(
     request: DocumentEmbedRequest,
 ) -> TaskSubmissionResponse:
-    """
-    Submit a document embedding task.
-
-    Args:
-        request: Document embedding request
-
-    Returns:
-        Task submission response with task ID
-    """
-    logger.info(
-        'submitting_document_embed_task',
-        document_key=request.document_key,
-        child_job_id=request.child_job_id,
-    )
-
-    result = embed_document_task.apply_async(
+    """Submit a document embedding task."""
+    return _submit_celery_task(
+        task=embed_document_task,
         kwargs={
             'document_id': request.document_id,
             'document_key': request.document_key,
@@ -252,20 +222,11 @@ async def submit_document_embed_task(
             'filename': request.filename,
             'original_filename': request.original_filename,
             'resume': request.resume,
-        }
-    )
-
-    logger.info(
-        'document_embed_task_submitted',
-        task_id=result.id,
+            'collection_name': request.collection_name,
+        },
+        task_name='document_embed_task',
         document_key=request.document_key,
         child_job_id=request.child_job_id,
-    )
-
-    return TaskSubmissionResponse(
-        task_id=result.id,
-        status=TaskStatus.PENDING,
-        message=f'Document embedding task submitted for document {request.document_key}',
     )
 
 
@@ -309,23 +270,12 @@ async def retrieve_internal(
 async def retrieve_external(
     request: RetrieveRequest,
 ) -> RetrieveResponse:
-    """Retrieve relevant chunks from the external tax research collection (TaxLibrary)."""
-    logger.info(
-        'retrieve_external_request_received',
-        query=request.query,
-        organization_id=request.organization_id,
-        top_k=request.top_k,
-    )
+    """Retrieve relevant chunks from the external tax research collection (TaxLibrary).
 
-    result = await retrieve_chunks(
-        query=request.query,
-        organization_id=request.organization_id,
-        collection_name=settings.WEAVIATE_TAX_RESEARCH_COLLECTION_NAME,
-        top_k=request.top_k,
-    )
-
+    Shell endpoint — returns empty results until the TaxLibrary collection is populated.
+    """
     return RetrieveResponse(
-        query=result['query'],
-        chunks=[RetrievedChunk(**c) for c in result['chunks']],
-        metadata=result['metadata'],
+        query=request.query,
+        chunks=[],
+        metadata={'collection': settings.WEAVIATE_TAX_RESEARCH_COLLECTION_NAME},
     )
