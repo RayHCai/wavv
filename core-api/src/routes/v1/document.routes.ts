@@ -197,11 +197,11 @@ router.get(
     asyncHandler(DocumentController.getOrganizationDocuments),
 );
 
-// Get a document by ID (user or agent auth)
+// Get a document by ID (user, agent, or service auth)
 router.get(
     '/:id',
     authenticate,
-    requireAuth('user', 'agent'),
+    requireAuth('user', 'agent', 'service'),
     loadAuthContext,
     asyncHandler(DocumentController.getDocumentById),
 );
