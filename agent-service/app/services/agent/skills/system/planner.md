@@ -14,10 +14,13 @@ Determine the task type and complexity:
 - `undefined` — cannot determine what the task requires (set `unsolvable: true`)
 
 **Complexity (classify by query nature, not predicted steps):**
-- `easy` — single-fact extraction: the answer is one value or short list
-  (EIN, entity name, address, filing date, tax year, single line amount).
+- `easy` — single-fact lookup: the answer is one value, short list, yes/no, or
+  present/absent. This includes specific data-point extractions (EIN, entity name,
+  address, filing date, tax year, single line amount) and any boolean or existence
+  question — where the only decision is whether something exists or what a specific
+  value is, not what it means or what to do about it.
   Behavior: ONE retrieval query, extract, done. Do not plan fallback queries.
-  Budget: ~10 tool rounds.
+  Budget: 3 tool rounds, 5 MCP calls. Do not inflate — the budget cap will enforce this.
 - `medium` — bounded multi-fact: cross-referencing a few documents or
   extracting a structured set of related values.
   Behavior: up to 3 retrieval queries with extraction after each.
@@ -27,6 +30,31 @@ Determine the task type and complexity:
   Budget: ~40 tool rounds.
 - `complex` — open-ended research, multi-entity, extensive processing.
   Budget: ~70 tool rounds.
+
+**Complexity de-escalation rules — apply FIRST, before escalation:**
+
+1. **Simple question test:** If the task can be fully answered by a single retrieval with
+   no analysis, synthesis, or output artifact required, it is `easy` regardless of the
+   domain. Domain labels (tax, legal, compliance) describe *what* is being looked up, not
+   *how hard* the lookup is. Do not escalate based on domain alone.
+2. **Internal-only scope:** If every sub-intent can be answered from the internal document
+   store with no external law research, statute lookups, or web search needed, do not
+   inflate complexity based on domain. The subject matter does not determine complexity —
+   the required operations do.
+
+**Complexity escalation rules — apply AFTER de-escalation:**
+
+1. **Output type:** If the expected output is a document, letter, formal response, memo,
+   draft, or any multi-paragraph written artifact → minimum `medium`, regardless of how
+   simple the input looks.
+2. **Action verbs:** If the task contains: *respond, draft, write, prepare, compose, file,
+   appeal, contest, dispute, argue, submit, reply* → minimum `medium`.
+3. **Action + domain:** Tax, legal, or compliance context where the user is *taking an
+   action* (not just looking something up) → minimum `medium`. A question about internal
+   data is "looking something up" even if the domain is tax/legal.
+4. **Tie-breaking:** When uncertain between two tiers, choose the higher. An easy task
+   running the full pipeline wastes ~5 seconds. A complex task on an easy budget produces
+   an incomplete or wrong answer.
 
 ## Query Decomposition
 
@@ -93,6 +121,10 @@ Define how the output should be evaluated:
 - `severity: "advisory"` — should pass but lower weight
 - `breakable_with_reasoning: true` — can be bypassed if agent provides sound justification
 
+**Easy retrieval tasks:** If `task_type` is `retrieval` AND `complexity` is `easy`,
+define **no soft metrics**. `form_completeness` and `source_traceability` hard metrics
+are sufficient. Leaving soft_metrics empty automatically skips the LLM evaluation call.
+
 ## Replan Triggers
 
 Define conditions that should cause the executor to break back to planning mid-execution:
@@ -126,6 +158,28 @@ When prior run context is provided, you are re-planning after a failed attempt. 
 2. What the scratch pad already contains (don't re-gather existing data)
 3. What specific changes to the strategy will address the failures
 4. Whether the skill load order needs adjustment
+
+## Internal vs. External Routing
+
+**Default to internal-only.** Most tasks are about client-specific data that lives in the
+internal document store. Only add external research when the task explicitly requires it.
+
+**Internal-only signals (do NOT load web search or external retrieval skills):**
+- Task is about entity-specific data: what a specific client filed, received, paid, or reported
+- All sub-intents can be answered from client documents in the internal store
+- The task mentions specific clients, entities, or projects (proper nouns) without asking about the general law governing them
+
+**External signals (load web search / external retrieval skills):**
+- Task asks about laws, statutes, regulations, or legal authority
+- Task references IRC sections, Treasury Regulations, or state statutes by name
+- Task asks about current rules, deadlines, penalties, or rates
+- Task asks about conformity, decoupling, or recent legislation
+- The task asks what a rule *requires* or what a law *says* — not what a client *did*
+
+**Disambiguation rule:** The same domain term can point to either direction. Ask: "Is the task asking what an entity did (internal) or what the law requires (external)?" Use the answer to route.
+
+When in doubt, check: "Can this be answered entirely from the client's own documents?"
+If yes → internal only. If no → add external research skills.
 
 ## Web Research Routing
 

@@ -46,6 +46,11 @@ logger = logging.getLogger(__name__)
 
 _MAX_RETRIES: int = 2
 
+# Partial result confidence thresholds
+_CONFIDENCE_MEDIUM_THRESHOLD = 0.7
+_CONFIDENCE_LOW_THRESHOLD = 0.4
+_USABLE_THRESHOLD = 0.3
+
 # All non-internal tools every agent gets access to.
 _ALL_AGENT_TOOLS: list[str] = [
     ToolName.FILE_EXCEL,
@@ -62,6 +67,7 @@ _ALL_AGENT_TOOLS: list[str] = [
     ToolName.WEB_SEARCH,
     ToolName.WEB_FETCH,
     ToolName.SITE_TRAVERSE,
+    ToolName.UPLOAD_DOCUMENT,
 ]
 
 _AGENT_OUTPUT_SCHEMA: dict[str, Any] = AgentOutput.model_json_schema()
@@ -70,6 +76,67 @@ _AGENT_OUTPUT_SCHEMA: dict[str, Any] = AgentOutput.model_json_schema()
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+def _process_pending_uploads(
+    task: TaskRequest,
+    pending_uploads: list[dict],
+    _tracer: Any,
+) -> None:
+    """Execute deferred document uploads after evaluation passes.
+
+    Each entry in *pending_uploads* is ``{path, filename, mime_type}``
+    recorded by the dispatcher during execution.  The actual S3 upload
+    (request signed URL → PUT → confirm) runs here.  Core-api links the
+    resulting Document to the AgentTask automatically via the agent-upload
+    endpoint, so no extra response-payload fields are needed.
+    """
+    if not task.agent_task_id or not task.auth_token:
+        logger.warning(
+            '_process_pending_uploads: missing agent_task_id or auth_token — skipping'
+        )
+        return
+
+    from app.services.agent.tools.upload_document import upload_document
+
+    for entry in pending_uploads[:1]:  # max 1 per core-api constraint
+        path = entry.get('path', '')
+        filename = entry.get('filename', '')
+        mime_type = entry.get('mime_type', 'application/octet-stream')
+
+        logger.info(
+            'Processing deferred upload | task=%s file=%s',
+            task.agent_task_id,
+            filename,
+        )
+
+        try:
+            result = upload_document(
+                path=path,
+                agent_task_id=task.agent_task_id,
+                auth_token=task.auth_token,
+                filename=filename,
+                mime_type=mime_type,
+            )
+
+            if 'error' in result:
+                logger.warning(
+                    'Deferred upload failed | task=%s error=%s',
+                    task.agent_task_id,
+                    result['error'],
+                )
+            else:
+                logger.info(
+                    'Deferred upload succeeded | task=%s doc=%s',
+                    task.agent_task_id,
+                    result.get('document_id'),
+                )
+        except Exception:
+            logger.warning(
+                'Deferred upload raised an exception | task=%s',
+                task.agent_task_id,
+                exc_info=True,
+            )
 
 
 def _build_instructions(task: TaskRequest) -> str:
@@ -93,17 +160,100 @@ def _build_skill(task: TaskRequest) -> SkillConfig:
 
 
 def _serialize_final_output(final_output: Any) -> str:
-    """Coerce the agent's final output into a string for core-api submission."""
+    """Coerce the agent's final output into a string for core-api submission.
+
+    When the output is a dict with an ``output_text`` key (the standard
+    AgentOutput schema), we return *only* that human-readable text.
+    ``output_docs`` is not included in the response payload — document
+    linkage is handled server-side by the agent-upload endpoint.
+    Citations are transmitted separately via
+    ``ChatService.persistCitations``, so nothing is lost.
+    """
     import json as _json
 
     if final_output is None:
         return ''
+    if isinstance(final_output, dict):
+        text = final_output.get('output_text')
+        if isinstance(text, str) and text.strip():
+            return text
+        return _json.dumps(final_output, default=str)
     if isinstance(final_output, str):
         return final_output
     try:
         return _json.dumps(final_output, default=str)
     except Exception:
         return str(final_output)
+
+
+def _build_stream_event_payload(
+    task: TaskRequest,
+    result: TaskResult,
+    output_str: str,
+) -> tuple[str, dict[str, Any]]:
+    """Build the stream event name and payload for core-api."""
+    is_success = result.status == TaskStatus.COMPLETED
+    is_partial = result.status == TaskStatus.PARTIAL
+    event = 'done' if (is_success or is_partial) else 'error'
+
+    payload: dict[str, Any] = {
+        'agentTaskId': task.agent_task_id,
+        'status': result.status,
+    }
+    if is_success or is_partial:
+        payload['output'] = output_str
+        if is_partial and result.partial_result:
+            payload['partial'] = True
+            payload['gaps'] = [g.model_dump() for g in result.partial_result.gaps]
+            payload['confidence'] = result.partial_result.overall_confidence
+    else:
+        payload['error'] = result.error or 'Task failed'
+
+    return event, payload
+
+
+def _submit_or_fail(
+    core_api: Any,
+    task: TaskRequest,
+    result: TaskResult,
+    output_str: str,
+    citations_payload: Any | None,
+) -> None:
+    """Submit final response to core-api, or mark as FAILED."""
+    is_success = result.status == TaskStatus.COMPLETED
+    is_partial = result.status == TaskStatus.PARTIAL
+
+    try:
+        if (is_success or is_partial) and output_str:
+            logger.info(
+                'Submitting response to core-api | task=%s output_len=%d citations=%s',
+                task.agent_task_id,
+                len(output_str),
+                bool(citations_payload),
+            )
+            ok = core_api.submit_response(
+                task.agent_task_id,
+                task.auth_token,
+                output=output_str,
+                citations=citations_payload,
+            )
+            logger.info(
+                'submit_response result | task=%s success=%s',
+                task.agent_task_id,
+                ok,
+            )
+        else:
+            logger.warning(
+                'Skipping submit_response — falling back to FAILED | '
+                'task=%s is_success=%s is_partial=%s output_str_truthy=%s',
+                task.agent_task_id,
+                is_success,
+                is_partial,
+                bool(output_str),
+            )
+            core_api.update_status(task.agent_task_id, task.auth_token, 'FAILED')
+    except Exception:
+        logger.warning('Failed to submit final response to core-api', exc_info=True)
 
 
 def _push_result_to_core_api(
@@ -118,52 +268,25 @@ def _push_result_to_core_api(
     if not core_api.is_configured:
         return
 
-    is_success = result.status == TaskStatus.COMPLETED
-    is_partial = result.status == TaskStatus.PARTIAL
-
     # Extract enriched citations before serializing the output so the
     # payload key doesn't leak into the output string.
     citations_payload = None
     if isinstance(result.output, dict):
         citations_payload = result.output.pop('_citations_payload', None)
+        result.output.pop('_pending_uploads', None)
 
     output_str = _serialize_final_output(result.output)
 
     if task.streaming:
         try:
-            event = 'done' if (is_success or is_partial) else 'error'
-            payload: dict[str, Any] = {
-                'agentTaskId': task.agent_task_id,
-                'status': result.status,
-            }
-            if is_success or is_partial:
-                payload['output'] = output_str
-                if is_partial and result.partial_result:
-                    payload['partial'] = True
-                    payload['gaps'] = [
-                        g.model_dump() for g in result.partial_result.gaps
-                    ]
-                    payload['confidence'] = result.partial_result.overall_confidence
-            else:
-                payload['error'] = result.error or 'Task failed'
+            event, payload = _build_stream_event_payload(task, result, output_str)
             core_api.push_stream_event(
                 task.agent_task_id, task.auth_token, event, payload
             )
         except Exception:
             logger.debug('Failed to push terminal stream event', exc_info=True)
 
-    try:
-        if (is_success or is_partial) and output_str:
-            core_api.submit_response(
-                task.agent_task_id,
-                task.auth_token,
-                output=output_str,
-                citations=citations_payload,
-            )
-        else:
-            core_api.update_status(task.agent_task_id, task.auth_token, 'FAILED')
-    except Exception:
-        logger.debug('Failed to submit final response to core-api', exc_info=True)
+    _submit_or_fail(core_api, task, result, output_str, citations_payload)
 
 
 def _build_trace_metadata(
@@ -180,32 +303,33 @@ def _build_trace_metadata(
     return meta
 
 
-def _build_partial_result(
-    task: TaskRequest,
-    final_output: Any,
-    plan_output: PlanOutput,
-    scratch_pad: StructuredScratchPad,
-    failure_mode: FailureMode,
-) -> TaskResult:
-    """Build a TaskResult with structured partial results instead of a flat FAILED.
-
-    Extracts whatever output exists, enumerates gaps from the scratch pad and
-    eval criteria, and returns PARTIAL status when the output is usable.
-    """
-    # Determine gap reason from failure mode
-    _gap_reason = Literal[
+def _map_failure_to_gap_reason(
+    mode: str,
+) -> Literal['data_not_found', 'tool_unavailable', 'ambiguous_input', 'low_confidence']:
+    """Map a failure mode to the corresponding gap reason."""
+    gap_reason = Literal[
         'data_not_found', 'tool_unavailable', 'ambiguous_input', 'low_confidence'
     ]
-    reason_map: dict[str, _gap_reason] = {
+    reason_map: dict[str, gap_reason] = {
         'insufficient_tools': 'tool_unavailable',
         'ambiguous_input': 'ambiguous_input',
         'bad_plan': 'data_not_found',
         'bad_execution': 'data_not_found',
     }
-    gap_reason: _gap_reason = reason_map.get(failure_mode.mode, 'data_not_found')
+    return reason_map.get(mode, 'data_not_found')
 
-    # Build gaps from scratch pad open_questions
+
+def _extract_gaps(
+    scratch_pad: StructuredScratchPad,
+    plan_output: PlanOutput,
+    failure_mode: FailureMode,
+    output_dict: dict[str, Any],
+) -> list[GapEntry]:
+    """Extract structured gaps from scratch pad, eval criteria, and failures."""
+    gap_reason = _map_failure_to_gap_reason(failure_mode.mode)
     gaps: list[GapEntry] = []
+
+    # From scratch pad open_questions
     open_qs = scratch_pad.read_section('open_questions')
     if open_qs:
         for raw_line in open_qs.strip().split('\n'):
@@ -219,12 +343,7 @@ def _build_partial_result(
                     )
                 )
 
-    # Build gaps from missing required fields (form_completeness hard metrics)
-    output_dict = (
-        final_output
-        if isinstance(final_output, dict)
-        else {'output_text': str(final_output) if final_output else ''}
-    )
+    # From missing required fields (form_completeness hard metrics)
     for hm in plan_output.eval_criteria.hard_metrics:
         if hm.metric_type == 'form_completeness':
             for field in hm.check_params.get('required_fields', []):
@@ -238,17 +357,18 @@ def _build_partial_result(
                         )
                     )
 
-    # Add specific failures as gaps
+    # From specific failures
     for sf in failure_mode.specific_failures:
-        gaps.append(
-            GapEntry(
-                field_path='unknown',
-                description=sf,
-                reason=gap_reason,
-            )
-        )
+        gaps.append(GapEntry(field_path='unknown', description=sf, reason=gap_reason))
 
-    # Compute completeness from extracted values vs expected fields
+    return gaps
+
+
+def _compute_completeness(
+    scratch_pad: StructuredScratchPad,
+    plan_output: PlanOutput,
+) -> float:
+    """Compute completeness ratio from extracted values vs expected fields."""
     ev_count = scratch_pad.extracted_values_count()
     expected = max(
         1,
@@ -259,19 +379,38 @@ def _build_partial_result(
         )
         or 5,  # default expected count
     )
-    completeness = min(1.0, ev_count / expected)
+    return min(1.0, ev_count / expected)
 
-    # Confidence from completeness
-    _confidence = Literal['high', 'medium', 'low', 'very_low']
-    confidence: _confidence
-    if completeness > 0.7:  # noqa: PLR2004
-        confidence = 'medium'
-    elif completeness > 0.4:  # noqa: PLR2004
-        confidence = 'low'
-    else:
-        confidence = 'very_low'
 
-    usable = completeness > 0.3  # noqa: PLR2004
+def _completeness_to_confidence(
+    completeness: float,
+) -> Literal['high', 'medium', 'low', 'very_low']:
+    """Map a completeness ratio to a confidence level."""
+    if completeness > _CONFIDENCE_MEDIUM_THRESHOLD:
+        return 'medium'
+    if completeness > _CONFIDENCE_LOW_THRESHOLD:
+        return 'low'
+    return 'very_low'
+
+
+def _build_partial_result(
+    task: TaskRequest,
+    final_output: Any,
+    plan_output: PlanOutput,
+    scratch_pad: StructuredScratchPad,
+    failure_mode: FailureMode,
+) -> TaskResult:
+    """Build a TaskResult with structured partial results instead of a flat FAILED."""
+    output_dict = (
+        final_output
+        if isinstance(final_output, dict)
+        else {'output_text': str(final_output) if final_output else ''}
+    )
+
+    gaps = _extract_gaps(scratch_pad, plan_output, failure_mode, output_dict)
+    completeness = _compute_completeness(scratch_pad, plan_output)
+    confidence = _completeness_to_confidence(completeness)
+    usable = completeness > _USABLE_THRESHOLD
 
     partial = PartialResult(
         output=output_dict,
@@ -486,24 +625,197 @@ def run_task(task: TaskRequest) -> TaskResult:
 # ---------------------------------------------------------------------------
 
 
-def _run_task_inner(task: TaskRequest) -> TaskResult:  # noqa: PLR0911, PLR0915
-    """Consolidated lifecycle:
+def _initialize_execution(
+    task: TaskRequest,
+    tracer: Any,
+) -> tuple[SkillConfig, list[dict], StructuredScratchPad, Any, CallBudget, str]:
+    """Load skills, discover MCP tools, and initialize shared execution state."""
+    with tracer.span('skill-load'):
+        skill = _build_skill(task)
 
-    1. Load skills + discover MCP tools
-    2. Build SkillConfig
-    3. Initialize scratch pad, download manifest, call budget
-    4. Plan → Execute → Evaluate loop (max retries with failure routing):
-       a. PLAN → PlanOutput (early exit if unsolvable)
-       b. Clamp budget
-       c. EXECUTE → (output, budget_exceeded, replan_requested)
-       d. EVALUATE → EvaluationResult (hard then soft)
-       e. Route on failure mode:
-          - bad_plan → replan (counts as retry)
-          - bad_execution → re-execute with feedback (counts as retry)
-          - insufficient_tools → early return
-          - ambiguous_input → early return with clarification
-    5. Validate and return
-    """
+    logger.info('Task %s | tools=%s', task.task_id, skill.allowed_tools)
+
+    # Resolve MCP tools (prefer pre-populated, fallback to discovery)
+    mcp_tools: list[dict] = task.mcp_tools
+    if mcp_tools:
+        logger.info(
+            'Task %s | using %d pre-populated MCP tools',
+            task.task_id,
+            len(mcp_tools),
+        )
+    elif ToolName.MCP_CLIENT in skill.allowed_tools and mcp_client.MCP_SERVER_URL:
+        try:
+            mcp_tools = mcp_client.list_tools(task.auth_token)
+            logger.info(
+                'Task %s | discovered %d MCP tools (fallback)',
+                task.task_id,
+                len(mcp_tools),
+            )
+        except Exception:
+            logger.warning(
+                'Task %s | MCP tool discovery failed',
+                task.task_id,
+                exc_info=True,
+            )
+
+    scratch_pad = StructuredScratchPad()
+    task_workspace = str(
+        _Path(_tempfile.gettempdir()) / 'agent_workspace' / task.task_id
+    )
+    download_manifest = download.DownloadManifest(
+        task_id=task.task_id,
+        workspace_dir=task_workspace,
+    )
+    call_budget = CallBudget(max_calls=300)
+
+    return skill, mcp_tools, scratch_pad, download_manifest, call_budget, task_workspace
+
+
+def _verify_cached_downloads(
+    task: TaskRequest,
+    download_manifest: Any,
+) -> None:
+    """Re-download any cached files that have gone missing."""
+    if not download_manifest.entries:
+        return
+    missing = download_manifest.verify_downloads()
+    if not missing:
+        return
+    logger.info(
+        'Task %s | %d cached files missing — re-downloading',
+        task.task_id,
+        len(missing),
+    )
+    for key in list(missing):
+        entry = download_manifest.entries[key]
+        try:
+            download.download_file(
+                url=entry.url,
+                filename=entry.filename,
+                document_id=entry.document_id,
+                manifest=download_manifest,
+            )
+        except Exception:
+            logger.warning('Re-download failed: %s', key)
+            del download_manifest.entries[key]
+
+
+def _apply_budget_overrides(
+    task: TaskRequest,
+    plan_output: PlanOutput,
+    call_budget: CallBudget,
+) -> None:
+    """Apply sub-agent budget and eval criteria overrides from parent spawner."""
+    plan_output.budget = clamp_budget(plan_output.budget, plan_output.complexity)
+
+    _budget_override = task.input_context.get('budget_override')
+    if _budget_override:
+        from app.schemas.types import SubAgentBudgetSlice
+
+        _bo = SubAgentBudgetSlice(**_budget_override)
+        plan_output.budget.max_tool_rounds = min(
+            plan_output.budget.max_tool_rounds, _bo.max_tool_rounds
+        )
+        plan_output.budget.max_mcp_calls = min(
+            plan_output.budget.max_mcp_calls, _bo.max_mcp_calls
+        )
+        plan_output.budget.max_llm_calls = min(
+            plan_output.budget.max_llm_calls, _bo.max_llm_calls
+        )
+        plan_output.budget.timeout_seconds = min(
+            plan_output.budget.timeout_seconds, _bo.timeout_seconds
+        )
+
+    _eval_override = task.input_context.get('eval_criteria_override')
+    if _eval_override:
+        from app.schemas.types import PlanEvalCriteria
+
+        plan_output.eval_criteria = PlanEvalCriteria(**_eval_override)
+
+    call_budget.max_calls = max(
+        call_budget.max_calls,
+        plan_output.budget.max_llm_calls,
+    )
+
+
+def _route_failure(
+    task: TaskRequest,
+    final_output: Any,
+    plan_output: PlanOutput,
+    scratch_pad: StructuredScratchPad,
+    evaluation: EvaluationResult,
+    tracer: Any,
+) -> TaskResult | PriorRunContext:
+    """Route an evaluation failure. Returns TaskResult for early exit, PriorRunContext for retry."""
+    failure_mode = evaluation.failure_mode
+    mode = failure_mode.mode if failure_mode else 'bad_plan'
+
+    if mode in ('insufficient_tools', 'ambiguous_input'):
+        result = _build_partial_result(
+            task,
+            final_output,
+            plan_output,
+            scratch_pad,
+            failure_mode or FailureMode(mode=mode, reasoning='unknown'),
+        )
+        result.plan = plan_output
+        tracer.finish(
+            status=result.status,
+            output=final_output,
+            metadata=_build_trace_metadata(plan_output, evaluation),
+        )
+        return result
+
+    # bad_plan or bad_execution → build PriorRunContext for retry
+    return PriorRunContext(
+        scratch_pad_state=scratch_pad.read_all(),
+        failure_reasons=evaluation.issues[:10],
+        failure_mode=failure_mode,
+        previous_plan=plan_output,
+        previous_output=final_output,
+    )
+
+
+def _finalize_result(
+    task: TaskRequest,
+    final_output: Any,
+    plan_output: PlanOutput | None,
+    evaluation: EvaluationResult | None,
+    scratch_pad: StructuredScratchPad,
+    budget_exceeded: bool,
+    tracer: Any,
+) -> TaskResult:
+    """Build the final TaskResult after the lifecycle loop completes successfully."""
+    passed = evaluation.passed if evaluation else False
+    status = (
+        TaskStatus.COMPLETED if passed or final_output else TaskStatus.FAILED_EVALUATION
+    )
+    # Attach scratch pad state for sub-agent promotion
+    _final_out = final_output
+    if (
+        task.input_context.get('is_sub_agent')
+        and scratch_pad
+        and isinstance(_final_out, dict)
+    ):
+        _final_out['_scratch_pad_state'] = scratch_pad.read_all()
+
+    result = TaskResult(
+        task_id=task.task_id,
+        status=status,
+        output=_final_out,
+        plan=plan_output,
+        budget_exceeded=budget_exceeded,
+    )
+    tracer.finish(
+        status=status,
+        output=_final_out,
+        metadata=_build_trace_metadata(plan_output, evaluation),
+    )
+    return result
+
+
+def _run_task_inner(task: TaskRequest) -> TaskResult:  # noqa: PLR0911, PLR0915
+    """Consolidated lifecycle: plan → execute → evaluate → retry/finish."""
     tracer = get_tracer(
         task_id=task.task_id,
         input_data={
@@ -518,44 +830,15 @@ def _run_task_inner(task: TaskRequest) -> TaskResult:  # noqa: PLR0911, PLR0915
     budget_exceeded = False
 
     try:
-        # ---- 1. Load skills + build config ---------------------------------
-        with tracer.span('skill-load'):
-            skill = _build_skill(task)
+        (
+            skill,
+            mcp_tools,
+            scratch_pad,
+            download_manifest,
+            call_budget,
+            task_workspace,
+        ) = _initialize_execution(task, tracer)
 
-        logger.info('Task %s | tools=%s', task.task_id, skill.allowed_tools)
-
-        # ---- 2. Discover MCP tools -----------------------------------------
-        mcp_tools: list[dict] = []
-        if ToolName.MCP_CLIENT in skill.allowed_tools and mcp_client.MCP_SERVER_URL:
-            try:
-                mcp_tools = mcp_client.list_tools(task.auth_token)
-                logger.info(
-                    'Task %s | discovered %d MCP tools', task.task_id, len(mcp_tools)
-                )
-            except Exception:
-                logger.warning(
-                    'Task %s | MCP tool discovery failed',
-                    task.task_id,
-                    exc_info=True,
-                )
-
-        # ---- 3. Initialize shared state ------------------------------------
-        scratch_pad = StructuredScratchPad()
-
-        task_workspace = str(
-            _Path(_tempfile.gettempdir()) / 'agent_workspace' / task.task_id
-        )
-        download_manifest = download.DownloadManifest(
-            task_id=task.task_id,
-            workspace_dir=task_workspace,
-        )
-
-        # Call budget starts with a generous default; the planner's budget
-        # allocation will be clamped by safety caps but the CallBudget
-        # tracks total LLM calls across all phases.
-        call_budget = CallBudget(max_calls=300)
-
-        # ---- 4. Plan → Execute → Evaluate loop ----------------------------
         prior_run_context: PriorRunContext | None = None
         max_retries = _MAX_RETRIES
 
@@ -563,29 +846,9 @@ def _run_task_inner(task: TaskRequest) -> TaskResult:  # noqa: PLR0911, PLR0915
             attempt_label = f'attempt-{attempt + 1}'
             logger.info('Task %s | %s', task.task_id, attempt_label)
 
-            # -- Verify cached downloads ---
-            if download_manifest.entries:
-                missing = download_manifest.verify_downloads()
-                if missing:
-                    logger.info(
-                        'Task %s | %d cached files missing — re-downloading',
-                        task.task_id,
-                        len(missing),
-                    )
-                    for key in list(missing):
-                        entry = download_manifest.entries[key]
-                        try:
-                            download.download_file(
-                                url=entry.url,
-                                filename=entry.filename,
-                                document_id=entry.document_id,
-                                manifest=download_manifest,
-                            )
-                        except Exception:
-                            logger.warning('Re-download failed: %s', key)
-                            del download_manifest.entries[key]
+            _verify_cached_downloads(task, download_manifest)
 
-            # -- 4a. PLAN ---------------------------------------------------
+            # -- PLAN -------------------------------------------------------
             with tracer.span(f'planning-{attempt_label}') as plan_span:
                 plan_output = planner.plan(
                     task,
@@ -607,7 +870,6 @@ def _run_task_inner(task: TaskRequest) -> TaskResult:  # noqa: PLR0911, PLR0915
                 plan_output.unsolvable,
             )
 
-            # Early exit: unsolvable
             if plan_output.unsolvable:
                 logger.warning(
                     'Task %s | planner marked unsolvable: %s',
@@ -626,44 +888,9 @@ def _run_task_inner(task: TaskRequest) -> TaskResult:  # noqa: PLR0911, PLR0915
                 )
                 return result
 
-            # -- 4b. Clamp budget to safety caps ----------------------------
-            plan_output.budget = clamp_budget(
-                plan_output.budget, plan_output.complexity
-            )
+            _apply_budget_overrides(task, plan_output, call_budget)
 
-            # Apply sub-agent budget override (set by parent spawner)
-            _budget_override = task.input_context.get('budget_override')
-            if _budget_override:
-                from app.schemas.types import SubAgentBudgetSlice
-
-                _bo = SubAgentBudgetSlice(**_budget_override)
-                plan_output.budget.max_tool_rounds = min(
-                    plan_output.budget.max_tool_rounds, _bo.max_tool_rounds
-                )
-                plan_output.budget.max_mcp_calls = min(
-                    plan_output.budget.max_mcp_calls, _bo.max_mcp_calls
-                )
-                plan_output.budget.max_llm_calls = min(
-                    plan_output.budget.max_llm_calls, _bo.max_llm_calls
-                )
-                plan_output.budget.timeout_seconds = min(
-                    plan_output.budget.timeout_seconds, _bo.timeout_seconds
-                )
-
-            # Apply sub-agent eval criteria override (set by parent spawner)
-            _eval_override = task.input_context.get('eval_criteria_override')
-            if _eval_override:
-                from app.schemas.types import PlanEvalCriteria
-
-                plan_output.eval_criteria = PlanEvalCriteria(**_eval_override)
-
-            # Update call budget ceiling from planner allocation
-            call_budget.max_calls = max(
-                call_budget.max_calls,
-                plan_output.budget.max_llm_calls,
-            )
-
-            # -- 4c. EXECUTE ------------------------------------------------
+            # -- EXECUTE ----------------------------------------------------
             with tracer.span(f'execution-{attempt_label}') as exec_span:
                 evaluator_feedback_str: str | None = None
                 if (
@@ -689,7 +916,6 @@ def _run_task_inner(task: TaskRequest) -> TaskResult:  # noqa: PLR0911, PLR0915
                     evaluator_feedback=evaluator_feedback_str,
                 )
 
-            # Replan requested by executor (trigger fired) — not a retry
             if replan_requested:
                 logger.info(
                     'Task %s | %s | executor requested replan',
@@ -704,7 +930,6 @@ def _run_task_inner(task: TaskRequest) -> TaskResult:  # noqa: PLR0911, PLR0915
                 )
                 continue
 
-            # Budget exceeded — return partial
             if budget_exceeded:
                 logger.warning(
                     'Task %s | %s | budget exceeded — returning partial',
@@ -725,7 +950,7 @@ def _run_task_inner(task: TaskRequest) -> TaskResult:  # noqa: PLR0911, PLR0915
                 )
                 return result
 
-            # -- 4d. EVALUATE -----------------------------------------------
+            # -- EVALUATE ---------------------------------------------------
             with tracer.span(f'evaluation-{attempt_label}') as eval_span:
                 evaluation = _evaluate(
                     task,
@@ -748,53 +973,41 @@ def _run_task_inner(task: TaskRequest) -> TaskResult:  # noqa: PLR0911, PLR0915
 
             if evaluation.passed:
                 logger.info('Task %s | evaluation passed — finishing', task.task_id)
+
+                # Process deferred document uploads now that eval passed
+                _uploads = (
+                    final_output.pop('_pending_uploads', None)
+                    if isinstance(final_output, dict)
+                    else None
+                )
+                if _uploads:
+                    _process_pending_uploads(task, _uploads, tracer)
+
                 break
 
-            # -- 4e. Failure mode routing -----------------------------------
+            # -- FAILURE ROUTING --------------------------------------------
             if attempt >= max_retries:
                 logger.warning(
-                    'Task %s | max retries reached — returning',
-                    task.task_id,
+                    'Task %s | max retries reached — returning', task.task_id
                 )
                 break
-
-            failure_mode = evaluation.failure_mode
-            mode = failure_mode.mode if failure_mode else 'bad_plan'
 
             logger.info(
                 'Task %s | %s | failure mode: %s — %s',
                 task.task_id,
                 attempt_label,
-                mode,
+                evaluation.failure_mode.mode if evaluation.failure_mode else 'bad_plan',
                 evaluation.issues[:3],
             )
 
-            if mode in ('insufficient_tools', 'ambiguous_input'):
-                result = _build_partial_result(
-                    task,
-                    final_output,
-                    plan_output,
-                    scratch_pad,
-                    failure_mode or FailureMode(mode=mode, reasoning='unknown'),
-                )
-                result.plan = plan_output
-                tracer.finish(
-                    status=result.status,
-                    output=final_output,
-                    metadata=_build_trace_metadata(plan_output, evaluation),
-                )
-                return result
-
-            # bad_plan or bad_execution → build PriorRunContext and retry
-            prior_run_context = PriorRunContext(
-                scratch_pad_state=scratch_pad.read_all(),
-                failure_reasons=evaluation.issues[:10],
-                failure_mode=failure_mode,
-                previous_plan=plan_output,
-                previous_output=final_output,
+            routing = _route_failure(
+                task, final_output, plan_output, scratch_pad, evaluation, tracer
             )
+            if isinstance(routing, TaskResult):
+                return routing
+            prior_run_context = routing
 
-        # ---- 5. Validate and return ----------------------------------------
+        # ---- Validate and return ------------------------------------------
         if final_output is None:
             msg = f'Execution produced no output for task {task.task_id!r}.'
             raise validator.OutputValidationError(msg)  # noqa: TRY301
@@ -833,9 +1046,7 @@ def _run_task_inner(task: TaskRequest) -> TaskResult:  # noqa: PLR0911, PLR0915
     except Exception as exc:
         logger.exception('Task %s raised an unexpected error', task.task_id)
         result = TaskResult(
-            task_id=task.task_id,
-            status=TaskStatus.FAILED,
-            error=str(exc),
+            task_id=task.task_id, status=TaskStatus.FAILED, error=str(exc)
         )
         tracer.finish(
             status=TaskStatus.FAILED,
@@ -844,30 +1055,12 @@ def _run_task_inner(task: TaskRequest) -> TaskResult:  # noqa: PLR0911, PLR0915
         return result
 
     else:
-        passed = evaluation.passed if evaluation else False
-        status = (
-            TaskStatus.COMPLETED
-            if passed or final_output
-            else TaskStatus.FAILED_EVALUATION
+        return _finalize_result(
+            task,
+            final_output,
+            plan_output,
+            evaluation,
+            scratch_pad,
+            budget_exceeded,
+            tracer,
         )
-        # Attach scratch pad state for sub-agent promotion
-        _final_out = final_output
-        if (
-            task.input_context.get('is_sub_agent')
-            and scratch_pad
-            and isinstance(_final_out, dict)
-        ):
-            _final_out['_scratch_pad_state'] = scratch_pad.read_all()
-        result = TaskResult(
-            task_id=task.task_id,
-            status=status,
-            output=_final_out,
-            plan=plan_output,
-            budget_exceeded=budget_exceeded,
-        )
-        tracer.finish(
-            status=status,
-            output=_final_out,
-            metadata=_build_trace_metadata(plan_output, evaluation),
-        )
-        return result

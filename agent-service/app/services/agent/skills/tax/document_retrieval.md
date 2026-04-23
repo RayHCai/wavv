@@ -30,7 +30,7 @@ Entities appear in documents using multiple name forms:
 - **Filing abbreviation**: Internal acronym or ticker-style short code
 - **DBA or trade name**: May differ from legal entity name
 
-Always try at least TWO name forms when searching for entity-specific documents.
+Try additional name forms only if the initial query returns no relevant results.
 
 ### Jurisdiction Naming
 
@@ -105,6 +105,6 @@ Chunk retrieval is for **discovery** — finding which documents exist and where
 ## Guardrails
 
 - Never assert a value was "not filed" or "does not exist" based on search failure alone. State: "The document was not located in the document store using [N] query variations."
-- Always try at least 2 entity name forms before concluding a search is exhausted
+- Try additional entity name forms before concluding a search is exhausted, but only if prior queries returned no relevant results
 - Never skip the fallback ladder — if the specific schedule isn't found, the filed return may contain the same data
 - Record every query attempted in the scratch pad `open_questions` section so the evaluator can verify search exhaustion

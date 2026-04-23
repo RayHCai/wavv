@@ -1,0 +1,660 @@
+"""Tool dispatch registry and schema construction.
+
+Extracted from the monolithic executor.py — provides:
+
+- ``dispatch_tool()``            — route a tool call to its implementation
+- ``dispatch_mcp_batch_sync()``  — parallel MCP dispatch
+- ``is_empty_tool_output()``     — detect empty/error tool outputs
+- ``summarize_large_output()``   — intelligently truncate large output
+- ``materialize_tool_result()``  — persist large results to workspace files
+- ``get_tool_cost_tier()``       — cost tier lookup for a tool name
+- ``build_tool_schemas()``       — build Anthropic tool schemas for allowed tools
+"""
+
+from __future__ import annotations
+
+import hashlib as _hashlib
+import json as _json_mod
+import logging
+import re
+from pathlib import Path as _Path
+from typing import Any
+
+from app.core.constants import ToolName
+from app.schemas.types import CallBudget, TaskRequest
+from app.services.agent.llm_utils import (
+    extract_text,
+    has_budget,
+    traced_llm_call,
+)
+from app.services.agent.tools import bash, download, file_tools, mcp_client, python_tool
+from app.services.agent.tools.docling_utils import extract_docling_text, is_docling_json
+
+from .constants import (
+    _HUMAN_INPUT_TOOL_SCHEMA,
+    _LOOKUP_SKILL_TOOL_SCHEMA,
+    _MATERIALIZATION_MODEL,
+    _MATERIALIZATION_SUBDIR,
+    _MCP_CHEAP_PATTERNS,
+    _MCP_EXPENSIVE_PATTERNS,
+    _SCRATCH_PAD_TOOL_SCHEMA,
+    _SEARCH_HISTORY_TOOL_SCHEMA,
+    _TOOL_COST_TIERS,
+)
+
+logger = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# Dispatch helpers (thin wrappers for registry entries)
+# ---------------------------------------------------------------------------
+
+
+def _dispatch_python(inputs: dict, **_kw: Any) -> Any:
+    """Extract the code argument from various key names and run Python."""
+    code = inputs.get('code', '')
+    if not code:
+        for key in ('script', 'source', 'source_code', 'python_code'):
+            if inputs.get(key):
+                code = inputs[key]
+                break
+    if not code:
+        return {
+            'exit_code': 1,
+            'stdout': '',
+            'stderr': (
+                'ERROR: python3 tool called with empty code. '
+                'This usually means your previous response was '
+                'truncated. Break your work into smaller steps.'
+            ),
+        }
+    return python_tool.run_python(code=code, workdir=inputs.get('workdir'))
+
+
+# --- Lazy-loaded dispatchers (avoid importing heavy modules at top level) ---
+
+
+def _dispatch_excel_inspect(inputs: dict, **_kw: Any) -> Any:
+    from app.services.agent.tools.excel_structure import inspect_workbook
+
+    return inspect_workbook(**inputs)
+
+
+def _dispatch_excel_read_range(inputs: dict, **_kw: Any) -> Any:
+    from app.services.agent.tools.excel_structure import cell_range
+
+    return cell_range(**inputs)
+
+
+def _dispatch_http_call(inputs: dict, **_kw: Any) -> Any:
+    from app.services.agent.tools.http_tool import http_call as _http_call
+
+    return _http_call(**inputs)
+
+
+def _dispatch_web_search(inputs: dict, **_kw: Any) -> Any:
+    from app.services.agent.tools.web_search import web_search as _web_search
+
+    return _web_search(**inputs)
+
+
+def _dispatch_web_fetch(inputs: dict, **_kw: Any) -> Any:
+    from app.services.agent.tools.web_fetch import web_fetch as _web_fetch
+
+    return _web_fetch(**inputs)
+
+
+def _dispatch_site_traverse(inputs: dict, **_kw: Any) -> Any:
+    from app.services.agent.tools.site_traversal import (
+        site_traverse as _site_traverse,
+    )
+
+    return _site_traverse(**inputs)
+
+
+def _dispatch_spawn_sub_agent(
+    inputs: dict,
+    *,
+    task: TaskRequest,
+    _dispatch_ctx: dict[str, Any] | None = None,
+    **_kw: Any,
+) -> Any:
+    from app.services.agent.sub_agent import spawn_sub_agent
+
+    _dispatch_ctx = _dispatch_ctx or {}
+    return spawn_sub_agent(
+        parent_task=task,
+        goal=inputs['goal'],
+        inputs=inputs.get('inputs'),
+        skill_hints=inputs.get('skill_hints'),
+        eval_metric_ids=inputs.get('eval_metric_ids'),
+        budget_slice=_dispatch_ctx.get('budget_slice'),
+        parent_scratch_pad=_dispatch_ctx.get('scratch_pad'),
+        parent_eval_criteria=_dispatch_ctx.get('eval_criteria'),
+    )
+
+
+def _dispatch_upload_document(
+    inputs: dict,
+    *,
+    _dispatch_ctx: dict[str, Any] | None = None,
+    **_kw: Any,
+) -> Any:
+    """Record an upload intent without performing the actual upload.
+
+    The real S3 upload is deferred until after evaluation passes.
+    The dispatcher validates the file exists and appends the intent
+    to the shared ``pending_uploads`` list in the dispatch context.
+    """
+    from pathlib import Path
+
+    path = inputs.get('path', '')
+    if not path:
+        return {'error': 'Missing required parameter: path'}
+
+    file_path = Path(path)
+    if not file_path.exists():
+        return {'error': f'File not found: {path}'}
+    if not file_path.is_file():
+        return {'error': f'Path is not a file: {path}'}
+
+    filename = inputs.get('filename') or file_path.name
+    mime_type = inputs.get('mime_type') or 'application/octet-stream'
+
+    _dispatch_ctx = _dispatch_ctx or {}
+    pending: list[dict] = _dispatch_ctx.get('pending_uploads', [])
+    if pending:
+        return {
+            'error': 'Only one document upload is allowed per agent task. '
+            'A document is already queued for upload.',
+        }
+
+    pending.append(
+        {
+            'path': str(file_path),
+            'filename': filename,
+            'mime_type': mime_type,
+        }
+    )
+
+    return {
+        'status': 'queued',
+        'filename': filename,
+        'size_bytes': file_path.stat().st_size,
+        'message': (
+            'Document queued for upload. It will be uploaded automatically '
+            'after the task output passes evaluation.'
+        ),
+    }
+
+
+def _dispatch_spawn_sub_agents(
+    inputs: dict,
+    *,
+    task: TaskRequest,
+    _dispatch_ctx: dict[str, Any] | None = None,
+    **_kw: Any,
+) -> Any:
+    from app.services.agent.sub_agent import SubAgentSpec, spawn_sub_agents_parallel
+
+    _dispatch_ctx = _dispatch_ctx or {}
+    _specs = [SubAgentSpec(**s) for s in inputs['agents']]
+    return spawn_sub_agents_parallel(
+        parent_task=task,
+        specs=_specs,
+        parent_budget=_dispatch_ctx['parent_budget'],
+        parent_remaining_rounds=_dispatch_ctx.get('remaining_rounds', 20),
+        parent_scratch_pad=_dispatch_ctx.get('scratch_pad'),
+        parent_eval_criteria=_dispatch_ctx.get('eval_criteria'),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Tool dispatch registry
+# ---------------------------------------------------------------------------
+
+# Registry of direct dispatchers keyed by ToolName.
+# Each value is a callable(inputs, *, task, download_manifest, _dispatch_ctx, **kw).
+_TOOL_DISPATCHERS: dict[str, Any] = {
+    ToolName.BASH: lambda inputs, **_: bash.run_command(**inputs),
+    ToolName.PYTHON: _dispatch_python,
+    ToolName.DOWNLOAD: lambda inputs, *, download_manifest=None, **_: (
+        download.download_file(**inputs, manifest=download_manifest)
+    ),
+    ToolName.EXCEL_INSPECT: _dispatch_excel_inspect,
+    ToolName.EXCEL_READ_RANGE: _dispatch_excel_read_range,
+    ToolName.HTTP_CALL: _dispatch_http_call,
+    ToolName.WEB_SEARCH: _dispatch_web_search,
+    ToolName.WEB_FETCH: _dispatch_web_fetch,
+    ToolName.SITE_TRAVERSE: _dispatch_site_traverse,
+    ToolName.SPAWN_SUB_AGENT: _dispatch_spawn_sub_agent,
+    ToolName.SPAWN_SUB_AGENTS: _dispatch_spawn_sub_agents,
+    ToolName.UPLOAD_DOCUMENT: _dispatch_upload_document,
+}
+
+
+def dispatch_tool(
+    tool_name: str,
+    inputs: dict,
+    *,
+    task: TaskRequest,
+    mcp_tools: list[dict] | None = None,  # noqa: ARG001
+    download_manifest: Any | None = None,
+    _dispatch_ctx: dict[str, Any] | None = None,
+) -> Any:
+    """Route a tool call to the correct implementation.
+
+    Lookup order:
+    1. Registry dict (direct tool name match)
+    2. file_tools registry (``file_*`` tools)
+    3. MCP tool prefix match
+    4. Raise ``ValueError`` for unknown tools
+    """
+    _dispatch_ctx = _dispatch_ctx or {}
+
+    # 1. Registry lookup
+    dispatcher = _TOOL_DISPATCHERS.get(tool_name)
+    if dispatcher is not None:
+        return dispatcher(
+            inputs,
+            task=task,
+            download_manifest=download_manifest,
+            _dispatch_ctx=_dispatch_ctx,
+        )
+
+    # 2. file_tools fallback (file_excel_read, file_word_read, etc.)
+    if tool_name in file_tools.TOOL_FUNCTIONS:
+        return file_tools.TOOL_FUNCTIONS[tool_name](**inputs)
+
+    # 3. MCP tool prefix match
+    if mcp_client.is_mcp_tool(tool_name):
+        inner_name = mcp_client.strip_mcp_prefix(tool_name)
+        return mcp_client.call_tool(
+            tool_name=inner_name,
+            inputs=inputs,
+            token=task.auth_token,
+        )
+
+    msg = f'Unknown tool: {tool_name!r}'
+    raise ValueError(msg)
+
+
+# ---------------------------------------------------------------------------
+# Parallel MCP dispatch
+# ---------------------------------------------------------------------------
+
+
+def dispatch_mcp_batch_sync(
+    calls: list[tuple[str, dict, str]],
+    *,
+    task: TaskRequest,
+    mcp_tools: list[dict] | None = None,
+    download_manifest: Any | None = None,
+) -> list[tuple[str, Any, Exception | None]]:
+    """Dispatch multiple MCP tool calls concurrently.
+
+    *calls* is a list of ``(tool_name, inputs, block_id)`` tuples.
+
+    Returns a list of ``(block_id, result, error)`` tuples in the same order
+    as *calls*.  Uses a thread pool to avoid blocking the event loop (sync
+    httpx inside each call).
+    """
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    if len(calls) <= 1:
+        # Single call -- no parallelism needed
+        name, inputs, block_id = calls[0]
+        try:
+            result = dispatch_tool(
+                name,
+                inputs,
+                task=task,
+                mcp_tools=mcp_tools,
+                download_manifest=download_manifest,
+            )
+        except Exception as exc:
+            return [(block_id, None, exc)]
+        else:
+            return [(block_id, result, None)]
+
+    futures_map = {}
+    results_list: list[tuple[str, Any, Exception | None]] = [('', None, None)] * len(
+        calls
+    )
+
+    with ThreadPoolExecutor(max_workers=min(len(calls), 4)) as pool:
+        for idx, (name, inputs, block_id) in enumerate(calls):
+            fut = pool.submit(
+                dispatch_tool,
+                name,
+                inputs,
+                task=task,
+                mcp_tools=mcp_tools,
+                download_manifest=download_manifest,
+            )
+            futures_map[fut] = (idx, block_id)
+
+        for fut in as_completed(futures_map):
+            idx, block_id = futures_map[fut]
+            fut_err = fut.exception()
+            if fut_err is not None:
+                results_list[idx] = (block_id, None, Exception(str(fut_err)))
+            else:
+                results_list[idx] = (block_id, fut.result(), None)
+
+    return results_list
+
+
+# ---------------------------------------------------------------------------
+# Smart output summarization
+# ---------------------------------------------------------------------------
+
+
+def is_empty_tool_output(output: Any) -> bool:
+    """Return True if *output* is empty/null -- should not be cached."""
+    if output is None:
+        return True
+    if output in ([], '', {}):
+        return True
+    # Structured error dicts from mcp_client (contain 'error' key)
+    return isinstance(output, dict) and 'error' in output and 'hint' in output
+
+
+def summarize_large_output(output_str: str, limit: int) -> str:
+    """Intelligently truncate a large tool output string.
+
+    - If the string is within *limit*, return as-is.
+    - If it looks like a Python tool result dict whose ``stdout`` contains
+      Docling JSON, extract only the text content.
+    - Otherwise, apply head + tail truncation so the LLM sees the beginning
+      and end of the output.
+    """
+    if len(output_str) <= limit:
+        return output_str
+
+    # The Python tool returns {'exit_code': ..., 'stdout': ..., 'stderr': ...}.
+    # Try to detect Docling JSON inside stdout.
+    import ast
+    import json
+
+    try:
+        # output_str is str(dict), try to recover it
+        parsed = ast.literal_eval(output_str)
+        if isinstance(parsed, dict) and 'stdout' in parsed:
+            stdout = parsed['stdout']
+            stripped = stdout.strip()
+            if stripped.startswith('{'):
+                try:
+                    doc = json.loads(stripped)
+                    if is_docling_json(doc):
+                        text = extract_docling_text(doc)
+                        result = (
+                            f'{{"exit_code": {parsed.get("exit_code", 0)}, '
+                            f'"stdout": "[Docling text extracted]\\n{text[:limit]}", '
+                            f'"stderr": {json.dumps(parsed.get("stderr", ""))}}}'
+                        )
+                        return result[:limit]
+                except (json.JSONDecodeError, ValueError):
+                    pass
+    except (ValueError, SyntaxError):
+        pass
+
+    # Also try raw JSON string (not wrapped in a Python dict)
+    stripped = output_str.strip()
+    if stripped.startswith('{'):
+        try:
+            doc = json.loads(stripped)
+            if is_docling_json(doc):
+                text = extract_docling_text(doc)
+                prefix = '[Docling text extracted]\n'
+                return (prefix + text)[:limit]
+        except (json.JSONDecodeError, ValueError):
+            pass
+
+    # Fallback: head + tail truncation
+    head = limit * 3 // 4
+    tail = limit // 4 - 40  # leave room for the separator
+    return (
+        output_str[:head]
+        + '\n\n... [truncated — output too large] ...\n\n'
+        + output_str[-tail:]
+    )
+
+
+# ---------------------------------------------------------------------------
+# Tool result materialization
+# ---------------------------------------------------------------------------
+
+
+def materialize_tool_result(
+    content: str,
+    tool_name: str,
+    round_num: int,
+    workspace_dir: str,
+    call_budget: CallBudget | None,
+    tracer: Any | None = None,
+) -> str:
+    """Write a large tool result to a workspace file and return a summary.
+
+    The full content is persisted as a structured JSON file under
+    ``{workspace_dir}/context/``.  A Haiku summary replaces the inline
+    content in the conversation, reducing context pressure.
+
+    Returns the replacement string for the message content.
+    """
+    content_hash = _hashlib.sha256(content.encode()).hexdigest()[:8]
+    safe_name = re.sub(r'[^a-zA-Z0-9_-]', '_', tool_name)
+    filename = f'{safe_name}_{round_num}_{content_hash}.json'
+    context_dir = _Path(workspace_dir) / _MATERIALIZATION_SUBDIR
+    context_dir.mkdir(parents=True, exist_ok=True)
+    file_path = str(context_dir / filename)
+
+    # Attempt Haiku summary
+    summary = ''
+    if has_budget(call_budget, 10):
+        summary_prompt = (
+            'Extract and list the key data values from this content: '
+            'identifiers (EIN, SSN, account numbers), dollar amounts, dates, '
+            'names, form numbers/types, and any other concrete values that '
+            'a downstream task might need. Format as a bullet list of '
+            '"field: value" pairs. Then in one sentence describe the '
+            'document structure.\n\n'
+            f'Content (first 6000 chars):\n{content[:6000]}'
+        )
+        try:
+            mat_response = traced_llm_call(
+                model=_MATERIALIZATION_MODEL,
+                max_tokens=512,
+                messages=[{'role': 'user', 'content': summary_prompt}],
+                call_budget=call_budget,
+                tracer=tracer,
+                trace_name='materialize_summary',
+            )
+            summary = extract_text(mat_response)
+        except Exception:
+            logger.debug(
+                'Haiku summary for materialization failed -- using prefix',
+                exc_info=True,
+            )
+
+    # Fallback summary if Haiku unavailable or failed
+    if not summary.strip():
+        summary = content[:500].replace('\n', ' ')
+
+    # Detect document type heuristically
+    doc_type = 'unknown'
+    content_lower = content[:500].lower()
+    if any(kw in content_lower for kw in ('form 990', 'schedule', 'tax return')):
+        doc_type = 'tax_document'
+    elif any(kw in content_lower for kw in ('.xlsx', 'sheet', 'cell', 'row')):
+        doc_type = 'spreadsheet'
+    elif any(kw in content_lower for kw in ('<!doctype', '<html', '<div')):
+        doc_type = 'html'
+    elif any(kw in content_lower for kw in ('pdf', 'page ')):
+        doc_type = 'pdf_extract'
+
+    # Write structured JSON file
+    materialized = {
+        'source_tool': tool_name,
+        'round_num': round_num,
+        'doc_type': doc_type,
+        'content': content,
+        'summary': summary.strip(),
+    }
+    with _Path(file_path).open('w', encoding='utf-8') as f:
+        _json_mod.dump(materialized, f, indent=2)
+
+    logger.info(
+        'Materialized %s result (%d chars) to %s',
+        tool_name,
+        len(content),
+        file_path,
+    )
+
+    return (
+        f'[Materialized to file: {file_path}]\n\n'
+        f'Summary: {summary.strip()}\n\n'
+        'Use python3 to read specific sections from this file if needed.'
+    )
+
+
+# ---------------------------------------------------------------------------
+# Tool cost tiers
+# ---------------------------------------------------------------------------
+
+
+def get_tool_cost_tier(name: str) -> str:
+    """Return the cost tier for a tool by name."""
+    tier = _TOOL_COST_TIERS.get(name)
+    if tier:
+        return tier
+    # MCP tools: classify by name pattern
+    lower = name.lower()
+    for pattern in _MCP_CHEAP_PATTERNS:
+        if lower.startswith(pattern) or f'_{pattern}' in lower:
+            return 'cheap'
+    for pattern in _MCP_EXPENSIVE_PATTERNS:
+        if lower.startswith(pattern) or f'_{pattern}' in lower:
+            return 'expensive'
+    return 'medium'
+
+
+# ---------------------------------------------------------------------------
+# Tool schema construction
+# ---------------------------------------------------------------------------
+
+# --- Lazy schema loaders (heavy modules) ---
+
+
+def _get_excel_schemas() -> list[dict]:
+    from app.services.agent.tools.excel_structure import (
+        INSPECT_TOOL_SCHEMA,
+        READ_RANGE_TOOL_SCHEMA,
+    )
+
+    return [INSPECT_TOOL_SCHEMA, READ_RANGE_TOOL_SCHEMA]
+
+
+def _get_sub_agent_schemas() -> list[dict]:
+    from app.services.agent.sub_agent import PARALLEL_TOOL_SCHEMA
+    from app.services.agent.sub_agent import TOOL_SCHEMA as SUB_AGENT_SCHEMA
+
+    return [SUB_AGENT_SCHEMA, PARALLEL_TOOL_SCHEMA]
+
+
+def _get_http_schema() -> list[dict]:
+    from app.services.agent.tools.http_tool import (
+        TOOL_SCHEMA as _HTTP_SCHEMA,
+    )
+
+    return [_HTTP_SCHEMA]
+
+
+def _get_web_search_schema() -> list[dict]:
+    from app.services.agent.tools.web_search import (
+        TOOL_SCHEMA as _WS_SCHEMA,
+    )
+
+    return [_WS_SCHEMA]
+
+
+def _get_web_fetch_schema() -> list[dict]:
+    from app.services.agent.tools.web_fetch import (
+        TOOL_SCHEMA as _WF_SCHEMA,
+    )
+
+    return [_WF_SCHEMA]
+
+
+def _get_site_traverse_schema() -> list[dict]:
+    from app.services.agent.tools.site_traversal import (
+        TOOL_SCHEMA as _ST_SCHEMA,
+    )
+
+    return [_ST_SCHEMA]
+
+
+def _get_upload_document_schema() -> list[dict]:
+    from app.services.agent.tools.upload_document import (
+        TOOL_SCHEMA as _UD_SCHEMA,
+    )
+
+    return [_UD_SCHEMA]
+
+
+# Registry of schema providers keyed by ToolName.
+# Each value is a callable() -> list[dict] returning one or more schemas.
+_TOOL_SCHEMA_REGISTRY: dict[str, Any] = {
+    ToolName.BASH: lambda: [bash.TOOL_SCHEMA],
+    ToolName.PYTHON: lambda: [python_tool.TOOL_SCHEMA],
+    ToolName.DOWNLOAD: lambda: [download.TOOL_SCHEMA],
+    ToolName.EXCEL_INSPECT: _get_excel_schemas,
+    ToolName.SPAWN_SUB_AGENT: _get_sub_agent_schemas,
+    ToolName.HTTP_CALL: _get_http_schema,
+    ToolName.WEB_SEARCH: _get_web_search_schema,
+    ToolName.WEB_FETCH: _get_web_fetch_schema,
+    ToolName.SITE_TRAVERSE: _get_site_traverse_schema,
+    ToolName.UPLOAD_DOCUMENT: _get_upload_document_schema,
+}
+
+
+def build_tool_schemas(
+    allowed_tools: list[str],
+    mcp_tools: list[dict] | None = None,
+) -> list[dict]:
+    """Return the Anthropic tool schemas for the tools in *allowed_tools*.
+
+    All MCP tools from the catalog are exposed to the agent -- the agent
+    dynamically decides which tools to call based on schema descriptions.
+    Tool descriptions are annotated with cost tiers for cost-aware selection.
+    """
+    schemas: list[dict] = []
+
+    # 1. Walk the registry for direct tool-name matches
+    for tool_name, schema_provider in _TOOL_SCHEMA_REGISTRY.items():
+        if tool_name in allowed_tools:
+            schemas.extend(schema_provider())
+
+    # 2. file_tools: any tool starting with "file_" triggers inclusion
+    if any(t.startswith('file_') for t in allowed_tools):
+        schemas.extend(file_tools.ALL_SCHEMAS)
+
+    # 3. MCP tools
+    if ToolName.MCP_CLIENT in allowed_tools and mcp_tools:
+        schemas.extend(mcp_client.mcp_tools_to_anthropic_schemas(mcp_tools))
+
+    # 4. Always-present internal tools (scratch pad, history search, skill
+    #    lookup, and human-in-the-loop)
+    schemas.append(_SCRATCH_PAD_TOOL_SCHEMA)
+    schemas.append(_SEARCH_HISTORY_TOOL_SCHEMA)
+    schemas.append(_LOOKUP_SKILL_TOOL_SCHEMA)
+    schemas.append(_HUMAN_INPUT_TOOL_SCHEMA)
+
+    # 5. Annotate each tool description with its cost tier
+    for schema in schemas:
+        name = schema.get('name', '')
+        tier = get_tool_cost_tier(name)
+        desc = schema.get('description', '')
+        if desc and not desc.startswith('[Cost:'):
+            schema['description'] = f'[Cost: {tier}] {desc}'
+
+    return schemas

@@ -6,7 +6,7 @@ import json
 import logging
 from typing import Any
 
-from app.core.constants import ModelName
+from app.core.constants import ModelName, TruncationLimit
 from app.schemas.types import (
     CallBudget,
     FailureMode,
@@ -16,9 +16,8 @@ from app.schemas.types import (
     TaskRequest,
 )
 from app.services.agent.llm_utils import (
-    extract_tool_call,
+    llm_tool_call,
     system_with_cache,
-    traced_llm_call,
     truncate_text,
 )
 from app.services.agent.observability import AgentTracer
@@ -121,11 +120,14 @@ def evaluate_soft_metrics(
 
     # Build the evaluation context
     output_text = truncate_text(
-        json.dumps(output, indent=2, default=str), max_chars=15_000
+        json.dumps(output, indent=2, default=str),
+        max_chars=TruncationLimit.OUTPUT_JSON_LARGE,
     )
-    scratch_pad_text = scratch_pad.to_compact_summary(max_chars=8_000)
+    scratch_pad_text = scratch_pad.to_compact_summary(
+        max_chars=TruncationLimit.SCRATCH_PAD_COMPACT
+    )
 
-    task_desc = task.input_context.get('task_description', '')
+    task_desc = task.task_description
 
     user_message = (
         f'## Task\n{task_desc}\n\n'
@@ -149,20 +151,18 @@ def evaluate_soft_metrics(
     model = ModelName.HAIKU if _is_simple else ModelName.SONNET
 
     try:
-        response = traced_llm_call(
+        tool_input = llm_tool_call(
             model=model,
             max_tokens=4096,
             messages=[{'role': 'user', 'content': user_message}],
             system=system_prompt,
-            tools=[_EVALUATE_TOOL],
-            tool_choice={'type': 'tool', 'name': 'submit_evaluation'},
+            tool_schema=_EVALUATE_TOOL,
+            tool_name='submit_evaluation',
             call_budget=call_budget,
             tracer=tracer,
             trace_name='soft_evaluate',
         )
 
-        # Extract tool call result
-        tool_input = extract_tool_call(response, 'submit_evaluation')
         if tool_input is not None:
             return _parse_evaluation(tool_input)
 

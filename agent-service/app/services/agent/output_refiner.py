@@ -13,7 +13,7 @@ import logging
 import re
 from typing import Any
 
-from app.core.constants import ModelName
+from app.core.constants import ModelName, TruncationLimit
 from app.schemas.types import (
     CallBudget,
     PlanOutput,
@@ -23,7 +23,8 @@ from app.schemas.types import (
 from app.services.agent.json_utils import strip_json_fences
 from app.services.agent.llm_utils import (
     extract_text,
-    extract_tool_call,
+    has_budget,
+    llm_tool_call,
     system_with_cache,
     traced_llm_call,
     truncate_text,
@@ -95,7 +96,7 @@ def critique_and_revise(  # noqa: PLR0911
     Returns the (possibly revised) output dict.  If anything fails, returns
     the original output unchanged.
     """
-    if call_budget is not None and call_budget.remaining < 3:  # noqa: PLR2004
+    if not has_budget(call_budget, 3):
         return output
 
     # ----- Heuristic pre-check: skip critique if output looks clean -----
@@ -104,11 +105,11 @@ def critique_and_revise(  # noqa: PLR0911
         return output
 
     # ----- Critique (Haiku) -----
-    task_desc = task.input_context.get('task_description', '')[:1000]
+    task_desc = task.task_description[: TruncationLimit.TASK_DESC_CRITIQUE]
     task_summary = plan.eval_criteria.task_summary
     output_text = truncate_text(
         json.dumps(output, indent=2, default=str),
-        max_chars=10_000,
+        max_chars=TruncationLimit.OUTPUT_JSON_MEDIUM,
     )
 
     critique_prompt = (
@@ -118,19 +119,18 @@ def critique_and_revise(  # noqa: PLR0911
     )
 
     try:
-        critique_response = traced_llm_call(
+        critique = llm_tool_call(
             model=_CRITIQUE_MODEL,
             max_tokens=1024,
             messages=[{'role': 'user', 'content': critique_prompt}],
             system=_CRITIQUE_SYSTEM,
-            tools=[_CRITIQUE_TOOL],
-            tool_choice={'type': 'tool', 'name': 'submit_critique'},
+            tool_schema=_CRITIQUE_TOOL,
+            tool_name='submit_critique',
             call_budget=call_budget,
             tracer=tracer,
             trace_name='critique',
         )
 
-        critique = extract_tool_call(critique_response, 'submit_critique')
         if critique is None:
             return output
 
@@ -151,7 +151,7 @@ def critique_and_revise(  # noqa: PLR0911
         return output
 
     # ----- Revise (Sonnet) -----
-    if call_budget is not None and call_budget.remaining < 2:  # noqa: PLR2004
+    if not has_budget(call_budget, 2):
         return output
 
     # Build revision context with extracted values for reference
@@ -159,7 +159,7 @@ def critique_and_revise(  # noqa: PLR0911
     if scratch_pad is not None:
         extracted = truncate_text(
             scratch_pad.read_section('extracted_values'),
-            max_chars=5_000,
+            max_chars=TruncationLimit.EXTRACTED_VALUES,
         )
 
     issues_text = '\n'.join(f'- {i}' for i in issues)

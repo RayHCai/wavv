@@ -15,6 +15,7 @@ from app.services.agent.sanitizer import (
     sanitize_context,
     sanitize_text,
 )
+from app.services.agent.tools import mcp_client
 from app.services.tasks import run_agent_task
 
 logger = logging.getLogger(__name__)
@@ -120,12 +121,22 @@ def _build_and_enqueue(body: SubmitTaskRequest) -> SubmitTaskResponse:
     except SanitizationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    # Pre-discover MCP tools so agent-runtime processes skip the round-trip.
+    # The in-process TTL cache makes repeated orchestrator calls cheap.
+    mcp_tools: list[dict] = []
+    if ToolName.MCP_CLIENT in _DEFAULT_ALLOWED_TOOLS and mcp_client.MCP_SERVER_URL:
+        try:
+            mcp_tools = mcp_client.list_tools(body.auth_token)
+        except Exception:
+            logger.warning('MCP tool discovery failed at orchestrator', exc_info=True)
+
     task = TaskRequest(
         agent_task_id=body.agent_task_id,
         auth_token=body.auth_token,
         allowed_tools=_DEFAULT_ALLOWED_TOOLS,
         input_context={**body.context.model_dump(), 'task_description': body.task},
         streaming=body.streaming,
+        mcp_tools=mcp_tools,
     )
 
     run_agent_task.apply_async(

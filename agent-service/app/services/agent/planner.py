@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from app.core.constants import TruncationLimit
 from app.schemas.types import (
     CallBudget,
     ExecutionBudgetAllocation,
@@ -345,7 +346,7 @@ def plan(
     conv_history = task.input_context.pop('conversation_history', None)
 
     parts: list[str] = [
-        f'Task description: {task.input_context.get("task_description", "")}',
+        f'Task description: {task.task_description}',
         f'Input context: {task.input_context}',
     ]
 
@@ -445,7 +446,9 @@ def _inject_prior_context(parts: list[str], ctx: PriorRunContext) -> None:
         )
 
     if ctx.previous_output is not None:
-        output_str = truncate_text(str(ctx.previous_output), max_chars=12_000)
+        output_str = truncate_text(
+            str(ctx.previous_output), max_chars=TruncationLimit.PREVIOUS_OUTPUT
+        )
         parts.append(f'\nPrevious output (informational):\n{output_str}')
 
     parts.append(
@@ -468,8 +471,9 @@ def _parse_plan_output(task_id: str, tool_input: dict[str, Any]) -> PlanOutput:
         expensive_call_budget=budget_data.get('expensive_call_budget', 20),
     )
 
-    # Clamp to safety caps
-    budget = clamp_budget(budget)
+    # Clamp to safety caps using the planner's own complexity classification
+    complexity = tool_input.get('complexity', 'medium')
+    budget = clamp_budget(budget, complexity=complexity)
 
     # Parse eval criteria
     eval_data = tool_input.get('eval_criteria', {})

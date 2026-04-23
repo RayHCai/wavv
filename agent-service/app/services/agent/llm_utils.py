@@ -24,6 +24,13 @@ def get_client() -> anthropic.Anthropic:
     return _client
 
 
+def _strip_parsed(block: Any) -> dict:
+    """Dump a content block, removing SDK-internal ``parsed_output``."""
+    d = block.model_dump() if hasattr(block, 'model_dump') else dict(block)
+    d.pop('parsed_output', None)
+    return d
+
+
 # ---------------------------------------------------------------------------
 # Prompt helpers
 # ---------------------------------------------------------------------------
@@ -120,7 +127,7 @@ def traced_llm_call(
         trace_kwargs: dict[str, Any] = {
             'model': model,
             'prompt': messages,
-            'response': [b.model_dump() for b in response.content],
+            'response': [_strip_parsed(b) for b in response.content],
             'name': trace_name,
             'usage': response.usage,
         }
@@ -129,3 +136,54 @@ def traced_llm_call(
         tracer.llm_call(**trace_kwargs)
 
     return response
+
+
+# ---------------------------------------------------------------------------
+# Budget helpers
+# ---------------------------------------------------------------------------
+
+
+def has_budget(call_budget: Any | None, min_remaining: int = 1) -> bool:
+    """Return True if *call_budget* is None (unlimited) or has >= *min_remaining* calls."""
+    if call_budget is None:
+        return True
+    return call_budget.remaining >= min_remaining
+
+
+# ---------------------------------------------------------------------------
+# Forced tool-use shorthand
+# ---------------------------------------------------------------------------
+
+
+def llm_tool_call(
+    *,
+    model: str,
+    max_tokens: int,
+    messages: list[dict[str, Any]],
+    system: list[dict[str, Any]] | str | None = None,
+    tool_schema: dict,
+    tool_name: str,
+    call_budget: Any | None = None,
+    tracer: Any | None = None,
+    trace_name: str = '',
+    parent_span: Any | None = None,
+) -> dict[str, Any] | None:
+    """Make an LLM call with forced tool use and extract the result.
+
+    Combines :func:`traced_llm_call` with ``tool_choice={"type": "tool",
+    "name": tool_name}`` and :func:`extract_tool_call`, returning the tool
+    input dict or ``None`` if the tool was not called.
+    """
+    response = traced_llm_call(
+        model=model,
+        max_tokens=max_tokens,
+        messages=messages,
+        system=system,
+        tools=[tool_schema],
+        tool_choice={'type': 'tool', 'name': tool_name},
+        call_budget=call_budget,
+        tracer=tracer,
+        trace_name=trace_name,
+        parent_span=parent_span,
+    )
+    return extract_tool_call(response, tool_name)

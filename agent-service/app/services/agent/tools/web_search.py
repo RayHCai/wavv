@@ -18,6 +18,14 @@ _DEFAULT_TIMEOUT = 15
 _MAX_RETRIES = 2
 _RETRY_BACKOFF_BASE = 1.0  # seconds
 
+# Brave API uses abbreviated freshness codes, not English words.
+_FRESHNESS_MAP: dict[str, str] = {
+    'day': 'pd',
+    'week': 'pw',
+    'month': 'pm',
+    'year': 'py',
+}
+
 # Circuit breaker: disable after N consecutive failures
 _CIRCUIT_BREAKER_THRESHOLD = 3
 _consecutive_failures: int = 0
@@ -94,7 +102,7 @@ def web_search(
         'count': count,
     }
     if freshness and freshness != 'none':
-        params['freshness'] = freshness
+        params['freshness'] = _FRESHNESS_MAP.get(freshness, freshness)
 
     headers = {
         'Accept': 'application/json',

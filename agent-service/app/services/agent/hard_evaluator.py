@@ -85,7 +85,6 @@ def _check_math(output: dict[str, Any], metric: HardMetric) -> HardMetricResult:
     ``check_params`` specifies fields to compare.
     """
     params = metric.check_params
-    output_text = str(output.get('output_text', ''))
 
     # Check specified total/subtotal pairs
     total_field = params.get('total_field')
@@ -134,14 +133,6 @@ def _check_math(output: dict[str, Any], metric: HardMetric) -> HardMetricResult:
                 passed=False,
                 detail=f'Percentages sum to {pct_sum:.1f}%, expected ~100%',
             )
-
-    # Generic: scan output_text for internal math inconsistencies
-    if not total_field and not pct_fields:
-        numbers = _extract_numbers(output_text)
-        if len(numbers) >= 3:  # noqa: PLR2004
-            # Simple heuristic: if any number equals sum of some others, check it
-            # This is intentionally permissive — only flag obvious issues
-            pass
 
     return HardMetricResult(
         metric_id=metric.metric_id,

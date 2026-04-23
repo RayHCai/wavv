@@ -243,6 +243,7 @@ def prepare_scoped_context(
         allowed_tools=parent_task.allowed_tools,
         input_context=sub_context,
         streaming=False,  # sub-agents don't stream to core-api
+        mcp_tools=parent_task.mcp_tools,
     )
 
 

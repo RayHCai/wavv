@@ -26,6 +26,11 @@ _initialized_tokens: set[str] = set()
 _session_ids: dict[str, str] = {}  # token → Mcp-Session-Id (if server provides one)
 _request_counter = 0
 
+# Tool list cache — MCP tool schemas are global and change infrequently
+_tools_cache: list[dict] | None = None
+_tools_cache_ts: float = 0.0
+_TOOLS_CACHE_TTL: float = 300.0  # 5 minutes
+
 
 def _next_id() -> int:
     global _request_counter  # noqa: PLW0603
@@ -158,12 +163,21 @@ def _ensure_initialized(token: str) -> None:
 
 def list_tools(token: str) -> list[dict]:
     """
-    Fetch the list of tools the MCP server exposes.
+    Fetch the list of tools the MCP server exposes, with process-level TTL caching.
     Returns a list of tool schema dicts (name, description, inputSchema).
+
+    Tool schemas are global (not per-tenant), so the result is cached for
+    _TOOLS_CACHE_TTL seconds to avoid a round-trip on every task.
     """
+    global _tools_cache, _tools_cache_ts  # noqa: PLW0603
+    now = time.monotonic()
+    if _tools_cache is not None and (now - _tools_cache_ts) < _TOOLS_CACHE_TTL:
+        return _tools_cache
     _ensure_initialized(token)
     result = _rpc('tools/list', {}, token)
-    return result.get('tools', [])
+    _tools_cache = result.get('tools', [])
+    _tools_cache_ts = now
+    return _tools_cache
 
 
 def _validate_inputs(_tool_name: str, _inputs: dict[str, Any]) -> str | None:

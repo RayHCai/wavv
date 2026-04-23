@@ -1,0 +1,453 @@
+from __future__ import annotations
+
+import re
+
+from app.core.constants import ModelName, ToolName
+from app.services.agent.llm_utils import system_with_cache
+
+# ---------------------------------------------------------------------------
+# Structural constants (not driven by complexity)
+# ---------------------------------------------------------------------------
+
+# Conversation history persistence
+_CONVERSATION_HISTORY_SUBDIR = 'conversations'
+_SEARCH_MAX_RESULTS = 20
+_SEARCH_CONTEXT_CHARS = 500
+
+_COMPRESS_THRESHOLD = 3000  # tool_result content above this is compressed in old rounds
+
+# Nudge heuristics (hardcoded — not per-skill configurable)
+_NUDGE_IDLE_ROUNDS = 5
+_NUDGE_COOLDOWN = 3
+
+# Loop structural constants — never scale with task complexity.
+_CHECKPOINT_INTERVAL = 5
+_ERROR_CIRCUIT_BREAKER_THRESHOLD = 5
+
+# Sufficiency gate — max times we reject a premature exit
+_MAX_SUFFICIENCY_BOUNCES = 2
+
+# Plan amendment — max lightweight plan revisions per execution
+_MAX_PLAN_AMENDMENTS = 3
+
+# Context materialization — write large tool results to workspace files
+_MATERIALIZATION_THRESHOLD = 8_000
+_MATERIALIZATION_MODEL = ModelName.HAIKU
+_MATERIALIZATION_SUBDIR = 'context'
+
+# ---------------------------------------------------------------------------
+# Tool cost tiers — used for cost-aware tool selection prompting
+# ---------------------------------------------------------------------------
+
+_TOOL_COST_TIERS: dict[str, str] = {
+    ToolName.BASH: 'cheap',
+    ToolName.DOWNLOAD: 'cheap',
+    ToolName.EXCEL_INSPECT: 'cheap',
+    ToolName.EXCEL_READ_RANGE: 'cheap',
+    ToolName.HTTP_CALL: 'medium',
+    ToolName.PYTHON: 'medium',
+    ToolName.SPAWN_SUB_AGENT: 'expensive',
+    ToolName.SPAWN_SUB_AGENTS: 'expensive',
+    ToolName.WEB_SEARCH: 'medium',
+    ToolName.WEB_FETCH: 'medium',
+    ToolName.SITE_TRAVERSE: 'expensive',
+    ToolName.UPLOAD_DOCUMENT: 'cheap',
+}
+
+_MCP_CHEAP_PATTERNS = ('get_', 'download_', 'list_', 'read_')
+_MCP_EXPENSIVE_PATTERNS = ('create_', 'analyze_', 'search_')
+
+_COST_AWARENESS_PROMPT = (
+    '\n\n## Tool Cost Awareness\n\n'
+    'Tools are annotated with cost tiers: [Cost: cheap], [Cost: medium], [Cost: expensive].\n'
+    'Before calling a tool, consider what information you need and pick the cheapest tool '
+    'that provides it:\n'
+    '- Prefer direct file access over search when you know the document ID\n'
+    '- Prefer excel_inspect before excel_read_range (inspect is cheaper, gives structure)\n'
+    '- Prefer single MCP calls over sub-agent spawns for simple lookups\n'
+    '- Use sub-agents only when genuinely parallel independent work is needed\n'
+    '- Track your remaining budget — when running low, skip expensive tools entirely'
+)
+
+# ---------------------------------------------------------------------------
+# Error classification for circuit breaker
+# ---------------------------------------------------------------------------
+
+_TRANSIENT_ERROR_PATTERNS = (
+    'timeout',
+    'timed out',
+    'rate limit',
+    'rate_limit',
+    '429',
+    '503',
+    '502',
+    '504',
+    'connection',
+    'connect',
+    'temporarily unavailable',
+    'service unavailable',
+    'retry',
+    'overloaded',
+    'too many requests',
+)
+
+_PERSISTENT_ERROR_PATTERNS = (
+    '401',
+    '403',
+    '404',
+    'unauthorized',
+    'forbidden',
+    'not found',
+    'invalid',
+    'permission denied',
+    'authentication',
+    'does not exist',
+)
+
+# Inner MCP tool name substrings that indicate a "fetch download URL" call.
+# When the requested document is already in the download manifest with a
+# valid file on disk, these calls are intercepted and a synthetic result
+# is returned so the LLM never issues a redundant download_file call.
+_DOWNLOAD_URL_TOOL_PATTERNS = ('download_url',)
+
+# Async poll limiter
+_ASYNC_MAX_POLLS = 2
+
+# ---------------------------------------------------------------------------
+# Plan step injection (lightweight self-alignment, no extra LLM call)
+# ---------------------------------------------------------------------------
+
+_PLAN_ALIGNMENT_INTERVAL = 3  # inject every N rounds
+
+# ---------------------------------------------------------------------------
+# Sufficiency gate — prevent premature output
+# ---------------------------------------------------------------------------
+
+_PLACEHOLDER_PATTERNS = re.compile(
+    r'\b(TBD|TODO|PLACEHOLDER|N/?A|unknown|not\s+found|pending)\b', re.IGNORECASE
+)
+
+# ---------------------------------------------------------------------------
+# Lightweight plan amendment
+# ---------------------------------------------------------------------------
+
+_AMENDMENT_MODEL = ModelName.HAIKU
+
+_ALIGNMENT_SYSTEM = system_with_cache(
+    "You check whether an agent's working state (hypothesis + open questions) "
+    'still aligns with the current plan phase. Determine if the agent has '
+    'discovered information that makes the plan phase irrelevant or misdirected.'
+)
+
+_AMENDMENT_SYSTEM = system_with_cache(
+    'You revise execution plan phases based on new information discovered '
+    'by the agent. Produce a revised plan phase that reflects what the agent '
+    'has learned. Keep the same structure but adjust strategy based on findings. '
+    'Be concise (max 300 words). Output ONLY the revised plan text.'
+)
+
+_ALIGNMENT_CHECK_TOOL: dict = {
+    'name': 'check_alignment',
+    'description': 'Check if scratch pad state aligns with plan phase intent.',
+    'input_schema': {
+        'type': 'object',
+        'required': ['aligned', 'reason'],
+        'properties': {
+            'aligned': {
+                'type': 'boolean',
+                'description': (
+                    'True if the scratch pad state is consistent with '
+                    'the plan phase intent.'
+                ),
+            },
+            'reason': {
+                'type': 'string',
+                'description': (
+                    'Brief explanation of why alignment holds or diverges.'
+                ),
+            },
+        },
+    },
+}
+
+# ---------------------------------------------------------------------------
+# Streaming LLM call helper
+# ---------------------------------------------------------------------------
+
+# Throttle: only push at most one content_delta per N text deltas to avoid
+# hammering core-api when the model emits many tiny tokens.
+_CONTENT_DELTA_FLUSH_CHARS = 32
+
+# ---------------------------------------------------------------------------
+# Internal tool schemas
+# ---------------------------------------------------------------------------
+
+_EVIDENCE_TOOL_NAME = 'update_evidence'
+
+_EVIDENCE_TOOL_SCHEMA: dict = {
+    'name': _EVIDENCE_TOOL_NAME,
+    'description': (
+        'Record findings or gaps in the evidence ledger. Prefer action="batch" '
+        'to record multiple findings in a single call. Also supports single '
+        'actions: add_entry, add_gap, add_document_ref.'
+    ),
+    'input_schema': {
+        'type': 'object',
+        'required': ['action'],
+        'properties': {
+            'action': {
+                'type': 'string',
+                'enum': ['add_entry', 'add_gap', 'add_document_ref', 'batch'],
+                'description': (
+                    'add_entry: record an extracted value; '
+                    'add_gap: record a missing value; '
+                    'add_document_ref: record a document reference'
+                ),
+            },
+            'field_path': {
+                'type': 'string',
+                'description': (
+                    'Dot-delimited path into the output schema this evidence '
+                    'populates (e.g. "results.total_value", '
+                    '"summary.key_finding"). Required for '
+                    'add_entry and add_gap.'
+                ),
+            },
+            'value': {
+                'description': 'The extracted value (for add_entry)',
+            },
+            'source': {
+                'type': 'string',
+                'description': (
+                    'Attribution: document ID, cell reference (e.g. "Sheet1!D15"), '
+                    'MCP tool name, or file path'
+                ),
+            },
+            'confidence': {
+                'type': 'string',
+                'enum': ['high', 'medium', 'low'],
+                'description': 'Confidence in the extracted value. Default: high.',
+            },
+            'description': {
+                'type': 'string',
+                'description': 'What was searched for (required for add_gap)',
+            },
+            'queries_tried': {
+                'type': 'array',
+                'items': {'type': 'string'},
+                'description': 'Search queries attempted (for add_gap)',
+            },
+            'document_ref': {
+                'type': 'string',
+                'description': 'Document ID or file path (for add_document_ref)',
+            },
+            'entries': {
+                'type': 'array',
+                'description': (
+                    'For action="batch" only. Array of evidence operations to '
+                    'record in a single call. Each item needs its own "action" '
+                    '(add_entry/add_gap/add_document_ref) and relevant fields.'
+                ),
+                'items': {
+                    'type': 'object',
+                    'required': ['action'],
+                    'properties': {
+                        'action': {
+                            'type': 'string',
+                            'enum': ['add_entry', 'add_gap', 'add_document_ref'],
+                        },
+                        'field_path': {'type': 'string'},
+                        'value': {},
+                        'source': {'type': 'string'},
+                        'confidence': {
+                            'type': 'string',
+                            'enum': ['high', 'medium', 'low'],
+                        },
+                        'description': {'type': 'string'},
+                        'queries_tried': {
+                            'type': 'array',
+                            'items': {'type': 'string'},
+                        },
+                        'document_ref': {'type': 'string'},
+                    },
+                },
+            },
+        },
+    },
+}
+
+# Scratch pad tool — lets the LLM maintain a free-form markdown workspace
+
+_SCRATCH_PAD_TOOL_NAME = 'scratch_pad'
+
+_SCRATCH_PAD_TOOL_SCHEMA: dict = {
+    'name': _SCRATCH_PAD_TOOL_NAME,
+    'description': (
+        'A structured key-value scratch pad with predefined sections. '
+        'Sections: "extracted_values" (data found during execution), '
+        '"open_questions" (unresolved questions), "current_hypothesis" '
+        '(working theory about the answer). You can also create custom sections. '
+        'Persists across all re-plan attempts within a task run.'
+    ),
+    'input_schema': {
+        'type': 'object',
+        'required': ['action'],
+        'properties': {
+            'action': {
+                'type': 'string',
+                'enum': ['write_section', 'append_section', 'read_section', 'read_all'],
+                'description': (
+                    'write_section: replace content of a section; '
+                    'append_section: add text to a section; '
+                    'read_section: return content of a specific section; '
+                    'read_all: return all sections'
+                ),
+            },
+            'section': {
+                'type': 'string',
+                'description': (
+                    'Section name. Predefined: "extracted_values", '
+                    '"open_questions", "current_hypothesis". '
+                    'You can create custom sections by using any name.'
+                ),
+            },
+            'content': {
+                'type': 'string',
+                'description': (
+                    'Content to write or append. For extracted_values, use format: '
+                    '"field_name: value (source: document_id)". '
+                    'Required for write_section and append_section actions.'
+                ),
+            },
+        },
+    },
+}
+
+# Search conversation history tool — lets the LLM search prior messages
+
+_SEARCH_HISTORY_TOOL_NAME = 'search_conversation_history'
+
+_SEARCH_HISTORY_TOOL_SCHEMA: dict = {
+    'name': _SEARCH_HISTORY_TOOL_NAME,
+    'description': (
+        'Search across conversation history using keyword matching. '
+        'Returns matching messages with context. Use this to find specific '
+        'information from earlier tool calls or results without '
+        're-executing tools. Especially useful when the conversation has '
+        'been truncated to fit the context window.'
+    ),
+    'input_schema': {
+        'type': 'object',
+        'required': ['query'],
+        'properties': {
+            'query': {
+                'type': 'string',
+                'description': (
+                    'Keyword or phrase to search for across conversation messages. '
+                    'Case-insensitive.'
+                ),
+            },
+            'step_number': {
+                'type': 'integer',
+                'description': 'Optional: restrict search to a specific step number.',
+            },
+            'role': {
+                'type': 'string',
+                'enum': ['user', 'assistant'],
+                'description': 'Optional: restrict search to messages from this role.',
+            },
+            'tool_name': {
+                'type': 'string',
+                'description': (
+                    'Optional: restrict search to tool_use or tool_result blocks '
+                    'involving this tool name.'
+                ),
+            },
+            'summarize': {
+                'type': 'boolean',
+                'description': (
+                    'If true, use a fast LLM to summarize the search results '
+                    'instead of returning raw matches. Default: false.'
+                ),
+            },
+        },
+    },
+}
+
+_HUMAN_INPUT_TOOL_NAME = 'request_human_input'
+
+_HUMAN_INPUT_TOOL_SCHEMA: dict = {
+    'name': _HUMAN_INPUT_TOOL_NAME,
+    'description': (
+        '[Cost: free] Pause execution and ask the human user a clarifying '
+        'question. Use this ONLY when you genuinely cannot proceed without '
+        'user input — e.g. ambiguous intent, missing required parameters, '
+        'or before taking a destructive/irreversible action. The agent will '
+        'block until the user responds (or the request times out). The '
+        'returned tool result contains the user reply verbatim.'
+    ),
+    'input_schema': {
+        'type': 'object',
+        'required': ['question'],
+        'properties': {
+            'question': {
+                'type': 'string',
+                'description': (
+                    'Plain-language question to display to the user. Be '
+                    'specific about what is needed.'
+                ),
+            },
+            'options': {
+                'type': 'array',
+                'items': {'type': 'string'},
+                'description': (
+                    'Optional set of suggested answers the UI can render as '
+                    'buttons. The user may still reply freely.'
+                ),
+            },
+            'context': {
+                'type': 'string',
+                'description': (
+                    'Optional short paragraph explaining why the question is '
+                    'being asked, shown above the prompt.'
+                ),
+            },
+            'timeout_seconds': {
+                'type': 'integer',
+                'description': (
+                    'Maximum number of seconds to wait for a reply. Default 300.'
+                ),
+            },
+        },
+    },
+}
+
+_LOOKUP_SKILL_TOOL_NAME = 'lookup_skill'
+
+_LOOKUP_SKILL_TOOL_SCHEMA: dict = {
+    'name': _LOOKUP_SKILL_TOOL_NAME,
+    'description': (
+        'Discover and PIN skill guidance into your system instructions for the '
+        'rest of this execution. Use this when you realize mid-task you need '
+        'specific methodology — e.g. tracing numbers in Excel, searching '
+        'internal documents, drafting response letters. The returned content '
+        'becomes part of your persistent instructions (not just a one-time '
+        'tool result), so you can reference it in future rounds without '
+        'calling this tool again.'
+    ),
+    'input_schema': {
+        'type': 'object',
+        'required': ['query'],
+        'properties': {
+            'query': {
+                'type': 'string',
+                'description': (
+                    'Describe what you need guidance on. Examples: '
+                    '"tracing a dollar amount through Excel formulas", '
+                    '"searching internal document store for tax returns", '
+                    '"drafting a formal response letter to a tax notice"'
+                ),
+            },
+        },
+    },
+}

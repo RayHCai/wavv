@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from app.core.constants import ModelName
+from app.core.constants import ModelName, TruncationLimit
 from app.schemas.types import (
     CallBudget,
     CheckpointResult,
@@ -19,9 +19,9 @@ from app.schemas.types import (
     TaskRequest,
 )
 from app.services.agent.llm_utils import (
-    extract_tool_call,
+    has_budget,
+    llm_tool_call,
     system_with_cache,
-    traced_llm_call,
 )
 
 logger = logging.getLogger(__name__)
@@ -80,11 +80,11 @@ def run_checkpoint(
     Returns a CheckpointResult, or None if skipped or failed.
     """
     # Guard: preserve budget for execution
-    if call_budget is not None and call_budget.remaining < 10:  # noqa: PLR2004
+    if not has_budget(call_budget, 10):
         return None
 
     # Build a concise checkpoint prompt
-    task_desc = task.input_context.get('task_description', '')[:500]
+    task_desc = task.task_description[: TruncationLimit.TASK_DESC_CHECKPOINT]
     task_summary = plan.eval_criteria.task_summary
     ev_count = scratch_pad.extracted_values_count()
     open_qs = scratch_pad.read_section('open_questions')
@@ -97,24 +97,23 @@ def run_checkpoint(
         f'**Success criteria:** {task_summary}\n\n'
         f'**Progress:**\n'
         f'- Extracted values: {ev_count}\n'
-        f'- Open questions: {open_qs[:300] if open_qs else "(none)"}\n'
-        f'- Current hypothesis: {hypothesis[:300] if hypothesis else "(none)"}'
+        f'- Open questions: {open_qs[: TruncationLimit.CHECKPOINT_FIELD] if open_qs else "(none)"}\n'
+        f'- Current hypothesis: {hypothesis[: TruncationLimit.CHECKPOINT_FIELD] if hypothesis else "(none)"}'
     )
 
     try:
-        response = traced_llm_call(
+        tool_input = llm_tool_call(
             model=_CHECKPOINT_MODEL,
             max_tokens=512,
             messages=[{'role': 'user', 'content': prompt}],
             system=_CHECKPOINT_SYSTEM,
-            tools=[_CHECKPOINT_TOOL],
-            tool_choice={'type': 'tool', 'name': 'submit_checkpoint'},
+            tool_schema=_CHECKPOINT_TOOL,
+            tool_name='submit_checkpoint',
             call_budget=call_budget,
             tracer=tracer,
             trace_name='checkpoint',
         )
 
-        tool_input = extract_tool_call(response, 'submit_checkpoint')
         if tool_input is None:
             return None
 

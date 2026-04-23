@@ -87,6 +87,19 @@ class TaskRequest(BaseModel):
             'submitted to the core API regardless of this flag.'
         ),
     )
+    mcp_tools: list[dict[str, Any]] = Field(
+        default_factory=list,
+        description=(
+            'Pre-discovered MCP tool schemas (name, description, inputSchema). '
+            'Populated by the orchestrator to avoid redundant discovery calls '
+            'in each agent-runtime process.'
+        ),
+    )
+
+    @property
+    def task_description(self) -> str:
+        """Return the task description from input_context, defaulting to ''."""
+        return self.input_context.get('task_description', '')
 
 
 # Execution budget (must be defined before SkillConfig)
@@ -143,12 +156,12 @@ class BudgetExhaustedError(RuntimeError):
 # Default model routing map — keyed by phase.
 
 DEFAULT_MODEL_ROUTING: dict[str, str] = {
-    'plan': 'claude-opus-4-6',
+    'plan': ModelName.SONNET,
     'execute': ModelName.SONNET,
     'analyze': ModelName.SONNET,
     'draft': ModelName.SONNET,
     'evaluate': ModelName.SONNET,
-    'replan': 'claude-opus-4-6',
+    'replan': ModelName.SONNET,
 }
 
 
@@ -743,21 +756,3 @@ class TaskResult(BaseModel):
         description='Structured partial result when task cannot be fully completed',
     )
     completed_at: datetime = Field(default_factory=datetime.utcnow)
-
-
-# Task status response (for polling endpoint)
-
-
-class TaskStatusResponse(BaseModel):
-    task_id: str
-    status: str
-    result: TaskResult | None = None
-    created_at: datetime | None = None
-
-
-# RBAC primitives
-
-
-class OrgPermissions(BaseModel):
-    org_id: str
-    allowed_tools: list[str] = Field(default_factory=list)

@@ -39,8 +39,6 @@ VALID_STREAM_EVENTS: frozenset[str] = frozenset(
         'tool_use',
         'tool_result',
         'content_delta',
-        'hil_request',
-        'hil_response',
         'done',
         'error',
     }
@@ -48,6 +46,8 @@ VALID_STREAM_EVENTS: frozenset[str] = frozenset(
 
 # HTTP status codes >= this value are treated as errors.
 HTTP_ERROR_THRESHOLD = 400
+# S3 PUTs should return 200; anything >= 300 is an error.
+S3_ERROR_THRESHOLD = 300
 
 # Default long-poll window for HIL await calls. Must stay below the LB / proxy
 # timeout (typically 60s on most managed deployments).
@@ -407,6 +407,126 @@ class CoreAPIClient:
                 exc,
             )
             return []
+
+    # ------------------------------------------------------------------
+    # Agent document output
+    # ------------------------------------------------------------------
+
+    def request_document_upload(
+        self,
+        auth_token: str,
+        filename: str,
+        mime_type: str = 'application/octet-stream',
+        filesize: int = 0,
+    ) -> dict[str, Any]:
+        """Request a signed S3 upload URL for an agent-produced document.
+
+        Returns dict with ``documentId``, ``uploadUrl``, ``s3Key`` on success,
+        or empty dict on failure.
+        """
+        if not self.is_configured:
+            return {}
+
+        url = f'{self._base_url}/api/v1/documents/agent-upload'
+        body = {
+            'filename': filename,
+            'mimeType': mime_type,
+            'filesize': filesize,
+        }
+        try:
+            with httpx.Client(timeout=self._timeout) as client:
+                resp = client.post(
+                    url,
+                    headers=self._headers(auth_token),
+                    json=body,
+                )
+            if resp.status_code >= HTTP_ERROR_THRESHOLD:
+                logger.warning(
+                    'CoreAPIClient: request_document_upload rejected (status=%d, body=%s)',
+                    resp.status_code,
+                    resp.text[:200],
+                )
+                return {}
+            data = resp.json()
+            return data.get('data') or {}
+        except httpx.HTTPError as exc:
+            logger.warning('CoreAPIClient: request_document_upload failed: %s', exc)
+            return {}
+
+    def confirm_document_upload(
+        self,
+        auth_token: str,
+        document_id: str,
+        filesize: int | None = None,
+        mime_type: str | None = None,
+        file_hash: str | None = None,
+    ) -> bool:
+        """Confirm that an agent document was successfully uploaded to S3.
+
+        Transitions the document from UPLOADING to READY.
+        """
+        if not self.is_configured:
+            return False
+
+        url = f'{self._base_url}/api/v1/documents/{document_id}/agent-confirm'
+        body: dict[str, Any] = {}
+        if filesize is not None:
+            body['filesize'] = filesize
+        if mime_type is not None:
+            body['mimeType'] = mime_type
+        if file_hash is not None:
+            body['fileHash'] = file_hash
+
+        try:
+            with httpx.Client(timeout=self._timeout) as client:
+                resp = client.post(
+                    url,
+                    headers=self._headers(auth_token),
+                    json=body,
+                )
+            if resp.status_code >= HTTP_ERROR_THRESHOLD:
+                logger.warning(
+                    'CoreAPIClient: confirm_document_upload rejected (status=%d)',
+                    resp.status_code,
+                )
+                return False
+        except httpx.HTTPError as exc:
+            logger.warning('CoreAPIClient: confirm_document_upload failed: %s', exc)
+            return False
+        else:
+            return True
+
+    @staticmethod
+    def upload_file_to_s3(
+        upload_url: str,
+        file_path: str,
+        content_type: str = 'application/octet-stream',
+    ) -> bool:
+        """PUT a local file to a signed S3 URL.
+
+        This is a direct S3 call (not through core-api).
+        """
+        from pathlib import Path
+
+        file_bytes = Path(file_path).read_bytes()
+        try:
+            with httpx.Client(timeout=120.0) as client:
+                resp = client.put(
+                    upload_url,
+                    content=file_bytes,
+                    headers={'Content-Type': content_type},
+                )
+            if resp.status_code >= S3_ERROR_THRESHOLD:
+                logger.warning(
+                    'CoreAPIClient: S3 upload failed (status=%d)',
+                    resp.status_code,
+                )
+                return False
+        except httpx.HTTPError as exc:
+            logger.warning('CoreAPIClient: S3 upload failed: %s', exc)
+            return False
+        else:
+            return True
 
     # ------------------------------------------------------------------
     # Status updates
