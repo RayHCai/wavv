@@ -3,7 +3,8 @@ import { Response } from 'express';
 import { ServiceJobService } from '@/services/service-job.service';
 import { UserService } from '@/services/user.service';
 import { ResponseUtil } from '@/utils/response';
-import { ServiceAuthRequest } from '@/types';
+import { ServiceAuthRequest, ErrorCode } from '@/types';
+import { handleControllerError } from '@/utils/controller-helpers';
 import { ServiceJobStatus, DocumentStatusPhase } from '@prisma/client';
 
 export class ServiceJobController {
@@ -83,14 +84,7 @@ export class ServiceJobController {
             );
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
-                res,
-                `Failed to create service job: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
-            );
+            return handleControllerError(res, error, 'create service job');
         }
     }
     /**
@@ -119,7 +113,7 @@ export class ServiceJobController {
                     res,
                     'User not found',
                     404,
-                    'USER_NOT_FOUND',
+                    ErrorCode.NOT_FOUND,
                 );
             }
 
@@ -139,14 +133,7 @@ export class ServiceJobController {
             return ResponseUtil.success(res, jobs);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
-                res,
-                `Failed to get jobs: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
-            );
+            return handleControllerError(res, error, 'get jobs');
         }
     }
 
@@ -186,7 +173,7 @@ export class ServiceJobController {
                     res,
                     'User not found',
                     404,
-                    'USER_NOT_FOUND',
+                    ErrorCode.NOT_FOUND,
                 );
             }
 
@@ -203,14 +190,7 @@ export class ServiceJobController {
             return ResponseUtil.success(res, serviceJob);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
-                res,
-                `Failed to get job: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
-            );
+            return handleControllerError(res, error, 'get job');
         }
     }
 
@@ -238,14 +218,7 @@ export class ServiceJobController {
             return ResponseUtil.success(res, jobs);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
-                res,
-                `Failed to get jobs by document: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
-            );
+            return handleControllerError(res, error, 'get jobs by document');
         }
     }
 
@@ -287,13 +260,10 @@ export class ServiceJobController {
             return ResponseUtil.success(res, parentJob);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
+            return handleControllerError(
                 res,
-                `Failed to get parent job by SharePoint site: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
+                error,
+                'get parent job by SharePoint site',
             );
         }
     }
@@ -334,13 +304,10 @@ export class ServiceJobController {
             return ResponseUtil.success(res, parentJob);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
+            return handleControllerError(
                 res,
-                `Failed to get parent job by document: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
+                error,
+                'get parent job by document',
             );
         }
     }
@@ -405,14 +372,7 @@ export class ServiceJobController {
             return ResponseUtil.success(res, serviceJob);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
-                res,
-                `Failed to update job status: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
-            );
+            return handleControllerError(res, error, 'update job status');
         }
     }
 
@@ -465,13 +425,10 @@ export class ServiceJobController {
             });
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
+            return handleControllerError(
                 res,
-                `Failed to bulk update job statuses: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
+                error,
+                'bulk update job statuses',
             );
         }
     }
@@ -529,13 +486,10 @@ export class ServiceJobController {
             return ResponseUtil.success(res, { hasActiveJob, phase });
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
+            return handleControllerError(
                 res,
-                `Failed to check for active job phase: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
+                error,
+                'check for active job phase',
             );
         }
     }
@@ -563,14 +517,7 @@ export class ServiceJobController {
             return ResponseUtil.success(res, { acknowledged: true });
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
-                res,
-                `Failed to heartbeat job: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
-            );
+            return handleControllerError(res, error, 'heartbeat job');
         }
     }
 
@@ -598,14 +545,7 @@ export class ServiceJobController {
             return ResponseUtil.success(res, activeJobs);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
-                res,
-                `Failed to get active jobs: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
-            );
+            return handleControllerError(res, error, 'get active jobs');
         }
     }
 }

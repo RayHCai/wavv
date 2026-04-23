@@ -20,6 +20,7 @@ function meetsMinLevel(actual: AccessLevel, required: AccessLevel): boolean {
  * Determine a user's access level for a specific project using the waterfall:
  * 1. Org admin → full access
  * 2. Direct ProjectMembership (OWNER → full, MEMBER → member, GUEST → guest)
+ * 2.5. WorkspaceMembership → implicit project access for projects in that workspace
  * 3. Org MEMBER → guest access (all org members can view all projects)
  * 4. Otherwise → none
  */
@@ -35,6 +36,12 @@ export function getProjectAccess(
     if (projectRole === 'OWNER') return 'full';
     if (projectRole === 'MEMBER') return 'member';
     if (projectRole === 'GUEST') return 'guest';
+
+    // 2.5. Workspace membership grants implicit project access
+    const wsRole = authContext.workspaceProjectAccess?.[projectId];
+    if (wsRole === 'OWNER') return 'full';
+    if (wsRole === 'MEMBER') return 'member';
+    if (wsRole === 'GUEST') return 'guest';
 
     // 3. Org members get guest-level access to all projects
     if (authContext.organizationRole === 'MEMBER') return 'guest';

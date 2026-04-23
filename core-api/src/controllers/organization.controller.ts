@@ -3,7 +3,13 @@ import { Response } from 'express';
 import { OrganizationService } from '@/services/organization.service';
 import { UserService } from '@/services/user.service';
 import { ResponseUtil } from '@/utils/response';
-import { ServiceAuthRequest, ActorContext, wavvActor } from '@/types';
+import {
+    ServiceAuthRequest,
+    ActorContext,
+    wavvActor,
+    ErrorCode,
+} from '@/types';
+import { handleControllerError } from '@/utils/controller-helpers';
 
 export class OrganizationController {
     /**
@@ -31,7 +37,7 @@ export class OrganizationController {
                     res,
                     'User not found',
                     404,
-                    'USER_NOT_FOUND',
+                    ErrorCode.NOT_FOUND,
                 );
             }
 
@@ -43,14 +49,7 @@ export class OrganizationController {
             return ResponseUtil.success(res, organization, 201);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
-                res,
-                `Failed to create organization: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
-            );
+            return handleControllerError(res, error, 'create organization');
         }
     }
 
@@ -86,14 +85,7 @@ export class OrganizationController {
             return ResponseUtil.success(res, organization);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
-                res,
-                `Failed to get organization: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
-            );
+            return handleControllerError(res, error, 'get organization');
         }
     }
 
@@ -121,7 +113,7 @@ export class OrganizationController {
                     res,
                     'User not found',
                     404,
-                    'USER_NOT_FOUND',
+                    ErrorCode.NOT_FOUND,
                 );
             }
 
@@ -139,13 +131,10 @@ export class OrganizationController {
             return ResponseUtil.success(res, organization);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
+            return handleControllerError(
                 res,
-                `Failed to update organization details: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
+                error,
+                'update organization details',
             );
         }
     }
@@ -190,7 +179,7 @@ export class OrganizationController {
                         res,
                         'User not found',
                         404,
-                        'USER_NOT_FOUND',
+                        ErrorCode.NOT_FOUND,
                     );
                 }
                 actor = { userId: user.id, organizationId: id };
@@ -205,14 +194,7 @@ export class OrganizationController {
             return ResponseUtil.success(res, organization);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
-                res,
-                `Failed to rename organization: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
-            );
+            return handleControllerError(res, error, 'rename organization');
         }
     }
 
@@ -238,14 +220,7 @@ export class OrganizationController {
             return ResponseUtil.success(res, result);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
-                res,
-                `Failed to delete organization: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
-            );
+            return handleControllerError(res, error, 'delete organization');
         }
     }
 
@@ -272,13 +247,10 @@ export class OrganizationController {
             return ResponseUtil.success(res, members);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
+            return handleControllerError(
                 res,
-                `Failed to get organization members: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
+                error,
+                'get organization members',
             );
         }
     }
@@ -313,7 +285,7 @@ export class OrganizationController {
                         res,
                         'User not found',
                         404,
-                        'USER_NOT_FOUND',
+                        ErrorCode.NOT_FOUND,
                     );
                 }
                 actor = { userId: actorUser.id, organizationId: id };
@@ -336,17 +308,14 @@ export class OrganizationController {
                     res,
                     error.message,
                     404,
-                    'USER_NOT_FOUND',
+                    ErrorCode.NOT_FOUND,
                 );
             }
 
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
+            return handleControllerError(
                 res,
-                `Failed to remove user from organization: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
+                error,
+                'remove user from organization',
             );
         }
     }
@@ -383,14 +352,7 @@ export class OrganizationController {
             return ResponseUtil.success(res, organization);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
-                res,
-                `Failed to update limits: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
-            );
+            return handleControllerError(res, error, 'update limits');
         }
     }
 
@@ -419,14 +381,7 @@ export class OrganizationController {
             return ResponseUtil.success(res, branding);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
-                res,
-                `Failed to get branding: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
-            );
+            return handleControllerError(res, error, 'get branding');
         }
     }
 
@@ -454,7 +409,7 @@ export class OrganizationController {
                     res,
                     'User not found',
                     404,
-                    'USER_NOT_FOUND',
+                    ErrorCode.NOT_FOUND,
                 );
             }
 
@@ -467,14 +422,7 @@ export class OrganizationController {
             return ResponseUtil.success(res, branding);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
-                res,
-                `Failed to update branding: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
-            );
+            return handleControllerError(res, error, 'update branding');
         }
     }
 
@@ -517,14 +465,7 @@ export class OrganizationController {
             return ResponseUtil.success(res, result);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
-                res,
-                `Failed to get logo upload URL: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
-            );
+            return handleControllerError(res, error, 'get logo upload URL');
         }
     }
 
@@ -551,7 +492,7 @@ export class OrganizationController {
                     res,
                     'User not found',
                     404,
-                    'USER_NOT_FOUND',
+                    ErrorCode.NOT_FOUND,
                 );
             }
 
@@ -563,14 +504,7 @@ export class OrganizationController {
             return ResponseUtil.success(res, result);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
-                res,
-                `Failed to delete logo: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
-            );
+            return handleControllerError(res, error, 'delete logo');
         }
     }
 
@@ -610,7 +544,7 @@ export class OrganizationController {
                         res,
                         'User not found',
                         404,
-                        'USER_NOT_FOUND',
+                        ErrorCode.NOT_FOUND,
                     );
                 }
                 actor = { userId: actorUser.id, organizationId: id };
@@ -626,14 +560,7 @@ export class OrganizationController {
             return ResponseUtil.success(res, result);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
-                res,
-                `Failed to update member role: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
-            );
+            return handleControllerError(res, error, 'update member role');
         }
     }
 }

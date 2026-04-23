@@ -41,6 +41,17 @@ const AGENT_TASK_INCLUDE = {
     citations: {
         orderBy: { createdAt: 'asc' as const },
     },
+    outputDocument: {
+        select: {
+            id: true,
+            filename: true,
+            originalName: true,
+            filesize: true,
+            mimeType: true,
+            status: true,
+            createdAt: true,
+        },
+    },
 };
 
 export class AgentTaskService {

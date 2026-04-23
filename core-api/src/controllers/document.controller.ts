@@ -215,6 +215,214 @@ export class DocumentController {
     }
 
     /**
+     * Agent document upload — creates a Document record for an agent-produced
+     * file and returns a signed S3 upload URL.
+     *
+     * POST /api/v1/documents/agent-upload
+     * Auth: requireAuth('agent'), loadAuthContext
+     */
+    static async agentUploadDocument(
+        req: ServiceAuthRequest,
+        res: Response,
+    ): Promise<void> {
+        const { filename, mimeType, filesize } = req.body;
+
+        if (!filename || typeof filename !== 'string') {
+            ResponseUtil.error(res, 'Missing required field: filename', 400);
+            return;
+        }
+
+        const agentTask = req.agentTask;
+        if (!agentTask) {
+            ResponseUtil.error(res, 'Agent task context required', 403);
+            return;
+        }
+
+        if (!req.authContext) {
+            ResponseUtil.error(res, 'Auth context required', 401);
+            return;
+        }
+
+        // Enforce single-document-per-task constraint
+        const existingDoc = await prisma.document.findUnique({
+            where: { agentTaskId: agentTask.id },
+        });
+        if (existingDoc) {
+            ResponseUtil.error(
+                res,
+                'Agent task already has an output document',
+                409,
+            );
+            return;
+        }
+
+        const organizationId = req.authContext.organizationId;
+        const createdById = req.authContext.userId;
+
+        try {
+            const temporaryHash = crypto
+                .createHash('sha256')
+                .update(`agent-${agentTask.id}-${filename}-${Date.now()}`)
+                .digest('hex');
+
+            const result = await DocumentService.createDocument({
+                filename,
+                originalName: filename,
+                filesize: BigInt(filesize || 0),
+                mimeType: mimeType || 'application/octet-stream',
+                fileHash: temporaryHash,
+                createdById,
+                organizationId,
+                source: 'AGENT' as DocumentSource,
+                ownerType: 'USER' as DocumentOwnerType,
+            });
+
+            // Link to agent task
+            await prisma.document.update({
+                where: { id: result.document.id },
+                data: { agentTaskId: agentTask.id },
+            });
+
+            // Generate S3 key using the document's ID
+            const s3Key = generateS3Key({
+                source: 'AGENT' as DocumentSource,
+                documentId: result.document.id,
+                organizationId,
+                filename,
+            });
+
+            // Update the document with the generated S3 key
+            await DocumentService.updateDocumentS3Key(
+                result.document.id,
+                s3Key,
+            );
+
+            const uploadUrl = await s3Service.getSignedUploadUrl({
+                key: s3Key,
+                contentType: mimeType || 'application/octet-stream',
+            });
+
+            logger.info('Agent document upload initiated', {
+                documentId: result.document.id,
+                agentTaskId: agentTask.id,
+                organizationId,
+                filename,
+                s3Key,
+            });
+
+            ResponseUtil.success(
+                res,
+                {
+                    documentId: result.document.id,
+                    uploadUrl,
+                    s3Key,
+                },
+                201,
+            );
+        }
+        catch (error) {
+            logger.error('Error creating agent document', {
+                error,
+                agentTaskId: agentTask.id,
+                organizationId,
+            });
+            ResponseUtil.error(res, 'Error creating agent document', 500);
+        }
+    }
+
+    /**
+     * Confirm an agent document upload — transitions status from UPLOADING to
+     * READY. Called after the agent-service successfully PUTs the file to S3.
+     *
+     * POST /api/v1/documents/:id/agent-confirm
+     * Auth: requireAuth('agent'), loadAuthContext
+     */
+    static async agentConfirmUpload(
+        req: ServiceAuthRequest,
+        res: Response,
+    ): Promise<void> {
+        const { id } = req.params;
+        const { filesize, mimeType, fileHash } = req.body;
+
+        const agentTask = req.agentTask;
+        if (!agentTask) {
+            ResponseUtil.error(res, 'Agent task context required', 403);
+            return;
+        }
+
+        try {
+            const document = await DocumentService.findDocumentById(id);
+
+            if (!document) {
+                ResponseUtil.error(res, 'Document not found', 404);
+                return;
+            }
+
+            if (document.agentTaskId !== agentTask.id) {
+                ResponseUtil.error(
+                    res,
+                    'Document does not belong to this agent task',
+                    403,
+                );
+                return;
+            }
+
+            if (document.source !== 'AGENT') {
+                ResponseUtil.error(
+                    res,
+                    'Only AGENT-sourced documents can be confirmed via this endpoint',
+                    400,
+                );
+                return;
+            }
+
+            if (document.status !== 'UPLOADING') {
+                ResponseUtil.error(
+                    res,
+                    `Document is already in ${document.status} status`,
+                    409,
+                );
+                return;
+            }
+
+            // Update with final metadata and set READY
+            const updateData: Record<string, any> = { status: 'READY' };
+            if (filesize !== undefined) updateData.filesize = BigInt(filesize);
+            if (mimeType) updateData.mimeType = mimeType;
+            if (fileHash) updateData.fileHash = fileHash;
+
+            const updated = await prisma.document.update({
+                where: { id },
+                data: updateData,
+            });
+
+            logger.info('Agent document upload confirmed', {
+                documentId: id,
+                agentTaskId: agentTask.id,
+                status: 'READY',
+            });
+
+            ResponseUtil.success(res, {
+                documentId: updated.id,
+                status: updated.status,
+                filename: updated.filename,
+            });
+        }
+        catch (error) {
+            logger.error('Error confirming agent document upload', {
+                error,
+                documentId: id,
+                agentTaskId: agentTask.id,
+            });
+            ResponseUtil.error(
+                res,
+                'Error confirming agent document upload',
+                500,
+            );
+        }
+    }
+
+    /**
      * Shared upload helper — creates document records, generates S3 keys,
      * returns pre-signed upload URLs.
      */
@@ -1101,6 +1309,15 @@ export class DocumentController {
                 return;
             }
 
+            if (document.source === 'AGENT') {
+                ResponseUtil.error(
+                    res,
+                    'Agent-produced documents cannot be re-embedded',
+                    400,
+                );
+                return;
+            }
+
             if (!document.organizationId) {
                 ResponseUtil.error(
                     res,
@@ -1199,6 +1416,15 @@ export class DocumentController {
 
             if (!document) {
                 ResponseUtil.error(res, 'Document not found', 404);
+                return;
+            }
+
+            if (document.source === 'AGENT') {
+                ResponseUtil.error(
+                    res,
+                    'Agent-produced documents cannot be re-processed',
+                    400,
+                );
                 return;
             }
 

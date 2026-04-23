@@ -2,7 +2,7 @@ import { Response } from 'express';
 import { prisma } from '../lib/prisma';
 import { DashboardService } from '../services/dashboard.service';
 import { ResponseUtil } from '../utils/response';
-import { ServiceAuthRequest } from '../types';
+import { ServiceAuthRequest, ErrorCode } from '../types';
 
 export class DashboardController {
     private static async getUserId(
@@ -26,7 +26,7 @@ export class DashboardController {
         });
 
         if (!user) {
-            ResponseUtil.error(res, 'User not found', 404, 'USER_NOT_FOUND');
+            ResponseUtil.error(res, 'User not found', 404, ErrorCode.NOT_FOUND);
             return null;
         }
 

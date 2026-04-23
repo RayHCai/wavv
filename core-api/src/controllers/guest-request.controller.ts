@@ -4,8 +4,7 @@ import { GuestRequestStatus } from '@prisma/client';
 import { GuestRequestService } from '@/services/guest-request.service';
 import { ResponseUtil } from '@/utils/response';
 import { ServiceAuthRequest } from '@/types';
-import { logger } from '@/utils/logger';
-import { requireUser } from '@/utils/controller-helpers';
+import { requireUser, handleControllerError } from '@/utils/controller-helpers';
 
 export class GuestRequestController {
     /**
@@ -52,17 +51,7 @@ export class GuestRequestController {
             return ResponseUtil.success(res, guestRequest, 201);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to create guest request', {
-                error: errorMessage,
-            });
-            return ResponseUtil.error(
-                res,
-                `Failed to create guest request: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
-            );
+            return handleControllerError(res, error, 'create guest request');
         }
     }
 
@@ -91,17 +80,7 @@ export class GuestRequestController {
             return ResponseUtil.success(res, requests);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to get guest requests', {
-                error: errorMessage,
-            });
-            return ResponseUtil.error(
-                res,
-                `Failed to get guest requests: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
-            );
+            return handleControllerError(res, error, 'get guest requests');
         }
     }
 
@@ -127,17 +106,7 @@ export class GuestRequestController {
             return ResponseUtil.success(res, guestRequest);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to get guest request', {
-                error: errorMessage,
-            });
-            return ResponseUtil.error(
-                res,
-                `Failed to get guest request: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
-            );
+            return handleControllerError(res, error, 'get guest request');
         }
     }
 
@@ -175,15 +144,7 @@ export class GuestRequestController {
                 );
             }
 
-            logger.error('Failed to approve guest request', {
-                error: errorMessage,
-            });
-            return ResponseUtil.error(
-                res,
-                `Failed to approve guest request: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
-            );
+            return handleControllerError(res, error, 'approve guest request');
         }
     }
 
@@ -221,15 +182,7 @@ export class GuestRequestController {
                 );
             }
 
-            logger.error('Failed to reject guest request', {
-                error: errorMessage,
-            });
-            return ResponseUtil.error(
-                res,
-                `Failed to reject guest request: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
-            );
+            return handleControllerError(res, error, 'reject guest request');
         }
     }
 }

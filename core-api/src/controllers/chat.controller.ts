@@ -5,7 +5,7 @@ import { AgentTaskService } from '@/services/agent-task.service';
 import { AgentOrchestratorService } from '@/services/agent-orchestrator.service';
 import { ResponseUtil } from '@/utils/response';
 import { logger } from '@/utils/logger';
-import { requireUser } from '@/utils/controller-helpers';
+import { requireUser, handleControllerError } from '@/utils/controller-helpers';
 
 /**
  * Chat persistence.
@@ -168,17 +168,7 @@ export class ChatController {
             return ResponseUtil.success(res, { conversation, agentTask }, 201);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to create chat conversation', {
-                error: errorMessage,
-            });
-            return ResponseUtil.error(
-                res,
-                `Failed to create conversation: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
+            return handleControllerError(res, error, 'create conversation');
         }
     }
 
@@ -251,17 +241,11 @@ export class ChatController {
             return ResponseUtil.success(res, { agentTask }, 201);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to add message to conversation', {
-                error: errorMessage,
-                conversationId: id,
-            });
-            return ResponseUtil.error(
+            return handleControllerError(
                 res,
-                `Failed to add message: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
+                error,
+                'add message to conversation',
+                { conversationId: id },
             );
         }
     }
@@ -283,14 +267,7 @@ export class ChatController {
             return ResponseUtil.success(res, conversations);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
-                res,
-                `Failed to list conversations: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
+            return handleControllerError(res, error, 'list conversations');
         }
     }
 
@@ -331,14 +308,9 @@ export class ChatController {
             return ResponseUtil.success(res, conversation);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
-                res,
-                `Failed to fetch conversation: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
+            return handleControllerError(res, error, 'fetch conversation', {
+                conversationId: id,
+            });
         }
     }
 
@@ -379,14 +351,9 @@ export class ChatController {
             });
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
-                res,
-                `Failed to delete conversation: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
+            return handleControllerError(res, error, 'delete conversation', {
+                conversationId: id,
+            });
         }
     }
 }

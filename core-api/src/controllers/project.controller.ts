@@ -1,5 +1,5 @@
 import { Response } from 'express';
-import { ServiceAuthRequest } from '../types';
+import { ServiceAuthRequest, ErrorCode } from '../types';
 import { ProjectService } from '../services/project.service';
 import { UserService } from '../services/user.service';
 import { CustomFieldService } from '../services/customField.service';
@@ -10,6 +10,8 @@ import { logger } from '../utils/logger';
 import { triggerNotification } from '../lib/knock';
 import {
     requireUser,
+    requireResource,
+    requireProjectOwner,
     handleControllerError,
     notifyMembers,
 } from '../utils/controller-helpers';
@@ -73,7 +75,7 @@ export class ProjectController {
                     res,
                     'Failed to create project',
                     500,
-                    'INTERNAL_SERVER_ERROR',
+                    ErrorCode.INTERNAL_ERROR,
                 );
             }
 
@@ -139,15 +141,7 @@ export class ProjectController {
 
             // Get project
             const project = await ProjectService.getProjectById(id);
-
-            if (!project) {
-                return ResponseUtil.error(
-                    res,
-                    'Project not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(project, res, 'Project')) return;
 
             return ResponseUtil.success(res, formatProject(project));
         }
@@ -244,14 +238,7 @@ export class ProjectController {
 
             // Check if project exists
             const existingProject = await ProjectService.getProjectById(id);
-            if (!existingProject) {
-                return ResponseUtil.error(
-                    res,
-                    'Project not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(existingProject, res, 'Project')) return;
 
             // Archived projects are read-only
             if ((existingProject as any).isArchived) {
@@ -264,15 +251,15 @@ export class ProjectController {
             }
 
             // Check if user is an owner
-            const isOwner = await ProjectService.isUserOwner(id, user.id);
-            if (!isOwner) {
-                return ResponseUtil.error(
+            if (
+                !(await requireProjectOwner(
                     res,
+                    id,
+                    user.id,
                     'Only project owners can update the project',
-                    403,
-                    'FORBIDDEN',
-                );
-            }
+                ))
+            )
+                return;
 
             // Update project
             const project = await ProjectService.updateProject(
@@ -319,25 +306,18 @@ export class ProjectController {
 
             // Check if project exists
             const existingProject = await ProjectService.getProjectById(id);
-            if (!existingProject) {
-                return ResponseUtil.error(
-                    res,
-                    'Project not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(existingProject, res, 'Project')) return;
 
             // Check if user is an owner
-            const isOwner = await ProjectService.isUserOwner(id, user.id);
-            if (!isOwner) {
-                return ResponseUtil.error(
+            if (
+                !(await requireProjectOwner(
                     res,
+                    id,
+                    user.id,
                     'Only project owners can delete the project',
-                    403,
-                    'FORBIDDEN',
-                );
-            }
+                ))
+            )
+                return;
 
             // Capture members before deletion for notification
             const projectName = existingProject.name;
@@ -384,24 +364,17 @@ export class ProjectController {
             if (!user) return;
 
             const existingProject = await ProjectService.getProjectById(id);
-            if (!existingProject) {
-                return ResponseUtil.error(
-                    res,
-                    'Project not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(existingProject, res, 'Project')) return;
 
-            const isOwner = await ProjectService.isUserOwner(id, user.id);
-            if (!isOwner) {
-                return ResponseUtil.error(
+            if (
+                !(await requireProjectOwner(
                     res,
+                    id,
+                    user.id,
                     'Only project owners can archive the project',
-                    403,
-                    'FORBIDDEN',
-                );
-            }
+                ))
+            )
+                return;
 
             const project = await ProjectService.archiveProject(id, {
                 userId: user.id,
@@ -440,36 +413,22 @@ export class ProjectController {
 
             // Check if project exists
             const existingProject = await ProjectService.getProjectById(id);
-            if (!existingProject) {
-                return ResponseUtil.error(
-                    res,
-                    'Project not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(existingProject, res, 'Project')) return;
 
             // Check if user is an owner
-            const isOwner = await ProjectService.isUserOwner(id, user.id);
-            if (!isOwner) {
-                return ResponseUtil.error(
+            if (
+                !(await requireProjectOwner(
                     res,
+                    id,
+                    user.id,
                     'Only project owners can add members',
-                    403,
-                    'FORBIDDEN',
-                );
-            }
+                ))
+            )
+                return;
 
             // Verify the user to be added exists
             const userToAdd = await UserService.getUserById(userId);
-            if (!userToAdd) {
-                return ResponseUtil.error(
-                    res,
-                    'User to add not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(userToAdd, res, 'User to add')) return;
 
             // Add member
             const project = await ProjectService.addMember(id, userId, role, {
@@ -519,25 +478,18 @@ export class ProjectController {
 
             // Check if project exists
             const existingProject = await ProjectService.getProjectById(id);
-            if (!existingProject) {
-                return ResponseUtil.error(
-                    res,
-                    'Project not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(existingProject, res, 'Project')) return;
 
             // Check if user is an owner
-            const isOwner = await ProjectService.isUserOwner(id, user.id);
-            if (!isOwner) {
-                return ResponseUtil.error(
+            if (
+                !(await requireProjectOwner(
                     res,
+                    id,
+                    user.id,
                     'Only project owners can remove members',
-                    403,
-                    'FORBIDDEN',
-                );
-            }
+                ))
+            )
+                return;
 
             // Remove member
             const project = await ProjectService.removeMember(id, userId, {
@@ -612,32 +564,49 @@ export class ProjectController {
         catch (error) {
             const errorMessage =
                 error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to update project member role', {
-                error: errorMessage,
-                clerkUserId: req.clerkUserId!,
-                projectId: id,
-                userId,
-                role,
-            });
 
             if (errorMessage.includes('not found')) {
-                return ResponseUtil.error(res, errorMessage, 404, 'NOT_FOUND');
+                logger.error('Failed to update project member role', {
+                    error: errorMessage,
+                    clerkUserId: req.clerkUserId!,
+                    projectId: id,
+                    userId,
+                    role,
+                });
+                return ResponseUtil.error(
+                    res,
+                    errorMessage,
+                    404,
+                    ErrorCode.NOT_FOUND,
+                );
             }
 
             if (errorMessage.includes('at least one owner')) {
+                logger.error('Failed to update project member role', {
+                    error: errorMessage,
+                    clerkUserId: req.clerkUserId!,
+                    projectId: id,
+                    userId,
+                    role,
+                });
                 return ResponseUtil.error(
                     res,
                     errorMessage,
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
-            return ResponseUtil.error(
+            return handleControllerError(
                 res,
-                `Failed to update member role: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
+                error,
+                'update project member role',
+                {
+                    clerkUserId: req.clerkUserId!,
+                    projectId: id,
+                    userId,
+                    role,
+                },
             );
         }
     }
@@ -690,15 +659,7 @@ export class ProjectController {
                 userId: user.id,
                 organizationId: user.organizationId,
             });
-
-            if (!copiedProject) {
-                return ResponseUtil.error(
-                    res,
-                    'Project not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(copiedProject, res, 'Project')) return;
 
             return ResponseUtil.success(res, copiedProject, 201);
         }

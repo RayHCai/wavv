@@ -6,11 +6,13 @@ import { ProjectService } from '../services/project.service';
 import { CustomFieldService } from '../services/customField.service';
 import { ApprovalService } from '../services/approval.service';
 import { ResponseUtil } from '../utils/response';
-import { logger } from '../utils/logger';
 import { prisma } from '../lib/prisma';
 import {
     requireUser,
     handleControllerError,
+    requireResource,
+    requireProjectMemberOrOwner,
+    requireProjectOwner,
     notifyMembers,
 } from '../utils/controller-helpers';
 
@@ -46,32 +48,17 @@ export class TaskController {
             if (!user) return;
 
             const project = await ProjectService.getProjectById(projectId);
-            if (!project) {
-                return ResponseUtil.error(
-                    res,
-                    'Project not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(project, res, 'Project')) return;
 
-            const isMember = await ProjectService.isUserMember(
-                projectId,
-                user.id,
-            );
-            const isOwner = await ProjectService.isUserOwner(
-                projectId,
-                user.id,
-            );
-
-            if (!isMember && !isOwner) {
-                return ResponseUtil.error(
+            if (
+                !(await requireProjectMemberOrOwner(
                     res,
+                    projectId,
+                    user.id,
                     'Only project members and owners can create tasks',
-                    403,
-                    'FORBIDDEN',
-                );
-            }
+                ))
+            )
+                return;
 
             // Validate custom fields if provided
             if (customFields) {
@@ -171,14 +158,7 @@ export class TaskController {
 
         try {
             const task = await TaskService.getTaskById(id);
-            if (!task) {
-                return ResponseUtil.error(
-                    res,
-                    'Task not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(task, res, 'Task')) return;
 
             if (task.projectId !== projectId) {
                 return ResponseUtil.error(
@@ -189,20 +169,15 @@ export class TaskController {
                 );
             }
 
-            const isMember = await ProjectService.isUserMember(
-                projectId,
-                userId,
-            );
-            const isOwner = await ProjectService.isUserOwner(projectId, userId);
-
-            if (!isMember && !isOwner) {
-                return ResponseUtil.error(
+            if (
+                !(await requireProjectMemberOrOwner(
                     res,
+                    projectId,
+                    userId,
                     'You do not have permission to view this task',
-                    403,
-                    'FORBIDDEN',
-                );
-            }
+                ))
+            )
+                return;
 
             const approvalChain =
                 await ApprovalService.computeApprovalChain(id);
@@ -237,29 +212,17 @@ export class TaskController {
 
         try {
             const project = await ProjectService.getProjectById(projectId);
-            if (!project) {
-                return ResponseUtil.error(
-                    res,
-                    'Project not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(project, res, 'Project')) return;
 
-            const isMember = await ProjectService.isUserMember(
-                projectId,
-                userId,
-            );
-            const isOwner = await ProjectService.isUserOwner(projectId, userId);
-
-            if (!isMember && !isOwner) {
-                return ResponseUtil.error(
+            if (
+                !(await requireProjectMemberOrOwner(
                     res,
+                    projectId,
+                    userId,
                     'You do not have permission to view tasks for this project',
-                    403,
-                    'FORBIDDEN',
-                );
-            }
+                ))
+            )
+                return;
 
             const tasks = await TaskService.getTasksByProject(projectId);
 
@@ -294,14 +257,7 @@ export class TaskController {
             if (!user) return;
 
             const existingTask = await TaskService.getTaskById(id);
-            if (!existingTask) {
-                return ResponseUtil.error(
-                    res,
-                    'Task not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(existingTask, res, 'Task')) return;
 
             if (existingTask.projectId !== projectId) {
                 return ResponseUtil.error(
@@ -312,23 +268,15 @@ export class TaskController {
                 );
             }
 
-            const isMember = await ProjectService.isUserMember(
-                projectId,
-                user.id,
-            );
-            const isOwner = await ProjectService.isUserOwner(
-                projectId,
-                user.id,
-            );
-
-            if (!isMember && !isOwner) {
-                return ResponseUtil.error(
+            if (
+                !(await requireProjectMemberOrOwner(
                     res,
+                    projectId,
+                    user.id,
                     'Only project members and owners can update tasks',
-                    403,
-                    'FORBIDDEN',
-                );
-            }
+                ))
+            )
+                return;
 
             const task = await TaskService.updateTask(
                 id,
@@ -387,14 +335,7 @@ export class TaskController {
             if (!user) return;
 
             const existingTask = await TaskService.getTaskById(id);
-            if (!existingTask) {
-                return ResponseUtil.error(
-                    res,
-                    'Task not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(existingTask, res, 'Task')) return;
 
             if (existingTask.projectId !== projectId) {
                 return ResponseUtil.error(
@@ -405,18 +346,15 @@ export class TaskController {
                 );
             }
 
-            const isOwner = await ProjectService.isUserOwner(
-                projectId,
-                user.id,
-            );
-            if (!isOwner) {
-                return ResponseUtil.error(
+            if (
+                !(await requireProjectOwner(
                     res,
+                    projectId,
+                    user.id,
                     'Only project owners can delete tasks',
-                    403,
-                    'FORBIDDEN',
-                );
-            }
+                ))
+            )
+                return;
 
             // Capture data before deletion for notification
             const taskName = existingTask.name;
@@ -510,14 +448,7 @@ export class TaskController {
             if (!user) return;
 
             const existingTask = await TaskService.getTaskById(id);
-            if (!existingTask) {
-                return ResponseUtil.error(
-                    res,
-                    'Task not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(existingTask, res, 'Task')) return;
 
             if (existingTask.projectId !== projectId) {
                 return ResponseUtil.error(
@@ -528,23 +459,15 @@ export class TaskController {
                 );
             }
 
-            const isMember = await ProjectService.isUserMember(
-                projectId,
-                user.id,
-            );
-            const isOwner = await ProjectService.isUserOwner(
-                projectId,
-                user.id,
-            );
-
-            if (!isMember && !isOwner) {
-                return ResponseUtil.error(
+            if (
+                !(await requireProjectMemberOrOwner(
                     res,
+                    projectId,
+                    user.id,
                     'Only project members and owners can attach files to tasks',
-                    403,
-                    'FORBIDDEN',
-                );
-            }
+                ))
+            )
+                return;
 
             const task = await TaskService.attachFile(id, documentId, {
                 userId: user.id,
@@ -575,14 +498,7 @@ export class TaskController {
             if (!user) return;
 
             const existingTask = await TaskService.getTaskById(id);
-            if (!existingTask) {
-                return ResponseUtil.error(
-                    res,
-                    'Task not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(existingTask, res, 'Task')) return;
 
             if (existingTask.projectId !== projectId) {
                 return ResponseUtil.error(
@@ -593,23 +509,15 @@ export class TaskController {
                 );
             }
 
-            const isMember = await ProjectService.isUserMember(
-                projectId,
-                user.id,
-            );
-            const isOwner = await ProjectService.isUserOwner(
-                projectId,
-                user.id,
-            );
-
-            if (!isMember && !isOwner) {
-                return ResponseUtil.error(
+            if (
+                !(await requireProjectMemberOrOwner(
                     res,
+                    projectId,
+                    user.id,
                     'Only project members and owners can remove files from tasks',
-                    403,
-                    'FORBIDDEN',
-                );
-            }
+                ))
+            )
+                return;
 
             const task = await TaskService.removeFile(id, documentId, {
                 userId: user.id,
@@ -641,14 +549,7 @@ export class TaskController {
             if (!user) return;
 
             const existingTask = await TaskService.getTaskById(id);
-            if (!existingTask) {
-                return ResponseUtil.error(
-                    res,
-                    'Task not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(existingTask, res, 'Task')) return;
 
             if (existingTask.projectId !== projectId) {
                 return ResponseUtil.error(
@@ -659,23 +560,15 @@ export class TaskController {
                 );
             }
 
-            const isMember = await ProjectService.isUserMember(
-                projectId,
-                user.id,
-            );
-            const isOwner = await ProjectService.isUserOwner(
-                projectId,
-                user.id,
-            );
-
-            if (!isMember && !isOwner) {
-                return ResponseUtil.error(
+            if (
+                !(await requireProjectMemberOrOwner(
                     res,
+                    projectId,
+                    user.id,
                     'Only project members and owners can change task due dates',
-                    403,
-                    'FORBIDDEN',
-                );
-            }
+                ))
+            )
+                return;
 
             const task = await TaskService.changeDueDate(
                 id,
@@ -707,14 +600,7 @@ export class TaskController {
             if (!user) return;
 
             const existingTask = await TaskService.getTaskById(id);
-            if (!existingTask) {
-                return ResponseUtil.error(
-                    res,
-                    'Task not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(existingTask, res, 'Task')) return;
 
             if (existingTask.projectId !== projectId) {
                 return ResponseUtil.error(
@@ -725,23 +611,15 @@ export class TaskController {
                 );
             }
 
-            const isMember = await ProjectService.isUserMember(
-                projectId,
-                user.id,
-            );
-            const isOwner = await ProjectService.isUserOwner(
-                projectId,
-                user.id,
-            );
-
-            if (!isMember && !isOwner) {
-                return ResponseUtil.error(
+            if (
+                !(await requireProjectMemberOrOwner(
                     res,
+                    projectId,
+                    user.id,
                     'Only project members and owners can copy tasks',
-                    403,
-                    'FORBIDDEN',
-                );
-            }
+                ))
+            )
+                return;
 
             const copiedTask = await TaskService.copyTask(id, undefined, {
                 userId: user.id,
@@ -796,19 +674,10 @@ export class TaskController {
             }
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to toggle task watch', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'toggle task watch', {
                 taskId,
                 userId,
             });
-            return ResponseUtil.error(
-                res,
-                'Failed to toggle watch',
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -837,19 +706,10 @@ export class TaskController {
             return ResponseUtil.success(res, { watching: !!watcher });
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to get watch status', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'get watch status', {
                 taskId,
                 userId,
             });
-            return ResponseUtil.error(
-                res,
-                'Failed to get watch status',
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 }

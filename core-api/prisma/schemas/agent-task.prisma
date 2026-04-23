@@ -67,6 +67,9 @@ model AgentTask {
   // by server-side flows (HIL request/response, interrupt marker).
   events AgentTaskEvent[]
 
+  // Output document produced by this agent run (at most one)
+  outputDocument Document? @relation("AgentTaskOutputDocument")
+
   // When this task is a continuation of a previously-interrupted run,
   // previousTaskId points to the interrupted parent. The caller decides
   // how much of the prior event log to stuff into prompt/context when

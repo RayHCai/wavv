@@ -4,12 +4,13 @@ import { TaskCommentService } from '../services/task-comment.service';
 import { TaskService } from '../services/task.service';
 import { ProjectService } from '../services/project.service';
 import { ResponseUtil } from '../utils/response';
-import { logger } from '../utils/logger';
 import { triggerNotification } from '../lib/knock';
 import { prisma } from '../lib/prisma';
 import {
     requireUser,
     handleControllerError,
+    requireResource,
+    requireProjectMemberOrOwner,
 } from '../utils/controller-helpers';
 
 export class TaskCommentController {
@@ -35,14 +36,7 @@ export class TaskCommentController {
             if (!user) return;
 
             const task = await TaskService.getTaskById(taskId);
-            if (!task) {
-                return ResponseUtil.error(
-                    res,
-                    'Task not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(task, res, 'Task')) return;
 
             if (task.projectId !== projectId) {
                 return ResponseUtil.error(
@@ -53,36 +47,22 @@ export class TaskCommentController {
                 );
             }
 
-            const isMember = await ProjectService.isUserMember(
-                projectId,
-                user.id,
-            );
-            const isOwner = await ProjectService.isUserOwner(
-                projectId,
-                user.id,
-            );
-
-            if (!isMember && !isOwner) {
-                return ResponseUtil.error(
+            if (
+                !(await requireProjectMemberOrOwner(
                     res,
+                    projectId,
+                    user.id,
                     'Only project members and owners can comment on tasks',
-                    403,
-                    'FORBIDDEN',
-                );
-            }
+                ))
+            )
+                return;
 
             // If this is a reply, verify the parent comment exists and belongs to the same task
             if (parentCommentId) {
                 const parentComment =
                     await TaskCommentService.getCommentById(parentCommentId);
-                if (!parentComment) {
-                    return ResponseUtil.error(
-                        res,
-                        'Parent comment not found',
-                        404,
-                        'NOT_FOUND',
-                    );
-                }
+                if (!requireResource(parentComment, res, 'Parent comment'))
+                    return;
                 if (parentComment.parentTaskId !== taskId) {
                     return ResponseUtil.error(
                         res,
@@ -165,14 +145,7 @@ export class TaskCommentController {
             if (!user) return;
 
             const task = await TaskService.getTaskById(taskId);
-            if (!task) {
-                return ResponseUtil.error(
-                    res,
-                    'Task not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(task, res, 'Task')) return;
 
             if (task.projectId !== projectId) {
                 return ResponseUtil.error(
@@ -183,23 +156,15 @@ export class TaskCommentController {
                 );
             }
 
-            const isMember = await ProjectService.isUserMember(
-                projectId,
-                user.id,
-            );
-            const isOwner = await ProjectService.isUserOwner(
-                projectId,
-                user.id,
-            );
-
-            if (!isMember && !isOwner) {
-                return ResponseUtil.error(
+            if (
+                !(await requireProjectMemberOrOwner(
                     res,
+                    projectId,
+                    user.id,
                     'You do not have permission to view comments for this task',
-                    403,
-                    'FORBIDDEN',
-                );
-            }
+                ))
+            )
+                return;
 
             const comments = await TaskCommentService.getCommentsByTask(taskId);
 
@@ -226,14 +191,7 @@ export class TaskCommentController {
             if (!user) return;
 
             const comment = await TaskCommentService.getCommentById(id);
-            if (!comment) {
-                return ResponseUtil.error(
-                    res,
-                    'Comment not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(comment, res, 'Comment')) return;
 
             if (comment.parentTaskId !== taskId) {
                 return ResponseUtil.error(
@@ -245,14 +203,7 @@ export class TaskCommentController {
             }
 
             const task = await TaskService.getTaskById(taskId);
-            if (!task) {
-                return ResponseUtil.error(
-                    res,
-                    'Task not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(task, res, 'Task')) return;
 
             if (task.projectId !== projectId) {
                 return ResponseUtil.error(
@@ -263,23 +214,15 @@ export class TaskCommentController {
                 );
             }
 
-            const isMember = await ProjectService.isUserMember(
-                projectId,
-                user.id,
-            );
-            const isOwner = await ProjectService.isUserOwner(
-                projectId,
-                user.id,
-            );
-
-            if (!isMember && !isOwner) {
-                return ResponseUtil.error(
+            if (
+                !(await requireProjectMemberOrOwner(
                     res,
+                    projectId,
+                    user.id,
                     'You do not have permission to view this comment',
-                    403,
-                    'FORBIDDEN',
-                );
-            }
+                ))
+            )
+                return;
 
             return ResponseUtil.success(res, comment);
         }
@@ -315,14 +258,7 @@ export class TaskCommentController {
             if (!user) return;
 
             const existingComment = await TaskCommentService.getCommentById(id);
-            if (!existingComment) {
-                return ResponseUtil.error(
-                    res,
-                    'Comment not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(existingComment, res, 'Comment')) return;
 
             if (existingComment.parentTaskId !== taskId) {
                 return ResponseUtil.error(
@@ -334,14 +270,7 @@ export class TaskCommentController {
             }
 
             const task = await TaskService.getTaskById(taskId);
-            if (!task) {
-                return ResponseUtil.error(
-                    res,
-                    'Task not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(task, res, 'Task')) return;
 
             if (task.projectId !== projectId) {
                 return ResponseUtil.error(
@@ -398,14 +327,7 @@ export class TaskCommentController {
             if (!user) return;
 
             const existingComment = await TaskCommentService.getCommentById(id);
-            if (!existingComment) {
-                return ResponseUtil.error(
-                    res,
-                    'Comment not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(existingComment, res, 'Comment')) return;
 
             if (existingComment.parentTaskId !== taskId) {
                 return ResponseUtil.error(
@@ -417,14 +339,7 @@ export class TaskCommentController {
             }
 
             const task = await TaskService.getTaskById(taskId);
-            if (!task) {
-                return ResponseUtil.error(
-                    res,
-                    'Task not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(task, res, 'Task')) return;
 
             if (task.projectId !== projectId) {
                 return ResponseUtil.error(
@@ -492,14 +407,7 @@ export class TaskCommentController {
             if (!user) return;
 
             const existingComment = await TaskCommentService.getCommentById(id);
-            if (!existingComment) {
-                return ResponseUtil.error(
-                    res,
-                    'Comment not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(existingComment, res, 'Comment')) return;
 
             if (existingComment.parentTaskId !== taskId) {
                 return ResponseUtil.error(
@@ -511,14 +419,7 @@ export class TaskCommentController {
             }
 
             const task = await TaskService.getTaskById(taskId);
-            if (!task) {
-                return ResponseUtil.error(
-                    res,
-                    'Task not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(task, res, 'Task')) return;
 
             if (task.projectId !== projectId) {
                 return ResponseUtil.error(
@@ -529,23 +430,15 @@ export class TaskCommentController {
                 );
             }
 
-            const isMember = await ProjectService.isUserMember(
-                projectId,
-                user.id,
-            );
-            const isOwner = await ProjectService.isUserOwner(
-                projectId,
-                user.id,
-            );
-
-            if (!isMember && !isOwner) {
-                return ResponseUtil.error(
+            if (
+                !(await requireProjectMemberOrOwner(
                     res,
+                    projectId,
+                    user.id,
                     'Only project members and owners can resolve comments',
-                    403,
-                    'FORBIDDEN',
-                );
-            }
+                ))
+            )
+                return;
 
             const updatedComment = await TaskCommentService.setResolvedStatus(
                 id,
@@ -593,14 +486,7 @@ export class TaskCommentController {
             if (!user) return;
 
             const existingComment = await TaskCommentService.getCommentById(id);
-            if (!existingComment) {
-                return ResponseUtil.error(
-                    res,
-                    'Comment not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(existingComment, res, 'Comment')) return;
 
             if (existingComment.parentTaskId !== taskId) {
                 return ResponseUtil.error(
@@ -612,14 +498,7 @@ export class TaskCommentController {
             }
 
             const task = await TaskService.getTaskById(taskId);
-            if (!task) {
-                return ResponseUtil.error(
-                    res,
-                    'Task not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(task, res, 'Task')) return;
 
             if (task.projectId !== projectId) {
                 return ResponseUtil.error(
@@ -630,23 +509,15 @@ export class TaskCommentController {
                 );
             }
 
-            const isMember = await ProjectService.isUserMember(
-                projectId,
-                user.id,
-            );
-            const isOwner = await ProjectService.isUserOwner(
-                projectId,
-                user.id,
-            );
-
-            if (!isMember && !isOwner) {
-                return ResponseUtil.error(
+            if (
+                !(await requireProjectMemberOrOwner(
                     res,
+                    projectId,
+                    user.id,
                     'Only project members and owners can link files to comments',
-                    403,
-                    'FORBIDDEN',
-                );
-            }
+                ))
+            )
+                return;
 
             const updatedComment = await TaskCommentService.linkFiles(
                 id,
@@ -678,14 +549,7 @@ export class TaskCommentController {
             if (!user) return;
 
             const existingComment = await TaskCommentService.getCommentById(id);
-            if (!existingComment) {
-                return ResponseUtil.error(
-                    res,
-                    'Comment not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(existingComment, res, 'Comment')) return;
 
             if (existingComment.parentTaskId !== taskId) {
                 return ResponseUtil.error(
@@ -697,14 +561,7 @@ export class TaskCommentController {
             }
 
             const task = await TaskService.getTaskById(taskId);
-            if (!task) {
-                return ResponseUtil.error(
-                    res,
-                    'Task not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(task, res, 'Task')) return;
 
             if (task.projectId !== projectId) {
                 return ResponseUtil.error(
@@ -778,28 +635,18 @@ export class TaskCommentController {
             if (!user) return;
 
             const existingComment = await TaskCommentService.getCommentById(id);
-            if (!existingComment) {
-                return ResponseUtil.error(
-                    res,
-                    'Comment not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(existingComment, res, 'Comment')) return;
 
             // Verify project access
-            const isMember = await ProjectService.isUserMember(
-                projectId,
-                user.id,
-            );
-            const isOwner = await ProjectService.isUserOwner(
-                projectId,
-                user.id,
-            );
-
-            if (!isMember && !isOwner) {
-                return ResponseUtil.error(res, 'Forbidden', 403, 'FORBIDDEN');
-            }
+            if (
+                !(await requireProjectMemberOrOwner(
+                    res,
+                    projectId,
+                    user.id,
+                    'Forbidden',
+                ))
+            )
+                return;
 
             const result = await TaskCommentService.toggleReaction(
                 id,
@@ -810,15 +657,10 @@ export class TaskCommentController {
             return ResponseUtil.success(res, result);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to toggle reaction', { error: errorMessage });
-            return ResponseUtil.error(
-                res,
-                'Failed to toggle reaction',
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
+            return handleControllerError(res, error, 'toggle reaction', {
+                projectId,
+                commentId: id,
+            });
         }
     }
 }

@@ -3,7 +3,8 @@ import { Response } from 'express';
 import { AccessLinkService } from '@/services/access-link.service';
 import { UserService } from '@/services/user.service';
 import { ResponseUtil } from '@/utils/response';
-import { ServiceAuthRequest } from '@/types';
+import { ServiceAuthRequest, ErrorCode } from '@/types';
+import { handleControllerError } from '@/utils/controller-helpers';
 
 export class AccessLinkController {
     /**
@@ -51,7 +52,7 @@ export class AccessLinkController {
                         res,
                         'User not found',
                         404,
-                        'USER_NOT_FOUND',
+                        ErrorCode.NOT_FOUND,
                     );
                 }
                 createdById = user.id;
@@ -69,13 +70,10 @@ export class AccessLinkController {
             return ResponseUtil.success(res, accessLink, 201);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
+            return handleControllerError(
                 res,
-                `Failed to create member access link: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
+                error,
+                'create member access link',
             );
         }
     }
@@ -110,14 +108,7 @@ export class AccessLinkController {
             return ResponseUtil.success(res, accessLinks);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
-                res,
-                `Failed to list access links: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
-            );
+            return handleControllerError(res, error, 'list access links');
         }
     }
 
@@ -149,13 +140,10 @@ export class AccessLinkController {
             return ResponseUtil.success(res, accessLinks);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
+            return handleControllerError(
                 res,
-                `Failed to list project access links: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
+                error,
+                'list project access links',
             );
         }
     }
@@ -199,16 +187,11 @@ export class AccessLinkController {
                     res,
                     errorMessage,
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
-            return ResponseUtil.error(
-                res,
-                `Failed to resend access link: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
-            );
+            return handleControllerError(res, error, 'resend access link');
         }
     }
 
@@ -285,7 +268,7 @@ export class AccessLinkController {
                     res,
                     'User not found',
                     404,
-                    'USER_NOT_FOUND',
+                    ErrorCode.NOT_FOUND,
                 );
             }
 
@@ -300,13 +283,10 @@ export class AccessLinkController {
             return ResponseUtil.success(res, accessLink, 201);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
+            return handleControllerError(
                 res,
-                `Failed to create guest access link: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
+                error,
+                'create guest access link',
             );
         }
     }
@@ -360,13 +340,10 @@ export class AccessLinkController {
             return ResponseUtil.success(res, accessLink);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
+            return handleControllerError(
                 res,
-                `Failed to archive member access link: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
+                error,
+                'archive member access link',
             );
         }
     }
@@ -420,13 +397,10 @@ export class AccessLinkController {
             return ResponseUtil.success(res, accessLink);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
+            return handleControllerError(
                 res,
-                `Failed to archive guest access link: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
+                error,
+                'archive guest access link',
             );
         }
     }
@@ -502,7 +476,12 @@ export class AccessLinkController {
                 errorMessage.includes('deleted') ||
                 errorMessage.includes('expired')
             ) {
-                return ResponseUtil.error(res, errorMessage, 404, 'NOT_FOUND');
+                return ResponseUtil.error(
+                    res,
+                    errorMessage,
+                    404,
+                    ErrorCode.NOT_FOUND,
+                );
             }
 
             if (
@@ -513,16 +492,11 @@ export class AccessLinkController {
                     res,
                     errorMessage,
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
-            return ResponseUtil.error(
-                res,
-                `Failed to accept access link: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
-            );
+            return handleControllerError(res, error, 'accept access link');
         }
     }
 
@@ -567,14 +541,7 @@ export class AccessLinkController {
             });
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
-                res,
-                `Failed to get access link: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
-            );
+            return handleControllerError(res, error, 'get access link');
         }
     }
 }

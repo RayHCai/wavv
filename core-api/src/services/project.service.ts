@@ -4,12 +4,14 @@ import { logger } from '@/utils/logger';
 import { generateSlug } from '@/utils/slug';
 import { TaskService } from './task.service';
 import { ActionService } from './action.service';
-import {
-    computeChanges,
-    computeCreateChanges,
-    computeDeleteChanges,
-} from '@/utils/action-helpers';
 import { ActorContext } from '@/types';
+import { MEMBERSHIP_INCLUDE } from '@/utils/prisma-includes';
+import { getNextOrderValue } from '@/utils/order-helpers';
+import {
+    recordCreateAction,
+    recordUpdateAction,
+    recordDeleteAction,
+} from '@/utils/action-recording';
 
 export interface CreateProjectParams {
     name: string;
@@ -25,24 +27,6 @@ export interface UpdateProjectParams {
     order?: number;
 }
 
-const MEMBERSHIP_USER_SELECT = {
-    id: true,
-    clerkId: true,
-    email: true,
-    firstName: true,
-    lastName: true,
-};
-
-const MEMBERSHIP_INCLUDE = {
-    memberships: {
-        include: {
-            user: {
-                select: MEMBERSHIP_USER_SELECT,
-            },
-        },
-    },
-};
-
 const PROJECT_INCLUDE = {
     ...MEMBERSHIP_INCLUDE,
 };
@@ -56,15 +40,9 @@ export class ProjectService {
             const project = await prisma.$transaction(
                 async (tx: Prisma.TransactionClient) => {
                     // Find the highest order for projects in the organization
-                    const highestOrderProject = await tx.project.findFirst({
-                        where: { organizationId: params.organizationId },
-                        orderBy: { order: 'desc' },
-                        select: { order: true },
+                    const newOrder = await getNextOrderValue(tx.project, {
+                        organizationId: params.organizationId,
                     });
-
-                    const newOrder = highestOrderProject
-                        ? highestOrderProject.order + 1
-                        : 0;
 
                     // Create the project at org level
                     const newProject = await tx.project.create({
@@ -96,41 +74,34 @@ export class ProjectService {
                         },
                     });
                     if (personalWs) {
-                        const highestOrder =
-                            await tx.workspaceProject.findFirst({
-                                where: { workspaceId: personalWs.id },
-                                orderBy: { order: 'desc' },
-                                select: { order: true },
-                            });
+                        const wpOrder = await getNextOrderValue(
+                            tx.workspaceProject,
+                            { workspaceId: personalWs.id },
+                        );
                         await tx.workspaceProject.create({
                             data: {
                                 workspaceId: personalWs.id,
                                 projectId: newProject.id,
-                                order: highestOrder
-                                    ? highestOrder.order + 1
-                                    : 0,
+                                order: wpOrder,
                             },
                         });
                     }
 
                     // Record action
-                    await ActionService.createAction(
-                        {
-                            type: 'CREATED',
-                            entityType: 'PROJECT',
-                            entityId: newProject.id,
-                            changes: computeCreateChanges(
-                                {
-                                    name: params.name,
-                                    description: params.description,
-                                },
-                                ['name', 'description'],
-                            ),
+                    await recordCreateAction({
+                        entityType: 'PROJECT',
+                        entityId: newProject.id,
+                        entity: {
+                            name: params.name,
+                            description: params.description,
+                        },
+                        fields: ['name', 'description'],
+                        actor: {
                             userId: params.ownerId,
                             organizationId: params.organizationId,
                         },
                         tx,
-                    );
+                    });
 
                     // Re-fetch with includes
                     return tx.project.findUnique({
@@ -320,27 +291,18 @@ export class ProjectService {
 
                     // Record action
                     if (actor) {
-                        const changes = computeChanges(
-                            currentProject,
-                            {
+                        await recordUpdateAction({
+                            entityType: 'PROJECT',
+                            entityId: projectId,
+                            previousState: currentProject,
+                            updateParams: {
                                 name: params.name,
                                 description: params.description,
                             },
-                            ['name', 'description'],
-                        );
-                        if (changes) {
-                            await ActionService.createAction(
-                                {
-                                    type: 'UPDATED',
-                                    entityType: 'PROJECT',
-                                    entityId: projectId,
-                                    changes,
-                                    userId: actor.userId,
-                                    organizationId: actor.organizationId,
-                                },
-                                tx,
-                            );
-                        }
+                            fields: ['name', 'description'],
+                            actor,
+                            tx,
+                        });
                     }
 
                     logger.info('Updated project', {
@@ -378,20 +340,14 @@ export class ProjectService {
                 });
 
                 if (actor && projectData) {
-                    await ActionService.createAction(
-                        {
-                            type: 'DELETED',
-                            entityType: 'PROJECT',
-                            entityId: projectId,
-                            changes: computeDeleteChanges(projectData, [
-                                'name',
-                                'description',
-                            ]),
-                            userId: actor.userId,
-                            organizationId: actor.organizationId,
-                        },
+                    await recordDeleteAction({
+                        entityType: 'PROJECT',
+                        entityId: projectId,
+                        entity: projectData,
+                        fields: ['name', 'description'],
+                        actor,
                         tx,
-                    );
+                    });
                 }
 
                 await tx.task.deleteMany({
@@ -971,17 +927,9 @@ export class ProjectService {
 
             const copiedProject = await prisma.$transaction(
                 async (tx: Prisma.TransactionClient) => {
-                    const highestOrderProject = await tx.project.findFirst({
-                        where: {
-                            organizationId: originalProject.organizationId,
-                        },
-                        orderBy: { order: 'desc' },
-                        select: { order: true },
+                    const newOrder = await getNextOrderValue(tx.project, {
+                        organizationId: originalProject.organizationId,
                     });
-
-                    const newOrder = highestOrderProject
-                        ? highestOrderProject.order + 1
-                        : 0;
 
                     const newProject = await tx.project.create({
                         data: {

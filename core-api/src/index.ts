@@ -3,6 +3,7 @@ import { config } from '@/config/env';
 import { logger } from '@/utils/logger';
 import { disconnectPrisma } from '@/lib/prisma';
 import { destroyS3Client } from '@/lib/s3';
+import { sseManager } from '@/lib/sse-manager';
 
 const app = createApp();
 
@@ -19,6 +20,9 @@ async function gracefulShutdown(signal: string) {
 
     server.close(async () => {
         logger.info('HTTP server closed');
+
+        // Close all SSE connections
+        sseManager.shutdown();
 
         // Close database connections
         await disconnectPrisma();

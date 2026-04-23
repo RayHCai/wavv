@@ -54,6 +54,7 @@ export type AccessLevel = 'full' | 'member' | 'guest' | 'none';
  * Permission waterfall:
  * 1. Org admin → full access
  * 2. Direct ProjectMembership → access based on role
+ * 2.5. WorkspaceMembership → implicit project access for projects in that workspace
  * 3. Org MEMBER → guest-level access (all org members can view all projects)
  * 4. Otherwise → denied
  */
@@ -65,6 +66,12 @@ export interface AuthContext {
 
     // Project memberships: projectId -> MembershipRole
     projectMemberships: Record<string, MembershipRole>;
+
+    // Workspace memberships: workspaceId -> MembershipRole
+    workspaceMemberships: Record<string, MembershipRole>;
+
+    // Implicit project access via workspace membership: projectId -> MembershipRole
+    workspaceProjectAccess: Record<string, MembershipRole>;
 }
 
 export interface ActorContext {
@@ -86,4 +93,5 @@ export enum ErrorCode {
     FORBIDDEN = 'FORBIDDEN',
     INTERNAL_ERROR = 'INTERNAL_ERROR',
     BAD_REQUEST = 'BAD_REQUEST',
+    CONFLICT = 'CONFLICT',
 }

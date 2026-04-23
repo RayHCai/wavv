@@ -3,6 +3,129 @@ import { ServiceAuthRequest } from '@/types';
 import { prisma } from '@/lib/prisma';
 import { ResponseUtil } from '@/utils/response';
 import { logger } from '@/utils/logger';
+import { filterAllowedFields } from '@/utils/filter-fields';
+import { requireResource } from '@/utils/controller-helpers';
+
+const CRAWL_CYCLE_CREATE_FIELDS = [
+    'pagesVisited',
+    'pagesSkipped',
+    'budgetExhausted',
+    'navigationUrlsDiscovered',
+    'contentUrlsDiscovered',
+    'contentUrlsChanged',
+    'contentUrlsUnchanged',
+    'deterministicClassifierHits',
+    'llmClassifierHits',
+    'llmClassifierCostUsd',
+    'httpFetches',
+    'headlessEscalations',
+    'downloadFailures',
+    'metadataExtractionFailures',
+    'botDetectionHits',
+    'lowConfidenceClassifications',
+    'rateLimitDelayTotalSeconds',
+    'robotsTxtViolations',
+    'failureReason',
+    'errorLog',
+    'endedAt',
+    'durationMs',
+    'crawlStrategy',
+] as const;
+
+const URL_REGISTRY_CREATE_FIELDS = [
+    'discoveredFromId',
+    'anchorText',
+    'discoveryDepth',
+    'discoveredInCycleId',
+    'classifierConfidence',
+    'contentDocumentId',
+    'discoverySource',
+] as const;
+
+const URL_REGISTRY_UPDATE_FIELDS = [
+    // Classification
+    'urlType',
+    'classifierConfidence',
+    'contentDocumentId',
+    // Staleness / change detection
+    'lastCrawledAt',
+    'lastContentHash',
+    'lastModifiedHeader',
+    'etag',
+    'contentLengthBytes',
+    // Status / overrides
+    'status',
+    'statusReason',
+    'statusSetAt',
+    'statusSetBy',
+    // Crawl behavior
+    'renderMode',
+    'consecutiveFails',
+    'lastFailReason',
+    'lastHttpStatus',
+    // Discovery context
+    'discoveredFromId',
+    'anchorText',
+    'discoveryDepth',
+    'discoveredInCycleId',
+    'discoverySource',
+] as const;
+
+const CRAWL_CYCLE_UPDATE_FIELDS = [
+    'status',
+    'endedAt',
+    'durationMs',
+    'pagesVisited',
+    'pagesSkipped',
+    'budgetExhausted',
+    'navigationUrlsDiscovered',
+    'contentUrlsDiscovered',
+    'contentUrlsChanged',
+    'contentUrlsUnchanged',
+    'deterministicClassifierHits',
+    'llmClassifierHits',
+    'llmClassifierCostUsd',
+    'httpFetches',
+    'headlessEscalations',
+    'downloadFailures',
+    'metadataExtractionFailures',
+    'botDetectionHits',
+    'lowConfidenceClassifications',
+    'rateLimitDelayTotalSeconds',
+    'robotsTxtViolations',
+    'failureReason',
+    'errorLog',
+    'crawlStrategy',
+] as const;
+
+const CRAWL_SOURCE_UPDATE_FIELDS = [
+    // Adaptive tiering state
+    'cyclesWithoutChange',
+    'lastChangeDetectedAt',
+    'lastCrawlCycleAt',
+    // Status
+    'suspended',
+    'suspendedReason',
+    // Config overrides
+    'crawlTier',
+    'rateLimitRps',
+    'crawlDelaySeconds',
+    'maxNewPagesPerCycle',
+    'defaultRenderMode',
+    'userAgentPool',
+    // Scope
+    'seedUrls',
+    'allowedPathPatterns',
+    'deniedPathPatterns',
+    // Feeds
+    'feedUrls',
+    'sitemapUrl',
+    // Sitemap reliability state
+    'sitemapNotAvailable',
+    'sitemapNotAvailableSetAt',
+    'sitemapCoverageRatio',
+    'sitemapLastmodReliable',
+] as const;
 
 export class CrawlerController {
     /**
@@ -62,54 +185,18 @@ export class CrawlerController {
             const source = await prisma.crawlSource.findUnique({
                 where: { id: sourceId },
             });
-
-            if (!source) {
-                return ResponseUtil.error(
-                    res,
-                    'Crawl source not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
-
-            const allowedOptional = [
-                'pagesVisited',
-                'pagesSkipped',
-                'budgetExhausted',
-                'navigationUrlsDiscovered',
-                'contentUrlsDiscovered',
-                'contentUrlsChanged',
-                'contentUrlsUnchanged',
-                'deterministicClassifierHits',
-                'llmClassifierHits',
-                'llmClassifierCostUsd',
-                'httpFetches',
-                'headlessEscalations',
-                'downloadFailures',
-                'metadataExtractionFailures',
-                'botDetectionHits',
-                'lowConfidenceClassifications',
-                'rateLimitDelayTotalSeconds',
-                'robotsTxtViolations',
-                'failureReason',
-                'errorLog',
-                'endedAt',
-                'durationMs',
-                'crawlStrategy',
-            ];
+            if (!requireResource(source, res, 'Crawl source')) return;
 
             const data: Record<string, any> = {
                 sourceId,
                 status: status || 'RUNNING',
                 triggeredBy,
                 budgetMaxPages,
+                ...filterAllowedFields(
+                    optionalFields,
+                    CRAWL_CYCLE_CREATE_FIELDS,
+                ),
             };
-
-            for (const field of allowedOptional) {
-                if (optionalFields[field] !== undefined) {
-                    data[field] = optionalFields[field];
-                }
-            }
 
             const cycle = await prisma.crawlCycle.create({
                 data: data as any,
@@ -193,15 +280,7 @@ export class CrawlerController {
                     },
                 },
             });
-
-            if (!entry) {
-                return ResponseUtil.error(
-                    res,
-                    'URL not found in registry',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(entry, res, 'URL registry entry')) return;
 
             return ResponseUtil.success(res, entry);
         }
@@ -234,16 +313,6 @@ export class CrawlerController {
             const parsed = new URL(url);
             const pathParts = parsed.pathname.split('/').filter(Boolean);
 
-            const allowedOptional = [
-                'discoveredFromId',
-                'anchorText',
-                'discoveryDepth',
-                'discoveredInCycleId',
-                'classifierConfidence',
-                'contentDocumentId',
-                'discoverySource',
-            ];
-
             const data: Record<string, any> = {
                 url,
                 domain: parsed.hostname,
@@ -251,13 +320,11 @@ export class CrawlerController {
                 sourceId,
                 urlType: urlType || 'UNKNOWN',
                 renderMode: renderMode || 'HTTP',
+                ...filterAllowedFields(
+                    optionalFields,
+                    URL_REGISTRY_CREATE_FIELDS,
+                ),
             };
-
-            for (const field of allowedOptional) {
-                if (optionalFields[field] !== undefined) {
-                    data[field] = optionalFields[field];
-                }
-            }
 
             const entry = await prisma.urlRegistry.create({
                 data: data as any,
@@ -296,15 +363,7 @@ export class CrawlerController {
                     },
                 },
             });
-
-            if (!entry) {
-                return ResponseUtil.error(
-                    res,
-                    'URL registry entry not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(entry, res, 'URL registry entry')) return;
 
             return ResponseUtil.success(res, entry);
         }
@@ -422,42 +481,7 @@ export class CrawlerController {
         res: Response,
     ) {
         const { id } = req.params;
-        const allowedFields = [
-            // Classification
-            'urlType',
-            'classifierConfidence',
-            'contentDocumentId',
-            // Staleness / change detection
-            'lastCrawledAt',
-            'lastContentHash',
-            'lastModifiedHeader',
-            'etag',
-            'contentLengthBytes',
-            // Status / overrides
-            'status',
-            'statusReason',
-            'statusSetAt',
-            'statusSetBy',
-            // Crawl behavior
-            'renderMode',
-            'consecutiveFails',
-            'lastFailReason',
-            'lastHttpStatus',
-            // Discovery context
-            'discoveredFromId',
-            'anchorText',
-            'discoveryDepth',
-            'discoveredInCycleId',
-            'discoverySource',
-        ];
-
-        const data: Record<string, any> = {};
-        for (const field of allowedFields) {
-            if (req.body[field] !== undefined) {
-                data[field] = req.body[field];
-            }
-        }
-
+        const data = filterAllowedFields(req.body, URL_REGISTRY_UPDATE_FIELDS);
         if (Object.keys(data).length === 0) {
             return ResponseUtil.error(res, 'No valid fields to update', 400);
         }
@@ -491,40 +515,7 @@ export class CrawlerController {
      */
     static async updateCrawlCycle(req: ServiceAuthRequest, res: Response) {
         const { id } = req.params;
-        const allowedFields = [
-            'status',
-            'endedAt',
-            'durationMs',
-            'pagesVisited',
-            'pagesSkipped',
-            'budgetExhausted',
-            'navigationUrlsDiscovered',
-            'contentUrlsDiscovered',
-            'contentUrlsChanged',
-            'contentUrlsUnchanged',
-            'deterministicClassifierHits',
-            'llmClassifierHits',
-            'llmClassifierCostUsd',
-            'httpFetches',
-            'headlessEscalations',
-            'downloadFailures',
-            'metadataExtractionFailures',
-            'botDetectionHits',
-            'lowConfidenceClassifications',
-            'rateLimitDelayTotalSeconds',
-            'robotsTxtViolations',
-            'failureReason',
-            'errorLog',
-            'crawlStrategy',
-        ];
-
-        const data: Record<string, any> = {};
-        for (const field of allowedFields) {
-            if (req.body[field] !== undefined) {
-                data[field] = req.body[field];
-            }
-        }
-
+        const data = filterAllowedFields(req.body, CRAWL_CYCLE_UPDATE_FIELDS);
         if (Object.keys(data).length === 0) {
             return ResponseUtil.error(res, 'No valid fields to update', 400);
         }
@@ -554,42 +545,7 @@ export class CrawlerController {
      */
     static async updateCrawlSource(req: ServiceAuthRequest, res: Response) {
         const { sourceId } = req.params;
-        const allowedFields = [
-            // Adaptive tiering state
-            'cyclesWithoutChange',
-            'lastChangeDetectedAt',
-            'lastCrawlCycleAt',
-            // Status
-            'suspended',
-            'suspendedReason',
-            // Config overrides
-            'crawlTier',
-            'rateLimitRps',
-            'crawlDelaySeconds',
-            'maxNewPagesPerCycle',
-            'defaultRenderMode',
-            'userAgentPool',
-            // Scope
-            'seedUrls',
-            'allowedPathPatterns',
-            'deniedPathPatterns',
-            // Feeds
-            'feedUrls',
-            'sitemapUrl',
-            // Sitemap reliability state
-            'sitemapNotAvailable',
-            'sitemapNotAvailableSetAt',
-            'sitemapCoverageRatio',
-            'sitemapLastmodReliable',
-        ];
-
-        const data: Record<string, any> = {};
-        for (const field of allowedFields) {
-            if (req.body[field] !== undefined) {
-                data[field] = req.body[field];
-            }
-        }
-
+        const data = filterAllowedFields(req.body, CRAWL_SOURCE_UPDATE_FIELDS);
         if (Object.keys(data).length === 0) {
             return ResponseUtil.error(res, 'No valid fields to update', 400);
         }

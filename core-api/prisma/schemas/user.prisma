@@ -42,30 +42,12 @@ model Organization {
   serviceJobs         ServiceJob[]
   accessLinks         AccessLink[]
   chatConversations   ChatConversation[]
-  subscription        Subscription?
   actions             Action[]
   agentTasks          AgentTask[]
   guestRequests       GuestRequest[]
   entityAliases       EntityAlias[]
 
   @@map("organizations")
-}
-
-model Subscription {
-  id     String @id @default(cuid())
-  plan   String // e.g. "free", "pro", "enterprise"
-  status String // e.g. "active", "past_due", "canceled"
-
-  // External billing provider reference (e.g. Stripe)
-  externalId String? @unique
-
-  organizationId String       @unique
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@map("subscriptions")
 }
 
 model User {
@@ -89,6 +71,7 @@ model User {
   // Relations
   documents              Document[]
   ownedWorkspaces        Workspace[]            @relation("WorkspaceOwner")
+  workspaceMemberships   WorkspaceMembership[]
   projectMemberships     ProjectMembership[]
   taskComments           TaskComment[]
   commentReactions       TaskCommentReaction[]

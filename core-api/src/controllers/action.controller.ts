@@ -5,7 +5,10 @@ import { TaskService } from '../services/task.service';
 import { ProjectService } from '../services/project.service';
 import { WorkspaceService } from '../services/workspace.service';
 import { ResponseUtil } from '../utils/response';
-import { logger } from '../utils/logger';
+import {
+    handleControllerError,
+    requireResource,
+} from '../utils/controller-helpers';
 
 export class ActionController {
     /**
@@ -17,14 +20,7 @@ export class ActionController {
 
         try {
             const task = await TaskService.getTaskById(taskId);
-            if (!task) {
-                return ResponseUtil.error(
-                    res,
-                    'Task not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(task, res, 'Task')) return;
 
             if (task.projectId !== projectId) {
                 return ResponseUtil.error(
@@ -43,18 +39,9 @@ export class ActionController {
             return ResponseUtil.success(res, actions);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to fetch task actions', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'fetch task actions', {
                 taskId,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to fetch task actions: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -67,14 +54,7 @@ export class ActionController {
 
         try {
             const project = await ProjectService.getProjectById(id);
-            if (!project) {
-                return ResponseUtil.error(
-                    res,
-                    'Project not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(project, res, 'Project')) return;
 
             const actions = await ActionService.getActionsByEntity(
                 'PROJECT',
@@ -84,18 +64,9 @@ export class ActionController {
             return ResponseUtil.success(res, actions);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to fetch project actions', {
-                error: errorMessage,
+            return handleControllerError(res, error, 'fetch project actions', {
                 projectId: id,
             });
-            return ResponseUtil.error(
-                res,
-                `Failed to fetch project actions: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
-            );
         }
     }
 
@@ -108,14 +79,7 @@ export class ActionController {
 
         try {
             const workspace = await WorkspaceService.getWorkspaceById(id);
-            if (!workspace) {
-                return ResponseUtil.error(
-                    res,
-                    'Workspace not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(workspace, res, 'Workspace')) return;
 
             const actions = await ActionService.getActionsByEntity(
                 'WORKSPACE',
@@ -125,17 +89,11 @@ export class ActionController {
             return ResponseUtil.success(res, actions);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            logger.error('Failed to fetch workspace actions', {
-                error: errorMessage,
-                workspaceId: id,
-            });
-            return ResponseUtil.error(
+            return handleControllerError(
                 res,
-                `Failed to fetch workspace actions: ${errorMessage}`,
-                500,
-                'INTERNAL_SERVER_ERROR',
+                error,
+                'fetch workspace actions',
+                { workspaceId: id },
             );
         }
     }

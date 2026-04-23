@@ -95,15 +95,6 @@ export class SuperAdminService {
                         },
                         orderBy: { createdAt: 'asc' },
                     },
-                    subscription: {
-                        select: {
-                            id: true,
-                            plan: true,
-                            status: true,
-                            externalId: true,
-                            createdAt: true,
-                        },
-                    },
                     _count: {
                         select: {
                             users: { where: { deletedAt: null } },

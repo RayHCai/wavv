@@ -1,6 +1,7 @@
 import { Response } from 'express';
-import { ServiceAuthRequest } from '@/types';
+import { ServiceAuthRequest, ErrorCode } from '@/types';
 import { UserService } from '@/services/user.service';
+import { ProjectService } from '@/services/project.service';
 import { ResponseUtil } from '@/utils/response';
 import { logger } from '@/utils/logger';
 import { triggerNotification } from '@/lib/knock';
@@ -13,7 +14,7 @@ import { triggerNotification } from '@/lib/knock';
 export async function requireUser(req: ServiceAuthRequest, res: Response) {
     const user = await UserService.findUserByClerkId(req.clerkUserId!);
     if (!user) {
-        ResponseUtil.error(res, 'User not found', 404, 'NOT_FOUND');
+        ResponseUtil.error(res, 'User not found', 404, ErrorCode.NOT_FOUND);
         return null;
     }
     return user;
@@ -36,8 +37,57 @@ export function handleControllerError(
         res,
         `Failed to ${action}: ${errorMessage}`,
         500,
-        'INTERNAL_SERVER_ERROR',
+        ErrorCode.INTERNAL_ERROR,
     );
+}
+
+/**
+ * Null-guard for fetched resources. If resource is null/undefined,
+ * sends a 404 response and returns false.
+ * Usage: const task = await TaskService.getTaskById(id); if (!requireResource(task, res, 'Task')) return;
+ */
+export function requireResource<T>(
+    resource: T | null | undefined,
+    res: Response,
+    label: string,
+): resource is T {
+    if (resource !== null && resource !== undefined) return true;
+    ResponseUtil.error(res, `${label} not found`, 404, ErrorCode.NOT_FOUND);
+    return false;
+}
+
+/**
+ * Verify the user is a member OR owner of the project.
+ * Sends 403 and returns false when denied; returns true when allowed.
+ * Usage: if (!await requireProjectMemberOrOwner(res, projectId, userId)) return;
+ */
+export async function requireProjectMemberOrOwner(
+    res: Response,
+    projectId: string,
+    userId: string,
+    message = 'You do not have permission to access this project',
+): Promise<boolean> {
+    const isMember = await ProjectService.isUserMember(projectId, userId);
+    if (isMember) return true;
+    ResponseUtil.error(res, message, 403, ErrorCode.FORBIDDEN);
+    return false;
+}
+
+/**
+ * Verify the user is an OWNER of the project.
+ * Sends 403 and returns false when denied; returns true when allowed.
+ * Usage: if (!await requireProjectOwner(res, projectId, userId)) return;
+ */
+export async function requireProjectOwner(
+    res: Response,
+    projectId: string,
+    userId: string,
+    message = 'Only project owners can perform this action',
+): Promise<boolean> {
+    const isOwner = await ProjectService.isUserOwner(projectId, userId);
+    if (isOwner) return true;
+    ResponseUtil.error(res, message, 403, ErrorCode.FORBIDDEN);
+    return false;
 }
 
 /**

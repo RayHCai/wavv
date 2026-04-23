@@ -4,7 +4,7 @@ import { SharePointService } from '@/services/sharepoint.service';
 import { ResponseUtil } from '@/utils/response';
 import { ServiceAuthRequest } from '@/types';
 import { logger } from '@/utils/logger';
-import { requireUser } from '@/utils/controller-helpers';
+import { requireUser, handleControllerError } from '@/utils/controller-helpers';
 
 export class SharePointController {
     /**
@@ -23,14 +23,7 @@ export class SharePointController {
             return ResponseUtil.success(res, sitesResponse);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
-                res,
-                `Failed to fetch SharePoint sites: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
-            );
+            return handleControllerError(res, error, 'fetch SharePoint sites');
         }
     }
 
@@ -104,13 +97,10 @@ export class SharePointController {
             return ResponseUtil.success(res, { selectedSites: savedSites });
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
+            return handleControllerError(
                 res,
-                `Failed to save selected SharePoint sites: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
+                error,
+                'save selected SharePoint sites',
             );
         }
     }
@@ -142,13 +132,10 @@ export class SharePointController {
             return ResponseUtil.success(res, { selectedSites });
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
+            return handleControllerError(
                 res,
-                `Failed to fetch selected SharePoint sites: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
+                error,
+                'fetch selected SharePoint sites',
             );
         }
     }
@@ -190,12 +177,7 @@ export class SharePointController {
                 );
             }
 
-            return ResponseUtil.error(
-                res,
-                `Failed to fetch SharePoint site: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
-            );
+            return handleControllerError(res, error, 'fetch SharePoint site');
         }
     }
 }

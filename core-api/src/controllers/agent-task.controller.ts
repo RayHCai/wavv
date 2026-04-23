@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { Response } from 'express';
 import { AgentTaskEventType, AgentTaskStatus } from '@prisma/client';
-import { ServiceAuthRequest } from '@/types';
+import { ServiceAuthRequest, ErrorCode } from '@/types';
 import { AgentTaskService } from '@/services/agent-task.service';
 import { AgentTaskEventService } from '@/services/agent-task-event.service';
 import { AgentOrchestratorService } from '@/services/agent-orchestrator.service';
@@ -335,7 +335,7 @@ export class AgentTaskController {
                 res,
                 'Agent task already has a response',
                 409,
-                'CONFLICT',
+                ErrorCode.CONFLICT,
             );
         }
 
@@ -540,7 +540,7 @@ export class AgentTaskController {
                     res,
                     `Failed to establish stream: ${errorMessage}`,
                     500,
-                    'INTERNAL_SERVER_ERROR',
+                    ErrorCode.INTERNAL_ERROR,
                 );
             }
         }
@@ -684,7 +684,7 @@ export class AgentTaskController {
                 res,
                 `Failed to push stream event: ${errorMessage}`,
                 500,
-                'INTERNAL_SERVER_ERROR',
+                ErrorCode.INTERNAL_ERROR,
             );
         }
     }
@@ -900,7 +900,7 @@ export class AgentTaskController {
                 res,
                 'HIL request no longer pending',
                 409,
-                'CONFLICT',
+                ErrorCode.CONFLICT,
             );
         }
 

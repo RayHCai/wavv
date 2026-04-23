@@ -27,6 +27,8 @@ export function generateS3Key(params: {
         return `taxresearch/${suffix}`;
     case 'TAX_LIBRARY':
         return `taxlibrary/${organizationId}/${suffix}`;
+    case 'AGENT':
+        return `agent-outputs/${organizationId}/${suffix}`;
     default:
         return `taxdocuments/${organizationId}/${suffix}`;
     }

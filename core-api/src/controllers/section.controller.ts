@@ -2,7 +2,7 @@ import { Response } from 'express';
 import { ServiceAuthRequest } from '../types';
 import { SectionService } from '../services/section.service';
 import { ResponseUtil } from '../utils/response';
-import { requireUser } from '../utils/controller-helpers';
+import { requireUser, requireResource } from '../utils/controller-helpers';
 
 export class SectionController {
     /**
@@ -50,14 +50,7 @@ export class SectionController {
         const { name, order, color } = req.body;
 
         const existing = await SectionService.getSectionById(sectionId);
-        if (!existing) {
-            return ResponseUtil.error(
-                res,
-                'Section not found',
-                404,
-                'NOT_FOUND',
-            );
-        }
+        if (!requireResource(existing, res, 'Section')) return;
 
         const section = await SectionService.updateSection(sectionId, {
             name,
@@ -74,14 +67,7 @@ export class SectionController {
         const { sectionId } = req.params;
 
         const existing = await SectionService.getSectionById(sectionId);
-        if (!existing) {
-            return ResponseUtil.error(
-                res,
-                'Section not found',
-                404,
-                'NOT_FOUND',
-            );
-        }
+        if (!requireResource(existing, res, 'Section')) return;
 
         await SectionService.deleteSection(sectionId);
         return ResponseUtil.success(res, { deleted: true });

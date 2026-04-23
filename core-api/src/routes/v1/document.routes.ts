@@ -31,6 +31,15 @@ router.post(
     asyncHandler(DocumentController.serviceUploadDocument),
 );
 
+// Agent document upload — creates doc record + returns signed upload URL
+router.post(
+    '/agent-upload',
+    authenticate,
+    requireAuth('agent'),
+    loadAuthContext,
+    asyncHandler(DocumentController.agentUploadDocument),
+);
+
 // Service routes for orchestrator
 router.post(
     '/process',
@@ -75,6 +84,15 @@ router.get(
     authenticate,
     requireAuth('service'),
     asyncHandler(DocumentController.getDocumentByOcrS3Key),
+);
+
+// Agent confirms upload completion — transitions UPLOADING → READY
+router.post(
+    '/:id/agent-confirm',
+    authenticate,
+    requireAuth('agent'),
+    loadAuthContext,
+    asyncHandler(DocumentController.agentConfirmUpload),
 );
 
 router.post(

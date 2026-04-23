@@ -2,8 +2,9 @@ import { Response } from 'express';
 
 import { UserService } from '@/services/user.service';
 import { ResponseUtil } from '@/utils/response';
+import { handleControllerError } from '@/utils/controller-helpers';
 import { knock } from '@/lib/knock';
-import { ServiceAuthRequest } from '@/types';
+import { ServiceAuthRequest, ErrorCode } from '@/types';
 
 export class UserController {
     /**
@@ -18,7 +19,7 @@ export class UserController {
                 res,
                 'User not found. Please complete onboarding.',
                 404,
-                'USER_NOT_FOUND',
+                ErrorCode.NOT_FOUND,
             );
         }
 
@@ -109,7 +110,7 @@ export class UserController {
                     res,
                     'User not found',
                     404,
-                    'USER_NOT_FOUND',
+                    ErrorCode.NOT_FOUND,
                 );
             }
 
@@ -118,7 +119,7 @@ export class UserController {
                 error?.message ||
                     'An error occurred while completing onboarding',
                 500,
-                'INTERNAL_SERVER_ERROR',
+                ErrorCode.INTERNAL_ERROR,
             );
         }
     }
@@ -151,14 +152,7 @@ export class UserController {
             return ResponseUtil.success(res, user);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
-                res,
-                `Failed to join organization: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
-            );
+            return handleControllerError(res, error, 'join organization');
         }
     }
 
@@ -174,14 +168,7 @@ export class UserController {
             return ResponseUtil.success(res, result, 200);
         }
         catch (error) {
-            const errorMessage =
-                error instanceof Error ? error.message : 'Unknown error';
-            return ResponseUtil.error(
-                res,
-                `Failed to abandon onboarding: ${errorMessage}`,
-                500,
-                'INTERNAL_ERROR',
-            );
+            return handleControllerError(res, error, 'abandon onboarding');
         }
     }
 }

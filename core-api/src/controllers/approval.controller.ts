@@ -11,6 +11,9 @@ import { prisma } from '../lib/prisma';
 import {
     requireUser,
     handleControllerError,
+    requireResource,
+    requireProjectMemberOrOwner,
+    requireProjectOwner,
 } from '../utils/controller-helpers';
 
 export class ApprovalController {
@@ -26,31 +29,17 @@ export class ApprovalController {
             if (!user) return;
 
             const project = await ProjectService.getProjectById(projectId);
-            if (!project) {
-                return ResponseUtil.error(
-                    res,
-                    'Project not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(project, res, 'Project')) return;
 
-            const isMember = await ProjectService.isUserMember(
-                projectId,
-                user.id,
-            );
-            const isOwner = await ProjectService.isUserOwner(
-                projectId,
-                user.id,
-            );
-            if (!isMember && !isOwner) {
-                return ResponseUtil.error(
+            if (
+                !(await requireProjectMemberOrOwner(
                     res,
+                    projectId,
+                    user.id,
                     'You do not have access to this project',
-                    403,
-                    'FORBIDDEN',
-                );
-            }
+                ))
+            )
+                return;
 
             const steps = await ApprovalService.getWorkflow(projectId);
             return ResponseUtil.success(res, steps);
@@ -86,18 +75,15 @@ export class ApprovalController {
             const user = await requireUser(req, res);
             if (!user) return;
 
-            const isOwner = await ProjectService.isUserOwner(
-                projectId,
-                user.id,
-            );
-            if (!isOwner) {
-                return ResponseUtil.error(
+            if (
+                !(await requireProjectOwner(
                     res,
+                    projectId,
+                    user.id,
                     'Only project owners can configure the approval workflow',
-                    403,
-                    'FORBIDDEN',
-                );
-            }
+                ))
+            )
+                return;
 
             // Validate each step has required fields
             for (let i = 0; i < steps.length; i++) {
@@ -160,14 +146,7 @@ export class ApprovalController {
             if (!user) return;
 
             const task = await TaskService.getTaskById(id);
-            if (!task) {
-                return ResponseUtil.error(
-                    res,
-                    'Task not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(task, res, 'Task')) return;
 
             if (task.projectId !== projectId) {
                 return ResponseUtil.error(
@@ -187,23 +166,15 @@ export class ApprovalController {
                 );
             }
 
-            const isMember = await ProjectService.isUserMember(
-                projectId,
-                user.id,
-            );
-            const isOwner = await ProjectService.isUserOwner(
-                projectId,
-                user.id,
-            );
-
-            if (!isMember && !isOwner) {
-                return ResponseUtil.error(
+            if (
+                !(await requireProjectMemberOrOwner(
                     res,
+                    projectId,
+                    user.id,
                     'You do not have access to this project',
-                    403,
-                    'FORBIDDEN',
-                );
-            }
+                ))
+            )
+                return;
 
             // At preparation stage: only the assigned preparer can submit
             if (task.currentStepIndex === 0) {
@@ -318,14 +289,7 @@ export class ApprovalController {
             if (!user) return;
 
             const task = await TaskService.getTaskById(id);
-            if (!task) {
-                return ResponseUtil.error(
-                    res,
-                    'Task not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(task, res, 'Task')) return;
 
             if (task.projectId !== projectId) {
                 return ResponseUtil.error(
@@ -437,14 +401,7 @@ export class ApprovalController {
             if (!user) return;
 
             const task = await TaskService.getTaskById(id);
-            if (!task) {
-                return ResponseUtil.error(
-                    res,
-                    'Task not found',
-                    404,
-                    'NOT_FOUND',
-                );
-            }
+            if (!requireResource(task, res, 'Task')) return;
 
             if (task.projectId !== projectId) {
                 return ResponseUtil.error(
