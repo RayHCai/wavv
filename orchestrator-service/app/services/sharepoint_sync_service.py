@@ -19,6 +19,7 @@ import structlog
 from pydantic import ValidationError
 
 from app.core.config import settings
+from app.core.constants import HTTP_NOT_FOUND, HTTP_OK, HTTP_UNAUTHORIZED
 from app.schemas.sharepoint import (
     DriveItemsResponse,
     FileMetadata,
@@ -31,11 +32,6 @@ from app.utils.hash import calculate_file_hash
 logger = structlog.get_logger()
 
 T = TypeVar('T')
-
-# HTTP status code constants
-HTTP_OK = 200
-HTTP_UNAUTHORIZED = 401
-HTTP_NOT_FOUND = 404
 
 # Retry configuration
 MAX_TOKEN_RETRIES = 3
@@ -332,6 +328,67 @@ class SharePointSyncService:
             msg = f'Token fetch error ({exception_type}): {error_str}'
             raise TokenFetchError(msg) from e
 
+    async def _paginate_graph_api(
+        self,
+        endpoint: str,
+        access_token: str,
+        error_label: str,
+        **log_context: Any,
+    ) -> list[dict]:
+        """
+        Paginate a Microsoft Graph API endpoint using @odata.nextLink.
+
+        Args:
+            endpoint: Initial Graph API URL
+            access_token: Microsoft Graph API access token
+            error_label: Label for error logging (e.g., 'list_sites', 'list_drives')
+            **log_context: Extra fields included in error log entries
+
+        Returns:
+            Accumulated list of items from all pages
+
+        Raises:
+            TokenExpiredError: If access token is expired (401)
+            MicrosoftAPIError: If API returns a non-OK status
+        """
+        headers = {
+            'Authorization': f'Bearer {access_token}',
+            'Content-Type': 'application/json',
+        }
+
+        results: list[dict] = []
+        next_link: str | None = endpoint
+        fail_event = f'{error_label}_failed'
+
+        session = self.http_session or aiohttp.ClientSession()
+        should_close = self.http_session is None
+
+        try:
+            while next_link:
+                async with session.get(next_link, headers=headers) as response:
+                    if response.status == HTTP_OK:
+                        data = await response.json()
+                        results.extend(data.get('value', []))
+                        next_link = data.get('@odata.nextLink')
+                    elif response.status == HTTP_UNAUTHORIZED:
+                        msg = 'Access token expired or invalid'
+                        raise TokenExpiredError(msg)
+                    else:
+                        error_data = await response.json()
+                        logger.error(
+                            fail_event,
+                            status=response.status,
+                            error=error_data,
+                            **log_context,
+                        )
+                        msg = f'{error_label} failed: {response.status}'
+                        raise MicrosoftAPIError(msg)
+
+            return results
+        finally:
+            if should_close:
+                await session.close()
+
     async def _list_all_sites(self, access_token: str) -> list[dict]:
         """
         List all SharePoint sites the user has access to.
@@ -345,52 +402,21 @@ class SharePointSyncService:
         Raises:
             MicrosoftAPIError: If API call fails
         """
-        endpoint = 'https://graph.microsoft.com/v1.0/sites?search=*'
-        headers = {
-            'Authorization': f'Bearer {access_token}',
-            'Content-Type': 'application/json',
-        }
-
-        sites = []
-        next_link = endpoint
-
         try:
-            session = self.http_session or aiohttp.ClientSession()
-            should_close = self.http_session is None
-
-            try:
-                while next_link:
-                    async with session.get(next_link, headers=headers) as response:
-                        if response.status == HTTP_OK:
-                            data = await response.json()
-                            sites.extend(data.get('value', []))
-                            next_link = data.get('@odata.nextLink')
-                        elif response.status == HTTP_UNAUTHORIZED:
-                            msg = 'Access token expired or invalid'
-                            raise TokenExpiredError(msg)
-                        else:
-                            error_data = await response.json()
-                            logger.error(
-                                'list_sites_failed',
-                                status=response.status,
-                                error=error_data,
-                            )
-                            msg = f'Failed to list sites: {response.status}'
-                            raise MicrosoftAPIError(msg)
-
-                logger.info('sharepoint_sites_listed', count=len(sites))
-                return sites
-
-            finally:
-                if should_close:
-                    await session.close()
-
+            sites = await self._paginate_graph_api(
+                'https://graph.microsoft.com/v1.0/sites?search=*',
+                access_token,
+                'list_sites',
+            )
         except (TokenExpiredError, MicrosoftAPIError):
             raise
         except Exception as e:
             logger.exception('list_sites_error', error=str(e))
             msg = f'Error listing sites: {e!s}'
             raise MicrosoftAPIError(msg) from e
+        else:
+            logger.info('sharepoint_sites_listed', count=len(sites))
+            return sites
 
     async def _list_site_drives(self, access_token: str, site_id: str) -> list[dict]:
         """
@@ -402,57 +428,23 @@ class SharePointSyncService:
 
         Returns:
             List of drive objects
-
-        Raises:
-            MicrosoftAPIError: If API call fails
         """
-        endpoint = f'https://graph.microsoft.com/v1.0/sites/{site_id}/drives'
-        headers = {
-            'Authorization': f'Bearer {access_token}',
-            'Content-Type': 'application/json',
-        }
-
-        drives = []
-        next_link = endpoint
-
         try:
-            session = self.http_session or aiohttp.ClientSession()
-            should_close = self.http_session is None
-
-            try:
-                while next_link:
-                    async with session.get(next_link, headers=headers) as response:
-                        if response.status == HTTP_OK:
-                            data = await response.json()
-                            drives.extend(data.get('value', []))
-                            next_link = data.get('@odata.nextLink')
-                        elif response.status == HTTP_UNAUTHORIZED:
-                            msg = 'Access token expired or invalid'
-                            raise TokenExpiredError(msg)
-                        else:
-                            error_data = await response.json()
-                            logger.error(
-                                'list_drives_failed',
-                                status=response.status,
-                                site_id=site_id,
-                                error=error_data,
-                            )
-                            # Continue even if this site fails
-                            return []
-
-                logger.info('site_drives_listed', site_id=site_id, count=len(drives))
-                return drives
-
-            finally:
-                if should_close:
-                    await session.close()
-
+            drives = await self._paginate_graph_api(
+                f'https://graph.microsoft.com/v1.0/sites/{site_id}/drives',
+                access_token,
+                'list_drives',
+                site_id=site_id,
+            )
         except TokenExpiredError:
             raise
         except Exception as e:
             logger.exception('list_drives_error', site_id=site_id, error=str(e))
             # Return empty list to continue with other sites
             return []
+        else:
+            logger.info('site_drives_listed', site_id=site_id, count=len(drives))
+            return drives
 
     async def _handle_drive_items_error(
         self,

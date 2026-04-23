@@ -39,64 +39,49 @@ structlog.configure(
 
 logger = structlog.get_logger()
 
-# Global SQS consumer instances
-s3_consumer = None
-sharepoint_consumer = None
-reembed_consumer = None
-reprocess_consumer = None
-deletion_consumer = None
-s3_polling_task = None
-sharepoint_polling_task = None
-reembed_polling_task = None
-reprocess_polling_task = None
-deletion_polling_task = None
+# Registry of active SQS consumers: name → {consumer, polling_task}
+_consumers: dict[str, dict] = {}
 
 
-def _initialize_consumer(
+def _register_consumer(
     handler,
     queue_url: str,
     consumer_name: str,
-) -> SQSConsumer:
+) -> None:
     """
-    Initialize an SQS consumer with the given handler and configuration.
+    Initialize an SQS consumer, start its polling task, and register it.
 
     Args:
         handler: Message handler instance
         queue_url: SQS queue URL
-        consumer_name: Name for logging purposes
-
-    Returns:
-        Initialized SQSConsumer instance
+        consumer_name: Name for logging and registry lookup
     """
     consumer = SQSConsumer(
         queue_url=queue_url,
         message_handler=handler,
         consumer_name=consumer_name,
     )
+    polling_task = asyncio.create_task(consumer.start_polling())
+    _consumers[consumer_name] = {'consumer': consumer, 'polling_task': polling_task}
     logger.info(
         'consumer_initialized', consumer_name=consumer_name, queue_url=queue_url
     )
-    return consumer
 
 
-async def _shutdown_consumer(
-    consumer: SQSConsumer | None,
-    polling_task: asyncio.Task | None,
-) -> None:
-    """
-    Shutdown an SQS consumer and cancel its polling task.
+async def _shutdown_all_consumers() -> None:
+    """Shutdown all registered SQS consumers and cancel their polling tasks."""
+    for name, entry in _consumers.items():
+        consumer: SQSConsumer = entry['consumer']
+        polling_task: asyncio.Task = entry['polling_task']
 
-    Args:
-        consumer: SQSConsumer instance to shutdown
-        polling_task: Polling task to cancel
-    """
-    if consumer:
         await consumer.stop_polling()
-
-    if polling_task:
         polling_task.cancel()
         with suppress(asyncio.CancelledError):
             await polling_task
+
+        logger.info('consumer_stopped', consumer_name=name)
+
+    _consumers.clear()
 
 
 @asynccontextmanager
@@ -107,55 +92,41 @@ async def lifespan(_app: FastAPI):
     Args:
         _app: FastAPI application instance (unused but required by FastAPI)
     """
-    global s3_consumer, sharepoint_consumer, reembed_consumer, reprocess_consumer, deletion_consumer, s3_polling_task, sharepoint_polling_task, reembed_polling_task, reprocess_polling_task, deletion_polling_task  # noqa: PLW0603
-
     # Startup
     logger.info('application_starting', environment=settings.ENVIRONMENT)
 
-    # Initialize S3 event consumer
     if settings.SQS_POLLING_ENABLED and settings.S3_EVENTS_QUEUE_URL:
-        s3_consumer = _initialize_consumer(
+        _register_consumer(
             S3EventHandler(), settings.S3_EVENTS_QUEUE_URL, 's3_event_consumer'
         )
-        s3_polling_task = asyncio.create_task(s3_consumer.start_polling())
 
-    # Initialize SharePoint sync consumer
     if settings.SHAREPOINT_SYNC_QUEUE_ENABLED and settings.SHAREPOINT_SYNC_QUEUE_URL:
-        sharepoint_consumer = _initialize_consumer(
+        _register_consumer(
             SharePointSyncHandler(),
             settings.SHAREPOINT_SYNC_QUEUE_URL,
             'sharepoint_sync_consumer',
         )
-        sharepoint_polling_task = asyncio.create_task(
-            sharepoint_consumer.start_polling()
-        )
 
-    # Initialize Reembed consumer
     if settings.REEMBED_QUEUE_ENABLED and settings.REEMBED_QUEUE_URL:
-        reembed_consumer = _initialize_consumer(
+        _register_consumer(
             create_reembed_handler(),
             settings.REEMBED_QUEUE_URL,
             'reembed_consumer',
         )
-        reembed_polling_task = asyncio.create_task(reembed_consumer.start_polling())
 
-    # Initialize Reprocess consumer
     if settings.REPROCESS_QUEUE_ENABLED and settings.REPROCESS_QUEUE_URL:
-        reprocess_consumer = _initialize_consumer(
+        _register_consumer(
             create_reprocess_handler(),
             settings.REPROCESS_QUEUE_URL,
             'reprocess_consumer',
         )
-        reprocess_polling_task = asyncio.create_task(reprocess_consumer.start_polling())
 
-    # Initialize Deletion consumer
     if settings.DELETION_QUEUE_ENABLED and settings.DELETION_QUEUE_URL:
-        deletion_consumer = _initialize_consumer(
+        _register_consumer(
             DeletionHandler(),
             settings.DELETION_QUEUE_URL,
             'deletion_consumer',
         )
-        deletion_polling_task = asyncio.create_task(deletion_consumer.start_polling())
 
     logger.info('application_started')
 
@@ -163,14 +134,7 @@ async def lifespan(_app: FastAPI):
 
     # Shutdown
     logger.info('application_shutting_down')
-
-    # Stop all consumers
-    await _shutdown_consumer(s3_consumer, s3_polling_task)
-    await _shutdown_consumer(sharepoint_consumer, sharepoint_polling_task)
-    await _shutdown_consumer(reembed_consumer, reembed_polling_task)
-    await _shutdown_consumer(reprocess_consumer, reprocess_polling_task)
-    await _shutdown_consumer(deletion_consumer, deletion_polling_task)
-
+    await _shutdown_all_consumers()
     logger.info('application_stopped')
 
 

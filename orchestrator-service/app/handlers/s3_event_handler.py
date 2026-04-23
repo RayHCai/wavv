@@ -8,7 +8,9 @@ import structlog
 from cachetools import TTLCache
 
 from app.core.config import settings
+from app.core.constants import HTTP_NOT_FOUND
 from app.core.exceptions import CoreAPIError, WorkerServiceError
+from app.handlers.handler_utils import is_successful_response
 from app.handlers.protocol import ProcessingResult
 from app.schemas.message import S3Event, S3ObjectInfo
 from app.services.core_api_client import CoreAPIClient
@@ -16,18 +18,12 @@ from app.services.worker_service_client import WorkerServiceClient
 
 logger = structlog.get_logger()
 
-# HTTP status code constants
-HTTP_NOT_FOUND = 404
-
 
 class S3EventHandler:
     """
     Handler for S3 events received via native S3 -> SQS notifications.
     Implements the MessageHandlerProtocol.
     """
-
-    # Constants for S3 path parsing
-    MIN_PARTS_FOR_PARENT = 2
 
     def __init__(self):
         self.core_api_client = CoreAPIClient()
@@ -411,6 +407,26 @@ class S3EventHandler:
                 await self._mark_event_completed(idempotency_key)
                 return result
 
+            # Agent-produced documents bypass the processing pipeline entirely
+            if classification_type == 'skip':
+                logger.info(
+                    's3_event_skipped_agent_document',
+                    bucket=bucket,
+                    key=key,
+                    size=size,
+                    source=source,
+                )
+                skip_result = {
+                    'processed': False,
+                    'bucket': bucket,
+                    'key': key,
+                    'size': size,
+                    'source': source,
+                    'message': 'Agent-produced document, skipping processing pipeline',
+                }
+                await self._mark_event_completed(idempotency_key)
+                return skip_result
+
             # Skip unknown sources
             if classification_type == 'unknown':
                 logger.info(
@@ -563,7 +579,7 @@ class S3EventHandler:
                     endpoint='/api/v1/documents/by-s3-key',
                     params={'s3Key': key},
                 )
-                if response.get('success') and response.get('data'):
+                if is_successful_response(response):
                     data = response['data']
                     source = data.get('source', '').lower()
                     logger.info(
@@ -573,6 +589,19 @@ class S3EventHandler:
                         document_id=data.get('documentId'),
                         has_ocr_s3_key=bool(data.get('ocrS3Key')),
                     )
+                    # Agent-produced documents are final — skip OCR/embedding pipeline
+                    if source == 'agent':
+                        logger.info(
+                            'agent_document_skipped',
+                            key=key,
+                            document_id=data.get('documentId'),
+                        )
+                        return {
+                            'type': 'skip',
+                            'source': source,
+                            'document_data': data,
+                        }
+
                     # ocrS3Key absent → needs OCR processing regardless of source
                     return {
                         'type': 'processing',
@@ -594,9 +623,17 @@ class S3EventHandler:
                     endpoint='/api/v1/documents/by-ocr-s3-key',
                     params={'ocrS3Key': key},
                 )
-                if response.get('success') and response.get('data'):
+                if is_successful_response(response):
                     data = response['data']
                     source = data.get('source', '').lower()
+                    # Agent-produced documents are final — skip pipeline
+                    if source == 'agent':
+                        logger.info(
+                            'agent_document_skipped_ocr_fallback',
+                            key=key,
+                            document_id=data.get('documentId'),
+                        )
+                        return {'type': 'skip', 'source': source, 'document_data': data}
                     # Route by DocumentSource enum
                     if source in self._EMBEDDING_SOURCES:
                         classification_type = 'embedding'
@@ -632,6 +669,72 @@ class S3EventHandler:
         logger.warning('document_not_found_in_database', key=key)
         return {'type': 'unknown', 'source': ''}
 
+    async def _try_create_child_job(
+        self,
+        parent_job_id: str,
+        document_id: str,
+        filename: str,
+        organization_id: str,
+        phase: str,
+    ) -> tuple[str | None, bool]:
+        """
+        Create a child job, returning (child_job_id, was_existing).
+
+        Logs the result and swallows exceptions so that processing can
+        continue even if job creation fails.
+
+        Args:
+            parent_job_id: Parent ServiceJob ID
+            document_id: Document ID
+            filename: Document filename
+            organization_id: Organization ID
+            phase: DocumentStatusPhase (PROCESSING, EMBEDDING, METADATA_EXTRACTION)
+
+        Returns:
+            Tuple of (child_job_id, was_existing). Returns (None, False) on failure.
+        """
+        phase_lower = phase.lower()
+        try:
+            child_job = await self._create_child_job(
+                parent_job_id=parent_job_id,
+                document_id=document_id,
+                filename=filename,
+                organization_id=organization_id,
+                phase=phase,
+            )
+            if child_job.get('success'):
+                job_data = child_job.get('data', {})
+                child_job_id = job_data.get('id')
+                was_existing = job_data.get('wasExisting', False)
+
+                if was_existing:
+                    logger.info(
+                        'child_job_already_exists',
+                        phase=phase_lower,
+                        child_job_id=child_job_id,
+                        document_id=document_id,
+                    )
+                else:
+                    logger.info(
+                        'child_job_created',
+                        phase=phase_lower,
+                        child_job_id=child_job_id,
+                        document_id=document_id,
+                    )
+
+                return child_job_id, was_existing
+        except Exception as e:
+            logger.exception(
+                'child_job_creation_failed',
+                phase=phase_lower,
+                document_id=document_id,
+                parent_job_id=parent_job_id,
+                error=str(e),
+            )
+            # Continue processing even if job creation fails
+
+        return None, False
+
     async def _create_processing_child_job(
         self,
         document_id: str | None,
@@ -656,45 +759,20 @@ class S3EventHandler:
         if not (parent_job_id and organization_id):
             return None
 
-        try:
-            filename = key.rsplit('/', maxsplit=1)[-1]
-            child_job = await self._create_child_job(
-                parent_job_id=parent_job_id,
-                document_id=document_id,
-                filename=filename,
-                organization_id=organization_id,
-                phase='PROCESSING',
-            )
-            if child_job.get('success'):
-                job_data = child_job.get('data', {})
-                child_job_id = job_data.get('id')
-                was_existing = job_data.get('wasExisting', False)
+        filename = key.rsplit('/', maxsplit=1)[-1]
+        child_job_id, was_existing = await self._try_create_child_job(
+            parent_job_id=parent_job_id,
+            document_id=document_id,
+            filename=filename,
+            organization_id=organization_id,
+            phase='PROCESSING',
+        )
 
-                if was_existing:
-                    logger.info(
-                        'child_job_already_exists_for_processing',
-                        child_job_id=child_job_id,
-                        document_id=document_id,
-                    )
-                else:
-                    logger.info(
-                        'child_job_created_for_processing',
-                        child_job_id=child_job_id,
-                        document_id=document_id,
-                    )
-
-                return {
-                    'job_id': child_job_id,
-                    'was_existing': was_existing,
-                }
-        except Exception as e:
-            logger.exception(
-                'child_job_creation_failed',
-                document_id=document_id,
-                parent_job_id=parent_job_id,
-                error=str(e),
-            )
-            # Continue processing even if job creation fails
+        if child_job_id is not None:
+            return {
+                'job_id': child_job_id,
+                'was_existing': was_existing,
+            }
 
         return None
 
@@ -797,7 +875,7 @@ class S3EventHandler:
                 # On error, return True to skip processing (safer - prevents duplicates)
                 return True
 
-            if response.get('success') and response.get('data'):
+            if is_successful_response(response):
                 has_active_job = response['data'].get('hasActiveJob', False)
 
                 # Cache the result
@@ -826,22 +904,6 @@ class S3EventHandler:
                 response=response,
             )
             return False
-
-    def _get_parent_folder_name(self, key: str) -> str:
-        """
-        Extract the direct parent folder name from the S3 key.
-
-        Args:
-            key: S3 object key (e.g., "users/123/PROCESSED/file.txt")
-
-        Returns:
-            Parent folder name (e.g., "PROCESSED"), or empty string if no parent
-        """
-        parts = key.split('/')
-        # If there are at least MIN_PARTS_FOR_PARENT parts (parent folder and filename)
-        if len(parts) >= self.MIN_PARTS_FOR_PARENT:
-            return parts[-2]
-        return ''
 
     async def _handle_processed_file(
         self,
@@ -939,39 +1001,13 @@ class S3EventHandler:
             parent_job_id = await self._get_parent_job('document', document_id)
 
         if parent_job_id and document_id and organization_id:
-            try:
-                child_job = await self._create_child_job(
-                    parent_job_id=parent_job_id,
-                    document_id=document_id,
-                    filename=filename,
-                    organization_id=organization_id,
-                    phase='EMBEDDING',
-                )
-                if child_job.get('success'):
-                    job_data = child_job.get('data', {})
-                    child_job_id = job_data.get('id')
-                    job_was_existing = job_data.get('wasExisting', False)
-
-                    if job_was_existing:
-                        logger.info(
-                            'child_job_already_exists_for_embedding',
-                            child_job_id=child_job_id,
-                            document_id=document_id,
-                        )
-                    else:
-                        logger.info(
-                            'child_job_created_for_embedding',
-                            child_job_id=child_job_id,
-                            document_id=document_id,
-                        )
-            except Exception as e:
-                logger.exception(
-                    'child_job_creation_failed_for_embedding',
-                    document_id=document_id,
-                    parent_job_id=parent_job_id,
-                    error=str(e),
-                )
-                # Continue processing even if job creation fails
+            child_job_id, job_was_existing = await self._try_create_child_job(
+                parent_job_id=parent_job_id,
+                document_id=document_id,
+                filename=filename,
+                organization_id=organization_id,
+                phase='EMBEDDING',
+            )
 
         # If job already existed, skip worker submission
         if job_was_existing:
@@ -1125,39 +1161,13 @@ class S3EventHandler:
             parent_job_id = await self._get_parent_job('document', document_id)
 
         if parent_job_id and document_id and organization_id:
-            try:
-                child_job = await self._create_child_job(
-                    parent_job_id=parent_job_id,
-                    document_id=document_id,
-                    filename=filename,
-                    organization_id=organization_id,
-                    phase='METADATA_EXTRACTION',
-                )
-                if child_job.get('success'):
-                    job_data = child_job.get('data', {})
-                    child_job_id = job_data.get('id')
-                    job_was_existing = job_data.get('wasExisting', False)
-
-                    if job_was_existing:
-                        logger.info(
-                            'child_job_already_exists_for_metadata_extraction',
-                            child_job_id=child_job_id,
-                            document_id=document_id,
-                        )
-                    else:
-                        logger.info(
-                            'child_job_created_for_metadata_extraction',
-                            child_job_id=child_job_id,
-                            document_id=document_id,
-                        )
-            except Exception as e:
-                logger.exception(
-                    'child_job_creation_failed_for_metadata_extraction',
-                    document_id=document_id,
-                    parent_job_id=parent_job_id,
-                    error=str(e),
-                )
-                # Continue processing even if job creation fails
+            child_job_id, job_was_existing = await self._try_create_child_job(
+                parent_job_id=parent_job_id,
+                document_id=document_id,
+                filename=filename,
+                organization_id=organization_id,
+                phase='METADATA_EXTRACTION',
+            )
 
         # If job already existed, skip worker submission
         if job_was_existing:
@@ -1271,7 +1281,7 @@ class S3EventHandler:
                 response = await self.core_api_client.get(
                     endpoint=f'/api/v1/jobs/parent/{lookup_type}/{lookup_id}'
                 )
-                if response.get('success') and response.get('data'):
+                if is_successful_response(response):
                     job_id = response['data'].get('id')
                     logger.info(
                         'parent_job_retrieved',
@@ -1342,6 +1352,10 @@ class S3EventHandler:
             'EMBEDDING': {
                 'name_prefix': 'Embed',
                 'description': 'Creating embeddings and storing in vector database',
+            },
+            'METADATA_EXTRACTION': {
+                'name_prefix': 'Extract metadata',
+                'description': 'Extracting metadata from processed document',
             },
         }
 

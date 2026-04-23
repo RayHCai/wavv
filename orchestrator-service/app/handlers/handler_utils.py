@@ -8,6 +8,7 @@ import httpx
 import structlog
 from pydantic import BaseModel
 
+from app.core.constants import HTTP_NOT_FOUND
 from app.core.exceptions import CoreAPIError, WorkerServiceError
 from app.handlers.protocol import ProcessingResult
 from app.schemas.base import WorkerDocumentMessage
@@ -16,10 +17,12 @@ from app.services.worker_service_client import WorkerServiceClient
 
 logger = structlog.get_logger()
 
-# HTTP status code constants
-HTTP_NOT_FOUND = 404
-
 T = TypeVar('T', bound=WorkerDocumentMessage)
+
+
+def is_successful_response(response: dict[str, Any]) -> bool:
+    """Check if a Core API response indicates success with data."""
+    return bool(response.get('success') and response.get('data'))
 
 
 def extract_message[M: BaseModel](
@@ -111,7 +114,7 @@ class WorkerForwardHandler:
             response = await self.core_api_client.get(
                 endpoint=f'/api/v1/documents/{document_id}',
             )
-            return bool(response.get('success') and response.get('data'))
+            return is_successful_response(response)
         except httpx.HTTPStatusError as e:
             if e.response.status_code == HTTP_NOT_FOUND:
                 return False
