@@ -1,5 +1,5 @@
 import { Response } from 'express';
-import { ServiceAuthRequest } from '../types';
+import { ServiceAuthRequest, ErrorCode } from '../types';
 import { SectionService } from '../services/section.service';
 import { ResponseUtil } from '../utils/response';
 import { requireUser, requireResource } from '../utils/controller-helpers';
@@ -26,7 +26,7 @@ export class SectionController {
                 res,
                 'Section name is required',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 

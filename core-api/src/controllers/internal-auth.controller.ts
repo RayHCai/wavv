@@ -3,6 +3,7 @@ import { Request, Response } from 'express';
 import { SharePointService } from '@/services/sharepoint.service';
 
 import { ResponseUtil } from '@/utils/response';
+import { ErrorCode } from '@/types';
 import { logger } from '@/utils/logger';
 
 export class InternalAuthController {
@@ -36,7 +37,7 @@ export class InternalAuthController {
                 res,
                 'userId is required in request body',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -45,7 +46,7 @@ export class InternalAuthController {
                 res,
                 'userId must be a string',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -66,7 +67,7 @@ export class InternalAuthController {
                     res,
                     'User not found',
                     404,
-                    'NOT_FOUND',
+                    ErrorCode.NOT_FOUND,
                 );
             }
 
@@ -75,7 +76,7 @@ export class InternalAuthController {
                     res,
                     'No SharePoint connection found for this user',
                     404,
-                    'NOT_FOUND',
+                    ErrorCode.NOT_FOUND,
                 );
             }
 
@@ -89,7 +90,7 @@ export class InternalAuthController {
                 res,
                 'Failed to retrieve SharePoint access token',
                 500,
-                'INTERNAL_ERROR',
+                ErrorCode.INTERNAL_ERROR,
             );
         }
     }

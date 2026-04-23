@@ -1,9 +1,13 @@
 import { Response } from 'express';
 
 import { SharePointService } from '@/services/sharepoint.service';
+import { DocumentService } from '@/services/document.service';
+import { SQSService } from '@/services/sqs.service';
+import { s3Service } from '@/services/s3.service';
 import { ResponseUtil } from '@/utils/response';
-import { ServiceAuthRequest } from '@/types';
+import { ServiceAuthRequest, ErrorCode } from '@/types';
 import { logger } from '@/utils/logger';
+import { config } from '@/config/env';
 import { requireUser, handleControllerError } from '@/utils/controller-helpers';
 
 export class SharePointController {
@@ -54,7 +58,7 @@ export class SharePointController {
                     res,
                     'Invalid request: sites must be an array',
                     400,
-                    'BAD_REQUEST',
+                    ErrorCode.BAD_REQUEST,
                 );
             }
 
@@ -70,13 +74,37 @@ export class SharePointController {
                 }
             }
 
+            // Determine which sites are being removed before saving
+            const currentSites = await SharePointService.getSelectedSites(
+                user.organizationId,
+            );
+            const newSiteIds = new Set(sites.map((s: { id: string }) => s.id));
+            const removedSites = currentSites.filter(
+                (s) => !newSiteIds.has(s.siteId),
+            );
+
             // Save organization's selected sites
             const savedSites = await SharePointService.saveSelectedSites(
                 user.organizationId,
                 sites,
             );
 
-            // TODO: Need to trigger deletion for removed sites
+            // Trigger deletion for documents belonging to removed sites (fire-and-forget)
+            if (removedSites.length > 0) {
+                SharePointController.cleanupRemovedSiteDocuments(
+                    removedSites.map((s) => s.id),
+                    user.organizationId,
+                ).catch((err) => {
+                    logger.error(
+                        'Failed to clean up documents for removed SharePoint sites',
+                        {
+                            organizationId: user.organizationId,
+                            removedSiteIds: removedSites.map((s) => s.siteId),
+                            error: err instanceof Error ? err.message : err,
+                        },
+                    );
+                });
+            }
 
             // Trigger ingestion for the newly selected sites (fire-and-forget)
             // A failure here (e.g. SQS credentials not configured) should not
@@ -154,7 +182,7 @@ export class SharePointController {
                     res,
                     'Site ID is required',
                     400,
-                    'BAD_REQUEST',
+                    ErrorCode.BAD_REQUEST,
                 );
             }
 
@@ -173,11 +201,100 @@ export class SharePointController {
                     res,
                     `SharePoint site not found`,
                     404,
-                    'NOT_FOUND',
+                    ErrorCode.NOT_FOUND,
                 );
             }
 
             return handleControllerError(res, error, 'fetch SharePoint site');
+        }
+    }
+
+    /**
+     * Clean up documents associated with removed SharePoint sites.
+     * Sets each document to DELETING, removes S3 files, and publishes
+     * SQS deletion messages for Weaviate cleanup.
+     */
+    private static async cleanupRemovedSiteDocuments(
+        removedSiteDbIds: string[],
+        organizationId: string,
+    ): Promise<void> {
+        const documents =
+            await DocumentService.findDocumentsBySiteIds(removedSiteDbIds);
+
+        if (documents.length === 0) return;
+
+        logger.info('Cleaning up documents for removed SharePoint sites', {
+            organizationId,
+            documentCount: documents.length,
+            siteIds: removedSiteDbIds,
+        });
+
+        for (const doc of documents) {
+            try {
+                const deletingDoc = await DocumentService.deleteDocument(
+                    doc.id,
+                );
+                if (!deletingDoc) continue;
+
+                // Delete S3 files (non-blocking)
+                const s3Deletions = [];
+                if (doc.s3Key) {
+                    s3Deletions.push(
+                        s3Service
+                            .deleteFile(doc.s3Key)
+                            .catch((err) =>
+                                logger.error(
+                                    'Failed to delete S3 file for removed SharePoint doc',
+                                    {
+                                        error: err,
+                                        s3Key: doc.s3Key,
+                                        documentId: doc.id,
+                                    },
+                                ),
+                            ),
+                    );
+                }
+                if (doc.ocrS3Key) {
+                    s3Deletions.push(
+                        s3Service
+                            .deleteFile(doc.ocrS3Key)
+                            .catch((err) =>
+                                logger.error(
+                                    'Failed to delete OCR S3 file for removed SharePoint doc',
+                                    {
+                                        error: err,
+                                        ocrS3Key: doc.ocrS3Key,
+                                        documentId: doc.id,
+                                    },
+                                ),
+                            ),
+                    );
+                }
+                await Promise.all(s3Deletions);
+
+                // Publish SQS deletion message for Weaviate cleanup
+                await SQSService.publishMessage({
+                    messageType: 'delete-document',
+                    data: {
+                        documentId: doc.id,
+                        organizationId,
+                        s3Key: doc.s3Key,
+                        ocrS3Key: doc.ocrS3Key,
+                    },
+                    queueUrl: config.aws.sqs.deletionQueueUrl,
+                }).catch((sqsErr) => {
+                    logger.error(
+                        'Failed to publish deletion SQS message for SharePoint doc',
+                        { error: sqsErr, documentId: doc.id },
+                    );
+                });
+            }
+            catch (err) {
+                logger.error(
+                    'Failed to delete document for removed SharePoint site',
+                    { error: err, documentId: doc.id },
+                );
+            }
         }
     }
 }

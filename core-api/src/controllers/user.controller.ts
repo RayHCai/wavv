@@ -2,7 +2,7 @@ import { Response } from 'express';
 
 import { UserService } from '@/services/user.service';
 import { ResponseUtil } from '@/utils/response';
-import { handleControllerError } from '@/utils/controller-helpers';
+import { handleControllerError, getFullName } from '@/utils/controller-helpers';
 import { knock } from '@/lib/knock';
 import { ServiceAuthRequest, ErrorCode } from '@/types';
 
@@ -26,9 +26,7 @@ export class UserController {
         // Keep Knock user identity in sync on every login (fire-and-forget)
         knock.users
             .update(user.clerkId, {
-                name:
-                    [user.firstName, user.lastName].filter(Boolean).join(' ') ||
-                    user.email,
+                name: getFullName(user) || user.email,
                 email: user.email,
             })
             .catch((err: unknown) =>
@@ -50,7 +48,7 @@ export class UserController {
                 res,
                 'At least firstName or lastName must be provided',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -62,7 +60,7 @@ export class UserController {
         // Keep Knock user identity in sync (fire-and-forget)
         knock.users
             .update(req.clerkUserId!, {
-                name: [user.firstName, user.lastName].filter(Boolean).join(' '),
+                name: getFullName(user),
             })
             .catch((err: unknown) =>
                 console.error('Knock identify error:', err),
@@ -84,7 +82,7 @@ export class UserController {
                     res,
                     'email and organizationName are required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -137,7 +135,7 @@ export class UserController {
                     res,
                     'email and organizationId are required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 

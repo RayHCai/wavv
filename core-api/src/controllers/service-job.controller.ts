@@ -32,7 +32,7 @@ export class ServiceJobController {
                     res,
                     'Missing required fields: jobName, description, triggeredBy, organizationId',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -55,7 +55,7 @@ export class ServiceJobController {
                         res,
                         'Parent job does not belong to the specified organization',
                         400,
-                        'VALIDATION_ERROR',
+                        ErrorCode.VALIDATION_ERROR,
                     );
                 }
             }
@@ -101,7 +101,7 @@ export class ServiceJobController {
                     res,
                     'Organization ID is required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -123,7 +123,7 @@ export class ServiceJobController {
                     res,
                     'User does not belong to this organization',
                     403,
-                    'FORBIDDEN',
+                    ErrorCode.FORBIDDEN,
                 );
             }
 
@@ -150,7 +150,7 @@ export class ServiceJobController {
                     res,
                     'Job ID is required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -183,7 +183,7 @@ export class ServiceJobController {
                     res,
                     'User does not have access to this job',
                     403,
-                    'FORBIDDEN',
+                    ErrorCode.FORBIDDEN,
                 );
             }
 
@@ -208,7 +208,7 @@ export class ServiceJobController {
                     res,
                     'Document ID is required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -239,7 +239,7 @@ export class ServiceJobController {
                     res,
                     'SharePoint site ID is required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -285,7 +285,7 @@ export class ServiceJobController {
                     res,
                     'Document ID is required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -328,7 +328,7 @@ export class ServiceJobController {
                     res,
                     'Job ID is required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -337,7 +337,7 @@ export class ServiceJobController {
                     res,
                     'Status is required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -347,7 +347,7 @@ export class ServiceJobController {
                     res,
                     `Invalid status. Must be one of: ${Object.values(ServiceJobStatus).join(', ')}`,
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -390,7 +390,7 @@ export class ServiceJobController {
                     res,
                     'Job IDs array is required and must not be empty',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -399,7 +399,7 @@ export class ServiceJobController {
                     res,
                     'Status is required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -409,7 +409,7 @@ export class ServiceJobController {
                     res,
                     `Invalid status. Must be one of: ${Object.values(ServiceJobStatus).join(', ')}`,
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -450,7 +450,7 @@ export class ServiceJobController {
                     res,
                     'Document ID is required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -459,7 +459,7 @@ export class ServiceJobController {
                     res,
                     'Phase is required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -473,7 +473,7 @@ export class ServiceJobController {
                     res,
                     `Invalid phase. Must be one of: ${Object.values(DocumentStatusPhase).join(', ')}`,
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -508,7 +508,7 @@ export class ServiceJobController {
                     res,
                     'Job ID is required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -535,7 +535,7 @@ export class ServiceJobController {
                     res,
                     'Organization ID is required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 

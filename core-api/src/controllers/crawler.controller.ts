@@ -4,7 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { ResponseUtil } from '@/utils/response';
 import { logger } from '@/utils/logger';
 import { filterAllowedFields } from '@/utils/filter-fields';
-import { requireResource } from '@/utils/controller-helpers';
+import { requireResource, parsePagination } from '@/utils/controller-helpers';
 
 const CRAWL_CYCLE_CREATE_FIELDS = [
     'pagesVisited',
@@ -418,15 +418,7 @@ export class CrawlerController {
      * List URL registry entries (paginated, filterable).
      */
     static async getUrlRegistry(req: ServiceAuthRequest, res: Response) {
-        const page = Math.max(
-            parseInt((req.query.page as string) || '1', 10),
-            1,
-        );
-        const limit = Math.min(
-            Math.max(parseInt((req.query.limit as string) || '20', 10), 1),
-            100,
-        );
-        const skip = (page - 1) * limit;
+        const { page, limit, skip } = parsePagination(req);
         const sourceId = req.query.sourceId as string | undefined;
         const domain = req.query.domain as string | undefined;
         const urlType = req.query.urlType as string | undefined;

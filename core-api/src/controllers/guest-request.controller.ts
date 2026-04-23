@@ -3,7 +3,7 @@ import { GuestRequestStatus } from '@prisma/client';
 
 import { GuestRequestService } from '@/services/guest-request.service';
 import { ResponseUtil } from '@/utils/response';
-import { ServiceAuthRequest } from '@/types';
+import { ServiceAuthRequest, ErrorCode } from '@/types';
 import { requireUser, handleControllerError } from '@/utils/controller-helpers';
 
 export class GuestRequestController {
@@ -20,7 +20,7 @@ export class GuestRequestController {
                 res,
                 'Valid email is required',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -29,7 +29,7 @@ export class GuestRequestController {
                 res,
                 'Project ID is required',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -65,7 +65,7 @@ export class GuestRequestController {
                 res,
                 'User not authenticated',
                 401,
-                'UNAUTHORIZED',
+                ErrorCode.UNAUTHORIZED,
             );
         }
 
@@ -99,7 +99,7 @@ export class GuestRequestController {
                     res,
                     'Guest request not found',
                     404,
-                    'NOT_FOUND',
+                    ErrorCode.NOT_FOUND,
                 );
             }
 
@@ -140,7 +140,7 @@ export class GuestRequestController {
                     res,
                     errorMessage,
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -178,7 +178,7 @@ export class GuestRequestController {
                     res,
                     errorMessage,
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 

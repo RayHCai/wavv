@@ -146,6 +146,22 @@ export class DocumentService {
         }
     }
 
+    static async findDocumentsBySiteIds(siteIds: string[]) {
+        return prisma.document.findMany({
+            where: {
+                sharepointSiteId: { in: siteIds },
+                deletedAt: null,
+                status: { not: 'DELETING' },
+            },
+            select: {
+                id: true,
+                s3Key: true,
+                ocrS3Key: true,
+                organizationId: true,
+            },
+        });
+    }
+
     static async findDocumentByKey(s3Key: string) {
         try {
             const document = await prisma.document.findFirst({

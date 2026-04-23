@@ -14,7 +14,7 @@ import { ForbiddenError } from '@/utils/errors';
 import { generateS3Key } from '@/utils/s3-keys';
 
 import { config } from '@/config/env';
-import { ServiceAuthRequest } from '@/types';
+import { ServiceAuthRequest, ErrorCode } from '@/types';
 import { DocumentOwnerType, DocumentSource } from '@prisma/client';
 
 export class DocumentController {
@@ -1231,7 +1231,7 @@ export class DocumentController {
                 res,
                 'Auth context required',
                 401,
-                'UNAUTHORIZED',
+                ErrorCode.UNAUTHORIZED,
             );
             return;
         }

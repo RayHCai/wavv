@@ -1,5 +1,5 @@
 import { Response } from 'express';
-import { ServiceAuthRequest } from '../types';
+import { ServiceAuthRequest, ErrorCode } from '../types';
 import { ApprovalService } from '../services/approval.service';
 import { TaskService } from '../services/task.service';
 import { TaskCommentService } from '../services/task-comment.service';
@@ -14,6 +14,7 @@ import {
     requireResource,
     requireProjectMemberOrOwner,
     requireProjectOwner,
+    getFullName,
 } from '../utils/controller-helpers';
 
 export class ApprovalController {
@@ -67,7 +68,7 @@ export class ApprovalController {
                 res,
                 'steps must be an array',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -93,7 +94,7 @@ export class ApprovalController {
                         res,
                         `Step ${i}: type is required and must be a string`,
                         400,
-                        'VALIDATION_ERROR',
+                        ErrorCode.VALIDATION_ERROR,
                     );
                 }
                 if (!s.customFieldId || typeof s.customFieldId !== 'string') {
@@ -101,7 +102,7 @@ export class ApprovalController {
                         res,
                         `Step ${i}: customFieldId is required and must be a string`,
                         400,
-                        'VALIDATION_ERROR',
+                        ErrorCode.VALIDATION_ERROR,
                     );
                 }
                 if (s.order === undefined || typeof s.order !== 'number') {
@@ -109,7 +110,7 @@ export class ApprovalController {
                         res,
                         `Step ${i}: order is required and must be a number`,
                         400,
-                        'VALIDATION_ERROR',
+                        ErrorCode.VALIDATION_ERROR,
                     );
                 }
             }
@@ -153,7 +154,7 @@ export class ApprovalController {
                     res,
                     'Task does not belong to this project',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -162,7 +163,7 @@ export class ApprovalController {
                     res,
                     'Task is already completed',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -185,7 +186,7 @@ export class ApprovalController {
                         res,
                         'Only the assigned preparer can submit this task',
                         403,
-                        'FORBIDDEN',
+                        ErrorCode.FORBIDDEN,
                     );
                 }
             }
@@ -199,7 +200,7 @@ export class ApprovalController {
                         res,
                         'Only the current reviewer can submit at this stage',
                         403,
-                        'FORBIDDEN',
+                        ErrorCode.FORBIDDEN,
                     );
                 }
             }
@@ -219,7 +220,7 @@ export class ApprovalController {
                         res,
                         `Cannot approve: ${unresolvedCount} unresolved comment thread${unresolvedCount > 1 ? 's' : ''} must be resolved first`,
                         400,
-                        'VALIDATION_ERROR',
+                        ErrorCode.VALIDATION_ERROR,
                     );
                 }
             }
@@ -228,8 +229,7 @@ export class ApprovalController {
 
             // Notifications
             try {
-                const actorName =
-                    `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim();
+                const actorName = getFullName(user);
                 const actor = { id: req.clerkUserId!, name: actorName };
                 const taskData = { taskName: updatedTask.name };
 
@@ -296,7 +296,7 @@ export class ApprovalController {
                     res,
                     'Task does not belong to this project',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -305,7 +305,7 @@ export class ApprovalController {
                     res,
                     'Can only reject a task that is under review',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -317,7 +317,7 @@ export class ApprovalController {
                     res,
                     'Only the current reviewer can reject a task',
                     403,
-                    'FORBIDDEN',
+                    ErrorCode.FORBIDDEN,
                 );
             }
 
@@ -343,8 +343,7 @@ export class ApprovalController {
 
             // Notifications
             try {
-                const actorName =
-                    `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim();
+                const actorName = getFullName(user);
                 const actor = { id: req.clerkUserId!, name: actorName };
                 const taskData = { taskName: updatedTask.name };
 
@@ -408,7 +407,7 @@ export class ApprovalController {
                     res,
                     'Task does not belong to this project',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -417,7 +416,7 @@ export class ApprovalController {
                     res,
                     'Can only reopen completed tasks',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -443,7 +442,7 @@ export class ApprovalController {
                     res,
                     'Only project owners or the final reviewer can reopen completed tasks',
                     403,
-                    'FORBIDDEN',
+                    ErrorCode.FORBIDDEN,
                 );
             }
 
@@ -453,8 +452,7 @@ export class ApprovalController {
             try {
                 const project = await ProjectService.getProjectById(projectId);
                 if (project) {
-                    const actorName =
-                        `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim();
+                    const actorName = getFullName(user);
                     const memberships = (project as any).memberships ?? [];
                     const recipients = [
                         ...new Set(

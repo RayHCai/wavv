@@ -1,5 +1,5 @@
 import { Response } from 'express';
-import { ServiceAuthRequest } from '@/types';
+import { ServiceAuthRequest, ErrorCode } from '@/types';
 import { ChatService } from '@/services/chat.service';
 import { AgentTaskService } from '@/services/agent-task.service';
 import { AgentOrchestratorService } from '@/services/agent-orchestrator.service';
@@ -47,7 +47,7 @@ export class ChatController {
                 res,
                 'previousTaskId must be a non-empty string',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
             return undefined;
         }
@@ -57,7 +57,7 @@ export class ChatController {
                 res,
                 'Previous agent task not found',
                 404,
-                'NOT_FOUND',
+                ErrorCode.NOT_FOUND,
             );
             return undefined;
         }
@@ -132,7 +132,7 @@ export class ChatController {
                 res,
                 'message is required',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -190,7 +190,7 @@ export class ChatController {
                 res,
                 'message is required',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -207,7 +207,7 @@ export class ChatController {
                     res,
                     'Conversation not found',
                     404,
-                    'NOT_FOUND',
+                    ErrorCode.NOT_FOUND,
                 );
             }
             if (conversation.createdById !== user.id) {
@@ -215,7 +215,7 @@ export class ChatController {
                     res,
                     'You do not have permission to add messages to this conversation',
                     403,
-                    'FORBIDDEN',
+                    ErrorCode.FORBIDDEN,
                 );
             }
 
@@ -293,7 +293,7 @@ export class ChatController {
                     res,
                     'Conversation not found',
                     404,
-                    'NOT_FOUND',
+                    ErrorCode.NOT_FOUND,
                 );
             }
             if (conversation.createdById !== user.id) {
@@ -301,7 +301,7 @@ export class ChatController {
                     res,
                     'You do not have permission to view this conversation',
                     403,
-                    'FORBIDDEN',
+                    ErrorCode.FORBIDDEN,
                 );
             }
 
@@ -333,7 +333,7 @@ export class ChatController {
                     res,
                     'Conversation not found',
                     404,
-                    'NOT_FOUND',
+                    ErrorCode.NOT_FOUND,
                 );
             }
             if (conversation.createdById !== user.id) {
@@ -341,7 +341,7 @@ export class ChatController {
                     res,
                     'You do not have permission to delete this conversation',
                     403,
-                    'FORBIDDEN',
+                    ErrorCode.FORBIDDEN,
                 );
             }
 

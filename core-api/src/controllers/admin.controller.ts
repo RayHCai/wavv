@@ -9,6 +9,7 @@ import { SuperAdminService } from '@/services/superAdmin.service';
 import { s3Service } from '@/services/s3.service';
 import { SQSService } from '@/services/sqs.service';
 import { CrawlerService } from '@/services/crawler.service';
+import { parsePagination } from '@/utils/controller-helpers';
 
 export class AdminController {
     /**
@@ -170,16 +171,8 @@ export class AdminController {
      * Cross-org service jobs (paginated, filterable by status).
      */
     static async getAllServiceJobs(req: ServiceAuthRequest, res: Response) {
-        const page = Math.max(
-            parseInt((req.query.page as string) || '1', 10),
-            1,
-        );
-        const limit = Math.min(
-            Math.max(parseInt((req.query.limit as string) || '20', 10), 1),
-            100,
-        );
+        const { page, limit, skip } = parsePagination(req);
         const status = req.query.status as string | undefined;
-        const skip = (page - 1) * limit;
 
         try {
             const where: Record<string, any> = {
@@ -232,16 +225,8 @@ export class AdminController {
      */
     static async getWavvOwnedDocuments(req: ServiceAuthRequest, res: Response) {
         const search = (req.query.search as string) || '';
-        const page = Math.max(
-            parseInt((req.query.page as string) || '1', 10),
-            1,
-        );
-        const limit = Math.min(
-            Math.max(parseInt((req.query.limit as string) || '20', 10), 1),
-            100,
-        );
+        const { page, limit, skip } = parsePagination(req);
         const status = req.query.status as string | undefined;
-        const skip = (page - 1) * limit;
 
         try {
             const where: Record<string, any> = {
@@ -349,15 +334,7 @@ export class AdminController {
      */
     static async getOrgChats(req: ServiceAuthRequest, res: Response) {
         const { organizationId } = req.params;
-        const page = Math.max(
-            parseInt((req.query.page as string) || '1', 10),
-            1,
-        );
-        const limit = Math.min(
-            Math.max(parseInt((req.query.limit as string) || '20', 10), 1),
-            100,
-        );
-        const skip = (page - 1) * limit;
+        const { page, limit, skip } = parsePagination(req);
 
         try {
             const where = { organizationId };
@@ -403,15 +380,7 @@ export class AdminController {
      */
     static async getOrgAgentTasks(req: ServiceAuthRequest, res: Response) {
         const { organizationId } = req.params;
-        const page = Math.max(
-            parseInt((req.query.page as string) || '1', 10),
-            1,
-        );
-        const limit = Math.min(
-            Math.max(parseInt((req.query.limit as string) || '20', 10), 1),
-            100,
-        );
-        const skip = (page - 1) * limit;
+        const { page, limit, skip } = parsePagination(req);
 
         try {
             const where = { organizationId };
@@ -461,15 +430,7 @@ export class AdminController {
      * List all idempotency tokens (paginated).
      */
     static async getIdempotencyTokens(req: ServiceAuthRequest, res: Response) {
-        const page = Math.max(
-            parseInt((req.query.page as string) || '1', 10),
-            1,
-        );
-        const limit = Math.min(
-            Math.max(parseInt((req.query.limit as string) || '20', 10), 1),
-            100,
-        );
-        const skip = (page - 1) * limit;
+        const { page, limit, skip } = parsePagination(req);
         const operationType = req.query.operationType as string | undefined;
 
         try {

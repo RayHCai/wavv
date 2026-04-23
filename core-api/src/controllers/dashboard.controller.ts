@@ -15,7 +15,7 @@ export class DashboardController {
                 res,
                 'User not authenticated',
                 401,
-                'UNAUTHORIZED',
+                ErrorCode.UNAUTHORIZED,
             );
             return null;
         }
@@ -46,7 +46,7 @@ export class DashboardController {
                 res,
                 'Failed to fetch my tasks',
                 500,
-                'INTERNAL_ERROR',
+                ErrorCode.INTERNAL_ERROR,
             );
         }
     }
@@ -64,7 +64,7 @@ export class DashboardController {
                 res,
                 'Failed to fetch assigned tasks',
                 500,
-                'INTERNAL_ERROR',
+                ErrorCode.INTERNAL_ERROR,
             );
         }
     }
@@ -85,7 +85,7 @@ export class DashboardController {
                 res,
                 'Failed to fetch recent items',
                 500,
-                'INTERNAL_ERROR',
+                ErrorCode.INTERNAL_ERROR,
             );
         }
     }
@@ -108,7 +108,7 @@ export class DashboardController {
                 res,
                 'Failed to fetch calendar tasks',
                 500,
-                'INTERNAL_ERROR',
+                ErrorCode.INTERNAL_ERROR,
             );
         }
     }
@@ -126,7 +126,7 @@ export class DashboardController {
                 res,
                 'Failed to fetch dashboard stats',
                 500,
-                'INTERNAL_ERROR',
+                ErrorCode.INTERNAL_ERROR,
             );
         }
     }

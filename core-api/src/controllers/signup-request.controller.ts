@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 
 import { EmailService } from '@/services/email.service';
 import { ResponseUtil } from '@/utils/response';
+import { ErrorCode } from '@/types';
 import { logger } from '@/utils/logger';
 
 export class SignupRequestController {
@@ -20,7 +21,7 @@ export class SignupRequestController {
                     res,
                     'Name, email, and organization are required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -31,7 +32,7 @@ export class SignupRequestController {
                     res,
                     'Invalid email format',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -58,7 +59,7 @@ export class SignupRequestController {
                 res,
                 'Failed to submit request. Please try again later.',
                 500,
-                'INTERNAL_ERROR',
+                ErrorCode.INTERNAL_ERROR,
             );
         }
     }

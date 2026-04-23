@@ -1,5 +1,5 @@
 import { Response } from 'express';
-import { ServiceAuthRequest } from '../types';
+import { ServiceAuthRequest, ErrorCode } from '../types';
 import { ActionService } from '../services/action.service';
 import { TaskService } from '../services/task.service';
 import { ProjectService } from '../services/project.service';
@@ -27,7 +27,7 @@ export class ActionController {
                     res,
                     'Task does not belong to this project',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 

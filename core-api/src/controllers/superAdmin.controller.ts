@@ -1,8 +1,9 @@
 import { Response } from 'express';
-import { ServiceAuthRequest } from '@/types';
+import { ServiceAuthRequest, ErrorCode } from '@/types';
 import { ResponseUtil } from '@/utils/response';
 import { logger } from '@/utils/logger';
 import { SuperAdminService } from '@/services/superAdmin.service';
+import { parsePagination } from '@/utils/controller-helpers';
 
 export class SuperAdminController {
     /**
@@ -11,8 +12,7 @@ export class SuperAdminController {
      */
     static async listOrganizations(req: ServiceAuthRequest, res: Response) {
         try {
-            const page = parseInt((req.query.page as string) || '1', 10);
-            const limit = parseInt((req.query.limit as string) || '20', 10);
+            const { page, limit } = parsePagination(req);
             const search = (req.query.search as string) || undefined;
             const active =
                 req.query.active !== undefined
@@ -56,7 +56,7 @@ export class SuperAdminController {
                     res,
                     'Organization not found',
                     404,
-                    'NOT_FOUND',
+                    ErrorCode.NOT_FOUND,
                 );
             }
 
@@ -81,7 +81,7 @@ export class SuperAdminController {
                     res,
                     'Organization name is required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 

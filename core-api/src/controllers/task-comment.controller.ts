@@ -1,5 +1,5 @@
 import { Response } from 'express';
-import { ServiceAuthRequest } from '../types';
+import { ServiceAuthRequest, ErrorCode } from '../types';
 import { TaskCommentService } from '../services/task-comment.service';
 import { TaskService } from '../services/task.service';
 import { ProjectService } from '../services/project.service';
@@ -11,6 +11,7 @@ import {
     handleControllerError,
     requireResource,
     requireProjectMemberOrOwner,
+    getFullName,
 } from '../utils/controller-helpers';
 
 export class TaskCommentController {
@@ -27,7 +28,7 @@ export class TaskCommentController {
                 res,
                 'Comment text is required',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -43,7 +44,7 @@ export class TaskCommentController {
                     res,
                     'Task does not belong to this project',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -68,7 +69,7 @@ export class TaskCommentController {
                         res,
                         'Parent comment does not belong to this task',
                         400,
-                        'VALIDATION_ERROR',
+                        ErrorCode.VALIDATION_ERROR,
                     );
                 }
             }
@@ -110,7 +111,7 @@ export class TaskCommentController {
                         'comment-added',
                         {
                             id: req.clerkUserId!,
-                            name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
+                            name: getFullName(user),
                         },
                         recipients,
                         {
@@ -152,7 +153,7 @@ export class TaskCommentController {
                     res,
                     'Task does not belong to this project',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -198,7 +199,7 @@ export class TaskCommentController {
                     res,
                     'Comment does not belong to this task',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -210,7 +211,7 @@ export class TaskCommentController {
                     res,
                     'Task does not belong to this project',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -249,7 +250,7 @@ export class TaskCommentController {
                 res,
                 'Comment text is required',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -265,7 +266,7 @@ export class TaskCommentController {
                     res,
                     'Comment does not belong to this task',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -277,7 +278,7 @@ export class TaskCommentController {
                     res,
                     'Task does not belong to this project',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -293,7 +294,7 @@ export class TaskCommentController {
                     res,
                     'Only the comment author or project owners can edit comments',
                     403,
-                    'FORBIDDEN',
+                    ErrorCode.FORBIDDEN,
                 );
             }
 
@@ -334,7 +335,7 @@ export class TaskCommentController {
                     res,
                     'Comment does not belong to this task',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -346,7 +347,7 @@ export class TaskCommentController {
                     res,
                     'Task does not belong to this project',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -362,7 +363,7 @@ export class TaskCommentController {
                     res,
                     'Only the comment author or project owners can delete comments',
                     403,
-                    'FORBIDDEN',
+                    ErrorCode.FORBIDDEN,
                 );
             }
 
@@ -398,7 +399,7 @@ export class TaskCommentController {
                 res,
                 'Resolved status must be a boolean',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -414,7 +415,7 @@ export class TaskCommentController {
                     res,
                     'Comment does not belong to this task',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -426,7 +427,7 @@ export class TaskCommentController {
                     res,
                     'Task does not belong to this project',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -477,7 +478,7 @@ export class TaskCommentController {
                 res,
                 'Document IDs must be an array',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -493,7 +494,7 @@ export class TaskCommentController {
                     res,
                     'Comment does not belong to this task',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -505,7 +506,7 @@ export class TaskCommentController {
                     res,
                     'Task does not belong to this project',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -556,7 +557,7 @@ export class TaskCommentController {
                     res,
                     'Comment does not belong to this task',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -568,7 +569,7 @@ export class TaskCommentController {
                     res,
                     'Task does not belong to this project',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -585,7 +586,7 @@ export class TaskCommentController {
                     res,
                     'Only comment author or project owners can unlink files',
                     403,
-                    'FORBIDDEN',
+                    ErrorCode.FORBIDDEN,
                 );
             }
 
@@ -626,7 +627,7 @@ export class TaskCommentController {
                 res,
                 'Emoji is required',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 

@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/utils/logger';
+import { getFullName } from '@/utils/controller-helpers';
 import {
     AccessLinkType,
     MembershipRole,
@@ -96,7 +97,7 @@ export class AccessLinkService {
 
             // Send invitation email
             const inviterName = accessLink.createdBy
-                ? `${accessLink.createdBy.firstName || ''} ${accessLink.createdBy.lastName || ''}`.trim()
+                ? getFullName(accessLink.createdBy)
                 : undefined;
 
             const organizationName = accessLink.createdBy?.organization?.name;
@@ -183,7 +184,7 @@ export class AccessLinkService {
 
             // Send invitation email
             const inviterName = accessLink.createdBy
-                ? `${accessLink.createdBy.firstName || ''} ${accessLink.createdBy.lastName || ''}`.trim()
+                ? getFullName(accessLink.createdBy)
                 : undefined;
 
             await EmailService.sendAccessLinkEmail({
@@ -488,7 +489,7 @@ export class AccessLinkService {
             }
 
             const inviterName = accessLink.createdBy
-                ? `${accessLink.createdBy.firstName || ''} ${accessLink.createdBy.lastName || ''}`.trim()
+                ? getFullName(accessLink.createdBy)
                 : undefined;
 
             await EmailService.sendAccessLinkEmail({

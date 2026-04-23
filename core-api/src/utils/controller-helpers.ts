@@ -1,10 +1,47 @@
-import { Response } from 'express';
+import { Request, Response } from 'express';
 import { ServiceAuthRequest, ErrorCode } from '@/types';
 import { UserService } from '@/services/user.service';
 import { ProjectService } from '@/services/project.service';
 import { ResponseUtil } from '@/utils/response';
 import { logger } from '@/utils/logger';
 import { triggerNotification } from '@/lib/knock';
+
+/**
+ * Parse and validate pagination query parameters from the request.
+ * Returns { page, limit, skip } with safe defaults and clamping.
+ */
+export function parsePagination(
+    req: Request,
+    defaults: { page?: number; limit?: number } = {},
+): { page: number; limit: number; skip: number } {
+    const page = Math.max(
+        parseInt((req.query.page as string) || String(defaults.page ?? 1), 10),
+        1,
+    );
+    const limit = Math.min(
+        Math.max(
+            parseInt(
+                (req.query.limit as string) || String(defaults.limit ?? 20),
+                10,
+            ),
+            1,
+        ),
+        100,
+    );
+    const skip = (page - 1) * limit;
+    return { page, limit, skip };
+}
+
+/**
+ * Build a full name string from a user-like object with firstName/lastName.
+ * Returns empty string if both are missing.
+ */
+export function getFullName(user: {
+    firstName?: string | null;
+    lastName?: string | null;
+}): string {
+    return `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim();
+}
 
 /**
  * Look up the authenticated user by Clerk ID.

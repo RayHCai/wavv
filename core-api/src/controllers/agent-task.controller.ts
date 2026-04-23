@@ -109,7 +109,7 @@ export class AgentTaskController {
                 res,
                 'Missing required field: prompt',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -126,7 +126,7 @@ export class AgentTaskController {
                     res,
                     'Missing required field: createdById',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -135,7 +135,7 @@ export class AgentTaskController {
                     res,
                     'Missing required field: organizationId',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -157,7 +157,7 @@ export class AgentTaskController {
                     res,
                     'previousTaskId must be a string when provided',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
             // Verify the linked parent exists and belongs to the same org
@@ -169,7 +169,7 @@ export class AgentTaskController {
                     res,
                     'previousTaskId does not reference a task in your organization',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
         }
@@ -226,7 +226,7 @@ export class AgentTaskController {
                 res,
                 'Agent task not found',
                 404,
-                'NOT_FOUND',
+                ErrorCode.NOT_FOUND,
             );
         }
 
@@ -240,7 +240,7 @@ export class AgentTaskController {
                     res,
                     'You do not have permission to view this agent task',
                     403,
-                    'FORBIDDEN',
+                    ErrorCode.FORBIDDEN,
                 );
             }
         }
@@ -268,7 +268,7 @@ export class AgentTaskController {
                 res,
                 'Agent can only access its own task',
                 403,
-                'FORBIDDEN',
+                ErrorCode.FORBIDDEN,
             );
         }
 
@@ -298,7 +298,7 @@ export class AgentTaskController {
                 res,
                 'Agent can only submit responses for its own task',
                 403,
-                'FORBIDDEN',
+                ErrorCode.FORBIDDEN,
             );
         }
 
@@ -307,7 +307,7 @@ export class AgentTaskController {
                 res,
                 'Missing required field: output',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -316,7 +316,7 @@ export class AgentTaskController {
                 res,
                 'citations must be an array when provided',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -326,7 +326,7 @@ export class AgentTaskController {
                 res,
                 'Agent task not found',
                 404,
-                'NOT_FOUND',
+                ErrorCode.NOT_FOUND,
             );
         }
 
@@ -394,7 +394,7 @@ export class AgentTaskController {
                 res,
                 'Agent can only update status for its own task',
                 403,
-                'FORBIDDEN',
+                ErrorCode.FORBIDDEN,
             );
         }
 
@@ -407,7 +407,7 @@ export class AgentTaskController {
                 res,
                 `Invalid status. Must be one of: ${validStatuses.join(', ')}`,
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -459,7 +459,7 @@ export class AgentTaskController {
                     res,
                     'Agent task not found',
                     404,
-                    'NOT_FOUND',
+                    ErrorCode.NOT_FOUND,
                 );
             }
 
@@ -469,7 +469,7 @@ export class AgentTaskController {
                     res,
                     'You do not have permission to stream this agent task',
                     403,
-                    'FORBIDDEN',
+                    ErrorCode.FORBIDDEN,
                 );
             }
 
@@ -607,7 +607,7 @@ export class AgentTaskController {
                 res,
                 'Agent can only push events for its own task',
                 403,
-                'FORBIDDEN',
+                ErrorCode.FORBIDDEN,
             );
         }
 
@@ -616,7 +616,7 @@ export class AgentTaskController {
                 res,
                 `Invalid event. Must be one of: ${VALID_STREAM_EVENTS.join(', ')}`,
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -630,7 +630,7 @@ export class AgentTaskController {
                 res,
                 `Event '${event}' is server-originated and cannot be pushed by the agent`,
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -640,7 +640,7 @@ export class AgentTaskController {
                 res,
                 `Unknown event type: ${event}`,
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -706,7 +706,7 @@ export class AgentTaskController {
                 res,
                 'Agent can only create HIL requests for its own task',
                 403,
-                'FORBIDDEN',
+                ErrorCode.FORBIDDEN,
             );
         }
 
@@ -715,7 +715,7 @@ export class AgentTaskController {
                 res,
                 'Missing required field: question',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -728,7 +728,7 @@ export class AgentTaskController {
                 res,
                 'options must be an array of strings when provided',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -740,7 +740,7 @@ export class AgentTaskController {
                 res,
                 'metadata must be an object when provided',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -778,7 +778,7 @@ export class AgentTaskController {
                 res,
                 'Agent can only await HIL responses for its own task',
                 403,
-                'FORBIDDEN',
+                ErrorCode.FORBIDDEN,
             );
         }
 
@@ -788,7 +788,7 @@ export class AgentTaskController {
                 res,
                 'HIL request not found',
                 404,
-                'NOT_FOUND',
+                ErrorCode.NOT_FOUND,
             );
         }
         if (existing.agentTaskId !== id) {
@@ -796,7 +796,7 @@ export class AgentTaskController {
                 res,
                 'HIL request does not belong to this agent task',
                 403,
-                'FORBIDDEN',
+                ErrorCode.FORBIDDEN,
             );
         }
 
@@ -840,7 +840,7 @@ export class AgentTaskController {
                 res,
                 'Missing required field: response',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -850,7 +850,7 @@ export class AgentTaskController {
                 res,
                 'HIL request not found',
                 404,
-                'NOT_FOUND',
+                ErrorCode.NOT_FOUND,
             );
         }
         if (hilReq.agentTaskId !== id) {
@@ -858,7 +858,7 @@ export class AgentTaskController {
                 res,
                 'HIL request does not belong to this agent task',
                 403,
-                'FORBIDDEN',
+                ErrorCode.FORBIDDEN,
             );
         }
 
@@ -875,7 +875,7 @@ export class AgentTaskController {
                     res,
                     'Agent task not found',
                     404,
-                    'NOT_FOUND',
+                    ErrorCode.NOT_FOUND,
                 );
             }
 
@@ -884,7 +884,7 @@ export class AgentTaskController {
                     res,
                     'You do not have permission to respond to this HIL request',
                     403,
-                    'FORBIDDEN',
+                    ErrorCode.FORBIDDEN,
                 );
             }
             respondedBy = user.id;
@@ -938,7 +938,7 @@ export class AgentTaskController {
                 res,
                 'Agent task not found',
                 404,
-                'NOT_FOUND',
+                ErrorCode.NOT_FOUND,
             );
         }
         if (agentTask.organizationId !== user.organizationId) {
@@ -946,7 +946,7 @@ export class AgentTaskController {
                 res,
                 'You do not have permission to interrupt this agent task',
                 403,
-                'FORBIDDEN',
+                ErrorCode.FORBIDDEN,
             );
         }
         if (TERMINAL_STATUSES.has(agentTask.status)) {
@@ -1005,7 +1005,7 @@ export class AgentTaskController {
                 res,
                 'Agent task not found',
                 404,
-                'NOT_FOUND',
+                ErrorCode.NOT_FOUND,
             );
         }
         if (agentTask.organizationId !== user.organizationId) {
@@ -1013,7 +1013,7 @@ export class AgentTaskController {
                 res,
                 'You do not have permission to read events for this agent task',
                 403,
-                'FORBIDDEN',
+                ErrorCode.FORBIDDEN,
             );
         }
 

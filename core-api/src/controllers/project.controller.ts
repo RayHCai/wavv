@@ -14,6 +14,7 @@ import {
     requireProjectOwner,
     handleControllerError,
     notifyMembers,
+    getFullName,
 } from '../utils/controller-helpers';
 
 function formatProject(project: any) {
@@ -43,7 +44,7 @@ export class ProjectController {
                 res,
                 'Project name is required',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -57,7 +58,7 @@ export class ProjectController {
                     res,
                     'User must belong to an organization',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -95,7 +96,7 @@ export class ProjectController {
                 'project-created',
                 {
                     clerkId: req.clerkUserId!,
-                    name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
+                    name: getFullName(user),
                 },
                 { projectName: project.name },
             );
@@ -119,7 +120,7 @@ export class ProjectController {
                 res,
                 'Auth context required',
                 401,
-                'UNAUTHORIZED',
+                ErrorCode.UNAUTHORIZED,
             );
         }
 
@@ -135,7 +136,7 @@ export class ProjectController {
                     res,
                     'You do not have permission to view this project',
                     403,
-                    'FORBIDDEN',
+                    ErrorCode.FORBIDDEN,
                 );
             }
 
@@ -205,7 +206,7 @@ export class ProjectController {
                     res,
                     'User must belong to an organization',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -246,7 +247,7 @@ export class ProjectController {
                     res,
                     'Archived projects cannot be edited',
                     403,
-                    'FORBIDDEN',
+                    ErrorCode.FORBIDDEN,
                 );
             }
 
@@ -276,7 +277,7 @@ export class ProjectController {
                     'project-updated',
                     {
                         clerkId: req.clerkUserId!,
-                        name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
+                        name: getFullName(user),
                     },
                     { projectName: project.name },
                 );
@@ -335,7 +336,7 @@ export class ProjectController {
                 'project-deleted',
                 {
                     clerkId: req.clerkUserId!,
-                    name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
+                    name: getFullName(user),
                 },
                 { projectName },
             );
@@ -402,7 +403,7 @@ export class ProjectController {
                 res,
                 'User ID is required',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -442,7 +443,7 @@ export class ProjectController {
                     'project-assigned',
                     {
                         id: req.clerkUserId!,
-                        name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
+                        name: getFullName(user),
                     },
                     [userToAdd.clerkId],
                     {
@@ -541,7 +542,7 @@ export class ProjectController {
                 res,
                 'Valid role is required (OWNER, MEMBER, or GUEST)',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -624,7 +625,7 @@ export class ProjectController {
                 res,
                 'Valid order number is required',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 

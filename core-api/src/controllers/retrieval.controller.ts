@@ -1,5 +1,5 @@
 import { Response } from 'express';
-import { ServiceAuthRequest } from '@/types';
+import { ServiceAuthRequest, ErrorCode } from '@/types';
 import { WorkerService } from '@/services/worker.service';
 import { ResponseUtil } from '@/utils/response';
 import { logger } from '@/utils/logger';
@@ -49,7 +49,7 @@ export class RetrievalController {
                 res,
                 'Missing or empty required field: query',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -58,7 +58,7 @@ export class RetrievalController {
                 res,
                 'Missing required field: organization_id',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -67,7 +67,7 @@ export class RetrievalController {
                 res,
                 'top_k must be a positive number when provided',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 

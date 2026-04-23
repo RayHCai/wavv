@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 
+import { ErrorCode } from '@/types';
 import { AppError } from '@/utils/errors';
 import { logger } from '@/utils/logger';
 import { ResponseUtil } from '@/utils/response';
@@ -39,7 +40,7 @@ export function errorHandler(
         res,
         config.isProduction ? 'Internal server error' : err.message,
         500,
-        'INTERNAL_ERROR',
+        ErrorCode.INTERNAL_ERROR,
         config.isDevelopment ? { stack: err.stack } : undefined,
     );
 }
@@ -53,6 +54,6 @@ export function notFoundHandler(
         res,
         `Route ${req.method} ${req.path} not found`,
         404,
-        'NOT_FOUND',
+        ErrorCode.NOT_FOUND,
     );
 }

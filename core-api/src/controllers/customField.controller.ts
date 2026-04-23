@@ -1,5 +1,5 @@
 import { Response } from 'express';
-import { ServiceAuthRequest } from '../types';
+import { ServiceAuthRequest, ErrorCode } from '../types';
 import { CustomFieldService } from '../services/customField.service';
 import { ProjectService } from '../services/project.service';
 import { ResponseUtil } from '../utils/response';
@@ -34,7 +34,7 @@ export class CustomFieldController {
                 res,
                 'Custom field name is required',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -43,7 +43,7 @@ export class CustomFieldController {
                 res,
                 'Data type is required',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -52,7 +52,7 @@ export class CustomFieldController {
                 res,
                 'Invalid data type value',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -66,7 +66,7 @@ export class CustomFieldController {
                     res,
                     'Custom options array is required for CUSTOM data type',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
             if (
@@ -76,7 +76,7 @@ export class CustomFieldController {
                     res,
                     'All custom options must be strings',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
         }
@@ -91,7 +91,7 @@ export class CustomFieldController {
                     res,
                     'Project not found',
                     404,
-                    'NOT_FOUND',
+                    ErrorCode.NOT_FOUND,
                 );
             }
 
@@ -141,7 +141,7 @@ export class CustomFieldController {
                     res,
                     'Custom field not found',
                     404,
-                    'NOT_FOUND',
+                    ErrorCode.NOT_FOUND,
                 );
             }
 
@@ -150,7 +150,7 @@ export class CustomFieldController {
                     res,
                     'Custom field does not belong to this project',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -185,7 +185,7 @@ export class CustomFieldController {
                     res,
                     'Project not found',
                     404,
-                    'NOT_FOUND',
+                    ErrorCode.NOT_FOUND,
                 );
             }
 
@@ -228,7 +228,7 @@ export class CustomFieldController {
                 res,
                 'Invalid data type value',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -238,7 +238,7 @@ export class CustomFieldController {
                     res,
                     'Custom options must be an array',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
             if (
@@ -248,7 +248,7 @@ export class CustomFieldController {
                     res,
                     'All custom options must be strings',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
         }
@@ -264,7 +264,7 @@ export class CustomFieldController {
                     res,
                     'Custom field not found',
                     404,
-                    'NOT_FOUND',
+                    ErrorCode.NOT_FOUND,
                 );
             }
 
@@ -273,7 +273,7 @@ export class CustomFieldController {
                     res,
                     'Custom field does not belong to this project',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -323,7 +323,7 @@ export class CustomFieldController {
                     res,
                     'Custom field not found',
                     404,
-                    'NOT_FOUND',
+                    ErrorCode.NOT_FOUND,
                 );
             }
 
@@ -332,7 +332,7 @@ export class CustomFieldController {
                     res,
                     'Custom field does not belong to this project',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 

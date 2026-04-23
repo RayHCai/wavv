@@ -25,7 +25,7 @@ export class OrganizationController {
                     res,
                     'Organization name is required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -66,7 +66,7 @@ export class OrganizationController {
                     res,
                     'Organization ID is required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -103,7 +103,7 @@ export class OrganizationController {
                     res,
                     'Organization ID is required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -153,7 +153,7 @@ export class OrganizationController {
                     res,
                     'Organization ID is required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -162,7 +162,7 @@ export class OrganizationController {
                     res,
                     'Organization name is required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -211,7 +211,7 @@ export class OrganizationController {
                     res,
                     'Organization ID is required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -237,7 +237,7 @@ export class OrganizationController {
                     res,
                     'Organization ID is required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -268,7 +268,7 @@ export class OrganizationController {
                     res,
                     'Organization ID and User ID are required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -334,7 +334,7 @@ export class OrganizationController {
                     res,
                     'Organization ID is required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -371,7 +371,7 @@ export class OrganizationController {
                     res,
                     'Organization ID is required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -399,7 +399,7 @@ export class OrganizationController {
                     res,
                     'Organization ID is required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -440,7 +440,7 @@ export class OrganizationController {
                     res,
                     'Organization ID is required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -453,7 +453,7 @@ export class OrganizationController {
                     res,
                     'A valid image content type is required (e.g. image/png)',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -482,7 +482,7 @@ export class OrganizationController {
                     res,
                     'Organization ID is required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -518,7 +518,7 @@ export class OrganizationController {
                     res,
                     'Organization ID, User ID, and role are required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -527,7 +527,7 @@ export class OrganizationController {
                     res,
                     'Role must be ADMIN, MEMBER, or GUEST',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 

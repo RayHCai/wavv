@@ -1,6 +1,7 @@
 import { Prisma, MembershipRole } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/utils/logger';
+import { getFullName } from '@/utils/controller-helpers';
 import { generateSlug } from '@/utils/slug';
 import { TaskService } from './task.service';
 import { ActionService } from './action.service';
@@ -451,7 +452,7 @@ export class ProjectService {
                             },
                         });
                         const memberName = memberUser
-                            ? `${memberUser.firstName ?? ''} ${memberUser.lastName ?? ''}`.trim()
+                            ? getFullName(memberUser)
                             : '';
 
                         if (existing && existing.role !== role) {
@@ -560,7 +561,7 @@ export class ProjectService {
                     // Record action
                     if (actor && existing) {
                         const memberName = memberUser
-                            ? `${memberUser.firstName ?? ''} ${memberUser.lastName ?? ''}`.trim()
+                            ? getFullName(memberUser)
                             : '';
 
                         await ActionService.createAction(
@@ -705,7 +706,7 @@ export class ProjectService {
                         });
 
                         const memberName = memberUser
-                            ? `${memberUser.firstName ?? ''} ${memberUser.lastName ?? ''}`.trim()
+                            ? getFullName(memberUser)
                             : '';
 
                         await ActionService.createAction(

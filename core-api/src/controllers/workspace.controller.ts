@@ -73,7 +73,7 @@ export class WorkspaceController {
                 res,
                 'Workspace name is required',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -87,7 +87,7 @@ export class WorkspaceController {
                     res,
                     'User must belong to an organization',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -138,7 +138,7 @@ export class WorkspaceController {
                     res,
                     'You do not have access to this workspace',
                     403,
-                    'FORBIDDEN',
+                    ErrorCode.FORBIDDEN,
                 );
             }
 
@@ -207,7 +207,7 @@ export class WorkspaceController {
                 res,
                 'At least name, description or order must be provided',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -222,7 +222,7 @@ export class WorkspaceController {
                     res,
                     'Only the workspace owner can update the workspace',
                     403,
-                    'FORBIDDEN',
+                    ErrorCode.FORBIDDEN,
                 );
             }
 
@@ -263,7 +263,7 @@ export class WorkspaceController {
                     res,
                     'Only the workspace owner can delete the workspace',
                     403,
-                    'FORBIDDEN',
+                    ErrorCode.FORBIDDEN,
                 );
             }
 
@@ -298,7 +298,7 @@ export class WorkspaceController {
                 res,
                 'Valid order number is required',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -315,7 +315,7 @@ export class WorkspaceController {
                     res,
                     'Only the workspace owner can reorder workspaces',
                     403,
-                    'FORBIDDEN',
+                    ErrorCode.FORBIDDEN,
                 );
             }
 
@@ -348,7 +348,7 @@ export class WorkspaceController {
                 res,
                 'Project ID is required',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -443,7 +443,7 @@ export class WorkspaceController {
                     res,
                     'You do not have access to view workspace members',
                     403,
-                    'FORBIDDEN',
+                    ErrorCode.FORBIDDEN,
                 );
             }
 
@@ -471,7 +471,7 @@ export class WorkspaceController {
                 res,
                 'User ID is required',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -486,7 +486,7 @@ export class WorkspaceController {
                     res,
                     'Only the workspace owner can add members',
                     403,
-                    'FORBIDDEN',
+                    ErrorCode.FORBIDDEN,
                 );
             }
 
@@ -538,7 +538,7 @@ export class WorkspaceController {
                     res,
                     'Only the workspace owner can remove members',
                     403,
-                    'FORBIDDEN',
+                    ErrorCode.FORBIDDEN,
                 );
             }
 
@@ -576,7 +576,7 @@ export class WorkspaceController {
                 res,
                 'Valid role is required (OWNER, MEMBER, or GUEST)',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -591,7 +591,7 @@ export class WorkspaceController {
                     res,
                     'Only the workspace owner can change member roles',
                     403,
-                    'FORBIDDEN',
+                    ErrorCode.FORBIDDEN,
                 );
             }
 

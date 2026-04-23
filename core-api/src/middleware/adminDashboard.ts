@@ -3,7 +3,7 @@ import { Response, NextFunction } from 'express';
 import { config } from '@/config/env';
 import { UnauthorizedError } from '@/utils/errors';
 import { ResponseUtil } from '@/utils/response';
-import { ServiceAuthRequest } from '@/types';
+import { ServiceAuthRequest, ErrorCode } from '@/types';
 import { logger } from '@/utils/logger';
 
 const SIGNING_SECRET = config.auth.coreApiServiceSecret;
@@ -73,7 +73,12 @@ export async function adminDashboardLogin(
     }
 
     if (!password || password !== config.adminDashboard.password) {
-        return ResponseUtil.error(res, 'Invalid password', 401, 'UNAUTHORIZED');
+        return ResponseUtil.error(
+            res,
+            'Invalid password',
+            401,
+            ErrorCode.UNAUTHORIZED,
+        );
     }
 
     const token = signToken();

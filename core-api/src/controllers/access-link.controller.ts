@@ -25,7 +25,7 @@ export class AccessLinkController {
                     res,
                     'Organization ID is required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -34,7 +34,7 @@ export class AccessLinkController {
                     res,
                     'Valid email is required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -165,7 +165,7 @@ export class AccessLinkController {
                     res,
                     'Access link ID is required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -210,7 +210,7 @@ export class AccessLinkController {
                     res,
                     'Project ID is required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -219,7 +219,7 @@ export class AccessLinkController {
                     res,
                     'Valid email is required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -228,7 +228,7 @@ export class AccessLinkController {
                     res,
                     'Organization ID is required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -237,7 +237,7 @@ export class AccessLinkController {
                     res,
                     'Expiration date is required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -247,7 +247,7 @@ export class AccessLinkController {
                     res,
                     'Invalid expiration date',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -256,7 +256,7 @@ export class AccessLinkController {
                     res,
                     'Expiration date must be in the future',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -308,7 +308,7 @@ export class AccessLinkController {
                     res,
                     'Access link ID is required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -321,7 +321,7 @@ export class AccessLinkController {
                     res,
                     'Access link not found',
                     404,
-                    'NOT_FOUND',
+                    ErrorCode.NOT_FOUND,
                 );
             }
 
@@ -330,7 +330,7 @@ export class AccessLinkController {
                     res,
                     'Invalid access link type',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -365,7 +365,7 @@ export class AccessLinkController {
                     res,
                     'Access link ID is required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -378,7 +378,7 @@ export class AccessLinkController {
                     res,
                     'Access link not found',
                     404,
-                    'NOT_FOUND',
+                    ErrorCode.NOT_FOUND,
                 );
             }
 
@@ -387,7 +387,7 @@ export class AccessLinkController {
                     res,
                     'Invalid access link type',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -420,7 +420,7 @@ export class AccessLinkController {
                     res,
                     'Access link ID is required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -429,7 +429,7 @@ export class AccessLinkController {
                     res,
                     'Valid email is required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -442,7 +442,7 @@ export class AccessLinkController {
                     res,
                     'Access link not found',
                     404,
-                    'NOT_FOUND',
+                    ErrorCode.NOT_FOUND,
                 );
             }
 
@@ -514,7 +514,7 @@ export class AccessLinkController {
                     res,
                     'Access link ID is required',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -526,7 +526,7 @@ export class AccessLinkController {
                     res,
                     'Access link not found',
                     404,
-                    'NOT_FOUND',
+                    ErrorCode.NOT_FOUND,
                 );
             }
 

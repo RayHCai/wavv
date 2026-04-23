@@ -1,6 +1,6 @@
 import { Response } from 'express';
 import { CustomField } from '@prisma/client';
-import { ServiceAuthRequest } from '../types';
+import { ServiceAuthRequest, ErrorCode } from '../types';
 import { TaskService } from '../services/task.service';
 import { ProjectService } from '../services/project.service';
 import { CustomFieldService } from '../services/customField.service';
@@ -14,6 +14,7 @@ import {
     requireProjectMemberOrOwner,
     requireProjectOwner,
     notifyMembers,
+    getFullName,
 } from '../utils/controller-helpers';
 
 /**
@@ -39,7 +40,7 @@ export class TaskController {
                 res,
                 'Task name is required',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -81,7 +82,7 @@ export class TaskController {
                             res,
                             `Custom field with ID '${fieldId}' does not exist in this project`,
                             400,
-                            'VALIDATION_ERROR',
+                            ErrorCode.VALIDATION_ERROR,
                         );
                     }
                 }
@@ -102,7 +103,7 @@ export class TaskController {
                             res,
                             validation.error,
                             400,
-                            'VALIDATION_ERROR',
+                            ErrorCode.VALIDATION_ERROR,
                         );
                     }
                 }
@@ -123,7 +124,7 @@ export class TaskController {
                 'task-created',
                 {
                     clerkId: req.clerkUserId!,
-                    name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
+                    name: getFullName(user),
                 },
                 { taskName: task.name, projectName: project.name },
             );
@@ -149,7 +150,7 @@ export class TaskController {
                 res,
                 'Auth context required',
                 401,
-                'UNAUTHORIZED',
+                ErrorCode.UNAUTHORIZED,
             );
         }
 
@@ -165,7 +166,7 @@ export class TaskController {
                     res,
                     'Task does not belong to this project',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -203,7 +204,7 @@ export class TaskController {
                 res,
                 'Auth context required',
                 401,
-                'UNAUTHORIZED',
+                ErrorCode.UNAUTHORIZED,
             );
         }
 
@@ -264,7 +265,7 @@ export class TaskController {
                     res,
                     'Task does not belong to this project',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -305,7 +306,7 @@ export class TaskController {
                         'task-updated',
                         {
                             clerkId: req.clerkUserId!,
-                            name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
+                            name: getFullName(user),
                         },
                         { taskName: task.name, projectName: proj.name },
                     );
@@ -342,7 +343,7 @@ export class TaskController {
                     res,
                     'Task does not belong to this project',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -371,7 +372,7 @@ export class TaskController {
                     'task-deleted',
                     {
                         clerkId: req.clerkUserId!,
-                        name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
+                        name: getFullName(user),
                     },
                     { taskName, projectName: proj.name },
                 );
@@ -409,7 +410,7 @@ export class TaskController {
                 res,
                 'orders must be an array of { id, order }',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -439,7 +440,7 @@ export class TaskController {
                 res,
                 'Document ID is required',
                 400,
-                'VALIDATION_ERROR',
+                ErrorCode.VALIDATION_ERROR,
             );
         }
 
@@ -455,7 +456,7 @@ export class TaskController {
                     res,
                     'Task does not belong to this project',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -505,7 +506,7 @@ export class TaskController {
                     res,
                     'Task does not belong to this project',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -556,7 +557,7 @@ export class TaskController {
                     res,
                     'Task does not belong to this project',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -607,7 +608,7 @@ export class TaskController {
                     res,
                     'Task does not belong to this project',
                     400,
-                    'VALIDATION_ERROR',
+                    ErrorCode.VALIDATION_ERROR,
                 );
             }
 
@@ -649,7 +650,7 @@ export class TaskController {
                 res,
                 'User not authenticated',
                 401,
-                'UNAUTHORIZED',
+                ErrorCode.UNAUTHORIZED,
             );
         }
 
@@ -693,7 +694,7 @@ export class TaskController {
                 res,
                 'User not authenticated',
                 401,
-                'UNAUTHORIZED',
+                ErrorCode.UNAUTHORIZED,
             );
         }
 

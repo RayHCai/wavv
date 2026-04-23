@@ -1,6 +1,7 @@
 import { Prisma, MembershipRole } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/utils/logger';
+import { getFullName } from '@/utils/controller-helpers';
 import { ActionService } from './action.service';
 import { ActorContext } from '@/types';
 import { MEMBERSHIP_USER_SELECT } from '@/utils/prisma-includes';
@@ -27,7 +28,15 @@ export interface UpdateWorkspaceParams {
     order?: number;
 }
 
+const OWNER_SELECT = {
+    id: true,
+    firstName: true,
+    lastName: true,
+    email: true,
+};
+
 const WORKSPACE_PROJECT_INCLUDE = {
+    owner: { select: OWNER_SELECT },
     workspaceProjects: {
         include: {
             project: {
@@ -791,7 +800,7 @@ export class WorkspaceService {
                             },
                         });
                         const memberName = memberUser
-                            ? `${memberUser.firstName ?? ''} ${memberUser.lastName ?? ''}`.trim()
+                            ? getFullName(memberUser)
                             : '';
 
                         if (existing && existing.role !== role) {
@@ -901,7 +910,7 @@ export class WorkspaceService {
 
                     if (actor && existing) {
                         const memberName = memberUser
-                            ? `${memberUser.firstName ?? ''} ${memberUser.lastName ?? ''}`.trim()
+                            ? getFullName(memberUser)
                             : '';
 
                         await ActionService.createAction(
