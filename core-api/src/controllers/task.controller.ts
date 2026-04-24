@@ -16,6 +16,7 @@ import {
     notifyMembers,
     getFullName,
 } from '../utils/controller-helpers';
+import { PmEmbeddingService } from '../services/pm-embedding.service';
 
 /**
  * Parse a date-only string (YYYY-MM-DD) or ISO datetime string into a Date at noon UTC.
@@ -127,6 +128,22 @@ export class TaskController {
                     name: getFullName(user),
                 },
                 { taskName: task.name, projectName: project.name },
+            );
+
+            PmEmbeddingService.scheduleEmbed(
+                task.id,
+                'task',
+                user.organizationId!,
+                {
+                    id: task.id,
+                    name: task.name,
+                    description: (task as any).description ?? '',
+                    projectId,
+                    projectName: project.name,
+                    organizationId: user.organizationId!,
+                    createdById: user.id,
+                    createdByName: getFullName(user),
+                },
             );
 
             return ResponseUtil.success(res, task, 201);
@@ -313,6 +330,14 @@ export class TaskController {
                 }
             }
 
+            PmEmbeddingService.scheduleEmbed(id, 'task', user.organizationId!, {
+                id,
+                name: task.name,
+                description: (task as any).description ?? '',
+                projectId,
+                organizationId: user.organizationId!,
+            });
+
             return ResponseUtil.success(res, task);
         }
         catch (error) {
@@ -365,6 +390,8 @@ export class TaskController {
                 userId: user.id,
                 organizationId: user.organizationId,
             });
+
+            PmEmbeddingService.scheduleDelete(id, 'task', user.organizationId!);
 
             if (proj) {
                 notifyMembers(
@@ -576,6 +603,14 @@ export class TaskController {
                 dueAt ? parseDateToNoonUTC(dueAt) : null,
                 { userId: user.id, organizationId: user.organizationId! },
             );
+
+            PmEmbeddingService.scheduleEmbed(id, 'task', user.organizationId!, {
+                id,
+                name: task.name,
+                projectId,
+                dueAt: dueAt ?? '',
+                organizationId: user.organizationId!,
+            });
 
             return ResponseUtil.success(res, task);
         }

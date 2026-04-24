@@ -16,6 +16,7 @@ import {
     notifyMembers,
     getFullName,
 } from '../utils/controller-helpers';
+import { PmEmbeddingService } from '../services/pm-embedding.service';
 
 function formatProject(project: any) {
     const { memberships = [], ...rest } = project;
@@ -99,6 +100,18 @@ export class ProjectController {
                     name: getFullName(user),
                 },
                 { projectName: project.name },
+            );
+
+            PmEmbeddingService.scheduleEmbed(
+                project.id,
+                'project',
+                user.organizationId!,
+                {
+                    id: project.id,
+                    name: project.name,
+                    description: (project as any).description ?? '',
+                    organizationId: user.organizationId!,
+                },
             );
 
             return ResponseUtil.success(res, formatProject(project), 201);
@@ -283,6 +296,20 @@ export class ProjectController {
                 );
             }
 
+            if (project) {
+                PmEmbeddingService.scheduleEmbed(
+                    id,
+                    'project',
+                    user.organizationId!,
+                    {
+                        id,
+                        name: project.name,
+                        description: (project as any).description ?? '',
+                        organizationId: user.organizationId!,
+                    },
+                );
+            }
+
             return ResponseUtil.success(res, project);
         }
         catch (error) {
@@ -328,6 +355,12 @@ export class ProjectController {
                 userId: user.id,
                 organizationId: user.organizationId,
             });
+
+            PmEmbeddingService.scheduleDelete(
+                id,
+                'project',
+                user.organizationId!,
+            );
 
             notifyMembers(
                 ((existingProject as any).memberships ?? []) as Array<{
@@ -381,6 +414,13 @@ export class ProjectController {
                 userId: user.id,
                 organizationId: user.organizationId,
             });
+
+            PmEmbeddingService.scheduleDelete(
+                id,
+                'project',
+                user.organizationId!,
+            );
+
             return ResponseUtil.success(res, project);
         }
         catch (error) {

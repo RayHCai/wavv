@@ -84,8 +84,16 @@ export class WorkerService {
         return this.doRetrieve('retrieve-external', params);
     }
 
+    /**
+     * POST a RAG retrieval query to the Worker Service's PM collection
+     * (ProjectManagement — projects, tasks, comments).
+     */
+    static async retrievePm(params: RetrieveParams): Promise<RetrieveResponse> {
+        return this.doRetrieve('retrieve-pm', params);
+    }
+
     private static async doRetrieve(
-        endpoint: 'retrieve-internal' | 'retrieve-external',
+        endpoint: 'retrieve-internal' | 'retrieve-external' | 'retrieve-pm',
         params: RetrieveParams,
     ): Promise<RetrieveResponse> {
         const url = `${this.baseUrl}api/v1/tasks/${endpoint}`;

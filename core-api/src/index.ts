@@ -21,8 +21,8 @@ async function gracefulShutdown(signal: string) {
     server.close(async () => {
         logger.info('HTTP server closed');
 
-        // Close all SSE connections
-        sseManager.shutdown();
+        // Close all SSE connections and Redis
+        await sseManager.shutdown();
 
         // Close database connections
         await disconnectPrisma();

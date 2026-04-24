@@ -13,6 +13,7 @@ import {
     requireProjectMemberOrOwner,
     getFullName,
 } from '../utils/controller-helpers';
+import { PmEmbeddingService } from '../services/pm-embedding.service';
 
 export class TaskCommentController {
     /**
@@ -122,6 +123,23 @@ export class TaskCommentController {
                     );
                 }
             }
+
+            PmEmbeddingService.scheduleEmbed(
+                newComment.id,
+                'comment',
+                user.organizationId!,
+                {
+                    id: newComment.id,
+                    comment,
+                    parentTaskId: taskId,
+                    taskName: task.name,
+                    projectName: proj?.name ?? '',
+                    projectId,
+                    organizationId: user.organizationId!,
+                    createdById: user.id,
+                    createdByName: getFullName(user),
+                },
+            );
 
             return ResponseUtil.success(res, newComment, 201);
         }
@@ -304,6 +322,20 @@ export class TaskCommentController {
                 { userId: user.id, organizationId: user.organizationId! },
             );
 
+            PmEmbeddingService.scheduleEmbed(
+                id,
+                'comment',
+                user.organizationId!,
+                {
+                    id,
+                    comment,
+                    parentTaskId: taskId,
+                    taskName: task.name,
+                    projectId,
+                    organizationId: user.organizationId!,
+                },
+            );
+
             return ResponseUtil.success(res, updatedComment);
         }
         catch (error) {
@@ -371,6 +403,12 @@ export class TaskCommentController {
                 userId: user.id,
                 organizationId: user.organizationId!,
             });
+
+            PmEmbeddingService.scheduleDelete(
+                id,
+                'comment',
+                user.organizationId!,
+            );
 
             return ResponseUtil.success(res, {
                 message: 'Comment deleted successfully',
@@ -446,6 +484,20 @@ export class TaskCommentController {
                 resolved,
                 user.id,
                 { userId: user.id, organizationId: user.organizationId! },
+            );
+
+            PmEmbeddingService.scheduleEmbed(
+                id,
+                'comment',
+                user.organizationId!,
+                {
+                    id,
+                    isResolved: resolved,
+                    parentTaskId: taskId,
+                    taskName: task.name,
+                    projectId,
+                    organizationId: user.organizationId!,
+                },
             );
 
             return ResponseUtil.success(res, updatedComment);

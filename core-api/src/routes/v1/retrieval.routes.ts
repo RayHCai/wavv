@@ -33,4 +33,18 @@ router.post(
     asyncHandler(RetrievalController.retrieveExternal),
 );
 
+/**
+ * POST /api/v1/retrieve/pm
+ *
+ * RAG retrieval against the ProjectManagement collection (projects,
+ * tasks, comments).
+ * Agent-scoped token auth only.
+ */
+router.post(
+    '/pm',
+    authenticate,
+    requireAuth('agent'),
+    asyncHandler(RetrievalController.retrievePm),
+);
+
 export default router;

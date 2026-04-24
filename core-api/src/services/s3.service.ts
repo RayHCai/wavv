@@ -94,6 +94,31 @@ export class S3Service {
     }
 
     /**
+     * Download a file from S3 and return its contents as a Buffer.
+     */
+    async getFileBuffer(key: string): Promise<Buffer> {
+        try {
+            const command = new GetObjectCommand({
+                Bucket: S3_BUCKET_NAME,
+                Key: key,
+            });
+
+            const response = await s3Client.send(command);
+
+            if (!response.Body) {
+                throw new Error('Empty response body from S3');
+            }
+
+            const bytes = await response.Body.transformToByteArray();
+            return Buffer.from(bytes);
+        }
+        catch (error) {
+            logger.error(`Error downloading file from S3: ${key}`, error);
+            throw error;
+        }
+    }
+
+    /**
      * Generate a pre-signed URL for temporary access to a file
      */
     async getSignedDownloadUrl({

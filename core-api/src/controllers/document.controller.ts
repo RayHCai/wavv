@@ -13,9 +13,20 @@ import { logger } from '@/utils/logger';
 import { ForbiddenError } from '@/utils/errors';
 import { generateS3Key } from '@/utils/s3-keys';
 
+import * as XLSX from 'xlsx';
+
 import { config } from '@/config/env';
 import { ServiceAuthRequest, ErrorCode } from '@/types';
 import { DocumentOwnerType, DocumentSource } from '@prisma/client';
+
+/** In-memory cache for spreadsheet previews (documentId → { data, expiry }) */
+const previewCache = new Map<
+    string,
+    { data: Record<string, unknown>; expiry: number }
+>();
+const PREVIEW_TTL_MS = 15 * 60 * 1000; // 15 minutes
+const MAX_PREVIEW_FILESIZE = 50 * 1024 * 1024; // 50 MB
+const MAX_PREVIEW_ROWS = 200;
 
 export class DocumentController {
     static async createDocument(
@@ -1119,6 +1130,8 @@ export class DocumentController {
                 filename: document.filename,
                 originalName: document.originalName,
                 mimeType: document.mimeType,
+                source: document.source,
+                metadata: document.metadata,
             });
         }
         catch (error) {
@@ -1133,6 +1146,143 @@ export class DocumentController {
             ResponseUtil.error(
                 res,
                 'Error generating document download URL',
+                500,
+            );
+        }
+    }
+
+    /**
+     * Return a lightweight JSON preview of a spreadsheet file (first 200 rows
+     * per sheet).  Parses the file server-side so the client never needs to
+     * download the raw binary for previewing.  Results are cached in-memory.
+     *
+     * GET /api/v1/documents/:id/spreadsheet-preview
+     */
+    static async getSpreadsheetPreview(
+        req: ServiceAuthRequest,
+        res: Response,
+    ): Promise<void> {
+        const { id } = req.params;
+
+        if (!id) {
+            ResponseUtil.error(res, 'Document ID is required', 400);
+            return;
+        }
+
+        try {
+            const document = await DocumentService.findDocumentById(id);
+
+            if (!document) {
+                ResponseUtil.error(res, 'Document not found', 404);
+                return;
+            }
+
+            if (!document.organizationId) {
+                ResponseUtil.error(
+                    res,
+                    'Document is not associated with an organization',
+                    400,
+                );
+                return;
+            }
+
+            if (
+                !req.authContext ||
+                req.authContext.organizationId !== document.organizationId
+            ) {
+                throw new ForbiddenError(
+                    'You do not have permission to access this document',
+                );
+            }
+
+            if (!document.s3Key) {
+                ResponseUtil.error(
+                    res,
+                    'Document does not have an S3 file',
+                    400,
+                );
+                return;
+            }
+
+            // Only allow spreadsheet MIME types
+            const isSpreadsheet =
+                document.mimeType?.includes('spreadsheet') ||
+                document.mimeType?.includes('excel') ||
+                document.mimeType?.includes('csv') ||
+                /\.(xlsx|xls|csv)$/i.test(document.originalName ?? '');
+
+            if (!isSpreadsheet) {
+                ResponseUtil.error(res, 'Document is not a spreadsheet', 400);
+                return;
+            }
+
+            // Guard against very large files
+            if (
+                document.filesize &&
+                Number(document.filesize) > MAX_PREVIEW_FILESIZE
+            ) {
+                ResponseUtil.error(
+                    res,
+                    'File is too large for server-side preview',
+                    413,
+                );
+                return;
+            }
+
+            // Check in-memory cache
+            const cached = previewCache.get(id);
+            if (cached && Date.now() < cached.expiry) {
+                ResponseUtil.success(res, cached.data);
+                return;
+            }
+
+            // Download file from S3 and parse
+            const buffer = await s3Service.getFileBuffer(document.s3Key);
+            const workbook = XLSX.read(buffer, { type: 'buffer' });
+
+            const sheets = workbook.SheetNames.map((name) => {
+                const ws = workbook.Sheets[name];
+                const allRows = XLSX.utils.sheet_to_json<
+                    (string | number | boolean | null)[]
+                        >(ws, { header: 1, defval: null });
+                const rows = allRows.slice(0, MAX_PREVIEW_ROWS);
+                const colCount = rows.reduce(
+                    (max: number, row: unknown[]) => Math.max(max, row.length),
+                    0,
+                );
+                return { name, rows, colCount };
+            });
+
+            const truncated = workbook.SheetNames.some((name) => {
+                const ws = workbook.Sheets[name];
+                const ref = ws['!ref'];
+                if (!ref) return false;
+                const range = XLSX.utils.decode_range(ref);
+                return range.e.r >= MAX_PREVIEW_ROWS;
+            });
+
+            const result = { sheets, truncated };
+
+            // Cache for subsequent requests
+            previewCache.set(id, {
+                data: result,
+                expiry: Date.now() + PREVIEW_TTL_MS,
+            });
+
+            ResponseUtil.success(res, result);
+        }
+        catch (error) {
+            if (error instanceof ForbiddenError) {
+                throw error;
+            }
+
+            logger.error('Error generating spreadsheet preview', {
+                error,
+                documentId: id,
+            });
+            ResponseUtil.error(
+                res,
+                'Error generating spreadsheet preview',
                 500,
             );
         }

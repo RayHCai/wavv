@@ -53,6 +53,7 @@ interface EnvConfig {
     FROM_EMAIL: string;
     AGENT_ORCHESTRATOR_SERVICE_URL: string;
     AGENT_ORCHESTRATOR_SERVICE_SECRET: string;
+    REDIS_URL?: string;
 }
 
 function parseEnv(): EnvConfig {
@@ -136,6 +137,7 @@ function parseEnv(): EnvConfig {
             process.env.AGENT_ORCHESTRATOR_SERVICE_URL!,
         AGENT_ORCHESTRATOR_SERVICE_SECRET:
             process.env.AGENT_ORCHESTRATOR_SERVICE_SECRET!,
+        REDIS_URL: process.env.REDIS_URL,
     };
 }
 
@@ -195,6 +197,9 @@ export const config = {
     crawlerService: {
         baseUrl: process.env.CRAWLER_SERVICE_BASE_URL || '',
         serviceSecret: process.env.CRAWLER_SERVICE_SECRET || '',
+    },
+    redis: {
+        url: process.env.REDIS_URL,
     },
     adminDashboard: {
         password: process.env.ADMIN_DASHBOARD_PASSWORD || '',

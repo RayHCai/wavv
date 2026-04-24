@@ -170,6 +170,15 @@ router.get(
     asyncHandler(DocumentController.getDocumentDownloadUrlById),
 );
 
+// Server-side spreadsheet preview (first 200 rows, cached)
+router.get(
+    '/:id/spreadsheet-preview',
+    authenticate,
+    requireAuth('user'),
+    loadAuthContext,
+    asyncHandler(DocumentController.getSpreadsheetPreview),
+);
+
 // Get a signed download URL for a document's OCR file by ID (agent auth)
 router.get(
     '/:id/ocr-download-url',
