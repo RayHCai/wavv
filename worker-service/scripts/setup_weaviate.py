@@ -97,6 +97,35 @@ def _desired_properties() -> list[Property]:
     ]
 
 
+def _pm_desired_properties() -> list[Property]:
+    """Return the canonical list of properties for the ProjectManagement collection.
+
+    IMPORTANT: Property name strings must stay in sync with the PM_PROP_*
+    constants in app/services/business_logic/pm_schema.py.
+    """
+    return [
+        Property(name='entity_id', data_type=DataType.TEXT, tokenization=Tokenization.FIELD),
+        Property(name='entity_type', data_type=DataType.TEXT, tokenization=Tokenization.FIELD),
+        Property(name='content', data_type=DataType.TEXT),
+        Property(name='content_bm25', data_type=DataType.TEXT),
+        Property(name='project_id', data_type=DataType.TEXT, tokenization=Tokenization.FIELD),
+        Property(name='project_name', data_type=DataType.TEXT),
+        Property(name='organization_id', data_type=DataType.TEXT, tokenization=Tokenization.FIELD),
+        Property(name='task_id', data_type=DataType.TEXT, tokenization=Tokenization.FIELD),
+        Property(name='task_name', data_type=DataType.TEXT),
+        Property(name='task_number', data_type=DataType.INT),
+        Property(name='section_name', data_type=DataType.TEXT),
+        Property(name='approval_status', data_type=DataType.TEXT, tokenization=Tokenization.FIELD),
+        Property(name='due_date', data_type=DataType.TEXT),
+        Property(name='created_by', data_type=DataType.TEXT, tokenization=Tokenization.FIELD),
+        Property(name='created_by_name', data_type=DataType.TEXT),
+        Property(name='assignees', data_type=DataType.TEXT_ARRAY, index_searchable=False),
+        Property(name='is_resolved', data_type=DataType.BOOL),
+        Property(name='created_at', data_type=DataType.TEXT),
+        Property(name='updated_at', data_type=DataType.TEXT),
+    ]
+
+
 def _migrate_schema(
     client: weaviate.WeaviateClient,
     desired: list[Property],
@@ -215,24 +244,28 @@ def setup_weaviate_collection() -> bool:
     """
     Set up all Weaviate collections with multi-tenant support and hybrid search.
 
-    Creates or migrates TaxDocuments, TaxLibrary, and TaxLaw collections.
-    All share the same schema (properties, vector config, inverted index).
+    Creates or migrates TaxDocuments, TaxLibrary, TaxLaw, and ProjectManagement
+    collections.  Document collections share one schema; PM has its own.
 
     Returns:
         bool: True if any collection was created, False if all already existed
     """
+    from app.services.business_logic.pm_schema import COLLECTION_PM
     from app.services.business_logic.weaviate_schema import ALL_COLLECTIONS
 
     logger.info('connecting_to_weaviate', url=settings.WEAVIATE_URL)
 
     client = create_weaviate_client()
-    properties = _desired_properties()
+    doc_properties = _desired_properties()
+    pm_properties = _pm_desired_properties()
 
     try:
         any_created = False
+
+        # Document collections (TaxDocuments, TaxLibrary, TaxLaw)
         for name in sorted(ALL_COLLECTIONS):
             try:
-                created = _create_or_migrate_collection(client, name, properties)
+                created = _create_or_migrate_collection(client, name, doc_properties)
                 if created:
                     any_created = True
             except UnexpectedStatusCodeError as e:
@@ -247,6 +280,23 @@ def setup_weaviate_collection() -> bool:
                 logger.exception('unexpected_error', collection_name=name, error=str(e))
                 raise
 
+        # ProjectManagement collection (separate schema)
+        try:
+            created = _create_or_migrate_collection(client, COLLECTION_PM, pm_properties)
+            if created:
+                any_created = True
+        except UnexpectedStatusCodeError as e:
+            logger.exception(
+                'weaviate_error',
+                collection_name=COLLECTION_PM,
+                error=str(e),
+                status_code=e.status_code if hasattr(e, 'status_code') else None,
+            )
+            raise
+        except Exception as e:
+            logger.exception('unexpected_error', collection_name=COLLECTION_PM, error=str(e))
+            raise
+
         return any_created
     finally:
         client.close()
@@ -254,12 +304,15 @@ def setup_weaviate_collection() -> bool:
 
 def verify_collection() -> None:
     """Verify that all collections were created successfully."""
+    from app.services.business_logic.pm_schema import COLLECTION_PM
     from app.services.business_logic.weaviate_schema import ALL_COLLECTIONS
+
+    all_names = sorted(ALL_COLLECTIONS) + [COLLECTION_PM]
 
     client = create_weaviate_client()
 
     try:
-        for collection_name in sorted(ALL_COLLECTIONS):
+        for collection_name in all_names:
             logger.info('verifying_collection', collection_name=collection_name)
 
             collection = client.collections.get(collection_name)
@@ -295,11 +348,14 @@ def drop_and_recreate_collection() -> None:
     Drop all collections and recreate them from scratch.
     WARNING: This deletes all indexed data. Re-index all documents after running this.
     """
+    from app.services.business_logic.pm_schema import COLLECTION_PM
     from app.services.business_logic.weaviate_schema import ALL_COLLECTIONS
+
+    all_names = sorted(ALL_COLLECTIONS) + [COLLECTION_PM]
 
     client = create_weaviate_client()
     try:
-        for collection_name in sorted(ALL_COLLECTIONS):
+        for collection_name in all_names:
             if client.collections.exists(collection_name):
                 logger.info('dropping_collection', collection_name=collection_name)
                 client.collections.delete(collection_name)
@@ -312,12 +368,13 @@ def drop_and_recreate_collection() -> None:
 
 def main() -> None:
     """Main entry point."""
+    from app.services.business_logic.pm_schema import COLLECTION_PM
     from app.services.business_logic.weaviate_schema import ALL_COLLECTIONS
 
     drop_and_recreate = '--drop-and-recreate' in sys.argv
 
     if drop_and_recreate:
-        names = ', '.join(sorted(ALL_COLLECTIONS))
+        names = ', '.join(sorted(ALL_COLLECTIONS) + [COLLECTION_PM])
         print(  # noqa: T201
             f'\n[WARN] WARNING: This will permanently delete all data in '
             f'{names} and recreate the schemas.\n'

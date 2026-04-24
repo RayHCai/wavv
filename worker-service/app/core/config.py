@@ -124,6 +124,11 @@ class Settings(BaseSettings):
     WEAVIATE_CLIENT_DOCS_COLLECTION_NAME: str = 'TaxDocuments'
     WEAVIATE_TAX_RESEARCH_COLLECTION_NAME: str = 'TaxLibrary'
     WEAVIATE_TAX_LAW_COLLECTION_NAME: str = 'TaxLaw'
+    WEAVIATE_PM_COLLECTION_NAME: str = 'ProjectManagement'
+
+    # PM Embedding (general-purpose model, not finance-specific)
+    PM_EMBEDDING_MODEL: str = 'voyage-3-large'
+    PM_EMBEDDING_DIMENSION: int = 1024
 
     # Metadata Extraction (P0)
     METADATA_EXTRACTION_MODEL: str = 'claude-haiku-4-5-20251001'

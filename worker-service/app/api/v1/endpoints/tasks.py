@@ -9,6 +9,11 @@ from app.schemas.message import (
     DocumentEmbedRequest,
     DocumentMetadataRequest,
     DocumentProcessingRequest,
+    PmDeleteRequest,
+    PmEmbedRequest,
+    PmRetrievedItem,
+    PmRetrieveRequest,
+    PmRetrieveResponse,
     RetrievedChunk,
     RetrieveRequest,
     RetrieveResponse,
@@ -16,11 +21,13 @@ from app.schemas.message import (
     TaskStatusResponse,
     TaskSubmissionResponse,
 )
+from app.services.business_logic.pm_retrieval import retrieve_pm_chunks
 from app.services.business_logic.rag_retrieval import retrieve_chunks
 from app.services.celery_app import celery_app
 from app.services.tasks import (
     document_metadata_task,
     embed_document_task,
+    pm_embed_task,
     process_document_task,
 )
 
@@ -278,4 +285,106 @@ async def retrieve_external(
         query=request.query,
         chunks=[],
         metadata={'collection': settings.WEAVIATE_TAX_RESEARCH_COLLECTION_NAME},
+    )
+
+
+# ---------------------------------------------------------------------------
+# Project Management endpoints
+# ---------------------------------------------------------------------------
+
+
+@router.post(
+    '/pm-embed',
+    response_model=TaskSubmissionResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary='Submit a PM entity embedding (upsert) task',
+)
+async def submit_pm_embed_task(
+    request: PmEmbedRequest,
+) -> TaskSubmissionResponse:
+    """Submit a PM entity for embedding into the ProjectManagement collection."""
+    logger.info(
+        'submitting_pm_embed',
+        entity_id=request.entity_id,
+        entity_type=request.entity_type,
+        organization_id=request.organization_id,
+    )
+
+    result = pm_embed_task.apply_async(
+        kwargs={
+            'entity_id': request.entity_id,
+            'entity_type': request.entity_type,
+            'organization_id': request.organization_id,
+            'data': request.data,
+        },
+    )
+
+    return TaskSubmissionResponse(
+        task_id=result.id,
+        status=TaskStatus.PENDING,
+        message=f'PM embed submitted for {request.entity_type} {request.entity_id}',
+    )
+
+
+@router.post(
+    '/pm-delete',
+    response_model=TaskSubmissionResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary='Submit a PM entity deletion task',
+)
+async def submit_pm_delete_task(
+    request: PmDeleteRequest,
+) -> TaskSubmissionResponse:
+    """Submit a PM entity for deletion from the ProjectManagement collection."""
+    from app.services.tasks import pm_delete_task
+
+    logger.info(
+        'submitting_pm_delete',
+        entity_id=request.entity_id,
+        entity_type=request.entity_type,
+        organization_id=request.organization_id,
+    )
+
+    result = pm_delete_task.apply_async(
+        kwargs={
+            'entity_id': request.entity_id,
+            'entity_type': request.entity_type,
+            'organization_id': request.organization_id,
+        },
+    )
+
+    return TaskSubmissionResponse(
+        task_id=result.id,
+        status=TaskStatus.PENDING,
+        message=f'PM delete submitted for {request.entity_type} {request.entity_id}',
+    )
+
+
+@router.post(
+    '/retrieve-pm',
+    response_model=PmRetrieveResponse,
+    status_code=status.HTTP_200_OK,
+    summary='Retrieve from ProjectManagement collection',
+)
+async def retrieve_pm(
+    request: PmRetrieveRequest,
+) -> PmRetrieveResponse:
+    """Retrieve relevant PM entities (projects, tasks, comments) via hybrid search."""
+    logger.info(
+        'retrieve_pm_request',
+        query=request.query,
+        organization_id=request.organization_id,
+        top_k=request.top_k,
+    )
+
+    result = await retrieve_pm_chunks(
+        query=request.query,
+        organization_id=request.organization_id,
+        top_k=request.top_k,
+    )
+
+    return PmRetrieveResponse(
+        query=result['query'],
+        items=[PmRetrievedItem(**item) for item in result['items']],
+        metadata=result['metadata'],
     )

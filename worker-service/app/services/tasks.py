@@ -2971,3 +2971,91 @@ def document_metadata_task(
 
         finally:
             cleanup_temp_file(temp_file_path, 'metadata_extraction')
+
+
+# ---------------------------------------------------------------------------
+# Project Management embedding tasks
+# ---------------------------------------------------------------------------
+
+
+@celery_app.task(
+    bind=True,
+    name='tasks.pm_embed',
+    max_retries=2,
+    default_retry_delay=10,
+)
+def pm_embed_task(
+    self,
+    entity_id: str,
+    entity_type: str,
+    organization_id: str,
+    data: dict[str, Any],
+) -> dict[str, Any]:
+    """Embed (upsert) a PM entity into the ProjectManagement Weaviate collection."""
+    from app.services.business_logic.pm_embedder import upsert_pm_entity
+
+    logger.info(
+        'pm_embed_task_started',
+        entity_id=entity_id,
+        entity_type=entity_type,
+        organization_id=organization_id,
+    )
+
+    try:
+        run_async(upsert_pm_entity(entity_id, entity_type, organization_id, data))
+    except Exception as exc:
+        logger.exception(
+            'pm_embed_task_failed',
+            entity_id=entity_id,
+            entity_type=entity_type,
+            error=str(exc),
+        )
+        raise self.retry(exc=exc) from exc
+    else:
+        return {
+            'success': True,
+            'entity_id': entity_id,
+            'entity_type': entity_type,
+            'message': 'PM entity embedded successfully',
+        }
+
+
+@celery_app.task(
+    bind=True,
+    name='tasks.pm_delete',
+    max_retries=2,
+    default_retry_delay=10,
+)
+def pm_delete_task(
+    self,
+    entity_id: str,
+    entity_type: str,
+    organization_id: str,
+) -> dict[str, Any]:
+    """Delete a PM entity from the ProjectManagement Weaviate collection."""
+    from app.services.business_logic.pm_embedder import delete_pm_entity
+
+    logger.info(
+        'pm_delete_task_started',
+        entity_id=entity_id,
+        entity_type=entity_type,
+        organization_id=organization_id,
+    )
+
+    try:
+        run_async(delete_pm_entity(entity_id, entity_type, organization_id))
+    except Exception as exc:
+        logger.exception(
+            'pm_delete_task_failed',
+            entity_id=entity_id,
+            entity_type=entity_type,
+            error=str(exc),
+        )
+        raise self.retry(exc=exc) from exc
+    else:
+        return {
+            'success': True,
+            'entity_id': entity_id,
+            'entity_type': entity_type,
+            'message': 'PM entity deleted successfully',
+        }
