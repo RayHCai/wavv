@@ -191,10 +191,10 @@ function SearchResultView({
     numCandidates?: number;
 }) {
     return (
-        <div className="space-y-1.5">
+        <div className="space-y-1">
             <div className="flex items-center gap-1.5">
                 <Search className="h-3 w-3 text-gray-500 shrink-0" />
-                <span className="font-sans text-[11px] font-medium text-gray-700">
+                <span className="font-sans text-[8px] font-medium text-gray-700">
                     Searched: &ldquo;{query}&rdquo;
                 </span>
                 <span className="text-[10px] text-gray-500">
@@ -336,7 +336,7 @@ export function ReasoningBlock({
                 type="button"
                 onClick={() => setExpanded((v) => !v)}
                 className={cn(
-                    'group inline-flex items-center gap-1.5 py-1 px-2.5 rounded-md transition-colors duration-150 cursor-pointer',
+                    'group inline-flex items-center gap-1 py-0.5 px-2 rounded-sm transition-colors duration-150 cursor-pointer',
                     'bg-gray-100 hover:bg-gray-100/80',
                 )}
             >
@@ -378,7 +378,7 @@ export function ReasoningBlock({
                                         return (
                                             <p
                                                 key={i}
-                                                className="whitespace-pre-wrap break-words font-sans text-[13px] leading-normal text-gray-600"
+                                                className="whitespace-pre-wrap break-words font-sans text-[10px] leading-normal text-gray-600"
                                             >
                                                 {seg.content}
                                             </p>

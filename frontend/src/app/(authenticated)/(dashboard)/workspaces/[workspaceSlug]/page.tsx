@@ -306,19 +306,19 @@ export default function WorkspaceDetailsPage() {
         return (
             <div className="flex flex-col h-full bg-background overflow-hidden">
                 {/* Header skeleton */}
-                <div className="sticky top-0 z-10 border-b border-gray-200 px-6 py-4 flex items-center justify-between shrink-0 bg-background/95">
-                    <div className="flex flex-col gap-2">
+                <div className="sticky top-0 z-10 border-b border-gray-200 px-4 py-3 flex items-center justify-between shrink-0 bg-background/95">
+                    <div className="flex flex-col gap-1.5">
                         <Skeleton className="h-4 w-28" />
-                        <Skeleton className="h-7 w-52" />
+                        <Skeleton className="h-6 w-52" />
                     </div>
                     <Skeleton className="h-8 w-24 rounded-lg" />
                 </div>
                 {/* Toolbar skeleton */}
-                <div className="px-6 py-3 flex items-center shrink-0 border-b border-gray-200">
+                <div className="px-4 py-2 flex items-center shrink-0 border-b border-gray-200">
                     <Skeleton className="h-8 w-28 rounded-lg" />
                 </div>
                 {/* Content skeleton */}
-                <div className="flex-1 overflow-auto px-6 pb-6 pt-4 space-y-3">
+                <div className="flex-1 overflow-auto px-4 pb-4 pt-3 space-y-2">
                     {[...Array(5)].map((_, i) => (
                         <Skeleton key={i} className="h-16 w-full rounded-lg" />
                     ))}
@@ -345,12 +345,12 @@ export default function WorkspaceDetailsPage() {
                     initial={{ opacity: 0, y: -6 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.35, ease: EASING, delay: 0.15 }}
-                    className="sticky top-0 z-10 border-b border-gray-200 px-5 py-2 flex items-center justify-between shrink-0 bg-background/95 backdrop-blur-xl"
+                    className="sticky top-0 z-10 border-b border-gray-200 px-4 py-1.5 flex items-center justify-between shrink-0 bg-background/95 backdrop-blur-xl"
                 >
-                    <div className="flex items-center gap-2 min-w-0">
+                    <div className="flex items-center gap-1.5 min-w-0">
                         <Link
                             href="/workspaces"
-                            className="flex items-center gap-2 text-gray-500 hover:text-gray-900 transition-colors cursor-pointer shrink-0"
+                            className="flex items-center gap-1.5 text-gray-500 hover:text-gray-900 transition-colors cursor-pointer shrink-0"
                         >
                             <ArrowLeft className="h-3.5 w-3.5" />
                             <span className="text-[13px] font-medium">
@@ -363,7 +363,7 @@ export default function WorkspaceDetailsPage() {
                         </span>
                         {workspace.owner &&
                             workspace.ownerId !== dbUser?.id && (
-                                <span className="inline-flex items-center rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-600 shrink-0">
+                                <span className="inline-flex items-center rounded-full bg-gray-100 px-1.5 py-0.5 text-[11px] font-medium text-gray-600 shrink-0">
                                     {getOwnerDisplayName(workspace.owner)}
                                 </span>
                             )}
@@ -372,7 +372,7 @@ export default function WorkspaceDetailsPage() {
                         <Button
                             variant="ghost"
                             size="sm"
-                            className="gap-1.5 text-gray-500 hover:text-gray-900 hover:bg-gray-50 cursor-pointer h-7 text-[12px]"
+                            className="gap-1.5 text-gray-500 hover:text-gray-900 hover:bg-gray-50 cursor-pointer h-6 text-[12px]"
                             onClick={handleCreateProject}
                         >
                             <Plus className="h-3.5 w-3.5" />
@@ -383,7 +383,7 @@ export default function WorkspaceDetailsPage() {
                                 <Button
                                     variant="ghost"
                                     size="icon"
-                                    className="h-7 w-7 text-gray-500 hover:text-gray-900 hover:bg-gray-50 cursor-pointer"
+                                    className="h-6 w-6 text-gray-500 hover:text-gray-900 hover:bg-gray-50 cursor-pointer"
                                 >
                                     <MoreHorizontal className="h-4 w-4" />
                                 </Button>
@@ -421,7 +421,7 @@ export default function WorkspaceDetailsPage() {
                             ease: EASING,
                             delay: 0.21,
                         }}
-                        className="px-10 pt-8 pb-2"
+                        className="px-8 pt-6 pb-1.5"
                     >
                         <input
                             ref={nameInputRef}
@@ -442,7 +442,7 @@ export default function WorkspaceDetailsPage() {
                                     e.currentTarget.blur();
                                 }
                             }}
-                            className="font-semibold tracking-[-0.02em] text-[24px] text-gray-900 bg-transparent border-none outline-none w-full p-0 cursor-text hover:bg-gray-50/50 rounded-md px-2 -mx-2 py-1 transition-colors focus:bg-gray-50/50"
+                            className="font-semibold tracking-[-0.02em] text-[24px] text-gray-900 bg-transparent border-none outline-none w-full p-0 cursor-text hover:bg-gray-50/50 rounded-md px-1.5 -mx-2 py-1 transition-colors focus:bg-gray-50/50"
                             title="Click to edit workspace name"
                         />
                         <textarea
@@ -466,12 +466,12 @@ export default function WorkspaceDetailsPage() {
                             }}
                             placeholder="Add a description..."
                             rows={1}
-                            className="text-[15px] text-gray-500 bg-transparent border-none outline-none w-full resize-none p-0 mt-1 cursor-text hover:bg-gray-50/50 rounded-md px-2 -mx-2 py-1 transition-colors focus:bg-gray-50/50 placeholder:text-gray-200 placeholder:italic"
+                            className="text-[15px] text-gray-500 bg-transparent border-none outline-none w-full resize-none p-0 mt-1 cursor-text hover:bg-gray-50/50 rounded-md px-1.5 -mx-2 py-1 transition-colors focus:bg-gray-50/50 placeholder:text-gray-200 placeholder:italic"
                             title="Click to edit workspace description"
                         />
                     </motion.div>
 
-                    <div className="border-t border-gray-200 mx-10 my-4" />
+                    <div className="border-t border-gray-200 mx-8 my-3" />
 
                     {/* Projects list */}
                     <motion.div
@@ -482,7 +482,7 @@ export default function WorkspaceDetailsPage() {
                             ease: EASING,
                             delay: 0.27,
                         }}
-                        className="px-10 pb-8"
+                        className="px-8 pb-6"
                     >
                         <ProjectListView
                             projects={projects}
@@ -515,7 +515,7 @@ export default function WorkspaceDetailsPage() {
                             undone.
                         </DialogDescription>
                     </DialogHeader>
-                    <div className="py-4 space-y-4">
+                    <div className="py-3 space-y-3">
                         <Label>
                             Type{' '}
                             <span className="font-bold">{workspace?.name}</span>{' '}

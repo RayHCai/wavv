@@ -63,10 +63,10 @@ function ReviewerFlowAnimationComponent({
             onMouseLeave={() => setIsPaused(false)}
         >
             {/* Clean Window Frame */}
-            <div className="bg-white border border-[#e2e8f0] rounded-2xl shadow-lg overflow-hidden">
+            <div className="bg-white border border-[#e2e8f0] rounded-xl shadow-lg overflow-hidden">
                 {/* Title Bar - Modern clean style */}
                 <div
-                    className="h-10 px-4 flex items-center justify-between border-b"
+                    className="h-9 px-3 flex items-center justify-between border-b"
                     style={{
                         backgroundColor: '#f8fafc',
                         borderColor: '#e2e8f0',
@@ -109,7 +109,7 @@ function ReviewerFlowAnimationComponent({
                                         }}
                                     >
                                         <motion.div
-                                            className="w-12 h-12 rounded-xl flex items-center justify-center border-2 transition-colors duration-300"
+                                            className="w-10 h-10 rounded-lg flex items-center justify-center border-2 transition-colors duration-300"
                                             style={{
                                                 backgroundColor:
                                                     isComplete || isActive
@@ -240,7 +240,7 @@ function ReviewerFlowAnimationComponent({
 
             {/* Decorative shadow */}
             <div
-                className="absolute -bottom-2 left-4 right-4 h-4 rounded-2xl -z-10"
+                className="absolute -bottom-2 left-4 right-4 h-4 rounded-xl -z-10"
                 style={{
                     background:
                         'radial-gradient(ellipse at center, rgba(100, 116, 139, 0.15), transparent 70%)',

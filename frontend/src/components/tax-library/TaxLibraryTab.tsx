@@ -326,16 +326,16 @@ export function TaxLibraryTab({
 
     return (
         <>
-            <div className="mb-4">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
+            <div className="mb-2">
+                <p className="text-[8px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                     Upload and manage your organization&apos;s tax reference
                     library
                 </p>
             </div>
 
             {!organizationId ? (
-                <div className="bg-card border border-gray-200 rounded-lg shadow-sm p-12 text-center">
-                    <p className="text-[13px] text-gray-500">
+                <div className="bg-card border border-gray-200 rounded-sm shadow-sm p-12 text-center">
+                    <p className="text-[10px] text-gray-500">
                         Unable to load organization information.
                     </p>
                 </div>
@@ -343,7 +343,7 @@ export function TaxLibraryTab({
                 <>
                     {/* Upload Zone */}
                     <motion.div
-                        className="bg-card border border-gray-200 rounded-lg shadow-sm overflow-visible mb-4"
+                        className="bg-card border border-gray-200 rounded-sm shadow-sm overflow-visible mb-2"
                         initial={{ opacity: 0, y: 8 }}
                         animate={{ opacity: 1, y: 0 }}
                         transition={{
@@ -362,7 +362,7 @@ export function TaxLibraryTab({
                             disabled={isUploading}
                         />
                         <div
-                            className={`p-8 border-2 border-dashed rounded-lg text-center transition-all duration-200 m-0 ${
+                            className={`p-8 border-2 border-dashed rounded-sm text-center transition-all duration-200 m-0 ${
                                 dragOver
                                     ? 'border-primary bg-gray-50'
                                     : 'border-gray-200 hover:border-[color:var(--accent-500)] hover:bg-gray-50'
@@ -383,7 +383,7 @@ export function TaxLibraryTab({
                                 cursor: isUploading ? 'not-allowed' : 'pointer',
                             }}
                         >
-                            <div className="w-12 h-12 rounded-xl bg-gray-50 flex items-center justify-center mx-auto mb-4 text-primary">
+                            <div className="w-12 h-12 rounded-sm bg-gray-50 flex items-center justify-center mx-auto mb-2 text-primary">
                                 {isUploading ? (
                                     <Loader2
                                         size={24}
@@ -393,8 +393,8 @@ export function TaxLibraryTab({
                                     <Upload size={24} />
                                 )}
                             </div>
-                            <div className="mb-3">
-                                <strong className="block text-[14px] font-semibold text-gray-900 mb-1">
+                            <div className="mb-2">
+                                <strong className="block text-[8px] font-semibold text-gray-900 mb-1">
                                     {isUploading
                                         ? 'Uploading...'
                                         : dragOver
@@ -402,7 +402,7 @@ export function TaxLibraryTab({
                                           : 'Upload to Tax Library'}
                                 </strong>
                                 {!isUploading && (
-                                    <span className="text-[13px] text-gray-500">
+                                    <span className="text-[10px] text-gray-500">
                                         Drag and drop files, or{' '}
                                         <span className="text-accent-500 font-semibold underline">
                                             browse
@@ -416,7 +416,7 @@ export function TaxLibraryTab({
                                         ([ext, ft]) => (
                                             <span
                                                 key={ext}
-                                                className="px-2 py-1 rounded text-[11px] font-bold uppercase"
+                                                className="px-2 py-1 rounded text-[8px] font-bold uppercase"
                                                 style={{
                                                     background: ft.bg,
                                                     color: ft.color,
@@ -433,7 +433,7 @@ export function TaxLibraryTab({
 
                     {/* Document Library */}
                     <motion.div
-                        className="bg-card border border-gray-200 rounded-lg shadow-sm overflow-hidden"
+                        className="bg-card border border-gray-200 rounded-sm shadow-sm overflow-hidden"
                         initial={{ opacity: 0, y: 8 }}
                         animate={{ opacity: 1, y: 0 }}
                         transition={{
@@ -443,12 +443,12 @@ export function TaxLibraryTab({
                         }}
                     >
                         {/* Card Header */}
-                        <div className="px-5 py-4 border-b border-gray-200 flex items-center justify-between">
+                        <div className="px-5 py-2 border-b border-gray-200 flex items-center justify-between">
                             <div className="flex-1">
                                 <h3 className="font-semibold tracking-[-0.02em] text-[15px] text-gray-900 mb-1">
                                     Library Documents
                                 </h3>
-                                <p className="text-[12px] text-gray-500">
+                                <p className="text-[9px] text-gray-500">
                                     {taxDocs.length} document
                                     {taxDocs.length !== 1 ? 's' : ''} in your
                                     tax library
@@ -457,13 +457,13 @@ export function TaxLibraryTab({
                         </div>
 
                         {/* Toolbar */}
-                        <div className="px-5 py-4 border-b border-gray-200">
+                        <div className="px-5 py-2 border-b border-gray-200">
                             <div className="relative">
                                 <div className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 pointer-events-none">
                                     <Search size={15} />
                                 </div>
                                 <input
-                                    className="w-full h-8 pl-9 pr-3 border border-gray-200 rounded-lg text-[13px] text-gray-900 bg-card transition-all duration-200 focus:outline-none focus:border-[color:var(--accent-500)] focus:ring-2 focus:ring-[color:var(--accent-500)]/10 placeholder:text-gray-500"
+                                    className="w-full h-8 pl-9 pr-3 border border-gray-200 rounded-sm text-[10px] text-gray-900 bg-card transition-all duration-200 focus:outline-none focus:border-[color:var(--accent-500)] focus:ring-2 focus:ring-[color:var(--accent-500)]/10 placeholder:text-gray-500"
                                     type="text"
                                     placeholder="Search documents by name or type..."
                                     value={searchQuery}
@@ -476,15 +476,15 @@ export function TaxLibraryTab({
 
                         {/* Bulk actions */}
                         {selectedDocs.size > 0 && (
-                            <div className="px-5 py-3 bg-gray-50 border-b border-gray-200 flex items-center justify-between text-[12px] text-gray-800 font-semibold">
+                            <div className="px-5 py-2 bg-gray-50 border-b border-gray-200 flex items-center justify-between text-[9px] text-gray-800 font-semibold">
                                 <span>
                                     {selectedDocs.size} document
                                     {selectedDocs.size !== 1 ? 's' : ''}{' '}
                                     selected
                                 </span>
-                                <div className="flex gap-2">
+                                <div className="flex gap-1.5">
                                     <button
-                                        className="px-3 py-1.5 border-none rounded-md text-[12px] font-semibold cursor-pointer flex items-center gap-1.5 transition-all duration-200 bg-card text-gray-500 hover:bg-gray-50"
+                                        className="px-2 py-1.5 border-none rounded-sm text-[9px] font-semibold cursor-pointer flex items-center gap-1.5 transition-all duration-200 bg-card text-gray-500 hover:bg-gray-50"
                                         onClick={() =>
                                             setSelectedDocs(new Set())
                                         }
@@ -492,7 +492,7 @@ export function TaxLibraryTab({
                                         <X size={13} /> Clear
                                     </button>
                                     <button
-                                        className="px-3 py-1.5 border-none rounded-md text-[12px] font-semibold cursor-pointer flex items-center gap-1.5 transition-all duration-200 bg-primary text-white hover:bg-primary/90"
+                                        className="px-2 py-1.5 border-none rounded-sm text-[9px] font-semibold cursor-pointer flex items-center gap-1.5 transition-all duration-200 bg-primary text-white hover:bg-primary/90"
                                         onClick={() =>
                                             setDeleteConfirm(selectedDocs)
                                         }
@@ -508,16 +508,16 @@ export function TaxLibraryTab({
                             <div className="p-12 text-center">
                                 <Loader2
                                     size={32}
-                                    className="animate-spin mx-auto mb-3 text-gray-500"
+                                    className="animate-spin mx-auto mb-2 text-gray-500"
                                 />
-                                <p className="text-[13px] text-gray-500">
+                                <p className="text-[10px] text-gray-500">
                                     Loading documents...
                                 </p>
                             </div>
                         ) : (
                             <>
                                 {/* List Header */}
-                                <div className="grid grid-cols-[32px_1fr_100px_100px_48px] gap-3 px-5 py-3 border-b border-gray-200 items-center">
+                                <div className="grid grid-cols-[24px_1fr_75px_75px_36px] gap-1.5 px-5 py-2 border-b border-gray-200 items-center">
                                     <div
                                         className={`w-4 h-4 border-2 rounded cursor-pointer flex items-center justify-center transition-all duration-200 ${
                                             allSelected
@@ -535,7 +535,7 @@ export function TaxLibraryTab({
                                         )}
                                     </div>
                                     <button
-                                        className={`bg-transparent border-none text-[11px] font-semibold uppercase tracking-[0.2em] cursor-pointer flex items-center gap-1 p-0 text-left transition-colors duration-200 ${
+                                        className={`bg-transparent border-none text-[8px] font-semibold uppercase tracking-[0.2em] cursor-pointer flex items-center gap-1 p-0 text-left transition-colors duration-200 ${
                                             sortBy === 'name'
                                                 ? 'text-gray-900'
                                                 : 'text-gray-500 hover:text-gray-800'
@@ -556,7 +556,7 @@ export function TaxLibraryTab({
                                         )}
                                     </button>
                                     <button
-                                        className={`bg-transparent border-none text-[11px] font-semibold uppercase tracking-[0.2em] cursor-pointer flex items-center gap-1 p-0 justify-self-end transition-colors duration-200 ${
+                                        className={`bg-transparent border-none text-[8px] font-semibold uppercase tracking-[0.2em] cursor-pointer flex items-center gap-1 p-0 justify-self-end transition-colors duration-200 ${
                                             sortBy === 'size'
                                                 ? 'text-gray-900'
                                                 : 'text-gray-500 hover:text-gray-800'
@@ -577,7 +577,7 @@ export function TaxLibraryTab({
                                         )}
                                     </button>
                                     <button
-                                        className={`bg-transparent border-none text-[11px] font-semibold uppercase tracking-[0.2em] cursor-pointer flex items-center gap-1 p-0 justify-self-end transition-colors duration-200 ${
+                                        className={`bg-transparent border-none text-[8px] font-semibold uppercase tracking-[0.2em] cursor-pointer flex items-center gap-1 p-0 justify-self-end transition-colors duration-200 ${
                                             sortBy === 'date'
                                                 ? 'text-gray-900'
                                                 : 'text-gray-500 hover:text-gray-800'
@@ -604,13 +604,13 @@ export function TaxLibraryTab({
                                 <div className="max-h-[500px] overflow-y-auto">
                                     {filteredDocs.length === 0 ? (
                                         <div className="p-12 text-center">
-                                            <div className="w-12 h-12 rounded-xl bg-gray-50 flex items-center justify-center mx-auto mb-3 text-gray-500">
+                                            <div className="w-12 h-12 rounded-sm bg-gray-50 flex items-center justify-center mx-auto mb-2 text-gray-500">
                                                 <Search size={22} />
                                             </div>
-                                            <strong className="block text-[13px] text-gray-900 mb-1">
+                                            <strong className="block text-[10px] text-gray-900 mb-1">
                                                 No documents found
                                             </strong>
-                                            <span className="text-[12px] text-gray-500">
+                                            <span className="text-[9px] text-gray-500">
                                                 Try adjusting your search
                                             </span>
                                         </div>
@@ -625,7 +625,7 @@ export function TaxLibraryTab({
                                             return (
                                                 <div
                                                     key={doc.id}
-                                                    className={`grid grid-cols-[32px_1fr_100px_100px_48px] gap-3 px-5 py-3 border-b border-[color:var(--gray-100)]/40 items-center transition-colors duration-200 ${
+                                                    className={`grid grid-cols-[24px_1fr_75px_75px_36px] gap-1.5 px-5 py-2 border-b border-[color:var(--gray-100)]/40 items-center transition-colors duration-200 ${
                                                         isSel
                                                             ? 'bg-gray-50'
                                                             : 'hover:bg-gray-50'
@@ -653,9 +653,9 @@ export function TaxLibraryTab({
                                                             />
                                                         )}
                                                     </div>
-                                                    <div className="flex items-center gap-3 min-w-0">
+                                                    <div className="flex items-center gap-1.5 min-w-0">
                                                         <span
-                                                            className="px-2 py-1 rounded text-[11px] font-bold uppercase shrink-0"
+                                                            className="px-2 py-1 rounded text-[8px] font-bold uppercase shrink-0"
                                                             style={{
                                                                 background:
                                                                     ft.bg,
@@ -665,25 +665,25 @@ export function TaxLibraryTab({
                                                             {ft.label}
                                                         </span>
                                                         <div className="min-w-0 flex-1">
-                                                            <div className="text-[13px] font-semibold text-gray-900 truncate">
+                                                            <div className="text-[10px] font-semibold text-gray-900 truncate">
                                                                 {doc.name}
                                                             </div>
-                                                            <div className="text-[11px] text-gray-500 mt-0.5 flex items-center gap-1.5">
+                                                            <div className="text-[8px] text-gray-500 mt-0.5 flex items-center gap-1.5">
                                                                 <span>
                                                                     {doc.type.toUpperCase()}
                                                                 </span>
                                                             </div>
                                                         </div>
                                                     </div>
-                                                    <div className="text-[12px] text-gray-500 font-medium text-right tabular-nums">
+                                                    <div className="text-[9px] text-gray-500 font-medium text-right tabular-nums">
                                                         {doc.size}
                                                     </div>
-                                                    <div className="text-[12px] text-gray-500 font-medium text-right tabular-nums">
+                                                    <div className="text-[9px] text-gray-500 font-medium text-right tabular-nums">
                                                         {formatDate(doc.date)}
                                                     </div>
                                                     <div className="flex justify-end">
                                                         <button
-                                                            className="p-1.5 border-none rounded-md bg-transparent cursor-pointer text-gray-500 transition-all duration-200 flex items-center justify-center hover:bg-gray-50 hover:text-destructive"
+                                                            className="p-1.5 border-none rounded-sm bg-transparent cursor-pointer text-gray-500 transition-all duration-200 flex items-center justify-center hover:bg-gray-50 hover:text-destructive"
                                                             onClick={() =>
                                                                 setDeleteConfirm(
                                                                     new Set([

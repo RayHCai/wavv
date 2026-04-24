@@ -13,9 +13,9 @@ export function UserMessage({ text, reduceMotion = false }: UserMessageProps) {
     const entrance = reduceMotion ? noMotion : messagePop;
 
     return (
-        <motion.div className="flex gap-3 items-start" {...entrance}>
+        <motion.div className="flex gap-2 items-start" {...entrance}>
             {/* User avatar */}
-            <div className="h-6 w-6 rounded-full bg-gray-200 flex items-center justify-center shrink-0 mt-0.5">
+            <div className="h-5 w-5 rounded-full bg-gray-200 flex items-center justify-center shrink-0 mt-0.5">
                 <CircleUserRound className="h-3.5 w-3.5 text-gray-500" />
             </div>
             {/* Message content */}

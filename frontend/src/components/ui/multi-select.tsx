@@ -68,7 +68,7 @@ export function MultiSelect({
                     role="combobox"
                     aria-expanded={open}
                     className={cn(
-                        'w-full justify-between h-auto min-h-9 py-1.5 px-3 font-normal',
+                        'w-full justify-between h-auto min-h-8 py-1 px-2 font-normal',
                         className,
                     )}
                 >

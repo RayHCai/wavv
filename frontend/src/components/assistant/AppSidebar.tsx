@@ -22,7 +22,6 @@ import {
     SidebarMenu,
     SidebarMenuButton,
     SidebarMenuItem,
-    SidebarRail,
     SidebarTrigger,
     useSidebar,
 } from '@/components/ui/sidebar';
@@ -74,6 +73,7 @@ import {
     Inbox,
     SquarePen,
     Search,
+    Loader2,
     MessageSquare,
     Trash2,
 } from 'lucide-react';
@@ -203,6 +203,9 @@ export function AppSidebar() {
     const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
     const [conversations, setConversations] = useState<ChatConversation[]>([]);
     const [conversationsLoading, setConversationsLoading] = useState(true);
+    const [deletingConversationId, setDeletingConversationId] = useState<
+        string | null
+    >(null);
 
     // Resolve which single workspace ID is active from the current URL.
     const activeWorkspaceIdFromUrl = useMemo(() => {
@@ -314,6 +317,8 @@ export function AppSidebar() {
         id: string,
     ) => {
         e.stopPropagation();
+        if (deletingConversationId === id) return;
+        setDeletingConversationId(id);
         try {
             const token = await getTokenRef.current();
             if (!token) return;
@@ -327,6 +332,8 @@ export function AppSidebar() {
             toast.success('Conversation deleted');
         } catch {
             toast.error('Failed to delete conversation');
+        } finally {
+            setDeletingConversationId(null);
         }
     };
 
@@ -639,7 +646,7 @@ export function AppSidebar() {
                                         handleWorkspaceClick(workspace)
                                     }
                                     isActive={isWorkspaceActive}
-                                    className="text-[12px] font-normal cursor-pointer rounded-md flex-1 min-w-0 h-auto min-h-[2rem] py-1"
+                                    className="text-[13px] font-normal cursor-pointer rounded-sm flex-1 min-w-0 h-auto min-h-[2rem] py-1"
                                 >
                                     {workspace.accessType === 'shell' ? (
                                         <FolderOpen className="h-3.5 w-3.5 shrink-0 text-sidebar-foreground/30" />
@@ -668,7 +675,7 @@ export function AppSidebar() {
                                                 onClick={(e) =>
                                                     e.stopPropagation()
                                                 }
-                                                className="shrink-0 h-7 w-6 flex items-center justify-center rounded-md hover:bg-sidebar-accent/50 transition-colors opacity-0 group-hover/ws:opacity-100 cursor-pointer"
+                                                className="shrink-0 h-7 w-6 flex items-center justify-center rounded-sm hover:bg-sidebar-accent/50 transition-colors opacity-0 group-hover/ws:opacity-100 cursor-pointer"
                                                 title="Add project"
                                             >
                                                 <Plus className="h-3 w-3 text-sidebar-foreground/50" />
@@ -704,7 +711,7 @@ export function AppSidebar() {
                                     onClick={() =>
                                         handleToggleWorkspace(workspace.id)
                                     }
-                                    className="shrink-0 h-7 w-6 flex items-center justify-center rounded-md hover:bg-sidebar-accent/50 transition-colors mr-0.5 cursor-pointer"
+                                    className="shrink-0 h-7 w-6 flex items-center justify-center rounded-sm hover:bg-sidebar-accent/50 transition-colors mr-0.5 cursor-pointer"
                                     title={
                                         isExpanded
                                             ? 'Collapse'
@@ -723,7 +730,7 @@ export function AppSidebar() {
                                 {isLoadingProj ? (
                                     [1, 2].map((i) => (
                                         <SidebarMenuItem key={i}>
-                                            <div className="flex items-center gap-2 pl-9 pr-2 py-1.5">
+                                            <div className="flex items-center gap-1 pl-9 pr-2 py-1.5">
                                                 <Skeleton className="h-3 w-3 rounded-sm shrink-0" />
                                                 <Skeleton className="h-3 flex-1 rounded-sm" />
                                             </div>
@@ -775,7 +782,7 @@ export function AppSidebar() {
                                                                                 `/projects/${project.slug ?? project.id}`,
                                                                             )
                                                                         }
-                                                                        className="text-[12.5px] font-normal cursor-pointer rounded-md pl-5 flex-1 h-7"
+                                                                        className="text-[13px] font-normal cursor-pointer rounded-sm pl-5 flex-1 h-7"
                                                                     >
                                                                         <LayoutList className="h-3.5 w-3.5 shrink-0 text-sidebar-foreground/25" />
                                                                         <span className="truncate tracking-tight">
@@ -807,7 +814,7 @@ export function AppSidebar() {
                                     <SidebarMenuItem>
                                         <DropdownMenu>
                                             <DropdownMenuTrigger asChild>
-                                                <button className="flex items-center gap-1.5 pl-9 pr-2 py-1 w-full text-[11.5px] text-sidebar-foreground/35 hover:text-sidebar-foreground/60 transition-colors rounded-md hover:bg-sidebar-accent/30 cursor-pointer">
+                                                <button className="flex items-center gap-1 pl-9 pr-2 py-1 w-full text-[12px] text-sidebar-foreground/35 hover:text-sidebar-foreground/60 transition-colors rounded-sm hover:bg-sidebar-accent/30 cursor-pointer">
                                                     <Plus className="h-3 w-3 shrink-0" />
                                                     <span>Add project</span>
                                                 </button>
@@ -852,14 +859,16 @@ export function AppSidebar() {
     return (
         <Sidebar collapsible="icon">
             {/* Header — Linear style: org identity + actions */}
-            <SidebarHeader className="px-3 py-3">
+            <SidebarHeader className="px-2 py-2">
                 {/* Expanded layout */}
                 <div className="flex items-center justify-between group-data-[collapsible=icon]:hidden">
                     <div className="flex items-center gap-2 min-w-0">
-                        <div className="w-7 h-7 rounded flex items-center justify-center shrink-0 bg-primary">
-                            <span className="text-white italic text-sm">w</span>
+                        <div className="w-8 h-8 rounded flex items-center justify-center shrink-0 bg-primary">
+                            <span className="text-white italic text-sm font-bold">
+                                w
+                            </span>
                         </div>
-                        <span className="font-semibold text-[14px] text-sidebar-foreground tracking-tight truncate">
+                        <span className="font-semibold text-sm text-sidebar-foreground tracking-tight truncate">
                             {organization?.name || 'Wavv'}
                         </span>
                     </div>
@@ -867,21 +876,21 @@ export function AppSidebar() {
                         <button
                             onClick={handleNewChat}
                             title="New chat"
-                            className="h-7 w-7 flex items-center justify-center rounded-md hover:bg-sidebar-accent/60 text-sidebar-foreground/40 hover:text-sidebar-foreground transition-colors cursor-pointer"
+                            className="h-6 w-6 flex items-center justify-center rounded-sm hover:bg-sidebar-accent/60 text-sidebar-foreground/40 hover:text-sidebar-foreground transition-colors cursor-pointer"
                         >
                             <SquarePen className="h-3.5 w-3.5" />
                         </button>
-                        <SidebarTrigger className="h-7 w-7 text-sidebar-foreground/40 hover:text-sidebar-foreground hover:bg-transparent" />
+                        <SidebarTrigger className="h-6 w-6 text-sidebar-foreground/40 hover:text-sidebar-foreground hover:bg-transparent" />
                     </div>
                 </div>
 
                 {/* Collapsed layout */}
                 <div className="hidden group-data-[collapsible=icon]:flex flex-col items-center gap-1">
-                    <SidebarTrigger className="h-7 w-7 text-sidebar-foreground/40 hover:text-sidebar-foreground hover:bg-transparent" />
+                    <SidebarTrigger className="h-6 w-6 text-sidebar-foreground/40 hover:text-sidebar-foreground hover:bg-transparent" />
                     <button
                         onClick={handleNewChat}
                         title="New chat"
-                        className="h-7 w-7 flex items-center justify-center rounded-md hover:bg-sidebar-accent/60 text-sidebar-foreground/40 hover:text-sidebar-foreground transition-colors cursor-pointer"
+                        className="h-6 w-6 flex items-center justify-center rounded-sm hover:bg-sidebar-accent/60 text-sidebar-foreground/40 hover:text-sidebar-foreground transition-colors cursor-pointer"
                     >
                         <SquarePen className="h-3.5 w-3.5" />
                     </button>
@@ -891,7 +900,7 @@ export function AppSidebar() {
             {/* Content */}
             <SidebarContent>
                 {/* Primary nav */}
-                <SidebarGroup className="px-2 py-1">
+                <SidebarGroup className="px-2 py-1 group-data-[collapsible=icon]:px-0">
                     <SidebarGroupContent>
                         <SidebarMenu>
                             {navItems.map(
@@ -901,7 +910,7 @@ export function AppSidebar() {
                                             onClick={onClick}
                                             isActive={isActive}
                                             tooltip={label}
-                                            className="text-sm text-gray-700 font-normal cursor-pointer rounded-md h-9 data-[active=true]:font-medium data-[active=true]:text-gray-900 data-[active=true]:bg-gray-100"
+                                            className="text-xs text-gray-700 font-normal cursor-pointer rounded-sm h-9 data-[active=true]:font-medium data-[active=true]:text-gray-900 data-[active=true]:bg-gray-100 group-data-[collapsible=icon]:mx-auto"
                                         >
                                             <Icon className="h-4 w-4 shrink-0" />
                                             <span className="tracking-tight">
@@ -930,7 +939,7 @@ export function AppSidebar() {
                             {loading ? (
                                 [1, 2, 3].map((i) => (
                                     <SidebarMenuItem key={i}>
-                                        <div className="flex items-center gap-2 px-2 py-1.5">
+                                        <div className="flex items-center gap-1 px-2 py-1.5">
                                             <Skeleton className="h-3.5 w-3.5 rounded-sm shrink-0" />
                                             <Skeleton className="h-3 flex-1 rounded-sm" />
                                         </div>
@@ -973,7 +982,7 @@ export function AppSidebar() {
 
                                     {sharedWorkspaces.length > 0 && (
                                         <>
-                                            <li className="mt-4 mb-1 px-1 list-none">
+                                            <li className="mt-1.5 mb-1 px-1 list-none">
                                                 <span className="text-xs font-medium text-gray-400">
                                                     Shared Workspaces
                                                 </span>
@@ -997,7 +1006,7 @@ export function AppSidebar() {
                                                               activeProjectId,
                                                       );
                                                   return proj ? (
-                                                      <div className="flex items-center gap-1.5 pl-5 py-1 text-[12px] bg-sidebar rounded-sm shadow-md border border-sidebar-border px-2">
+                                                      <div className="flex items-center gap-1 pl-5 py-1 text-[9px] bg-sidebar rounded-sm shadow-md border border-sidebar-border px-2">
                                                           <LayoutList className="h-3 w-3 shrink-0 text-sidebar-foreground/30" />
                                                           <span className="truncate tracking-tight text-sidebar-foreground">
                                                               {proj.name}
@@ -1033,7 +1042,7 @@ export function AppSidebar() {
                             <button
                                 onClick={handleNewChat}
                                 title="New chat"
-                                className="h-5 w-5 flex items-center justify-center rounded-md hover:bg-sidebar-accent/60 text-sidebar-foreground/30 hover:text-sidebar-foreground transition-colors cursor-pointer"
+                                className="h-5 w-5 flex items-center justify-center rounded-sm hover:bg-sidebar-accent/60 text-sidebar-foreground/30 hover:text-sidebar-foreground transition-colors cursor-pointer"
                             >
                                 <Plus className="h-3 w-3" />
                             </button>
@@ -1044,14 +1053,14 @@ export function AppSidebar() {
                             <SidebarMenu>
                                 {[1, 2, 3].map((i) => (
                                     <SidebarMenuItem key={i}>
-                                        <div className="flex items-center gap-2 px-2 py-1.5">
+                                        <div className="flex items-center gap-1 px-2 py-1.5">
                                             <Skeleton className="h-3 flex-1 rounded-sm" />
                                         </div>
                                     </SidebarMenuItem>
                                 ))}
                             </SidebarMenu>
                         ) : conversations.length === 0 ? (
-                            <div className="px-2 py-2 text-[11.5px] text-sidebar-foreground/35 italic">
+                            <div className="px-2 py-1.5 text-[11.5px] text-sidebar-foreground/35 italic">
                                 No conversations yet
                             </div>
                         ) : (
@@ -1072,7 +1081,7 @@ export function AppSidebar() {
                                                         conv.id
                                                 }
                                                 tooltip={label.slice(0, 60)}
-                                                className="text-[12.5px] font-normal cursor-pointer rounded-md h-7 group/conv"
+                                                className="text-[12.5px] font-normal cursor-pointer rounded-sm h-7 group/conv"
                                             >
                                                 <MessageSquare className="h-3.5 w-3.5 shrink-0 text-sidebar-foreground/30" />
                                                 <span className="truncate tracking-tight">
@@ -1101,10 +1110,24 @@ export function AppSidebar() {
                                                             );
                                                         }
                                                     }}
-                                                    className="ml-auto opacity-0 group-hover/conv:opacity-100 hover:text-destructive transition-opacity shrink-0 cursor-pointer"
+                                                    className={`ml-auto shrink-0 transition-opacity ${
+                                                        deletingConversationId ===
+                                                        conv.id
+                                                            ? 'opacity-100 pointer-events-none text-muted-foreground'
+                                                            : 'opacity-0 group-hover/conv:opacity-100 hover:text-destructive cursor-pointer'
+                                                    }`}
                                                     aria-label="Delete conversation"
+                                                    aria-disabled={
+                                                        deletingConversationId ===
+                                                        conv.id
+                                                    }
                                                 >
-                                                    <Trash2 className="h-3 w-3" />
+                                                    {deletingConversationId ===
+                                                    conv.id ? (
+                                                        <Loader2 className="h-3 w-3 animate-spin" />
+                                                    ) : (
+                                                        <Trash2 className="h-3 w-3" />
+                                                    )}
                                                 </div>
                                             </SidebarMenuButton>
                                         </SidebarMenuItem>
@@ -1117,23 +1140,23 @@ export function AppSidebar() {
             </SidebarContent>
 
             {/* Footer — user profile dropdown */}
-            <SidebarFooter className="border-t border-sidebar-border px-3 py-2">
+            <SidebarFooter className="border-t border-sidebar-border px-2 py-2 group-data-[collapsible=icon]:px-0">
                 <SidebarMenu>
                     <SidebarMenuItem>
                         <DropdownMenu>
                             <DropdownMenuTrigger asChild>
                                 <SidebarMenuButton
                                     size="lg"
-                                    className="cursor-pointer rounded-md h-auto py-1.5"
+                                    className="cursor-pointer rounded-sm h-auto py-1.5 group-data-[collapsible=icon]:mx-auto"
                                     tooltip={userDisplayName}
                                 >
-                                    <Avatar className="h-7 w-7 rounded-full shrink-0">
-                                        <AvatarFallback className="rounded-full bg-sidebar-foreground/10 text-[11px] font-semibold text-sidebar-foreground/70">
+                                    <Avatar className="h-6 w-6 rounded-full shrink-0">
+                                        <AvatarFallback className="rounded-full bg-sidebar-foreground/10 text-[8px] font-semibold text-sidebar-foreground/70">
                                             {userInitial}
                                         </AvatarFallback>
                                     </Avatar>
                                     <div className="flex flex-col items-start overflow-hidden group-data-[collapsible=icon]:hidden">
-                                        <span className="font-normal text-[12px] truncate w-full text-sidebar-foreground tracking-tight whitespace-nowrap">
+                                        <span className="font-normal text-[9px] truncate w-full text-sidebar-foreground tracking-tight whitespace-nowrap">
                                             {userDisplayName}
                                         </span>
                                     </div>
@@ -1144,7 +1167,7 @@ export function AppSidebar() {
                                 className="w-52 bg-popover border-border text-popover-foreground"
                             >
                                 <DropdownMenuItem
-                                    className="cursor-pointer focus:bg-sidebar-accent focus:text-foreground transition-colors text-[13px] py-2.5"
+                                    className="cursor-pointer focus:bg-sidebar-accent focus:text-foreground transition-colors text-[10px] py-2.5"
                                     onClick={() =>
                                         router.push('/user/settings')
                                     }
@@ -1154,7 +1177,7 @@ export function AppSidebar() {
                                 </DropdownMenuItem>
                                 <DropdownMenuSeparator className="bg-sidebar-border" />
                                 <DropdownMenuItem
-                                    className="cursor-pointer text-destructive focus:text-destructive focus:bg-red-50 transition-colors text-[13px] py-2.5"
+                                    className="cursor-pointer text-destructive focus:text-destructive focus:bg-red-50 transition-colors text-[10px] py-2.5"
                                     onClick={handleSignOut}
                                 >
                                     <LogOut className="mr-2.5 h-4 w-4" />
@@ -1165,9 +1188,6 @@ export function AppSidebar() {
                     </SidebarMenuItem>
                 </SidebarMenu>
             </SidebarFooter>
-
-            {/* Clickable rail for expand/collapse */}
-            <SidebarRail />
 
             {/* Create Project Dialog */}
             {createProjectWorkspaceId && (

@@ -97,17 +97,17 @@ export default function ProjectSettingsPage() {
     return (
         <div className="h-full overflow-auto bg-background relative">
             {/* Top Tab Bar */}
-            <header className="sticky top-0 z-10 flex items-center h-[43px] bg-background/90 backdrop-blur-xl border-b border-gray-200 px-5">
+            <header className="sticky top-0 z-10 flex items-center h-[32px] bg-background/90 backdrop-blur-xl border-b border-gray-200 px-4">
                 <Button
                     variant="ghost"
                     size="icon-sm"
                     onClick={() => router.push(projectBackUrl)}
-                    className="h-7 w-7 rounded-lg cursor-pointer mr-3 shrink-0"
+                    className="h-6 w-6 rounded-md cursor-pointer mr-2 shrink-0"
                 >
                     <ArrowLeft className="h-3.5 w-3.5" />
                 </Button>
 
-                <div className="flex items-center gap-3 mr-6 shrink-0">
+                <div className="flex items-center gap-2 mr-4 shrink-0">
                     <div className="flex flex-col">
                         <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500 leading-none mb-0.5">
                             Project Settings
@@ -126,7 +126,7 @@ export default function ProjectSettingsPage() {
                                 tabRefs.current[tab.key] = el;
                             }}
                             onClick={() => setActiveTab(tab.key)}
-                            className={`relative flex items-center gap-2 px-5 py-2 text-[11px] font-medium transition-all duration-300 ease-out cursor-pointer rounded-lg ${
+                            className={`relative flex items-center gap-1.5 px-4 py-1.5 text-[11px] font-medium transition-all duration-300 ease-out cursor-pointer rounded-md ${
                                 activeTab === tab.key
                                     ? 'text-gray-900 bg-gray-50/50'
                                     : 'text-gray-500 hover:text-gray-800 hover:bg-gray-50/30'
@@ -152,8 +152,8 @@ export default function ProjectSettingsPage() {
             </header>
 
             {/* Tab Content */}
-            <div className="w-full px-6 py-6 pb-12 relative z-[1]">
-                <div className="max-w-[900px] mx-auto">
+            <div className="w-full px-4 py-4 pb-10 relative z-[1]">
+                <div className="max-w-[675px] mx-auto">
                     <div className="grid [&>div]:col-start-1 [&>div]:row-start-1">
                         <div
                             className={`transition-opacity duration-200 ease-out ${activeTab === 'members' ? 'opacity-100 z-[1]' : 'opacity-0 pointer-events-none'}`}
@@ -179,11 +179,11 @@ export default function ProjectSettingsPage() {
 
 function ProjectGeneralTab({ project }: { project: Project }) {
     return (
-        <div className="bg-card rounded-2xl shadow-sm overflow-hidden p-5 border border-gray-200">
-            <h3 className="font-semibold tracking-[-0.02em] text-[15px] text-gray-900 mb-3">
+        <div className="bg-card rounded-xl shadow-sm overflow-hidden p-4 border border-gray-200">
+            <h3 className="font-semibold tracking-[-0.02em] text-[15px] text-gray-900 mb-2">
                 Project Details
             </h3>
-            <div className="space-y-3">
+            <div className="space-y-2">
                 <div>
                     <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500 mb-1">
                         Name

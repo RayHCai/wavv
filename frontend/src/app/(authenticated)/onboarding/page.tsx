@@ -684,7 +684,7 @@ export default function OnboardingPage() {
                                 </div>
                             ) : sites.length === 0 ? (
                                 <div className="text-center py-10">
-                                    <div className="w-14 h-14 mx-auto mb-3 rounded-xl bg-gray-50 flex items-center justify-center">
+                                    <div className="w-14 h-14 mx-auto mb-3 rounded-lg bg-gray-50 flex items-center justify-center">
                                         <Share2 className="w-7 h-7 text-primary" />
                                     </div>
                                     <p className="font-sans text-[13px] text-gray-800 mb-3">
@@ -906,8 +906,8 @@ export default function OnboardingPage() {
 
     return (
         <div className="h-screen bg-background flex items-center justify-center overflow-hidden">
-            <div className="container mx-auto px-5">
-                <div className="max-w-4xl mx-auto space-y-5">
+            <div className="container mx-auto px-4">
+                <div className="max-w-4xl mx-auto space-y-4">
                     {/* Header Section */}
                     <motion.div
                         className="text-center space-y-2"
@@ -931,7 +931,7 @@ export default function OnboardingPage() {
                     {/* Progress Bar */}
                     <Progress
                         value={((currentStep + 1) / STEPS.length) * 100}
-                        className="h-1 mb-6 bg-gray-200 *:data-[slot=progress-indicator]:bg-primary"
+                        className="h-1 mb-4 bg-gray-200 *:data-[slot=progress-indicator]:bg-primary"
                     />
 
                     {/* Step Indicator */}
@@ -959,7 +959,7 @@ export default function OnboardingPage() {
                                 >
                                     <div className="flex flex-col items-center gap-1">
                                         <div
-                                            className={`w-10 h-10 rounded-lg flex items-center justify-center transition-all duration-300 shadow-sm ${
+                                            className={`w-9 h-9 rounded-md flex items-center justify-center transition-all duration-300 shadow-sm ${
                                                 isActive
                                                     ? 'bg-primary text-white scale-105'
                                                     : isCompleted
@@ -1007,14 +1007,14 @@ export default function OnboardingPage() {
                             ease: EASING,
                         }}
                     >
-                        <Card className="overflow-hidden relative bg-card border-gray-200 shadow-sm rounded-xl">
+                        <Card className="overflow-hidden relative bg-card border-gray-200 shadow-sm rounded-lg">
                             {/* Exit Button */}
                             <Button
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => setShowExitDialog(true)}
                                 disabled={isExiting || isSaving}
-                                className="absolute top-4 right-4 z-10 text-gray-500 hover:text-gray-900 hover:bg-gray-50 transition-colors cursor-pointer"
+                                className="absolute top-3 right-3 z-10 text-gray-500 hover:text-gray-900 hover:bg-gray-50 transition-colors cursor-pointer"
                             >
                                 <X className="h-3.5 w-3.5 mr-1.5" />
                                 <span className="font-sans text-[11px]">
@@ -1033,7 +1033,7 @@ export default function OnboardingPage() {
                         open={showExitDialog}
                         onOpenChange={setShowExitDialog}
                     >
-                        <DialogContent className="bg-card border-gray-200 rounded-xl shadow-sm">
+                        <DialogContent className="bg-card border-gray-200 rounded-lg shadow-sm">
                             <DialogHeader>
                                 <DialogTitle className="font-semibold tracking-[-0.02em] text-gray-900">
                                     Exit Setup?

@@ -226,7 +226,7 @@ export function AgentTaskPanel({
     );
 
     return (
-        <div className={cn('space-y-4', className)}>
+        <div className={cn('space-y-3', className)}>
             {/* Header */}
             <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -255,7 +255,7 @@ export function AgentTaskPanel({
 
             {/* New agent task form */}
             {showForm && (
-                <div className="border border-gray-200 rounded-lg p-4 space-y-3">
+                <div className="border border-gray-200 rounded-lg p-3 space-y-2.5">
                     <div className="flex items-center gap-2 mb-2">
                         <Bot className="h-4 w-4 text-accent-600" />
                         <span className="text-xs font-semibold">
@@ -426,7 +426,7 @@ export function AgentTaskPanel({
                                                 </span>
                                             </div>
                                         ) : at.response ? (
-                                            <ScrollArea className="max-h-64">
+                                            <ScrollArea className="max-h-56">
                                                 <div className="prose prose-sm max-w-none text-xs leading-relaxed [&_p]:mb-1.5 [&_p:last-child]:mb-0">
                                                     <ReactMarkdown
                                                         remarkPlugins={[

@@ -15,10 +15,10 @@ export function ToolUseList({ tools, reduceMotion = false }: ToolUseListProps) {
     const entrance = reduceMotion ? noMotion : phaseEntrance;
 
     return (
-        <motion.div className="space-y-1.5" {...entrance}>
+        <motion.div className="space-y-1" {...entrance}>
             <div className="flex items-center gap-1.5 mb-1.5">
                 <Wrench className="h-3 w-3 text-gray-500" />
-                <span className="font-sans text-[11px] font-medium text-gray-500">
+                <span className="font-sans text-[8px] font-medium text-gray-500">
                     Tool activity
                 </span>
             </div>

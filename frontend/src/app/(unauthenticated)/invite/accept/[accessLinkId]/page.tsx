@@ -179,7 +179,7 @@ export default function InviteAcceptPage() {
                 <RetroWaterAnimation intensity="subtle" />
             </div>
             <AppBar variant="simple" />
-            <section className="relative z-10 pt-32 pb-20 min-h-screen flex items-center justify-center">
+            <section className="relative z-10 pt-24 pb-16 min-h-screen flex items-center justify-center">
                 <div className="max-w-xl mx-auto px-6 w-full">{children}</div>
             </section>
         </div>
@@ -193,9 +193,9 @@ export default function InviteAcceptPage() {
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.5, ease: EASING, delay: 0.15 }}
             >
-                <div className="bg-card/95 backdrop-blur-sm border border-gray-200 rounded-2xl p-10 md:p-12 text-center shadow-xl">
+                <div className="bg-card/95 backdrop-blur-sm border border-gray-200 rounded-xl p-8 md:p-12 text-center shadow-xl">
                     <div className="flex justify-center mb-8">
-                        <div className="w-20 h-20 rounded-full bg-gray-50 flex items-center justify-center">
+                        <div className="w-16 h-16 rounded-full bg-gray-50 flex items-center justify-center">
                             <AlertCircle className="h-10 w-10 text-[color:var(--destructive)]" />
                         </div>
                     </div>
@@ -209,7 +209,7 @@ export default function InviteAcceptPage() {
                         {errorMessage}
                     </p>
                     <Link href="/">
-                        <Button className="h-11 px-8">Go to Homepage</Button>
+                        <Button className="h-10 px-6">Go to Homepage</Button>
                     </Link>
                 </div>
             </motion.div>,
@@ -228,9 +228,9 @@ export default function InviteAcceptPage() {
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.5, ease: EASING, delay: 0.15 }}
                 >
-                    <div className="bg-card/95 backdrop-blur-sm border border-gray-200 rounded-2xl p-10 md:p-12 text-center shadow-xl">
+                    <div className="bg-card/95 backdrop-blur-sm border border-gray-200 rounded-xl p-8 md:p-12 text-center shadow-xl">
                         <div className="flex justify-center mb-8">
-                            <div className="w-20 h-20 rounded-full bg-gray-50 flex items-center justify-center">
+                            <div className="w-16 h-16 rounded-full bg-gray-50 flex items-center justify-center">
                                 <AlertCircle className="h-10 w-10 text-gray-500" />
                             </div>
                         </div>
@@ -254,7 +254,7 @@ export default function InviteAcceptPage() {
                             account.
                         </p>
                         <Link href="/sign-in">
-                            <Button className="h-11 px-8">
+                            <Button className="h-10 px-6">
                                 Sign In with Correct Account
                             </Button>
                         </Link>

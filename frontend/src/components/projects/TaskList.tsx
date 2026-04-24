@@ -572,7 +572,7 @@ function SortableRow({
             style={{ transform: CSS.Transform.toString(transform), transition }}
         >
             {isDragging ? (
-                <div className="h-9 border border-dashed border-[var(--accent-500)]/20 rounded bg-[var(--accent-500)]/5 mx-0.5 my-px" />
+                <div className="h-8 border border-dashed border-[var(--accent-500)]/20 rounded bg-[var(--accent-500)]/5 mx-0.5 my-px" />
             ) : (
                 children({ ...attributes, ...listeners })
             )}
@@ -2329,7 +2329,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                         }
                     }}
                 >
-                    <DialogContent className="sm:max-w-[400px]">
+                    <DialogContent className="sm:max-w-[300px]">
                         <DialogHeader>
                             <DialogTitle>Save as Template</DialogTitle>
                         </DialogHeader>
@@ -3054,7 +3054,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                     </div>
                                                 </div>
                                             ) : (
-                                                <div className="space-y-3 w-56">
+                                                <div className="space-y-3 w-48">
                                                     <div>
                                                         <Label
                                                             htmlFor="role-name"
@@ -3200,7 +3200,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                         </div>
 
                         {/* Table Body */}
-                        <div className="min-w-max pb-20">
+                        <div className="min-w-max pb-16">
                             {groupByField
                                 ? // Render Grouped Tasks
                                   (() => {
@@ -4531,7 +4531,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                           0 && (
                                                                           <div
                                                                               className={cn(
-                                                                                  'h-10 flex items-center justify-center text-xs rounded-sm mx-2 my-1 border border-dashed transition-colors',
+                                                                                  'h-9 flex items-center justify-center text-xs rounded-sm mx-2 my-1 border border-dashed transition-colors',
                                                                                   isDropOver
                                                                                       ? 'text-[var(--accent-500)]/80 border-[var(--accent-500)]/40 bg-[var(--accent-500)]/8'
                                                                                       : 'text-muted-foreground/40 border-muted-foreground/20',
@@ -4850,7 +4850,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                   }}
                                               >
                                                   {activeTask ? (
-                                                      <div className="flex items-center h-9 px-3 gap-3 bg-white border border-[var(--accent-500)]/30 rounded shadow-lg shadow-black/10 min-w-75 opacity-95 cursor-grabbing">
+                                                      <div className="flex items-center h-8 px-3 gap-3 bg-white border border-[var(--accent-500)]/30 rounded shadow-lg shadow-black/10 min-w-75 opacity-95 cursor-grabbing">
                                                           <GripVertical className="h-3.5 w-3.5 text-muted-foreground/40 shrink-0" />
                                                           <span className="text-sm font-medium text-[#1a1a2e] truncate">
                                                               {activeTask.name ||

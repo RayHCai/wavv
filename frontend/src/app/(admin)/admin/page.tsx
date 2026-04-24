@@ -98,10 +98,10 @@ export default function AdminDashboardPage() {
     return (
         <div className="min-h-screen bg-background">
             <AdminNav />
-            <main className="mx-auto max-w-7xl px-6 py-6">
+            <main className="mx-auto max-w-6xl px-4 py-4">
                 {/* Stats */}
                 <motion.div
-                    className="mb-6 grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-6"
+                    className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6"
                     initial={{ opacity: 0, y: 12 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.5, ease: EASING, delay: 0.15 }}
@@ -109,22 +109,22 @@ export default function AdminDashboardPage() {
                     {loading
                         ? Array.from({ length: 6 }).map((_, i) => (
                               <Card key={i}>
-                                  <CardContent className="p-4">
-                                      <Skeleton className="mb-2 h-4 w-20" />
+                                  <CardContent className="p-3">
+                                      <Skeleton className="mb-1.5 h-4 w-20" />
                                       <Skeleton className="h-8 w-16" />
                                   </CardContent>
                               </Card>
                           ))
                         : statCards.map((s) => (
                               <Card key={s.label}>
-                                  <CardContent className="p-4">
-                                      <div className="flex items-center gap-2 text-[13px] text-gray-500">
-                                          <div className="flex h-6 w-6 items-center justify-center rounded bg-gray-50">
+                                  <CardContent className="p-3">
+                                      <div className="flex items-center gap-1.5 text-[13px] text-gray-500">
+                                          <div className="flex h-5 w-5 items-center justify-center rounded-sm bg-gray-50">
                                               <s.icon className="h-3.5 w-3.5 text-primary" />
                                           </div>
                                           {s.label}
                                       </div>
-                                      <p className="mt-1 text-2xl font-semibold tabular-nums text-gray-900">
+                                      <p className="mt-0.5 text-xl font-semibold tabular-nums text-gray-900">
                                           {s.value.toLocaleString()}
                                       </p>
                                   </CardContent>
@@ -139,7 +139,7 @@ export default function AdminDashboardPage() {
                     transition={{ duration: 0.5, ease: EASING, delay: 0.21 }}
                 >
                     <Card>
-                        <CardHeader className="flex flex-row items-center justify-between pb-4">
+                        <CardHeader className="flex flex-row items-center justify-between pb-3">
                             <CardTitle className="font-semibold tracking-[-0.02em] text-gray-900">
                                 Organizations
                             </CardTitle>
@@ -147,7 +147,7 @@ export default function AdminDashboardPage() {
                                 placeholder="Search organizations..."
                                 value={search}
                                 onChange={(e) => setSearch(e.target.value)}
-                                className="max-w-xs"
+                                className="max-w-[14rem]"
                             />
                         </CardHeader>
                         <CardContent>

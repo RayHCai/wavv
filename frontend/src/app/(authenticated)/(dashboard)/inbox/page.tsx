@@ -102,7 +102,7 @@ export default function InboxPage() {
         <div className="flex flex-col h-full">
             {/* Header */}
             <motion.div
-                className="border-b border-gray-200 px-6 py-4"
+                className="border-b border-gray-200 px-4 py-3"
                 initial={{ opacity: 0, y: -6 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.4, ease: EASING, delay: 0.15 }}
@@ -126,16 +126,16 @@ export default function InboxPage() {
             </motion.div>
 
             {/* Content */}
-            <div className="flex-1 overflow-auto px-6 py-4">
+            <div className="flex-1 overflow-auto px-4 py-3">
                 {loading ? (
-                    <div className="space-y-3">
+                    <div className="space-y-1.5">
                         {[1, 2, 3, 4].map((i) => (
                             <div
                                 key={i}
-                                className="flex items-start gap-3 p-4 rounded-lg border border-gray-200"
+                                className="flex items-start gap-2 p-3 rounded-md border border-gray-200"
                             >
-                                <Skeleton className="h-9 w-9 rounded-full shrink-0" />
-                                <div className="flex-1 space-y-2">
+                                <Skeleton className="h-8 w-8 rounded-full shrink-0" />
+                                <div className="flex-1 space-y-1.5">
                                     <Skeleton className="h-4 w-64" />
                                     <Skeleton className="h-3 w-40" />
                                 </div>
@@ -151,11 +151,11 @@ export default function InboxPage() {
                         icon={<Inbox className="h-8 w-8" />}
                         title="Your inbox is empty"
                         description="When projects are assigned to you, they will appear here."
-                        className="py-20"
+                        className="py-16"
                     />
                 ) : (
                     <motion.div
-                        className="space-y-2"
+                        className="space-y-1.5"
                         initial="hidden"
                         animate="visible"
                         variants={{
@@ -187,14 +187,14 @@ export default function InboxPage() {
                                             },
                                         },
                                     }}
-                                    className={`flex items-start gap-3 p-4 rounded-lg border transition-colors ${
+                                    className={`flex items-start gap-2 p-3 rounded-md border transition-colors ${
                                         isUnread
                                             ? 'border-primary/20 bg-primary/5'
                                             : 'border-gray-200'
                                     }`}
                                 >
                                     {/* Actor avatar placeholder */}
-                                    <div className="flex-shrink-0 h-9 w-9 rounded-full bg-gray-50 flex items-center justify-center">
+                                    <div className="flex-shrink-0 h-8 w-8 rounded-full bg-gray-50 flex items-center justify-center">
                                         <User className="h-4 w-4 text-gray-500" />
                                     </div>
 

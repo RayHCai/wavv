@@ -87,10 +87,10 @@ export default function ContactClient() {
 
             <AppBar navItems={NAV_ITEMS} />
 
-            <section className="relative pt-20 pb-16 min-h-screen flex items-center justify-center z-10">
-                <div className="max-w-6xl mx-auto px-6 w-full">
+            <section className="relative pt-16 pb-12 min-h-screen flex items-center justify-center z-10">
+                <div className="max-w-6xl mx-auto px-4 w-full">
                     <div className="rounded-2xl p-6 md:p-10 scale-[0.85] bg-card/95 backdrop-blur-sm">
-                        <div className="grid lg:grid-cols-2 gap-16 items-center">
+                        <div className="grid lg:grid-cols-2 gap-12 items-center">
                             {/* Left Column */}
                             <div>
                                 <motion.div
@@ -105,7 +105,7 @@ export default function ContactClient() {
                                     <Button
                                         variant="ghost"
                                         size="sm"
-                                        className="mb-8 -ml-2 text-gray-500 hover:text-gray-900"
+                                        className="mb-4 -ml-2 text-gray-500 hover:text-gray-900"
                                         asChild
                                     >
                                         <Link href="/">
@@ -127,13 +127,13 @@ export default function ContactClient() {
                                     <div className="text-xs font-medium text-gray-400 mb-4">
                                         Request Access
                                     </div>
-                                    <h1 className="text-4xl md:text-5xl lg:text-6xl font-semibold tracking-[-0.02em] leading-[1.12] mb-6 text-gray-900">
+                                    <h1 className="text-4xl md:text-5xl lg:text-6xl font-semibold tracking-[-0.02em] leading-[1.12] mb-4 text-gray-900">
                                         Let&apos;s talk about <br />
                                         <span className="italic text-gray-500">
                                             your firm.
                                         </span>
                                     </h1>
-                                    <p className="text-[17px] max-w-md leading-[1.7] text-gray-500">
+                                    <p className="text-[17px] max-w-sm leading-[1.7] text-gray-500">
                                         Ready to transform how your team works?
                                         Fill out the form and we&apos;ll be in
                                         touch within 24 hours to schedule a
@@ -149,7 +149,7 @@ export default function ContactClient() {
                                         ease: EASING,
                                         delay: 0.27,
                                     }}
-                                    className="mt-10 space-y-4"
+                                    className="mt-8 space-y-3"
                                 >
                                     <Separator />
                                     {[
@@ -180,7 +180,7 @@ export default function ContactClient() {
                             >
                                 <Card className="border-gray-200 shadow-2xl">
                                     <CardHeader>
-                                        <CardTitle className="text-xl font-semibold tracking-[-0.02em] text-gray-900">
+                                        <CardTitle className="text-lg font-semibold tracking-[-0.02em] text-gray-900">
                                             Get in touch
                                         </CardTitle>
                                         <CardDescription>
@@ -202,10 +202,10 @@ export default function ContactClient() {
                                                 transition={{ ease: EASING }}
                                                 className="py-12 text-center space-y-4"
                                             >
-                                                <div className="w-16 h-16 rounded-full bg-gray-50 flex items-center justify-center mx-auto">
+                                                <div className="w-14 h-14 rounded-full bg-gray-50 flex items-center justify-center mx-auto">
                                                     <Send className="w-8 h-8 text-primary" />
                                                 </div>
-                                                <h3 className="text-2xl font-semibold tracking-[-0.02em] text-gray-900">
+                                                <h3 className="text-xl font-semibold tracking-[-0.02em] text-gray-900">
                                                     Thank you!
                                                 </h3>
                                                 <p className="text-[15px] text-gray-500">
@@ -239,7 +239,7 @@ export default function ContactClient() {
                                                                 })
                                                             }
                                                             placeholder="Your full name"
-                                                            className="h-11"
+                                                            className="h-10"
                                                         />
                                                     </Field>
                                                     <Field
@@ -263,7 +263,7 @@ export default function ContactClient() {
                                                                 })
                                                             }
                                                             placeholder="you@company.com"
-                                                            className="h-11"
+                                                            className="h-10"
                                                         />
                                                     </Field>
                                                 </div>
@@ -290,7 +290,7 @@ export default function ContactClient() {
                                                                 })
                                                             }
                                                             placeholder="Your firm name"
-                                                            className="h-11"
+                                                            className="h-10"
                                                         />
                                                     </Field>
                                                     <Field
@@ -311,7 +311,7 @@ export default function ContactClient() {
                                                                 })
                                                             }
                                                             placeholder="Select size"
-                                                            className="h-11"
+                                                            className="h-10"
                                                         >
                                                             <option value="1-10">
                                                                 1–10

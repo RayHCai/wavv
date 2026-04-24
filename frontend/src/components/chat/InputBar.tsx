@@ -34,13 +34,13 @@ export function InputBar({
     disabled,
 }: InputBarProps) {
     return (
-        <div className="bg-white border border-gray-200 rounded-md px-3 py-1.5 focus-within:border-gray-300 transition-all">
+        <div className="bg-white border border-gray-200 rounded-sm px-2 py-1 focus-within:border-gray-300 transition-all">
             <div className="flex items-end gap-2">
                 {/* Plus button for file attachment */}
                 <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="shrink-0 h-7 w-7 rounded-md flex items-center justify-center text-gray-500 hover:bg-gray-100 hover:text-gray-700 transition-colors mb-0.5 cursor-pointer"
+                    className="shrink-0 h-6 w-6 rounded-sm flex items-center justify-center text-gray-500 hover:bg-gray-100 hover:text-gray-700 transition-colors mb-0.5 cursor-pointer"
                 >
                     <Plus className="h-4 w-4" />
                 </button>
@@ -49,7 +49,7 @@ export function InputBar({
                     value={input}
                     onChange={(e) => setInput(e.target.value)}
                     onKeyDown={onKeyDown}
-                    placeholder="Reply to Wavv..."
+                    placeholder="How can I help you today?"
                     disabled={disabled}
                     rows={1}
                     className="flex-1 min-h-7 max-h-28 resize-none bg-transparent border-0 font-sans text-sm leading-snug text-gray-700 placeholder:text-sm placeholder:text-gray-400 focus:outline-none focus:ring-0 overflow-y-auto py-1.5"
@@ -59,7 +59,7 @@ export function InputBar({
                         onClick={onStop}
                         size="icon"
                         aria-label="Stop"
-                        className="shrink-0 h-7 w-7 rounded-md bg-gray-800 text-white hover:bg-gray-700 mb-0.5 cursor-pointer"
+                        className="shrink-0 h-6 w-6 rounded-sm bg-gray-800 text-white hover:bg-gray-700 mb-0.5 cursor-pointer"
                     >
                         <Square className="h-3 w-3 fill-current" />
                     </Button>
@@ -68,7 +68,7 @@ export function InputBar({
                         onClick={onSend}
                         size="icon"
                         disabled={!input.trim() || disabled}
-                        className="shrink-0 h-7 w-7 rounded-md bg-gray-800 text-white hover:bg-gray-700 disabled:opacity-30 mb-0.5 cursor-pointer"
+                        className="shrink-0 h-6 w-6 rounded-sm bg-gray-800 text-white hover:bg-gray-700 disabled:opacity-30 mb-0.5 cursor-pointer"
                     >
                         {disabled ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />

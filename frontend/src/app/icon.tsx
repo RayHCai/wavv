@@ -13,13 +13,13 @@ export default function Icon() {
                 alignItems: 'center',
                 justifyContent: 'center',
                 background: '#0b1120',
-                borderRadius: 6,
+                borderRadius: 5,
                 fontFamily: 'system-ui, sans-serif',
             }}
         >
             <span
                 style={{
-                    fontSize: 20,
+                    fontSize: 15,
                     fontWeight: 700,
                     color: '#f8fafc',
                     letterSpacing: '-0.03em',

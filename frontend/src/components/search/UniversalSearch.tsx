@@ -310,7 +310,7 @@ export function SearchTrigger() {
                 });
                 document.dispatchEvent(event);
             }}
-            className="flex items-center gap-2 px-3 py-1.5 min-w-[220px] text-[12px] text-gray-500 bg-background border border-gray-200 rounded-md hover:bg-card hover:border-accent-500/30 transition-colors cursor-pointer"
+            className="flex items-center gap-1.5 px-2 py-1 min-w-[165px] text-[9px] text-gray-500 bg-background border border-gray-200 rounded-md hover:bg-card hover:border-accent-500/30 transition-colors cursor-pointer"
         >
             <Search className="h-3.5 w-3.5" />
             <span>Search</span>

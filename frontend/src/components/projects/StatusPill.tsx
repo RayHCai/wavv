@@ -117,7 +117,7 @@ export function StatusPill({
     return (
         <Popover open={open} onOpenChange={setOpen}>
             <PopoverTrigger asChild>{pill}</PopoverTrigger>
-            <PopoverContent className="w-44 p-1" align="start">
+            <PopoverContent className="w-40 p-0.5" align="start">
                 {options.length > 0 ? (
                     options.map((opt) => {
                         const c = getStatusColors(opt);

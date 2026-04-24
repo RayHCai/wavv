@@ -27,9 +27,9 @@ export default function TaxLibraryPage() {
 
     return (
         <div className="flex-1 overflow-auto bg-background">
-            <div className="max-w-[1080px] mx-auto px-6 py-8">
+            <div className="max-w-[810px] mx-auto px-4 py-6">
                 <motion.div
-                    className="mb-6"
+                    className="mb-4"
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.5, ease: EASING, delay: 0.15 }}

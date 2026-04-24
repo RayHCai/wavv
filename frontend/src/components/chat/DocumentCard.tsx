@@ -19,7 +19,7 @@ import {
     TooltipProvider,
     TooltipTrigger,
 } from '@/components/ui/tooltip';
-import { type Document, documentApi } from '@/lib/api';
+import { type Document } from '@/lib/api';
 import { useDocumentViewer } from '@/contexts/DocumentViewerContext';
 import { phaseEntrance, noMotion } from './chat-animations';
 
@@ -77,7 +77,7 @@ export function DocumentCard({
     reduceMotion = false,
 }: DocumentCardProps) {
     const { getToken } = useAuth();
-    const { openDocument } = useDocumentViewer();
+    const { openDocument, getOrFetchDownloadUrl } = useDocumentViewer();
     const [isLoading, setIsLoading] = useState(false);
     const [isDownloading, setIsDownloading] = useState(false);
     const entrance = reduceMotion ? noMotion : phaseEntrance;
@@ -88,9 +88,7 @@ export function DocumentCard({
             toast.error('Authentication required');
             return null;
         }
-        const response = await documentApi.getDownloadUrl(token, doc.id);
-        if (!response.data) throw new Error('No download URL');
-        return response.data;
+        return getOrFetchDownloadUrl(token, doc.id);
     };
 
     const handlePreview = async () => {
@@ -104,6 +102,7 @@ export function DocumentCard({
                 data.originalName || doc.originalName,
                 data.signedS3Url,
                 doc.source,
+                data.sharepointWebUrl,
             );
         } catch {
             toast.error('Failed to load document');
@@ -139,20 +138,20 @@ export function DocumentCard({
                 type="button"
                 onClick={handlePreview}
                 disabled={isLoading}
-                className="group w-full text-left rounded-xl border border-gray-200 bg-white hover:bg-gray-50 hover:border-gray-300 transition-all duration-150 cursor-pointer disabled:cursor-wait"
+                className="group w-full text-left rounded-lg border border-gray-200 bg-white hover:bg-gray-50 hover:border-gray-300 transition-all duration-150 cursor-pointer disabled:cursor-wait"
             >
-                <div className="flex items-center gap-3 px-4 py-3">
+                <div className="flex items-center gap-2 px-3 py-2">
                     {/* File icon */}
-                    <div className="flex items-center justify-center h-9 w-9 rounded-lg bg-accent-500/8 shrink-0">
+                    <div className="flex items-center justify-center h-8 w-8 rounded-md bg-accent-500/8 shrink-0">
                         <FileIcon mimeType={doc.mimeType} />
                     </div>
 
                     {/* File info */}
                     <div className="flex-1 min-w-0">
-                        <p className="text-[13px] font-medium text-gray-800 truncate leading-snug">
+                        <p className="text-[10px] font-medium text-gray-800 truncate leading-snug">
                             {doc.originalName}
                         </p>
-                        <p className="text-[11px] text-gray-500 mt-0.5">
+                        <p className="text-[8px] text-gray-500 mt-0.5">
                             {fileTypeLabel(doc.mimeType)}
                             {doc.filesize > 0 && (
                                 <span>

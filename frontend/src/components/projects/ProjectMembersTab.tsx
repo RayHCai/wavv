@@ -215,7 +215,7 @@ export function ProjectMembersTab({ project }: ProjectMembersTabProps) {
                                             }
                                             disabled={isUpdating}
                                         >
-                                            <SelectTrigger className="w-[120px] h-8 rounded-lg border-gray-200 text-[11px]">
+                                            <SelectTrigger className="w-[90px] h-8 rounded-lg border-gray-200 text-[11px]">
                                                 <SelectValue>
                                                     {isUpdating ? (
                                                         <div className="flex items-center gap-1.5">

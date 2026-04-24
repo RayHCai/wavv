@@ -46,6 +46,8 @@ import {
     Activity,
     UserCheck,
     Bot,
+    PanelRightClose,
+    PanelRightOpen,
 } from 'lucide-react';
 import {
     Popover,
@@ -681,7 +683,7 @@ export function TaskDetailView({
 }: TaskDetailViewProps) {
     const { getToken } = useAuth();
     const { user } = useUser();
-    const { openDocument } = useDocumentViewer();
+    const { openDocument, getOrFetchDownloadUrl } = useDocumentViewer();
     const orgPrefix = user?.organization?.name
         ? user.organization.name
               .replace(/[^a-zA-Z]/g, '')
@@ -805,9 +807,15 @@ export function TaskDetailView({
         try {
             const token = await getToken();
             if (!token) return;
-            const result = await documentApi.getDownloadUrl(token, documentId);
-            if (result.data?.signedS3Url) {
-                openDocument(documentId, fileName, result.data.signedS3Url);
+            const result = await getOrFetchDownloadUrl(token, documentId);
+            if (result.signedS3Url) {
+                openDocument(
+                    documentId,
+                    fileName,
+                    result.signedS3Url,
+                    undefined,
+                    result.sharepointWebUrl,
+                );
             }
         } catch {
             toast.error('Failed to open file');
@@ -911,6 +919,8 @@ export function TaskDetailView({
 
     // Watch/notify state
     const [isWatching, setIsWatching] = useState(false);
+    const [isPropertiesSidebarOpen, setIsPropertiesSidebarOpen] =
+        useState(true);
 
     // ── Activity items derived from task data ──────────────────────────────────
     const activityItems = useMemo(() => {
@@ -1361,7 +1371,7 @@ export function TaskDetailView({
     return (
         <div className="flex flex-col h-full bg-white animate-in fade-in slide-in-from-bottom-4 duration-300">
             {/* ── Sticky Header — Linear style ────────────────────────────── */}
-            <div className="sticky top-0 z-10 bg-white border-b border-[#e4e4e7] px-6 py-2 flex items-center justify-between shrink-0">
+            <div className="sticky top-0 z-10 bg-white border-b border-[#e4e4e7] px-5 py-1.5 flex items-center justify-between shrink-0">
                 {/* Breadcrumb */}
                 <div className="flex items-center gap-2 text-[13px] text-[#a1a1aa] min-w-0">
                     <button
@@ -1619,6 +1629,23 @@ export function TaskDetailView({
                             </DropdownMenuItem>
                         </DropdownMenuContent>
                     </DropdownMenu>
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-7 w-7 cursor-pointer hover:bg-[#f4f4f5]"
+                        onClick={() => setIsPropertiesSidebarOpen((o) => !o)}
+                        title={
+                            isPropertiesSidebarOpen
+                                ? 'Hide properties'
+                                : 'Show properties'
+                        }
+                    >
+                        {isPropertiesSidebarOpen ? (
+                            <PanelRightClose className="h-4 w-4 text-[#a1a1aa]" />
+                        ) : (
+                            <PanelRightOpen className="h-4 w-4 text-[#a1a1aa]" />
+                        )}
+                    </Button>
                 </div>
             </div>
 
@@ -1627,7 +1654,7 @@ export function TaskDetailView({
                 {/* Main scrollable content */}
                 <div className="flex-1 min-w-0 overflow-y-auto flex flex-col">
                     {/* ── Title — Linear large title ────────────────────── */}
-                    <div className="px-10 pt-8 pb-2">
+                    <div className="px-8 pt-6 pb-2">
                         <div className="flex items-center gap-3">
                             {isEditingName ? (
                                 <input
@@ -1648,7 +1675,7 @@ export function TaskDetailView({
                                             setIsEditingName(false);
                                         }
                                     }}
-                                    className="text-2xl font-bold tracking-tight text-[#1a1a2e] leading-tight bg-transparent border-none outline-none flex-1 min-w-0 p-0"
+                                    className="text-xl font-bold tracking-tight text-[#1a1a2e] leading-tight bg-transparent border-none outline-none flex-1 min-w-0 p-0"
                                 />
                             ) : (
                                 <h1
@@ -1676,7 +1703,7 @@ export function TaskDetailView({
                                         isLocked ? undefined : 'Click to rename'
                                     }
                                     className={cn(
-                                        'text-2xl font-bold tracking-tight text-[#1a1a2e] leading-tight',
+                                        'text-xl font-bold tracking-tight text-[#1a1a2e] leading-tight',
                                         !isLocked && 'cursor-text',
                                     )}
                                 >
@@ -1716,7 +1743,7 @@ export function TaskDetailView({
                     </div>
 
                     {/* ── Description — inline editable ────────────────── */}
-                    <div className="px-10 pb-4">
+                    <div className="px-8 pb-3">
                         {isEditingDesc ? (
                             <textarea
                                 ref={descRef}
@@ -1731,7 +1758,7 @@ export function TaskDetailView({
                                         setIsEditingDesc(false);
                                     }
                                 }}
-                                className="w-full text-[15px] leading-relaxed text-[#27272a] bg-transparent border-none outline-none resize-none p-0"
+                                className="w-full text-[11px] leading-relaxed text-[#27272a] bg-transparent border-none outline-none resize-none p-0"
                                 placeholder="Add a description…"
                             />
                         ) : (
@@ -1744,7 +1771,7 @@ export function TaskDetailView({
                                         : () => setIsEditingDesc(true)
                                 }
                                 className={cn(
-                                    'text-[15px] leading-relaxed min-h-[1.5em]',
+                                    'text-[11px] leading-relaxed min-h-[1.5em]',
                                     descValue
                                         ? 'text-[#27272a]'
                                         : 'text-[#a1a1aa] italic',
@@ -1764,7 +1791,7 @@ export function TaskDetailView({
                         canApprove ||
                         canReject ||
                         canReopen) && (
-                        <div className="px-10 pb-4">
+                        <div className="px-8 pb-3">
                             {/* Locked banner for preparer / non-reviewer when task is IN_REVIEW */}
                             {effectiveApprovalStatus === 'IN_REVIEW' &&
                                 !isCurrentUserActiveReviewer && (
@@ -1801,9 +1828,9 @@ export function TaskDetailView({
 
                             {/* Submit button for preparer */}
                             {canSubmit && (
-                                <div className="flex items-center gap-3 rounded-lg border border-[#e4e4e7] bg-[#fafafa] px-4 py-3">
+                                <div className="flex flex-wrap items-center gap-3 rounded-lg border border-[#e4e4e7] bg-[#fafafa] px-4 py-3">
                                     <Send className="h-4 w-4 text-[var(--accent-500)] shrink-0" />
-                                    <span className="text-[13px] text-[#52525b] flex-1">
+                                    <span className="text-[13px] text-[#52525b] flex-1 whitespace-nowrap">
                                         Ready to submit this task for review?
                                     </span>
                                     <Button
@@ -1820,9 +1847,9 @@ export function TaskDetailView({
 
                             {/* Reviewer action bar */}
                             {(canForward || canApprove || canReject) && (
-                                <div className="flex items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
+                                <div className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
                                     <UserCheck className="h-4 w-4 text-amber-600 shrink-0" />
-                                    <span className="text-[13px] text-amber-700 font-medium flex-1">
+                                    <span className="text-[13px] text-amber-700 font-medium flex-1 whitespace-nowrap">
                                         This task is awaiting your review
                                     </span>
                                     <div className="flex items-center gap-2">
@@ -1876,9 +1903,9 @@ export function TaskDetailView({
 
                             {/* Reopen action for completed task */}
                             {canReopen && (
-                                <div className="flex items-center gap-3 rounded-lg border border-green-200 bg-green-50 px-4 py-3">
+                                <div className="flex flex-wrap items-center gap-3 rounded-lg border border-green-200 bg-green-50 px-4 py-3">
                                     <CheckCircle2 className="h-4 w-4 text-green-600 shrink-0" />
-                                    <span className="text-[13px] text-green-700 font-medium flex-1">
+                                    <span className="text-[13px] text-green-700 font-medium flex-1 whitespace-nowrap">
                                         This task has been approved and
                                         completed.
                                     </span>
@@ -2068,179 +2095,201 @@ export function TaskDetailView({
                 </div>
 
                 {/* ── Right Sidebar — Linear style ─────────────────────────── */}
-                <div className="w-72 xl:w-80 shrink-0 border-l border-[#e4e4e7] bg-white overflow-y-auto">
-                    {/* Properties / Custom Fields */}
-                    <div className="px-5 py-4 border-b border-[#e4e4e7]">
-                        <div className="flex items-center justify-between mb-3">
-                            <span className="text-[13px] font-semibold text-[#27272a]">
-                                Properties
-                            </span>
-                            {customFields.length > 0 && (
-                                <span className="text-[12px] text-[#a1a1aa]">
-                                    {customFields.length}
+                <div
+                    className={cn(
+                        'shrink-0 border-l border-[#e4e4e7] bg-white transition-[width] duration-200 ease-linear overflow-hidden',
+                        isPropertiesSidebarOpen
+                            ? 'w-64 xl:w-80'
+                            : 'w-0 border-l-0',
+                    )}
+                >
+                    <div
+                        className={cn(
+                            'w-64 xl:w-80 overflow-y-auto h-full',
+                            !isPropertiesSidebarOpen && 'invisible',
+                        )}
+                    >
+                        {/* Properties / Custom Fields */}
+                        <div className="px-5 py-4 border-b border-[#e4e4e7]">
+                            <div className="flex items-center justify-between mb-3">
+                                <span className="text-[13px] font-semibold text-[#27272a]">
+                                    Properties
                                 </span>
-                            )}
-                        </div>
+                                {customFields.length > 0 && (
+                                    <span className="text-[12px] text-[#a1a1aa]">
+                                        {customFields.length}
+                                    </span>
+                                )}
+                            </div>
 
-                        {customFields.length > 0 ? (
-                            <div className="flex flex-col">
-                                {customFields
-                                    .slice()
-                                    .sort((a, b) => a.order - b.order)
-                                    .map((field) => {
-                                        const cfv =
-                                            task.customFieldValues?.find(
-                                                (v) =>
-                                                    v.customFieldId ===
-                                                    field.id,
-                                            );
-                                        const raw = cfv?.value ?? null;
-
-                                        let displayValue: string;
-                                        if (!raw) {
-                                            displayValue = '—';
-                                        } else if (field.dataType === 'DATE') {
-                                            try {
-                                                displayValue = format(
-                                                    new Date(raw),
-                                                    'MMM d, yyyy',
+                            {customFields.length > 0 ? (
+                                <div className="flex flex-col">
+                                    {customFields
+                                        .slice()
+                                        .sort((a, b) => a.order - b.order)
+                                        .map((field) => {
+                                            const cfv =
+                                                task.customFieldValues?.find(
+                                                    (v) =>
+                                                        v.customFieldId ===
+                                                        field.id,
                                                 );
-                                            } catch {
+                                            const raw = cfv?.value ?? null;
+
+                                            let displayValue: string;
+                                            if (!raw) {
+                                                displayValue = '—';
+                                            } else if (
+                                                field.dataType === 'DATE'
+                                            ) {
+                                                try {
+                                                    displayValue = format(
+                                                        new Date(raw),
+                                                        'MMM d, yyyy',
+                                                    );
+                                                } catch {
+                                                    displayValue = raw;
+                                                }
+                                            } else if (
+                                                field.dataType === 'USER'
+                                            ) {
+                                                const member =
+                                                    projectMembers.find(
+                                                        (m) => m.id === raw,
+                                                    );
+                                                displayValue = member
+                                                    ? [
+                                                          member.firstName,
+                                                          member.lastName,
+                                                      ]
+                                                          .filter(Boolean)
+                                                          .join(' ') ||
+                                                      member.email
+                                                    : raw;
+                                            } else {
                                                 displayValue = raw;
                                             }
-                                        } else if (field.dataType === 'USER') {
-                                            const member = projectMembers.find(
-                                                (m) => m.id === raw,
-                                            );
-                                            displayValue = member
-                                                ? [
-                                                      member.firstName,
-                                                      member.lastName,
-                                                  ]
-                                                      .filter(Boolean)
-                                                      .join(' ') || member.email
-                                                : raw;
-                                        } else {
-                                            displayValue = raw;
-                                        }
 
-                                        return (
-                                            <div
-                                                key={field.id}
-                                                className="flex items-start justify-between gap-3 py-3 border-b border-[#f0f0f2] last:border-0"
-                                            >
-                                                <span className="text-[13px] text-[#a1a1aa] truncate min-w-0 shrink-0 max-w-[45%]">
-                                                    {field.name}
-                                                </span>
-                                                <span
-                                                    className={cn(
-                                                        'text-[13px] text-right max-w-[50%] break-words',
-                                                        raw
-                                                            ? 'text-[#27272a] font-medium'
-                                                            : 'text-[#d4d4d8]',
-                                                    )}
+                                            return (
+                                                <div
+                                                    key={field.id}
+                                                    className="flex items-start justify-between gap-3 py-3 border-b border-[#f0f0f2] last:border-0"
                                                 >
-                                                    {displayValue}
-                                                </span>
-                                            </div>
-                                        );
-                                    })}
-                            </div>
-                        ) : (
-                            <p className="text-xs text-[#a1a1aa]/50 italic">
-                                No properties configured
-                            </p>
-                        )}
-                    </div>
-
-                    {/* Attachments */}
-                    <div className="px-5 py-4 flex-1">
-                        <div className="flex items-center justify-between mb-3">
-                            <span className="text-[13px] font-semibold text-[#27272a]">
-                                Attachments
-                            </span>
-                            {isLocked && (
-                                <Lock className="h-3 w-3 text-[#a1a1aa]" />
-                            )}
-                            {!isLocked && (
-                                <div className="ml-auto flex items-center gap-1">
-                                    <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        onClick={handleOpenLinkDoc}
-                                        title="Link from library"
-                                        className="h-5 w-5 text-[#a1a1aa] hover:text-[var(--accent-500)]"
-                                    >
-                                        <Library className="h-3 w-3" />
-                                    </Button>
-                                    <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        onClick={() => dialogs.openUpload()}
-                                        title="Upload file"
-                                        className="h-5 w-5 text-[#a1a1aa] hover:text-[var(--accent-500)]"
-                                    >
-                                        <Upload className="h-3 w-3" />
-                                    </Button>
+                                                    <span className="text-[13px] text-[#a1a1aa] truncate min-w-0 shrink-0 max-w-[45%]">
+                                                        {field.name}
+                                                    </span>
+                                                    <span
+                                                        className={cn(
+                                                            'text-[13px] text-right max-w-[50%] break-words',
+                                                            raw
+                                                                ? 'text-[#27272a] font-medium'
+                                                                : 'text-[#d4d4d8]',
+                                                        )}
+                                                    >
+                                                        {displayValue}
+                                                    </span>
+                                                </div>
+                                            );
+                                        })}
                                 </div>
+                            ) : (
+                                <p className="text-xs text-[#a1a1aa]/50 italic">
+                                    No properties configured
+                                </p>
                             )}
                         </div>
-                        {linkedFiles.length > 0 ? (
-                            <div className="flex flex-col gap-1.5">
-                                {linkedFiles.map((file) => (
-                                    <div
-                                        key={file.id}
-                                        className="group flex items-center gap-2 p-2 rounded-lg border border-[#e4e4e7] hover:border-[var(--accent-500)]/30 hover:bg-[#f4f4f5] transition-all"
-                                    >
-                                        <button
-                                            className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer"
-                                            onClick={() =>
-                                                handleOpenFile(
-                                                    file.id,
-                                                    file.originalName,
-                                                )
-                                            }
+
+                        {/* Attachments */}
+                        <div className="px-5 py-4 flex-1">
+                            <div className="flex items-center justify-between mb-3">
+                                <span className="text-[13px] font-semibold text-[#27272a]">
+                                    Attachments
+                                </span>
+                                {isLocked && (
+                                    <Lock className="h-3 w-3 text-[#a1a1aa]" />
+                                )}
+                                {!isLocked && (
+                                    <div className="ml-auto flex items-center gap-1">
+                                        <Button
+                                            variant="ghost"
+                                            size="icon"
+                                            onClick={handleOpenLinkDoc}
+                                            title="Link from library"
+                                            className="h-5 w-5 text-[#a1a1aa] hover:text-[var(--accent-500)]"
                                         >
-                                            <div className="h-7 w-7 bg-[var(--accent-500)]/5 rounded-md flex items-center justify-center text-[var(--accent-500)] shrink-0">
-                                                <FileText className="h-3.5 w-3.5" />
-                                            </div>
-                                            <div className="min-w-0 text-left">
-                                                <p className="font-medium text-xs text-[#27272a] group-hover:text-[var(--accent-500)] transition-colors truncate">
-                                                    {file.originalName}
-                                                </p>
-                                                <p className="text-[10px] text-[#a1a1aa]">
-                                                    {(
-                                                        file.filesize / 1024
-                                                    ).toFixed(0)}{' '}
-                                                    KB
-                                                </p>
-                                            </div>
-                                        </button>
-                                        {!isLocked && (
-                                            <button
-                                                onClick={() =>
-                                                    handleRemoveFile(file.id)
-                                                }
-                                                className="opacity-0 group-hover:opacity-100 shrink-0 text-[#a1a1aa] hover:text-destructive transition-all cursor-pointer"
-                                            >
-                                                <XCircle className="h-3.5 w-3.5" />
-                                            </button>
-                                        )}
+                                            <Library className="h-3 w-3" />
+                                        </Button>
+                                        <Button
+                                            variant="ghost"
+                                            size="icon"
+                                            onClick={() => dialogs.openUpload()}
+                                            title="Upload file"
+                                            className="h-5 w-5 text-[#a1a1aa] hover:text-[var(--accent-500)]"
+                                        >
+                                            <Upload className="h-3 w-3" />
+                                        </Button>
                                     </div>
-                                ))}
+                                )}
                             </div>
-                        ) : isLocked ? (
-                            <p className="text-xs text-[#a1a1aa] text-center py-3">
-                                No attachments
-                            </p>
-                        ) : (
-                            <button
-                                onClick={() => dialogs.openUpload()}
-                                className="w-full py-3 text-center border border-dashed border-[#e4e4e7] rounded-lg text-xs text-[#a1a1aa] hover:text-[var(--accent-500)] hover:border-[var(--accent-500)]/40 transition-colors cursor-pointer"
-                            >
-                                Upload a file
-                            </button>
-                        )}
+                            {linkedFiles.length > 0 ? (
+                                <div className="flex flex-col gap-1.5">
+                                    {linkedFiles.map((file) => (
+                                        <div
+                                            key={file.id}
+                                            className="group flex items-center gap-2 p-2 rounded-lg border border-[#e4e4e7] hover:border-[var(--accent-500)]/30 hover:bg-[#f4f4f5] transition-all"
+                                        >
+                                            <button
+                                                className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer"
+                                                onClick={() =>
+                                                    handleOpenFile(
+                                                        file.id,
+                                                        file.originalName,
+                                                    )
+                                                }
+                                            >
+                                                <div className="h-7 w-7 bg-[var(--accent-500)]/5 rounded-md flex items-center justify-center text-[var(--accent-500)] shrink-0">
+                                                    <FileText className="h-3.5 w-3.5" />
+                                                </div>
+                                                <div className="min-w-0 text-left">
+                                                    <p className="font-medium text-xs text-[#27272a] group-hover:text-[var(--accent-500)] transition-colors truncate">
+                                                        {file.originalName}
+                                                    </p>
+                                                    <p className="text-[10px] text-[#a1a1aa]">
+                                                        {(
+                                                            file.filesize / 1024
+                                                        ).toFixed(0)}{' '}
+                                                        KB
+                                                    </p>
+                                                </div>
+                                            </button>
+                                            {!isLocked && (
+                                                <button
+                                                    onClick={() =>
+                                                        handleRemoveFile(
+                                                            file.id,
+                                                        )
+                                                    }
+                                                    className="opacity-0 group-hover:opacity-100 shrink-0 text-[#a1a1aa] hover:text-destructive transition-all cursor-pointer"
+                                                >
+                                                    <XCircle className="h-3.5 w-3.5" />
+                                                </button>
+                                            )}
+                                        </div>
+                                    ))}
+                                </div>
+                            ) : isLocked ? (
+                                <p className="text-xs text-[#a1a1aa] text-center py-3">
+                                    No attachments
+                                </p>
+                            ) : (
+                                <button
+                                    onClick={() => dialogs.openUpload()}
+                                    className="w-full py-3 text-center border border-dashed border-[#e4e4e7] rounded-lg text-xs text-[#a1a1aa] hover:text-[var(--accent-500)] hover:border-[var(--accent-500)]/40 transition-colors cursor-pointer"
+                                >
+                                    Upload a file
+                                </button>
+                            )}
+                        </div>
                     </div>
                 </div>
             </div>
@@ -2507,7 +2556,7 @@ export function TaskDetailView({
                             Recent activity for <strong>{task.name}</strong>.
                         </DialogDescription>
                     </DialogHeader>
-                    <div className="max-h-[360px] overflow-y-auto -mx-1 py-2">
+                    <div className="max-h-[270px] overflow-y-auto -mx-1 py-2">
                         {activityItems.length > 0 ? (
                             <div className="relative">
                                 <div className="absolute left-[13px] top-2 bottom-2 w-px bg-[#ebebeb]" />

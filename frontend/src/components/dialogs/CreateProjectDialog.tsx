@@ -88,7 +88,7 @@ export function CreateProjectDialog({
             description="Create a new project."
         >
             <form onSubmit={form.handleSubmit}>
-                <div className="grid gap-4 py-4">
+                <div className="grid gap-3 py-3">
                     <FormDialogField
                         label="Project Name"
                         name="name"

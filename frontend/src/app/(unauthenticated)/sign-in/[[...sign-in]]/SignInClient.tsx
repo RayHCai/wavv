@@ -18,7 +18,7 @@ export default function SignInClient() {
 
             <AppBar variant="simple" backLinkText="Back to Home" />
 
-            <section className="relative flex items-center justify-center min-h-screen py-24 z-10">
+            <section className="relative flex items-center justify-center min-h-screen py-20 z-10">
                 <div className="max-w-[480px] mx-auto px-6 w-full">
                     <motion.div
                         initial={{ opacity: 0, y: 30 }}
@@ -32,7 +32,7 @@ export default function SignInClient() {
                     >
                         {/* Subtle glow behind card */}
                         <div
-                            className="absolute -inset-8 rounded-3xl blur-3xl"
+                            className="absolute -inset-6 rounded-xl blur-3xl"
                             style={{
                                 background:
                                     'radial-gradient(circle at center, rgba(12, 74, 110, 0.08), transparent 70%)',
@@ -40,9 +40,9 @@ export default function SignInClient() {
                             }}
                         />
 
-                        <div className="relative bg-card/90 backdrop-blur-md border border-gray-200 rounded-2xl shadow-2xl shadow-black/5 overflow-hidden">
+                        <div className="relative bg-card/90 backdrop-blur-md border border-gray-200 rounded-xl shadow-2xl shadow-black/5 overflow-hidden">
                             {/* Header */}
-                            <div className="px-8 pt-8 pb-6 text-center border-b border-gray-200">
+                            <div className="px-6 pt-6 pb-4 text-center border-b border-gray-200">
                                 <motion.div
                                     initial={{ opacity: 0, y: 10 }}
                                     animate={{ opacity: 1, y: 0 }}
@@ -72,7 +72,7 @@ export default function SignInClient() {
                                     delay: 0.27,
                                     ease: EASING,
                                 }}
-                                className="px-8 py-6 flex flex-col items-center"
+                                className="px-6 py-4 flex flex-col items-center"
                             >
                                 <div className="w-full">
                                     <SignIn
@@ -150,7 +150,7 @@ export default function SignInClient() {
                                         }}
                                     />
 
-                                    <div className="mt-5 pt-4 border-t border-gray-200 w-full">
+                                    <div className="mt-4 pt-3 border-t border-gray-200 w-full">
                                         <p className="text-[14px] text-center text-gray-500">
                                             Don&apos;t have an account?{' '}
                                             <Link

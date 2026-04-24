@@ -86,7 +86,7 @@ export function EditTaskDialog({
             description="Update task details and assignments."
         >
             <form onSubmit={form.handleSubmit}>
-                <div className="grid gap-4 py-4">
+                <div className="grid gap-3 py-3">
                     <FormDialogField
                         label="Task Name"
                         name="name"

@@ -6,6 +6,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { collapseTransition } from './chat-animations';
 import { cn } from '@/lib/utils';
 import { type ToolUseEvent } from '@/hooks/useAgentTaskSSE';
+import { getToolDisplayName } from './tool-display-names';
 
 interface ToolUseCardProps {
     tool: ToolUseEvent;
@@ -31,7 +32,7 @@ export function ToolUseCard({ tool }: ToolUseCardProps) {
     const summary = getToolSummary(tool.input);
 
     return (
-        <div className="rounded-lg border border-gray-200 bg-gray-50/50 hover:bg-gray-100/50 transition-colors">
+        <div className="rounded-md border border-gray-200 bg-gray-50/50 hover:bg-gray-100/50 transition-colors">
             <button
                 type="button"
                 onClick={() => setExpanded((v) => !v)}
@@ -45,7 +46,7 @@ export function ToolUseCard({ tool }: ToolUseCardProps) {
                     <ChevronRight className="h-3 w-3 text-gray-500" />
                 </motion.span>
                 <span className="inline-flex items-center rounded-full bg-gray-200/70 px-2 py-0.5 text-[10px] font-medium text-gray-700 shrink-0">
-                    {tool.tool}
+                    {getToolDisplayName(tool.tool, tool.displayName)}
                 </span>
                 {summary && (
                     <span className="font-sans text-[10px] text-gray-500 truncate flex-1 min-w-0">
@@ -71,7 +72,7 @@ export function ToolUseCard({ tool }: ToolUseCardProps) {
                         transition={collapseTransition}
                         style={{ overflow: 'hidden' }}
                     >
-                        <div className="px-3 pb-2 space-y-1">
+                        <div className="px-2 pb-1.5 space-y-1">
                             <pre className="whitespace-pre-wrap break-words rounded bg-accent-50/40 p-1.5 font-sans text-[10px] leading-snug text-gray-500">
                                 {JSON.stringify(tool.input, null, 2)}
                             </pre>

@@ -103,7 +103,7 @@ export function TemplateSelector({
                         </Button>
                     </PopoverTrigger>
                     <PopoverContent
-                        className="w-72 p-0"
+                        className="w-64 p-0"
                         align="start"
                         sideOffset={4}
                     >
@@ -115,7 +115,7 @@ export function TemplateSelector({
                                 Pre-fills matching custom fields
                             </p>
                         </div>
-                        <div className="max-h-60 overflow-y-auto py-1">
+                        <div className="max-h-52 overflow-y-auto py-1">
                             {templates.map((t) => {
                                 const matchCount = getMatchCount(t);
                                 return (
@@ -175,7 +175,7 @@ export function TemplateSelector({
                     </Button>
                 </PopoverTrigger>
                 <PopoverContent
-                    className="w-72 p-3"
+                    className="w-64 p-2"
                     align="start"
                     sideOffset={4}
                 >

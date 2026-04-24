@@ -171,7 +171,7 @@ function HeroSection() {
             {/* Two-column hero layout — content left, background right */}
             <div className="min-h-screen grid grid-cols-1 lg:grid-cols-[70%_32%] relative z-10">
                 {/* Left column — hero content */}
-                <div className="flex items-center justify-center px-5 lg:pl-12 xl:pl-16 lg:pr-4 py-24 lg:py-0">
+                <div className="flex items-center justify-center px-5 lg:pl-12 xl:pl-16 lg:pr-4 py-16 lg:py-0">
                     <div
                         className="w-full backdrop-blur-md rounded-lg py-8 px-6 lg:py-11 lg:px-8 xl:px-10 border border-gray-200/60"
                         style={{
@@ -188,7 +188,7 @@ function HeroSection() {
                                 delay: 0.05,
                                 ease: EASING,
                             }}
-                            className="tracking-tight font-bold text-3xl md:text-4xl xl:text-5xl mb-4 leading-[1.35] text-gray-900 text-center lg:text-left"
+                            className="tracking-tight font-bold text-2xl md:text-4xl xl:text-5xl mb-4 leading-[1.35] text-gray-900 text-center lg:text-left"
                         >
                             {text1}
                             {!showPart2 && (
@@ -250,7 +250,7 @@ function HeroSection() {
                             <Link href="/contact">
                                 <Button
                                     size="lg"
-                                    className="h-9 px-6 text-sm font-medium rounded-md"
+                                    className="h-8 px-4 text-xs font-medium rounded-md"
                                 >
                                     Request Access
                                     <ArrowRight className="w-4 h-4 ml-2" />
@@ -265,7 +265,7 @@ function HeroSection() {
             </div>
 
             {/* Dashboard Preview — flows below the fold */}
-            <div className="relative z-10 max-w-3xl mx-auto px-5 pb-24 -mt-16">
+            <div className="relative z-10 max-w-2xl mx-auto px-5 pb-24 -mt-16">
                 <motion.div
                     initial={{ opacity: 0, y: 40 }}
                     animate={{ opacity: 1, y: 0 }}
@@ -345,7 +345,7 @@ function DashboardPreview() {
             initial={{ opacity: 0, y: 40, scale: 0.98 }}
             animate={isInView ? { opacity: 1, y: 0, scale: 1 } : {}}
             transition={{ duration: 1.0, ease: [0.16, 1, 0.3, 1] }}
-            className="relative mx-auto max-w-4xl"
+            className="relative mx-auto max-w-3xl"
         >
             {/* Subtle glow */}
             <div
@@ -391,7 +391,7 @@ function DashboardPreview() {
                 </div>
 
                 {/* App layout */}
-                <div className="flex h-96">
+                <div className="flex h-80">
                     {/* Sidebar */}
                     <div
                         className="hidden md:flex flex-col w-52 border-r shrink-0"
@@ -702,19 +702,19 @@ function ProblemSection() {
     return (
         <section
             ref={ref}
-            className="py-20 md:py-24 relative overflow-hidden bg-card"
+            className="py-16 md:py-16 relative overflow-hidden bg-card"
         >
-            <div className="max-w-5xl mx-auto px-5">
+            <div className="max-w-4xl mx-auto px-5">
                 <motion.div
                     initial={{ opacity: 0, y: 20 }}
                     animate={isInView ? { opacity: 1, y: 0 } : {}}
                     transition={{ duration: 0.65, ease: EASING }}
                     className="text-center mb-12"
                 >
-                    <h2 className="tracking-tight text-3xl md:text-4xl mb-4 leading-section text-gray-900">
+                    <h2 className="tracking-tight text-2xl md:text-4xl mb-4 leading-section text-gray-900">
                         The Reality of Tax Work
                     </h2>
-                    <p className="text-[15px] max-w-2xl mx-auto leading-body text-gray-500">
+                    <p className="text-[11px] max-w-xl mx-auto leading-body text-gray-500">
                         Your profession demands precision. Your tools should
                         rise to meet it.
                     </p>
@@ -800,22 +800,22 @@ function SolutionSection() {
         <section
             id="features"
             ref={ref}
-            className="min-h-screen py-20 md:py-24 scroll-mt-20 relative overflow-hidden flex items-center bg-background"
+            className="min-h-screen py-16 md:py-16 scroll-mt-20 relative overflow-hidden flex items-center bg-background"
         >
             {/* Subtle grid overlay */}
             <ExcelGridBackground className="z-0 opacity-50" />
 
-            <div className="max-w-5xl mx-auto px-5 relative z-10">
+            <div className="max-w-4xl mx-auto px-5 relative z-10">
                 <motion.div
                     initial={{ opacity: 0, y: 20 }}
                     animate={isInView ? { opacity: 1, y: 0 } : {}}
                     transition={{ duration: 0.65, ease: EASING }}
                     className="text-center mb-12"
                 >
-                    <h2 className="tracking-tight text-3xl md:text-4xl mb-4 leading-section text-gray-900">
+                    <h2 className="tracking-tight text-2xl md:text-4xl mb-4 leading-section text-gray-900">
                         One Hub. All Answers.
                     </h2>
-                    <p className="text-[15px] max-w-2xl mx-auto leading-body text-gray-500">
+                    <p className="text-[11px] max-w-xl mx-auto leading-body text-gray-500">
                         Stop switching between twelve tabs. Wavv unifies your
                         internal knowledge with external tax authority in a
                         single, intelligent search.
@@ -969,7 +969,7 @@ function KnowledgeGraphVisualization() {
     ];
 
     return (
-        <div className="aspect-square relative rounded-lg border p-8 z-20 bg-card border-gray-200">
+        <div className="aspect-square relative rounded-lg border p-6 z-20 bg-card border-gray-200">
             {/* Connection lines */}
             <svg className="absolute inset-0 w-full h-full pointer-events-none z-0">
                 <circle
@@ -1094,19 +1094,19 @@ function FeaturesSection() {
         <section
             id="how-it-works"
             ref={ref}
-            className="min-h-screen py-20 md:py-24 scroll-mt-20 relative overflow-hidden flex items-center bg-card"
+            className="min-h-screen py-16 md:py-16 scroll-mt-20 relative overflow-hidden flex items-center bg-card"
         >
-            <div className="max-w-5xl mx-auto px-5 relative z-10">
+            <div className="max-w-4xl mx-auto px-5 relative z-10">
                 <motion.div
                     initial={{ opacity: 0, y: 20 }}
                     animate={isInView ? { opacity: 1, y: 0 } : {}}
                     transition={{ duration: 0.65, ease: EASING }}
                     className="text-center mb-12"
                 >
-                    <h2 className="tracking-tight text-3xl md:text-4xl mb-4 leading-section text-gray-900">
+                    <h2 className="tracking-tight text-2xl md:text-4xl mb-4 leading-section text-gray-900">
                         Built for How You Work
                     </h2>
-                    <p className="text-[15px] max-w-2xl mx-auto leading-body text-gray-500">
+                    <p className="text-[11px] max-w-xl mx-auto leading-body text-gray-500">
                         From task creation to multi-level review approval, Wavv
                         streamlines your entire workflow.
                     </p>
@@ -1123,7 +1123,7 @@ function FeaturesSection() {
                             ease: EASING,
                         }}
                     >
-                        <h3 className="tracking-tight text-xl md:text-2xl mb-5 leading-section text-gray-900">
+                        <h3 className="tracking-tight text-xl md:text-2xl mb-4 leading-section text-gray-900">
                             Automated Review Workflows
                         </h3>
 
@@ -1194,9 +1194,9 @@ function TestimonialSection() {
         <section
             id="why-wavv"
             ref={ref}
-            className="py-20 md:py-24 scroll-mt-20 relative overflow-hidden bg-background"
+            className="py-16 md:py-16 scroll-mt-20 relative overflow-hidden bg-background"
         >
-            <div className="max-w-4xl mx-auto px-5">
+            <div className="max-w-3xl mx-auto px-5">
                 <motion.div
                     initial={{ opacity: 0, y: 20 }}
                     animate={isInView ? { opacity: 1, y: 0 } : {}}
@@ -1206,7 +1206,7 @@ function TestimonialSection() {
                     <div className="text-xs font-medium text-gray-400 inline-flex items-center gap-2 mb-4">
                         Backed by Industry Veterans
                     </div>
-                    <h2 className="tracking-tight text-3xl md:text-4xl leading-section text-gray-900">
+                    <h2 className="tracking-tight text-2xl md:text-4xl leading-section text-gray-900">
                         Built with practitioners,
                         <br />
                         <span className="italic font-normal text-gray-500">
@@ -1222,10 +1222,10 @@ function TestimonialSection() {
                     className="relative"
                 >
                     {/* Quote card */}
-                    <div className="rounded-lg border p-6 md:p-8 relative overflow-hidden bg-card border-gray-200">
+                    <div className="rounded-lg border p-6 md:p-6 relative overflow-hidden bg-card border-gray-200">
                         {/* Large decorative quote mark */}
                         <div
-                            className="absolute top-5 left-6 text-[90px] leading-none select-none pointer-events-none"
+                            className="absolute top-5 left-6 text-[68px] leading-none select-none pointer-events-none"
                             style={{ color: 'var(--gray-200)' }}
                             aria-hidden
                         >
@@ -1329,7 +1329,7 @@ function FAQSection() {
     return (
         <section
             ref={ref}
-            className="py-20 md:py-24 relative overflow-hidden bg-card"
+            className="py-16 md:py-16 relative overflow-hidden bg-card"
         >
             <div className="max-w-2xl mx-auto px-5">
                 <motion.div
@@ -1338,7 +1338,7 @@ function FAQSection() {
                     transition={{ duration: 0.65, ease: EASING }}
                     className="text-center mb-12"
                 >
-                    <h2 className="tracking-tight text-3xl md:text-4xl mb-4 leading-section text-gray-900">
+                    <h2 className="tracking-tight text-2xl md:text-4xl mb-4 leading-section text-gray-900">
                         Common Questions
                     </h2>
                     <p className="text-[15px] max-w-xl mx-auto leading-body text-gray-500">
@@ -1386,9 +1386,9 @@ function CTASection() {
     return (
         <section
             ref={ref}
-            className="py-24 md:py-32 relative overflow-hidden bg-background"
+            className="py-16 md:py-32 relative overflow-hidden bg-background"
         >
-            <div className="max-w-3xl mx-auto px-5 relative z-10">
+            <div className="max-w-2xl mx-auto px-5 relative z-10">
                 <motion.div
                     initial={{ opacity: 0, y: 30 }}
                     animate={isInView ? { opacity: 1, y: 0 } : {}}
@@ -1407,7 +1407,7 @@ function CTASection() {
                         className="h-px mx-auto mb-8 bg-primary"
                     />
 
-                    <h2 className="tracking-tight text-3xl md:text-4xl lg:text-5xl mb-5 leading-section text-gray-900">
+                    <h2 className="tracking-tight text-2xl md:text-4xl lg:text-5xl mb-4 leading-section text-gray-900">
                         Join the firms that work like the 1%.
                     </h2>
 
@@ -1419,7 +1419,7 @@ function CTASection() {
                     <Link href="/contact">
                         <Button
                             size="lg"
-                            className="h-10 px-10 text-sm font-medium rounded-md transition-all hover:scale-[1.02] group"
+                            className="h-9 px-8 text-xs font-medium rounded-md transition-all hover:scale-[1.02] group"
                         >
                             Request Access
                             <ArrowRight className="w-5 h-5 ml-2 transition-transform group-hover:translate-x-1" />

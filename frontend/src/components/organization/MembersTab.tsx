@@ -317,10 +317,10 @@ export function MembersTab({ organizationId }: MembersTabProps) {
     return (
         <>
             {/* Sub-tabs: Members | Invites */}
-            <div className="flex items-center gap-1 mb-4 bg-gray-50 rounded-lg p-1 shadow-sm">
+            <div className="flex items-center gap-1 mb-1.5 bg-gray-50 rounded-sm p-1 shadow-sm">
                 <button
                     onClick={() => setActiveSubTab('members')}
-                    className={`flex-1 px-4 py-2 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+                    className={`flex-1 px-2 py-2 rounded-sm text-[8px] font-medium transition-colors cursor-pointer ${
                         activeSubTab === 'members'
                             ? 'bg-card text-gray-900 shadow-sm'
                             : 'text-gray-500 hover:text-gray-900'
@@ -330,7 +330,7 @@ export function MembersTab({ organizationId }: MembersTabProps) {
                 </button>
                 <button
                     onClick={() => setActiveSubTab('invites')}
-                    className={`flex-1 px-4 py-2 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+                    className={`flex-1 px-2 py-2 rounded-sm text-[8px] font-medium transition-colors cursor-pointer ${
                         activeSubTab === 'invites'
                             ? 'bg-card text-gray-900 shadow-sm'
                             : 'text-gray-500 hover:text-gray-900'
@@ -348,9 +348,9 @@ export function MembersTab({ organizationId }: MembersTabProps) {
             {activeSubTab === 'members' ? (
                 <>
                     {/* Team Members Card */}
-                    <div className="bg-card rounded-lg border border-gray-200 shadow-sm overflow-hidden">
+                    <div className="bg-card rounded-sm border border-gray-200 shadow-sm overflow-hidden">
                         {/* Search Bar */}
-                        <div className="px-5 py-4 border-b border-[color:var(--gray-100)]">
+                        <div className="px-5 py-2 border-b border-[color:var(--gray-100)]">
                             <div className="relative">
                                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-500" />
                                 <Input
@@ -359,28 +359,28 @@ export function MembersTab({ organizationId }: MembersTabProps) {
                                     onChange={(e) =>
                                         setMemberSearch(e.target.value)
                                     }
-                                    className="pl-9 h-9 rounded-lg border-[1.5px] border-gray-200 text-[11px] focus:border-primary focus:ring-1 focus:ring-[rgba(0,0,0,0.1)]"
+                                    className="pl-9 h-9 rounded-sm border-[1.5px] border-gray-200 text-[8px] focus:border-primary focus:ring-1 focus:ring-[rgba(0,0,0,0.1)]"
                                 />
                             </div>
                         </div>
 
                         {/* Card Content */}
                         {!organizationId ? (
-                            <div className="text-center py-12 text-gray-500 text-[11px]">
+                            <div className="text-center py-12 text-gray-500 text-[8px]">
                                 <p>Unable to load organization information.</p>
                             </div>
                         ) : isLoadingMembers ? null : filteredMembers.length ===
                           0 ? (
                             <div className="text-center py-12 text-gray-500">
-                                <Users className="h-10 w-10 mx-auto mb-2.5 opacity-40" />
-                                <p className="text-[11px]">
+                                <Users className="h-9 w-9 mx-auto mb-2 opacity-40" />
+                                <p className="text-[8px]">
                                     {memberSearch
                                         ? 'No members match your search.'
                                         : 'No members found in your organization.'}
                                 </p>
                             </div>
                         ) : (
-                            <div className="p-4 space-y-2">
+                            <div className="p-2 space-y-1.5">
                                 {filteredMembers.map((member) => {
                                     const memberRole = member.organizationRole;
                                     const isMe = isCurrentUser(member);
@@ -397,18 +397,18 @@ export function MembersTab({ organizationId }: MembersTabProps) {
                                     return (
                                         <div
                                             key={member.id}
-                                            className="flex items-center justify-between p-4 rounded-lg hover:bg-gray-50 transition-colors"
+                                            className="flex items-center justify-between p-2 rounded-sm hover:bg-gray-50 transition-colors"
                                         >
-                                            <div className="flex items-center gap-3 flex-1 min-w-0">
-                                                <div className="h-10 w-10 rounded-full bg-primary flex items-center justify-center shrink-0">
-                                                    <span className="text-[11px] font-bold text-white">
+                                            <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                                                <div className="h-9 w-9 rounded-full bg-primary flex items-center justify-center shrink-0">
+                                                    <span className="text-[8px] font-bold text-white">
                                                         {initials}
                                                     </span>
                                                 </div>
 
                                                 <div className="flex-1 min-w-0">
-                                                    <div className="flex items-center gap-2 mb-1">
-                                                        <div className="text-[12px] font-semibold text-gray-900 truncate">
+                                                    <div className="flex items-center gap-1.5 mb-1">
+                                                        <div className="text-[9px] font-semibold text-gray-900 truncate">
                                                             {member.firstName &&
                                                             member.lastName
                                                                 ? `${member.firstName} ${member.lastName}`
@@ -420,10 +420,10 @@ export function MembersTab({ organizationId }: MembersTabProps) {
                                                             </span>
                                                         )}
                                                     </div>
-                                                    <div className="text-[11px] text-gray-500 truncate">
+                                                    <div className="text-[8px] text-gray-500 truncate">
                                                         {member.email}
                                                     </div>
-                                                    <div className="flex items-center gap-2 mt-1.5">
+                                                    <div className="flex items-center gap-1.5 mt-1.5">
                                                         <div className="flex items-center gap-1.5">
                                                             <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent-teal)]"></span>
                                                             <span className="text-[10px] text-gray-500">
@@ -442,7 +442,7 @@ export function MembersTab({ organizationId }: MembersTabProps) {
                                                 </div>
                                             </div>
 
-                                            <div className="flex items-center gap-2 ml-4">
+                                            <div className="flex items-center gap-1.5 ml-4">
                                                 <Select
                                                     value={memberRole}
                                                     onValueChange={(newRole) =>
@@ -455,7 +455,7 @@ export function MembersTab({ organizationId }: MembersTabProps) {
                                                         isMe || isUpdating
                                                     }
                                                 >
-                                                    <SelectTrigger className="w-[140px] h-8 rounded-lg border-gray-200 text-[11px]">
+                                                    <SelectTrigger className="w-[140px] h-8 rounded-sm border-gray-200 text-[8px]">
                                                         <SelectValue>
                                                             {isUpdating ? (
                                                                 <div className="flex items-center gap-1.5">
@@ -465,7 +465,7 @@ export function MembersTab({ organizationId }: MembersTabProps) {
                                                                     </span>
                                                                 </div>
                                                             ) : (
-                                                                <span className="text-[11px] font-medium text-gray-900">
+                                                                <span className="text-[8px] font-medium text-gray-900">
                                                                     {memberRole ===
                                                                     'ADMIN'
                                                                         ? 'Admin'
@@ -504,7 +504,7 @@ export function MembersTab({ organizationId }: MembersTabProps) {
                                                             ? 'You cannot remove yourself'
                                                             : 'Remove member'
                                                     }
-                                                    className="rounded-lg hover:bg-gray-50 h-8 w-8 cursor-pointer"
+                                                    className="rounded-sm hover:bg-gray-50 h-7 w-7 cursor-pointer"
                                                 >
                                                     <Trash2 className="h-3.5 w-3.5" />
                                                 </Button>
@@ -517,38 +517,38 @@ export function MembersTab({ organizationId }: MembersTabProps) {
                     </div>
 
                     {/* Invite Members Card */}
-                    <div className="bg-card rounded-lg border border-gray-200 shadow-sm overflow-hidden mt-4">
+                    <div className="bg-card rounded-sm border border-gray-200 shadow-sm overflow-hidden mt-4">
                         <div className="p-5">
                             {inviteSuccess && (
-                                <div className="mb-3 p-2.5 rounded-lg bg-gray-50 text-[color:var(--accent-teal)] text-[11px] flex items-center gap-1.5">
+                                <div className="mb-1.5 p-2.5 rounded-sm bg-gray-50 text-[color:var(--accent-teal)] text-[8px] flex items-center gap-1.5">
                                     <CheckCircle2 className="h-3 w-3" />
                                     {inviteSuccess}
                                 </div>
                             )}
 
                             {!organizationId ? (
-                                <div className="text-center py-10 text-gray-500 text-[11px]">
+                                <div className="text-center py-10 text-gray-500 text-[8px]">
                                     <p>
                                         Unable to load organization information.
                                     </p>
                                 </div>
                             ) : (
-                                <div className="flex items-start gap-4">
-                                    <div className="w-12 h-12 rounded-lg bg-gray-50 flex items-center justify-center shrink-0">
+                                <div className="flex items-start gap-1.5">
+                                    <div className="w-12 h-12 rounded-sm bg-gray-50 flex items-center justify-center shrink-0">
                                         <Mail className="h-5 w-5 text-gray-500" />
                                     </div>
 
                                     <div className="flex-1 min-w-0">
-                                        <h3 className="font-semibold tracking-[-0.02em] text-[13px] text-gray-900 mb-1">
+                                        <h3 className="font-semibold tracking-[-0.02em] text-[10px] text-gray-900 mb-1">
                                             Invite a team member
                                         </h3>
-                                        <p className="text-[11px] text-gray-500 mb-3">
+                                        <p className="text-[8px] text-gray-500 mb-1.5">
                                             They&apos;ll receive a link to join
                                             your organization
                                         </p>
 
                                         <form onSubmit={handleInviteMember}>
-                                            <div className="flex items-center gap-2 mb-2">
+                                            <div className="flex items-center gap-1.5 mb-1.5">
                                                 <Input
                                                     type="text"
                                                     placeholder="First name"
@@ -558,7 +558,7 @@ export function MembersTab({ organizationId }: MembersTabProps) {
                                                             e.target.value,
                                                         )
                                                     }
-                                                    className="flex-1 h-9 rounded-lg border-[1.5px] border-gray-200 text-[11px]"
+                                                    className="flex-1 h-9 rounded-sm border-[1.5px] border-gray-200 text-[8px]"
                                                 />
                                                 <Input
                                                     type="text"
@@ -569,10 +569,10 @@ export function MembersTab({ organizationId }: MembersTabProps) {
                                                             e.target.value,
                                                         )
                                                     }
-                                                    className="flex-1 h-9 rounded-lg border-[1.5px] border-gray-200 text-[11px]"
+                                                    className="flex-1 h-9 rounded-sm border-[1.5px] border-gray-200 text-[8px]"
                                                 />
                                             </div>
-                                            <div className="flex items-center gap-2">
+                                            <div className="flex items-center gap-1.5">
                                                 <Input
                                                     type="email"
                                                     placeholder="email@example.com"
@@ -582,7 +582,7 @@ export function MembersTab({ organizationId }: MembersTabProps) {
                                                             e.target.value,
                                                         )
                                                     }
-                                                    className="flex-1 h-9 rounded-lg border-[1.5px] border-gray-200 text-[11px]"
+                                                    className="flex-1 h-9 rounded-sm border-[1.5px] border-gray-200 text-[8px]"
                                                     required
                                                 />
                                                 <Button
@@ -593,7 +593,7 @@ export function MembersTab({ organizationId }: MembersTabProps) {
                                                         isInviting ||
                                                         !inviteEmail.trim()
                                                     }
-                                                    className="rounded-lg h-9 text-[11px] px-4 cursor-pointer"
+                                                    className="rounded-sm h-9 text-[8px] px-2 cursor-pointer"
                                                 >
                                                     {isInviting ? (
                                                         <>
@@ -614,15 +614,15 @@ export function MembersTab({ organizationId }: MembersTabProps) {
                 </>
             ) : (
                 /* Invites Tab */
-                <div className="bg-card rounded-lg border border-gray-200 shadow-sm overflow-hidden">
+                <div className="bg-card rounded-sm border border-gray-200 shadow-sm overflow-hidden">
                     {isLoadingInvites ? (
                         <div className="flex items-center justify-center py-12">
                             <Loader2 className="h-5 w-5 animate-spin text-gray-500" />
                         </div>
                     ) : invites.length === 0 ? (
                         <div className="text-center py-12 text-gray-500">
-                            <Mail className="h-10 w-10 mx-auto mb-2.5 opacity-40" />
-                            <p className="text-[11px]">
+                            <Mail className="h-9 w-9 mx-auto mb-2 opacity-40" />
+                            <p className="text-[8px]">
                                 No invitations sent yet.
                             </p>
                         </div>
@@ -631,12 +631,12 @@ export function MembersTab({ organizationId }: MembersTabProps) {
                             {/* Pending invites first */}
                             {pendingInvites.length > 0 && (
                                 <div>
-                                    <div className="px-5 py-3 bg-amber-50/50">
-                                        <h4 className="text-[11px] font-semibold uppercase tracking-[0.2em] text-amber-700">
+                                    <div className="px-5 py-2 bg-amber-50/50">
+                                        <h4 className="text-[8px] font-semibold uppercase tracking-[0.2em] text-amber-700">
                                             Pending ({pendingInvites.length})
                                         </h4>
                                     </div>
-                                    <div className="p-4 space-y-2">
+                                    <div className="p-2 space-y-1.5">
                                         {pendingInvites.map((invite) => (
                                             <InviteRow
                                                 key={invite.id}
@@ -657,12 +657,12 @@ export function MembersTab({ organizationId }: MembersTabProps) {
                             {/* Other invites */}
                             {otherInvites.length > 0 && (
                                 <div>
-                                    <div className="px-5 py-3 bg-gray-50/50">
-                                        <h4 className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
+                                    <div className="px-5 py-2 bg-gray-50/50">
+                                        <h4 className="text-[8px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                                             History ({otherInvites.length})
                                         </h4>
                                     </div>
-                                    <div className="p-4 space-y-2">
+                                    <div className="p-2 space-y-1.5">
                                         {otherInvites.map((invite) => (
                                             <InviteRow
                                                 key={invite.id}
@@ -756,25 +756,25 @@ function InviteRow({
             : invite.createdBy?.email;
 
     return (
-        <div className="flex items-center justify-between p-4 rounded-lg hover:bg-gray-50 transition-colors">
-            <div className="flex items-center gap-3 flex-1 min-w-0">
-                <div className="h-10 w-10 rounded-full bg-gray-50 flex items-center justify-center shrink-0">
+        <div className="flex items-center justify-between p-2 rounded-sm hover:bg-gray-50 transition-colors">
+            <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                <div className="h-9 w-9 rounded-full bg-gray-50 flex items-center justify-center shrink-0">
                     <Send className="h-4 w-4 text-gray-500" />
                 </div>
 
                 <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 mb-1">
-                        <div className="text-[12px] font-semibold text-gray-900 truncate">
+                    <div className="flex items-center gap-1.5 mb-1">
+                        <div className="text-[9px] font-semibold text-gray-900 truncate">
                             {invite.email}
                         </div>
                         {getStatusBadge(invite.status)}
                     </div>
                     {name && (
-                        <div className="text-[11px] text-gray-500 truncate">
+                        <div className="text-[8px] text-gray-500 truncate">
                             {name}
                         </div>
                     )}
-                    <div className="flex items-center gap-2 mt-1">
+                    <div className="flex items-center gap-1.5 mt-1">
                         <span className="text-[10px] text-gray-500 tabular-nums">
                             Sent{' '}
                             {new Date(invite.createdAt).toLocaleDateString()}
@@ -810,7 +810,7 @@ function InviteRow({
                         onClick={() => onResend(invite.id)}
                         disabled={resendingLinkId === invite.id}
                         title="Resend invitation"
-                        className="rounded-lg hover:bg-gray-50 h-8 w-8 cursor-pointer"
+                        className="rounded-sm hover:bg-gray-50 h-7 w-7 cursor-pointer"
                     >
                         {resendingLinkId === invite.id ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -824,7 +824,7 @@ function InviteRow({
                         onClick={() => onRevoke(invite.id)}
                         disabled={revokingLinkId === invite.id}
                         title="Revoke invitation"
-                        className="rounded-lg hover:bg-gray-50 text-[color:var(--destructive)] h-8 w-8 cursor-pointer"
+                        className="rounded-sm hover:bg-gray-50 text-[color:var(--destructive)] h-7 w-7 cursor-pointer"
                     >
                         {revokingLinkId === invite.id ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />

@@ -393,7 +393,7 @@ export default function SettingsPage() {
             <div className="h-full overflow-auto bg-background relative">
                 {/* Top Tab Bar */}
                 <motion.header
-                    className="sticky top-0 z-10 flex items-center justify-center h-[43px] bg-background/85 backdrop-blur-xl border-b border-gray-200"
+                    className="sticky top-0 z-10 flex items-center justify-center h-[32px] bg-background/85 backdrop-blur-xl border-b border-gray-200"
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.5, ease: EASING, delay: 0.15 }}
@@ -406,7 +406,7 @@ export default function SettingsPage() {
                                     tabRefs.current[tab.id] = el;
                                 }}
                                 onClick={() => setActiveTab(tab.id)}
-                                className={`relative flex items-center gap-2 px-5 py-2 text-[11px] font-medium transition-all duration-300 ease-out cursor-pointer rounded-lg ${
+                                className={`relative flex items-center gap-1 px-4 py-1.5 text-[11px] font-medium transition-all duration-300 ease-out cursor-pointer rounded-md ${
                                     activeTab === tab.id
                                         ? 'text-gray-900 bg-gray-50'
                                         : 'text-gray-500 hover:text-gray-800 hover:bg-gray-50/50'
@@ -433,12 +433,12 @@ export default function SettingsPage() {
 
                 {/* Tab Content */}
                 <motion.div
-                    className="w-full pl-6 pr-6 py-6 pb-12 relative z-[1]"
+                    className="w-full pl-6 pr-6 py-6 pb-10 relative z-[1]"
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.5, ease: EASING, delay: 0.21 }}
                 >
-                    <div className="max-w-[900px] mx-auto">
+                    <div className="max-w-[675px] mx-auto">
                         <div className="grid [&>div]:col-start-1 [&>div]:row-start-1">
                             <div
                                 className={`transition-opacity duration-200 ease-out ${activeTab === 'documents' ? 'opacity-100 z-[1]' : 'opacity-0 pointer-events-none'}`}
@@ -601,7 +601,7 @@ function DocumentsTab({
     return (
         <>
             {/* Section Header */}
-            <div className="mb-5">
+            <div className="mb-4">
                 <h2 className="font-semibold tracking-[-0.02em] text-[20px] text-gray-900 mb-1">
                     Document Management
                 </h2>
@@ -611,9 +611,9 @@ function DocumentsTab({
             </div>
 
             {/* Documents List Card */}
-            <div className="bg-card rounded-lg border border-gray-200 shadow-sm overflow-hidden">
+            <div className="bg-card rounded-md border border-gray-200 shadow-sm overflow-hidden">
                 {/* Card Header */}
-                <div className="px-5 py-4 border-b border-[color:var(--gray-100)]">
+                <div className="px-4 py-3 border-b border-[color:var(--gray-100)]">
                     {/* Search and Filter */}
                     <div className="flex items-center gap-2">
                         <div className="relative flex-1">
@@ -632,7 +632,7 @@ function DocumentsTab({
                             onValueChange={setStatusFilter}
                         >
                             <SelectTrigger className="w-[120px] h-8 rounded-md border border-gray-200 text-[11px] bg-card">
-                                <div className="flex items-center gap-1.5">
+                                <div className="flex items-center gap-1">
                                     <Filter className="h-3 w-3" />
                                     <SelectValue />
                                 </div>
@@ -662,7 +662,7 @@ function DocumentsTab({
                 </div>
 
                 {/* Card Content */}
-                <div className="p-1.5">
+                <div className="p-1">
                     {!organizationId ? (
                         <div className="text-center py-12 text-gray-500 text-[11px]">
                             <p>Unable to load organization information.</p>
@@ -762,7 +762,7 @@ function DocumentsTab({
                                                     {/* File Name */}
                                                     <div className="flex items-center gap-3 min-w-0">
                                                         <div
-                                                            className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-transform hover:scale-105"
+                                                            className="w-7 h-7 rounded-md flex items-center justify-center shrink-0 transition-transform hover:scale-105"
                                                             style={{
                                                                 background:
                                                                     fileIcon.bg,
@@ -793,7 +793,7 @@ function DocumentsTab({
                                                     </div>
 
                                                     {/* Source */}
-                                                    <div className="flex items-center gap-1.5 min-w-0">
+                                                    <div className="flex items-center gap-1 min-w-0">
                                                         <span className="text-gray-500 shrink-0">
                                                             <Database
                                                                 size={11}
@@ -842,7 +842,7 @@ function DocumentsTab({
                                                                 'READY' ||
                                                             doc.status ===
                                                                 'EMBEDDING') && (
-                                                            <div className="flex items-center gap-1.5">
+                                                            <div className="flex items-center gap-1">
                                                                 <Button
                                                                     variant="ghost"
                                                                     size="sm"
@@ -1174,11 +1174,11 @@ function DocumentDetailView({
             </button>
 
             {/* Document Info Card */}
-            <div className="bg-card rounded-lg border border-gray-200 shadow-sm overflow-hidden">
+            <div className="bg-card rounded-md border border-gray-200 shadow-sm overflow-hidden">
                 <div className="px-5 py-5">
                     <div className="flex items-start gap-4">
                         <div
-                            className="w-10 h-10 rounded-lg flex items-center justify-center shrink-0"
+                            className="w-10 h-10 rounded-md flex items-center justify-center shrink-0"
                             style={{
                                 background: fileIcon.bg,
                                 color: fileIcon.color,
@@ -1206,7 +1206,7 @@ function DocumentDetailView({
                         </div>
                         {/* Retry / Re-embed Buttons */}
                         {showRetryProcessing && (
-                            <div className="flex items-center gap-1.5 shrink-0">
+                            <div className="flex items-center gap-1 shrink-0">
                                 <Button
                                     variant="ghost"
                                     size="sm"
@@ -1315,9 +1315,9 @@ function DocumentDetailView({
                 </p>
             </div>
 
-            <div className="bg-card rounded-lg border border-gray-200 shadow-sm overflow-hidden">
+            <div className="bg-card rounded-md border border-gray-200 shadow-sm overflow-hidden">
                 {/* Jobs Header */}
-                <div className="px-5 py-4 border-b border-[color:var(--gray-100)] flex items-center justify-between">
+                <div className="px-4 py-3 border-b border-[color:var(--gray-100)] flex items-center justify-between">
                     <div className="flex items-center gap-2">
                         <Briefcase size={14} className="text-gray-500" />
                         <span className="text-[11px] font-semibold text-gray-900">
@@ -1344,7 +1344,7 @@ function DocumentDetailView({
                 </div>
 
                 {/* Jobs Content */}
-                <div className="p-1.5">
+                <div className="p-1">
                     {isLoadingJobs ? null : jobs.length === 0 ? (
                         <div className="text-center py-12 text-gray-500">
                             <Briefcase className="h-10 w-10 mx-auto mb-2.5 opacity-40" />
@@ -1690,7 +1690,7 @@ function OrganizationTab({ organizationId }: OrganizationTabProps) {
     return (
         <>
             {/* Section Header */}
-            <div className="mb-5">
+            <div className="mb-4">
                 <h2 className="font-semibold tracking-[-0.02em] text-[20px] text-gray-900 mb-1">
                     Organization
                 </h2>
@@ -1700,8 +1700,8 @@ function OrganizationTab({ organizationId }: OrganizationTabProps) {
             </div>
 
             {/* Organization Name Card */}
-            <div className="bg-card rounded-lg border border-gray-200 shadow-sm overflow-hidden mb-4">
-                <div className="px-5 py-4 border-b border-[color:var(--gray-100)]">
+            <div className="bg-card rounded-md border border-gray-200 shadow-sm overflow-hidden mb-4">
+                <div className="px-4 py-3 border-b border-[color:var(--gray-100)]">
                     <h3 className="font-semibold tracking-[-0.02em] text-[12px] text-gray-900 mb-0.5">
                         Organization Name
                     </h3>
@@ -1720,7 +1720,7 @@ function OrganizationTab({ organizationId }: OrganizationTabProps) {
                             <Input
                                 value={nameInput}
                                 onChange={(e) => setNameInput(e.target.value)}
-                                className="h-8 text-[11px] rounded-lg border-[1.5px] border-gray-200 focus:border-primary focus:ring-1 focus:ring-[rgba(0,0,0,0.1)] max-w-xs"
+                                className="h-8 text-[11px] rounded-md border-[1.5px] border-gray-200 focus:border-primary focus:ring-1 focus:ring-[rgba(0,0,0,0.1)] max-w-xs"
                                 onKeyDown={(e) => {
                                     if (e.key === 'Enter') handleRename();
                                     if (e.key === 'Escape') handleCancelEdit();
@@ -1771,8 +1771,8 @@ function OrganizationTab({ organizationId }: OrganizationTabProps) {
 
             {/* Organization Details Card */}
             {!isLoading && orgDetails && (
-                <div className="bg-card rounded-lg border border-gray-200 shadow-sm overflow-hidden">
-                    <div className="px-5 py-4 border-b border-[color:var(--gray-100)]">
+                <div className="bg-card rounded-md border border-gray-200 shadow-sm overflow-hidden">
+                    <div className="px-4 py-3 border-b border-[color:var(--gray-100)]">
                         <h3 className="font-semibold tracking-[-0.02em] text-[12px] text-gray-900 mb-0.5">
                             Details
                         </h3>
@@ -1832,8 +1832,8 @@ function OrganizationTab({ organizationId }: OrganizationTabProps) {
 
             {/* Shell Limits Card */}
             {!isLoading && orgDetails && (
-                <div className="bg-card rounded-lg border border-gray-200 shadow-sm overflow-hidden mt-4">
-                    <div className="flex items-center justify-between px-5 py-4 border-b border-[color:var(--gray-100)]">
+                <div className="bg-card rounded-md border border-gray-200 shadow-sm overflow-hidden mt-4">
+                    <div className="flex items-center justify-between px-4 py-3 border-b border-[color:var(--gray-100)]">
                         <div>
                             <h3 className="font-semibold tracking-[-0.02em] text-[12px] text-gray-900 mb-0.5">
                                 Shell Limits
@@ -1872,7 +1872,7 @@ function OrganizationTab({ organizationId }: OrganizationTabProps) {
                                     onChange={(e) =>
                                         setUserLimitInput(e.target.value)
                                     }
-                                    className="w-28 h-7 text-[11px] rounded-lg border-[1.5px] border-gray-200 tabular-nums"
+                                    className="w-28 h-7 text-[11px] rounded-md border-[1.5px] border-gray-200 tabular-nums"
                                 />
                             ) : (
                                 <span className="text-[11px] text-gray-900 tabular-nums">
@@ -1903,7 +1903,7 @@ function OrganizationTab({ organizationId }: OrganizationTabProps) {
                                     onChange={(e) =>
                                         setDocumentLimitInput(e.target.value)
                                     }
-                                    className="w-28 h-7 text-[11px] rounded-lg border-[1.5px] border-gray-200 tabular-nums"
+                                    className="w-28 h-7 text-[11px] rounded-md border-[1.5px] border-gray-200 tabular-nums"
                                 />
                             ) : (
                                 <span className="text-[11px] text-gray-900 tabular-nums">
@@ -1934,7 +1934,7 @@ function OrganizationTab({ organizationId }: OrganizationTabProps) {
                                     onChange={(e) =>
                                         setChatLimitInput(e.target.value)
                                     }
-                                    className="w-28 h-7 text-[11px] rounded-lg border-[1.5px] border-gray-200 tabular-nums"
+                                    className="w-28 h-7 text-[11px] rounded-md border-[1.5px] border-gray-200 tabular-nums"
                                 />
                             ) : (
                                 <span className="text-[11px] text-gray-900 tabular-nums">
@@ -2002,7 +2002,7 @@ function SharePointTab({
     return (
         <>
             {/* Section Header */}
-            <div className="mb-5">
+            <div className="mb-4">
                 <h2 className="font-semibold tracking-[-0.02em] text-[20px] text-gray-900 mb-1">
                     SharePoint Integration
                 </h2>
@@ -2012,9 +2012,9 @@ function SharePointTab({
             </div>
 
             {/* SharePoint Sites Card */}
-            <div className="bg-card rounded-lg border border-gray-200 shadow-sm overflow-hidden">
+            <div className="bg-card rounded-md border border-gray-200 shadow-sm overflow-hidden">
                 {/* Card Header */}
-                <div className="flex items-center justify-between px-5 py-4 border-b border-[color:var(--gray-100)]">
+                <div className="flex items-center justify-between px-4 py-3 border-b border-[color:var(--gray-100)]">
                     <div>
                         <h3 className="font-semibold tracking-[-0.02em] text-[12px] text-gray-900 mb-0.5">
                             SharePoint Sites
@@ -2028,7 +2028,7 @@ function SharePointTab({
                         size="sm"
                         onClick={loadSharePointData}
                         disabled={isLoadingSites}
-                        className="rounded-lg"
+                        className="rounded-md"
                     >
                         <RefreshCw
                             className={`h-3 w-3 mr-2 ${isLoadingSites ? 'animate-spin' : ''}`}
@@ -2038,9 +2038,9 @@ function SharePointTab({
                 </div>
 
                 {/* Card Content */}
-                <div className="p-1.5">
+                <div className="p-1">
                     {error && (
-                        <div className="mx-1.5 mt-1.5 p-2.5 rounded-lg bg-[rgba(185,28,28,0.05)] text-[color:var(--destructive)] text-[11px]">
+                        <div className="mx-1.5 mt-1.5 p-2.5 rounded-md bg-[rgba(185,28,28,0.05)] text-[color:var(--destructive)] text-[11px]">
                             {error}
                         </div>
                     )}
@@ -2059,7 +2059,7 @@ function SharePointTab({
                                 return (
                                     <div
                                         key={site.id}
-                                        className={`p-3 rounded-lg cursor-pointer transition-all duration-200 ${
+                                        className={`p-3 rounded-md cursor-pointer transition-all duration-200 ${
                                             isSelected
                                                 ? 'bg-gray-50/60'
                                                 : 'hover:bg-gray-50'
@@ -2109,7 +2109,7 @@ function SharePointTab({
                             size="sm"
                             onClick={handleSaveSites}
                             disabled={isSaving}
-                            className="rounded-lg text-[10px] h-7 px-3"
+                            className="rounded-md text-[10px] h-7 px-3"
                         >
                             {isSaving ? (
                                 <>

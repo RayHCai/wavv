@@ -330,7 +330,24 @@ export const documentApi = {
             signedS3Url: string;
             filename: string;
             originalName: string;
+            mimeType?: string;
+            source?: DocumentSource;
+            metadata?: Record<string, unknown> | null;
         }>(`/api/v1/documents/${documentId}/download-url`, {
+            method: 'GET',
+            token,
+        });
+    },
+
+    getSpreadsheetPreview: async (token: string, documentId: string) => {
+        return apiRequest<{
+            sheets: {
+                name: string;
+                rows: (string | number | boolean | null)[][];
+                colCount: number;
+            }[];
+            truncated: boolean;
+        }>(`/api/v1/documents/${documentId}/spreadsheet-preview`, {
             method: 'GET',
             token,
         });

@@ -44,7 +44,7 @@ function OrgLogo() {
         <img
             src={logoUrl}
             alt={organizationName}
-            className="h-12 w-12 rounded-xl object-cover"
+            className="h-10 w-10 rounded-lg object-cover"
         />
     );
 }
@@ -77,10 +77,10 @@ export function DashboardHeader({
             >
                 <OrgLogo />
                 <div className="flex flex-col">
-                    <h1 className="text-base font-medium text-gray-800">
+                    <h1 className="text-sm font-medium text-gray-800">
                         {greeting}, {userName}
                     </h1>
-                    <span className="text-[13px] text-gray-500">
+                    <span className="text-[10px] text-gray-500">
                         {formattedDate}
                     </span>
                 </div>

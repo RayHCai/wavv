@@ -157,13 +157,13 @@ export function MemberPickerDialog({
                             placeholder="Search by name or email..."
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
-                            className="pl-8 bg-card border-gray-200"
+                            className="pl-6 bg-card border-gray-200"
                             autoFocus
                         />
                     </div>
 
                     {/* Member list */}
-                    <div className="max-h-72 overflow-y-auto -mx-1 space-y-0.5 pr-1">
+                    <div className="max-h-64 overflow-y-auto -mx-1 space-y-0.5 pr-1">
                         {isLoading ? (
                             <div className="flex items-center justify-center py-10">
                                 <Loader2 className="h-5 w-5 animate-spin text-gray-500" />
@@ -195,7 +195,7 @@ export function MemberPickerDialog({
                                     className="flex items-center gap-3 px-2 py-2.5 rounded-lg hover:bg-card transition-colors"
                                 >
                                     {/* Avatar */}
-                                    <div className="h-8 w-8 rounded-full bg-accent-50 border border-gray-200 flex items-center justify-center text-xs font-semibold text-accent-600 shrink-0">
+                                    <div className="h-7 w-7 rounded-full bg-accent-50 border border-gray-200 flex items-center justify-center text-xs font-semibold text-accent-600 shrink-0">
                                         {getInitials(member)}
                                     </div>
 

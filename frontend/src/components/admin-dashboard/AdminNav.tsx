@@ -36,7 +36,7 @@ export function AdminNav() {
         <header className="sticky top-0 z-50 border-b border-gray-200 bg-background/95 backdrop-blur-sm">
             <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-6">
                 <div className="flex items-center gap-6">
-                    <span className="text-[20px] font-semibold tracking-[-0.02em] text-gray-900">
+                    <span className="text-[15px] font-semibold tracking-[-0.02em] text-gray-900">
                         WAVV Admin
                     </span>
                     <nav className="flex items-center gap-1">

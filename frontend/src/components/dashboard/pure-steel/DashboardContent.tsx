@@ -65,7 +65,7 @@ export function DashboardContent({
             <DashboardHeader userName={userName} />
 
             {/* Main Content Area */}
-            <main className="px-8 py-6 flex-1 min-h-0 flex flex-col">
+            <main className="px-6 py-5 flex-1 min-h-0 flex flex-col">
                 {/* Calendar - Full Width */}
                 <CalendarSection
                     events={events}

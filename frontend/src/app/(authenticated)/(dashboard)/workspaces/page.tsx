@@ -168,9 +168,9 @@ export default function WorkspacesPage() {
                     href={`/workspaces/${workspaceUrlSegment(workspace)}`}
                     className="block"
                 >
-                    <div className="flex items-center gap-4 px-8 py-3.5 border-b border-gray-200 hover:bg-gray-50 transition-colors group cursor-pointer">
+                    <div className="flex items-center gap-3 px-6 py-3.5 border-b border-gray-200 hover:bg-gray-50 transition-colors group cursor-pointer">
                         {/* Icon */}
-                        <div className="h-9 w-9 rounded-lg bg-gray-50 border border-gray-200 flex items-center justify-center shrink-0 shadow-none">
+                        <div className="h-8 w-8 rounded-md bg-gray-50 border border-gray-200 flex items-center justify-center shrink-0 shadow-none">
                             {isShell ? (
                                 <FolderOpen className="h-4 w-4 text-gray-500" />
                             ) : (
@@ -180,7 +180,7 @@ export default function WorkspacesPage() {
 
                         {/* Name + description */}
                         <div className="flex-1 min-w-0">
-                            <p className="text-[14px] font-medium text-gray-900 group-hover:underline decoration-[color:var(--gray-500)]/40 underline-offset-2 truncate">
+                            <p className="text-[15px] font-medium text-gray-900 group-hover:underline decoration-[color:var(--gray-500)]/40 underline-offset-2 truncate">
                                 {workspace.name}
                             </p>
                             <p className="text-[12px] text-gray-500 truncate mt-0.5">
@@ -206,7 +206,7 @@ export default function WorkspacesPage() {
                         </div>
 
                         {/* Projects */}
-                        <div className="w-24 flex items-center gap-1.5 text-[12px] text-gray-500 shrink-0">
+                        <div className="w-20 flex items-center gap-1.5 text-[12px] text-gray-500 shrink-0">
                             <Folder className="h-3.5 w-3.5" />
                             <span>
                                 {workspace.workspaceProjects?.length ?? 0}
@@ -214,7 +214,7 @@ export default function WorkspacesPage() {
                         </div>
 
                         {/* Created date */}
-                        <div className="w-28 text-[12px] text-gray-500 tabular-nums shrink-0">
+                        <div className="w-24 text-[12px] text-gray-500 tabular-nums shrink-0">
                             {new Date(workspace.createdAt).toLocaleDateString(
                                 'en-US',
                                 {
@@ -233,7 +233,7 @@ export default function WorkspacesPage() {
                                         <Button
                                             variant="ghost"
                                             size="icon"
-                                            className="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity text-gray-500 hover:text-gray-900 cursor-pointer"
+                                            className="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity text-gray-500 hover:text-gray-900 cursor-pointer"
                                             onClick={(e) => {
                                                 e.preventDefault();
                                                 e.stopPropagation();
@@ -266,16 +266,16 @@ export default function WorkspacesPage() {
     };
 
     const renderSectionHeader = (title: string) => (
-        <div className="flex items-center gap-4 px-8 py-2 bg-card border-b border-gray-200">
+        <div className="flex items-center gap-3 px-6 py-2 bg-card border-b border-gray-200">
             <div className="w-9 shrink-0" />
             <div className="flex-1 text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
                 {title}
             </div>
             <div className="w-36 shrink-0" />
-            <div className="w-24 text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500 shrink-0">
+            <div className="w-20 text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500 shrink-0">
                 Projects
             </div>
-            <div className="w-28 text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500 shrink-0">
+            <div className="w-24 text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500 shrink-0">
                 Created
             </div>
             <div className="w-8 shrink-0" />
@@ -290,10 +290,10 @@ export default function WorkspacesPage() {
                     initial={{ opacity: 0, y: -8 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.4, ease: EASING, delay: 0.15 }}
-                    className="sticky top-0 z-10 bg-background/95 backdrop-blur-xl border-b border-gray-200 px-8 py-4 flex items-center justify-between shrink-0"
+                    className="sticky top-0 z-10 bg-background/95 backdrop-blur-xl border-b border-gray-200 px-6 py-3 flex items-center justify-between shrink-0"
                 >
                     <div>
-                        <h1 className="text-xl font-semibold text-gray-900">
+                        <h1 className="text-lg font-semibold text-gray-900">
                             Workspaces
                         </h1>
                         <p className="text-[13px] text-gray-500 mt-0.5">
@@ -316,9 +316,9 @@ export default function WorkspacesPage() {
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     transition={{ duration: 0.35, ease: EASING, delay: 0.21 }}
-                    className="px-8 py-3 border-b border-gray-200 bg-card/50 shrink-0"
+                    className="px-6 py-2 border-b border-gray-200 bg-card/50 shrink-0"
                 >
-                    <div className="relative max-w-sm">
+                    <div className="relative max-w-xs">
                         <Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-500" />
                         <Input
                             placeholder="Search workspaces…"
@@ -336,23 +336,23 @@ export default function WorkspacesPage() {
                             {[...Array(5)].map((_, i) => (
                                 <div
                                     key={i}
-                                    className="flex items-center gap-4 px-8 py-4 border-b border-gray-200"
+                                    className="flex items-center gap-3 px-6 py-4 border-b border-gray-200"
                                 >
-                                    <Skeleton className="h-9 w-9 rounded-lg shrink-0" />
+                                    <Skeleton className="h-8 w-8 rounded-md shrink-0" />
                                     <div className="flex-1 space-y-1.5">
                                         <Skeleton className="h-4 w-48" />
                                         <Skeleton className="h-3 w-72" />
                                     </div>
-                                    <Skeleton className="h-2 w-24 rounded-full" />
+                                    <Skeleton className="h-2 w-20 rounded-full" />
                                     <Skeleton className="h-3 w-12" />
                                     <Skeleton className="h-3 w-20" />
                                 </div>
                             ))}
                         </div>
                     ) : filteredWorkspaces.length === 0 ? (
-                        <div className="flex flex-col items-center justify-center py-24 text-center">
-                            <div className="h-14 w-14 rounded-lg bg-gray-50 border border-gray-200 flex items-center justify-center mb-4 shadow-none">
-                                <Folder className="h-7 w-7 text-primary" />
+                        <div className="flex flex-col items-center justify-center py-20 text-center">
+                            <div className="h-12 w-12 rounded-md bg-gray-50 border border-gray-200 flex items-center justify-center mb-4 shadow-none">
+                                <Folder className="h-6 w-6 text-primary" />
                             </div>
                             <p className="text-[14px] font-medium text-gray-900 mb-1">
                                 {searchQuery
@@ -432,7 +432,7 @@ export default function WorkspacesPage() {
                             undone.
                         </DialogDescription>
                     </DialogHeader>
-                    <div className="py-4 space-y-4">
+                    <div className="py-3 space-y-3">
                         <Label>
                             Type{' '}
                             <span className="font-bold">

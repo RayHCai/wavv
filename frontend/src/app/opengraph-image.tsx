@@ -26,12 +26,12 @@ export default async function Image() {
                 style={{
                     display: 'flex',
                     alignItems: 'center',
-                    marginBottom: 40,
+                    marginBottom: 30,
                 }}
             >
                 <span
                     style={{
-                        fontSize: 96,
+                        fontSize: 72,
                         fontWeight: 700,
                         color: '#f8fafc',
                         letterSpacing: '-0.02em',
@@ -47,12 +47,12 @@ export default async function Image() {
                     display: 'flex',
                     flexDirection: 'column',
                     alignItems: 'center',
-                    gap: 16,
+                    gap: 12,
                 }}
             >
                 <span
                     style={{
-                        fontSize: 32,
+                        fontSize: 24,
                         fontWeight: 500,
                         color: '#94a3b8',
                         letterSpacing: '0.05em',
@@ -63,10 +63,10 @@ export default async function Image() {
                 </span>
                 <span
                     style={{
-                        fontSize: 22,
+                        fontSize: 17,
                         fontWeight: 400,
                         color: '#64748b',
-                        maxWidth: 600,
+                        maxWidth: 450,
                         textAlign: 'center' as const,
                     }}
                 >
@@ -81,7 +81,7 @@ export default async function Image() {
                     bottom: 0,
                     left: 0,
                     right: 0,
-                    height: 4,
+                    height: 3,
                     background:
                         'linear-gradient(90deg, #475569 0%, #94a3b8 50%, #475569 100%)',
                 }}

@@ -956,7 +956,7 @@ export function ProjectDetailView({
         <div className="flex flex-col h-full bg-background animate-in fade-in duration-500">
             {/* Archived banner */}
             {isArchived && (
-                <div className="flex items-center gap-2 px-8 py-2 bg-amber-50 border-b border-amber-200 text-amber-700 text-xs font-medium shrink-0">
+                <div className="flex items-center gap-2 px-6 py-1.5 bg-amber-50 border-b border-amber-200 text-amber-700 text-xs font-medium shrink-0">
                     <Archive className="h-3.5 w-3.5 shrink-0" />
                     This project is archived and is read-only. It will be
                     retained for 7 years per data retention policy.
@@ -970,19 +970,19 @@ export function ProjectDetailView({
                         className="flex items-center gap-2 text-gray-500 hover:text-gray-900 transition-colors cursor-pointer"
                     >
                         <ArrowLeft className="h-3.5 w-3.5" />
-                        <span className="text-[13px] font-medium">
+                        <span className="text-[10px] font-medium">
                             Projects
                         </span>
                     </Link>
-                    <span className="text-gray-200 text-[13px]">/</span>
+                    <span className="text-gray-200 text-[10px]">/</span>
                     <EditableContent
                         value={localProject.name}
                         onSave={(val) =>
                             handleUpdateProjectField({ name: val })
                         }
                         className="w-fit"
-                        textStyle="text-[14px] font-semibold text-gray-900"
-                        inputClassName="text-[14px] font-semibold h-auto py-0.5 px-1"
+                        textStyle="text-[11px] font-semibold text-gray-900"
+                        inputClassName="text-[11px] font-semibold h-auto py-0.5 px-1"
                         placeholder="Project Name"
                         readOnly={isArchived || isLocked}
                     />
@@ -1026,7 +1026,7 @@ export function ProjectDetailView({
                                 <Settings className="h-4 w-4" />
                             </Button>
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-56">
+                        <DropdownMenuContent align="end" className="w-48">
                             {!isArchived && (
                                 <DropdownMenuItem
                                     onClick={() => setMemberPickerOpen(true)}
@@ -1130,11 +1130,11 @@ export function ProjectDetailView({
                         </Button>
                     )}
                     <div className="h-4 w-px bg-gray-200 mx-1" />
-                    <div className="relative w-56">
+                    <div className="relative w-48">
                         <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-gray-500" />
                         <Input
                             placeholder="Search tasks..."
-                            className="pl-8 h-8 bg-gray-50 border-transparent text-gray-900 placeholder:text-gray-500 focus:bg-card focus:border-gray-200 text-[13px]"
+                            className="pl-8 h-8 bg-gray-50 border-transparent text-gray-900 placeholder:text-gray-500 focus:bg-card focus:border-gray-200 text-[10px]"
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
                         />
@@ -1163,7 +1163,7 @@ export function ProjectDetailView({
                                 )}
                             </Button>
                         </PopoverTrigger>
-                        <PopoverContent className="w-72 p-3" align="end">
+                        <PopoverContent className="w-64 p-3" align="end">
                             <div className="space-y-3">
                                 <div className="flex items-center justify-between">
                                     <h4 className="font-medium text-sm">
@@ -1292,7 +1292,7 @@ export function ProjectDetailView({
                                 )}
                             </Button>
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-56">
+                        <DropdownMenuContent align="end" className="w-48">
                             <DropdownMenuLabel>Group by</DropdownMenuLabel>
                             <DropdownMenuSeparator />
                             <DropdownMenuCheckboxItem
@@ -1631,7 +1631,7 @@ export function ProjectDetailView({
                     <div className="space-y-4 py-2">
                         <div
                             className={cn(
-                                'border-2 border-dashed rounded-lg p-6 text-center transition-colors',
+                                'border-2 border-dashed rounded-lg p-5 text-center transition-colors',
                                 importFile
                                     ? 'border-primary/30 bg-gray-50'
                                     : 'border-gray-200 hover:border-[color:var(--gray-100)]',
@@ -1639,11 +1639,11 @@ export function ProjectDetailView({
                         >
                             {importFile ? (
                                 <div className="flex items-center gap-3">
-                                    <div className="h-10 w-10 rounded-lg bg-gray-50 flex items-center justify-center shrink-0">
+                                    <div className="h-9 w-9 rounded-md bg-gray-50 flex items-center justify-center shrink-0">
                                         <Upload className="h-5 w-5 text-accent-500" />
                                     </div>
                                     <div className="flex-1 text-left min-w-0">
-                                        <p className="text-[14px] font-medium text-gray-900 truncate">
+                                        <p className="text-[11px] font-medium text-gray-900 truncate">
                                             {importFile.name}
                                         </p>
                                         <p className="text-[12px] text-gray-500 tabular-nums">
@@ -1672,7 +1672,7 @@ export function ProjectDetailView({
                                         }}
                                     />
                                     <Upload className="h-8 w-8 mx-auto mb-2 text-gray-500" />
-                                    <p className="text-[14px] font-medium text-gray-900">
+                                    <p className="text-[11px] font-medium text-gray-900">
                                         Click to upload a file
                                     </p>
                                     <p className="text-[12px] text-gray-500 mt-1">
@@ -1738,7 +1738,7 @@ export function ProjectDetailView({
                             Recent activity in <strong>{project.name}</strong>.
                         </DialogDescription>
                     </DialogHeader>
-                    <div className="max-h-[360px] overflow-y-auto -mx-1 py-2">
+                    <div className="max-h-[270px] overflow-y-auto -mx-1 py-2">
                         {tasks.length > 0 ? (
                             tasks.slice(0, 12).map((task) => (
                                 <div
@@ -1747,7 +1747,7 @@ export function ProjectDetailView({
                                 >
                                     <div className="mt-2 h-1.5 w-1.5 rounded-full bg-primary shrink-0" />
                                     <div className="flex-1 min-w-0">
-                                        <p className="text-[14px] text-gray-900">
+                                        <p className="text-[11px] text-gray-900">
                                             Task{' '}
                                             <strong className="font-medium">
                                                 &ldquo;{task.name}&rdquo;
@@ -1776,7 +1776,7 @@ export function ProjectDetailView({
                         ) : (
                             <div className="py-10 text-center">
                                 <Activity className="h-8 w-8 mx-auto text-gray-500/30 mb-2" />
-                                <p className="text-[14px] text-gray-500">
+                                <p className="text-[11px] text-gray-500">
                                     No activity yet
                                 </p>
                             </div>
@@ -1850,7 +1850,7 @@ export function ProjectDetailView({
                                     <div className="flex-1 min-w-0">
                                         <Label
                                             htmlFor={`notif-${workflowKey}`}
-                                            className="text-[14px] font-medium text-gray-900 cursor-pointer"
+                                            className="text-[11px] font-medium text-gray-900 cursor-pointer"
                                         >
                                             {label}
                                         </Label>
@@ -1904,7 +1904,7 @@ export function ProjectDetailView({
                     <div className="space-y-5 py-2">
                         {/* Visibility */}
                         <div className="space-y-2">
-                            <Label className="text-[14px] font-medium text-gray-900">
+                            <Label className="text-[11px] font-medium text-gray-900">
                                 Visibility
                             </Label>
                             <RadioGroup
@@ -1958,7 +1958,7 @@ export function ProjectDetailView({
                                         <div>
                                             <Label
                                                 htmlFor={`vis-${value}`}
-                                                className="text-[14px] font-medium text-gray-900 cursor-pointer"
+                                                className="text-[11px] font-medium text-gray-900 cursor-pointer"
                                             >
                                                 {label}
                                             </Label>
@@ -1975,7 +1975,7 @@ export function ProjectDetailView({
                         {(project.owners.length > 0 ||
                             project.members.length > 0) && (
                             <div className="space-y-2">
-                                <Label className="text-[14px] font-medium text-gray-900">
+                                <Label className="text-[11px] font-medium text-gray-900">
                                     Member Access
                                 </Label>
                                 <div className="space-y-1 max-h-40 overflow-y-auto">
@@ -2010,7 +2010,7 @@ export function ProjectDetailView({
                                                 <div className="h-7 w-7 rounded-full bg-gray-50 border border-gray-200 flex items-center justify-center text-[10px] font-semibold text-accent-500 shrink-0">
                                                     {initials}
                                                 </div>
-                                                <span className="flex-1 text-[14px] text-gray-900 truncate min-w-0">
+                                                <span className="flex-1 text-[11px] text-gray-900 truncate min-w-0">
                                                     {displayName}
                                                 </span>
                                                 <span className="text-[12px] text-gray-500 shrink-0">

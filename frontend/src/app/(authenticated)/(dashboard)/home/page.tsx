@@ -36,7 +36,7 @@ export default function HomePage() {
                 calendar: [],
             },
     );
-    const [_isLoading, setIsLoading] = useState(true);
+    const [isLoading, setIsLoading] = useState(true);
 
     useEffect(() => {
         const fetchAll = async () => {
@@ -86,11 +86,11 @@ export default function HomePage() {
         <div className="flex flex-col h-full">
             <DashboardHeader userName={user?.firstName || 'User'} />
 
-            <div className="flex-1 overflow-y-auto p-6">
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 max-w-350 mx-auto">
+            <div className="flex-1 overflow-y-auto p-4">
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 max-w-350 mx-auto">
                     {/* Left column */}
                     <motion.div
-                        className="flex flex-col gap-6"
+                        className="flex flex-col gap-4"
                         initial={{ opacity: 0, y: 12 }}
                         animate={{ opacity: 1, y: 0 }}
                         transition={{
@@ -103,6 +103,7 @@ export default function HomePage() {
                         <MyTasksDueSoonCard
                             tasks={data.tasks}
                             onTaskClick={handleTaskClick}
+                            isLoading={isLoading}
                         />
                     </motion.div>
 

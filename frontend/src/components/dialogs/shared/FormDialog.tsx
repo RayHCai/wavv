@@ -84,26 +84,26 @@ export function FormDialog({
 }: FormDialogProps) {
     // Map maxWidth prop to Tailwind classes
     const maxWidthClasses = {
-        sm: 'sm:max-w-[500px]',
-        md: 'sm:max-w-[600px]',
-        lg: 'sm:max-w-[700px]',
+        sm: 'sm:max-w-[375px]',
+        md: 'sm:max-w-[450px]',
+        lg: 'sm:max-w-[525px]',
     };
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent
                 className={cn(
-                    'p-4 rounded-lg',
+                    'p-3 rounded-lg',
                     maxWidthClasses[maxWidth],
                     scrollable && 'max-h-[85vh] overflow-y-auto',
                 )}
             >
                 <DialogHeader>
-                    <DialogTitle className="text-base font-medium">
+                    <DialogTitle className="text-sm font-medium">
                         {title}
                     </DialogTitle>
                     {description && (
-                        <DialogDescription className="text-[13px] text-gray-500">
+                        <DialogDescription className="text-[10px] text-gray-500">
                             {description}
                         </DialogDescription>
                     )}

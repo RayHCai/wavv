@@ -66,7 +66,7 @@ export function TaskTable({
     return (
         <div
             className={cn(
-                'bg-card rounded-lg border border-gray-200',
+                'bg-card rounded-md border border-gray-200',
                 'overflow-hidden flex flex-col',
                 className,
             )}
@@ -79,7 +79,7 @@ export function TaskTable({
                 {/* Header */}
                 <div className="flex items-center justify-between px-4.5 py-3 border-b border-gray-200">
                     {/* Title */}
-                    <h2 className="text-[14px] font-semibold tracking-tight text-gray-800">
+                    <h2 className="text-[11px] font-semibold tracking-tight text-gray-800">
                         Tasks
                     </h2>
 

@@ -13,13 +13,13 @@ export default function AppleIcon() {
                 alignItems: 'center',
                 justifyContent: 'center',
                 background: 'linear-gradient(135deg, #0b1120 0%, #1e293b 100%)',
-                borderRadius: 40,
+                borderRadius: 30,
                 fontFamily: 'system-ui, sans-serif',
             }}
         >
             <span
                 style={{
-                    fontSize: 108,
+                    fontSize: 81,
                     fontWeight: 700,
                     color: '#f8fafc',
                     letterSpacing: '-0.03em',

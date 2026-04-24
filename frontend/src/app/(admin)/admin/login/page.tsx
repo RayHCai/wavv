@@ -49,9 +49,9 @@ export default function AdminLoginPage() {
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.5, ease: EASING, delay: 0.15 }}
             >
-                <Card className="w-full max-w-sm">
+                <Card className="w-full max-w-xs">
                     <CardHeader className="text-center">
-                        <div className="mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-lg bg-primary">
+                        <div className="mx-auto mb-1.5 flex h-9 w-9 items-center justify-center rounded-md bg-primary">
                             <Lock className="h-5 w-5 text-white" />
                         </div>
                         <CardTitle className="font-semibold tracking-[-0.02em] text-gray-900">
@@ -62,7 +62,7 @@ export default function AdminLoginPage() {
                         </CardDescription>
                     </CardHeader>
                     <CardContent>
-                        <form onSubmit={handleSubmit} className="space-y-4">
+                        <form onSubmit={handleSubmit} className="space-y-3">
                             <Input
                                 type="password"
                                 placeholder="Password"

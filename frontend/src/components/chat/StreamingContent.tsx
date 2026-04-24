@@ -1,11 +1,177 @@
 'use client';
 
+import React, { useMemo, useState, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { useAuth } from '@clerk/nextjs';
+import { Loader2 } from 'lucide-react';
+import { toast } from 'sonner';
+import {
+    Tooltip,
+    TooltipContent,
+    TooltipProvider,
+    TooltipTrigger,
+} from '@/components/ui/tooltip';
 import { type Citation } from '@/lib/api';
-import { CitationList } from './CitationList';
+import { useDocumentViewer } from '@/contexts/DocumentViewerContext';
 import { phaseEntrance, noMotion } from './chat-animations';
+
+// ─── Inline citation badge ──────────────────────────────────────────────────
+
+function InlineCitation({
+    number,
+    citation,
+}: {
+    number: number;
+    citation: Citation;
+}) {
+    const { getToken } = useAuth();
+    const {
+        documentId: openDocId,
+        openDocumentAtCitation,
+        navigateToCitation,
+        getOrFetchDownloadUrl,
+    } = useDocumentViewer();
+    const [isLoading, setIsLoading] = useState(false);
+
+    const documentName =
+        citation.documentName ?? citation.documentId ?? 'Document';
+    const hasDocument = Boolean(citation.documentId);
+
+    const handleClick = useCallback(async () => {
+        if (!citation.documentId || isLoading) return;
+
+        const citationLocation = {
+            pageNumber: citation.pageNumber ?? null,
+            snippet: citation.snippet ?? null,
+            citationId: citation.id,
+        };
+
+        if (openDocId === citation.documentId) {
+            navigateToCitation(citationLocation);
+            return;
+        }
+
+        setIsLoading(true);
+        try {
+            const token = await getToken();
+            if (!token) {
+                toast.error('Authentication required');
+                return;
+            }
+            const data = await getOrFetchDownloadUrl(
+                token,
+                citation.documentId,
+            );
+
+            openDocumentAtCitation(
+                citation.documentId,
+                data.originalName ?? citation.documentName ?? 'Document',
+                data.signedS3Url,
+                citationLocation,
+                data.source ?? undefined,
+                data.sharepointWebUrl,
+                data.mimeType,
+            );
+        } catch {
+            toast.error('Failed to load document');
+        } finally {
+            setIsLoading(false);
+        }
+    }, [
+        citation.documentId,
+        citation.pageNumber,
+        citation.snippet,
+        citation.id,
+        citation.documentName,
+        isLoading,
+        getToken,
+        openDocId,
+        openDocumentAtCitation,
+        navigateToCitation,
+        getOrFetchDownloadUrl,
+    ]);
+
+    return (
+        <TooltipProvider delayDuration={200}>
+            <Tooltip>
+                <TooltipTrigger asChild>
+                    <span
+                        className={`inline-flex items-center justify-center mx-0.5 min-w-[18px] px-1 rounded text-[10px] font-semibold bg-primary/10 text-primary border border-primary/20 transition-colors align-super leading-none ${hasDocument ? 'cursor-pointer hover:bg-primary/20' : 'cursor-default'}`}
+                        onClick={hasDocument ? handleClick : undefined}
+                    >
+                        {isLoading ? (
+                            <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                        ) : (
+                            number
+                        )}
+                    </span>
+                </TooltipTrigger>
+                <TooltipContent
+                    side="top"
+                    className="max-w-xs text-xs font-medium"
+                >
+                    {documentName}
+                </TooltipContent>
+            </Tooltip>
+        </TooltipProvider>
+    );
+}
+
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+
+/** Walk React children, replacing `[N]` text with <InlineCitation> badges. */
+function injectCitations(
+    children: React.ReactNode,
+    citations: Citation[],
+): React.ReactNode {
+    if (citations.length === 0) return children;
+
+    if (typeof children === 'string') {
+        const regex = /\[(\d+)\]/g;
+        const parts: React.ReactNode[] = [];
+        let lastIndex = 0;
+        let match;
+
+        while ((match = regex.exec(children)) !== null) {
+            if (match.index > lastIndex) {
+                parts.push(children.slice(lastIndex, match.index));
+            }
+            const num = parseInt(match[1], 10);
+            const citation = citations[num - 1];
+            if (citation) {
+                parts.push(
+                    <InlineCitation
+                        key={`c${match.index}`}
+                        number={num}
+                        citation={citation}
+                    />,
+                );
+            } else {
+                parts.push(match[0]);
+            }
+            lastIndex = regex.lastIndex;
+        }
+
+        if (lastIndex < children.length) {
+            parts.push(children.slice(lastIndex));
+        }
+        return parts.length <= 1 ? (parts[0] ?? '') : <>{parts}</>;
+    }
+
+    if (Array.isArray(children)) {
+        return children.map((child, i) => (
+            <React.Fragment key={i}>
+                {injectCitations(child, citations)}
+            </React.Fragment>
+        ));
+    }
+
+    return children;
+}
+
+// ─── Main component ─────────────────────────────────────────────────────────
 
 interface StreamingContentProps {
     text: string;
@@ -24,10 +190,33 @@ export function StreamingContent({
 }: StreamingContentProps) {
     const entrance = reduceMotion ? noMotion : phaseEntrance;
 
+    /* Build component overrides so ReactMarkdown text gets citation badges */
+    const mdComponents = useMemo(() => {
+        if (citations.length === 0) return undefined;
+
+        const wrap =
+            (Tag: string) =>
+            ({ _node, children, ...rest }: any) => {
+                const El = Tag as React.ElementType;
+                return (
+                    <El {...rest}>{injectCitations(children, citations)}</El>
+                );
+            };
+
+        return {
+            p: wrap('p'),
+            li: wrap('li'),
+            td: wrap('td'),
+            th: wrap('th'),
+            strong: wrap('strong'),
+            em: wrap('em'),
+        };
+    }, [citations]);
+
     if (error) {
         return (
             <motion.div {...entrance}>
-                <span className="font-sans text-[12px] text-destructive">
+                <span className="font-sans text-[9px] text-destructive">
                     {error}
                 </span>
             </motion.div>
@@ -39,18 +228,15 @@ export function StreamingContent({
     return (
         <motion.div {...entrance}>
             <div className="flex-1 min-w-0">
-                <div className="prose prose-sm max-w-none font-sans text-sm leading-normal text-gray-700 [&_p]:mb-2 [&_p:last-child]:mb-0 [&_ul]:my-1.5 [&_li]:my-0 prose-code:text-[13px] prose-code:bg-gray-50 prose-code:border prose-code:border-gray-200 prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded-md prose-code:text-gray-800 prose-pre:bg-gray-50 prose-pre:border prose-pre:border-gray-200 prose-pre:rounded-md prose-pre:p-3 prose-pre:text-[13px] prose-a:text-(--accent) prose-strong:text-gray-800">
-                    <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                <div className="prose prose-sm max-w-none font-sans text-xs leading-normal text-gray-700 [&_p]:mb-2 [&_p:last-child]:mb-0 [&_ul]:my-1.5 [&_li]:my-0 prose-code:text-[10px] prose-code:bg-gray-50 prose-code:border prose-code:border-gray-200 prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded-md prose-code:text-gray-800 prose-pre:bg-gray-50 prose-pre:border prose-pre:border-gray-200 prose-pre:rounded-md prose-pre:p-2 prose-pre:text-[10px] prose-a:text-(--accent) prose-strong:text-gray-800">
+                    <ReactMarkdown
+                        remarkPlugins={[remarkGfm]}
+                        components={mdComponents}
+                    >
                         {text}
                     </ReactMarkdown>
                     {isStreaming && <span className="streaming-cursor" />}
                 </div>
-                {citations.length > 0 && (
-                    <CitationList
-                        citations={citations}
-                        reduceMotion={reduceMotion}
-                    />
-                )}
             </div>
         </motion.div>
     );

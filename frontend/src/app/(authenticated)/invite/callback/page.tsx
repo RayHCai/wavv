@@ -114,25 +114,25 @@ export default function InviteAcceptCallbackPage() {
     }, [isLoaded, isSignedIn, userId, user, getToken, redirect]);
 
     return (
-        <div className="min-h-screen bg-background flex flex-col items-center justify-center gap-4">
+        <div className="min-h-screen bg-background flex flex-col items-center justify-center gap-3">
             {error ? (
-                <div className="w-full max-w-md px-6">
-                    <div className="relative bg-card border border-border rounded-xl p-8 shadow-sm text-center">
+                <div className="w-full max-w-sm px-4">
+                    <div className="relative bg-card border border-border rounded-lg p-6 shadow-sm text-center">
                         <div className="text-destructive">
                             <p className="font-semibold">
                                 Error accepting invitation
                             </p>
-                            <p className="text-sm mt-2">{error}</p>
+                            <p className="text-sm mt-1.5">{error}</p>
                         </div>
-                        <p className="text-sm text-muted-foreground mt-4">
+                        <p className="text-sm text-muted-foreground mt-3">
                             Redirecting...
                         </p>
                     </div>
                 </div>
             ) : (
-                <div className="w-full max-w-md px-6">
-                    <div className="relative bg-card border border-border rounded-xl p-8 shadow-sm text-center">
-                        <Loader2 className="h-10 w-10 animate-spin text-primary mx-auto mb-6" />
+                <div className="w-full max-w-sm px-4">
+                    <div className="relative bg-card border border-border rounded-lg p-6 shadow-sm text-center">
+                        <Loader2 className="h-10 w-10 animate-spin text-primary mx-auto mb-4" />
                         <h2 className="text-xl font-semibold mb-2">
                             {statusMessage}
                         </h2>

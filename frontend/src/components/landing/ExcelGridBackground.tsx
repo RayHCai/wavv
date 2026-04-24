@@ -66,7 +66,7 @@ function ExcelGridBackgroundComponent({
             linear-gradient(to right, var(--excel-green-500) 1px, transparent 1px),
             linear-gradient(to bottom, var(--excel-green-500) 1px, transparent 1px)
           `,
-                    backgroundSize: '40px 24px',
+                    backgroundSize: '30px 18px',
                 }}
             />
 

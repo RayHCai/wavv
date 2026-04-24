@@ -292,12 +292,12 @@ export default function SystemPage() {
     return (
         <div className="min-h-screen bg-background">
             <AdminNav />
-            <main className="mx-auto max-w-7xl px-6 py-6">
+            <main className="mx-auto max-w-7xl px-4 py-4">
                 <motion.h1
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.5, delay: 0.15, ease: EASING }}
-                    className="mb-6 text-[24px] font-semibold tracking-[-0.02em] text-gray-900"
+                    className="mb-4 text-[24px] font-semibold tracking-[-0.02em] text-gray-900"
                 >
                     System
                 </motion.h1>
@@ -327,7 +327,7 @@ export default function SystemPage() {
                         {/* ── Service Jobs Tab ─────────────────────────────── */}
                         <TabsContent value="service-jobs">
                             <Card>
-                                <CardContent className="pt-6">
+                                <CardContent className="pt-4">
                                     {loading['service-jobs'] ? (
                                         <LoadingSkeleton />
                                     ) : (
@@ -415,7 +415,7 @@ export default function SystemPage() {
                         {/* ── WAVV Documents Tab ───────────────────────────── */}
                         <TabsContent value="wavv-docs">
                             <Card>
-                                <CardContent className="pt-6">
+                                <CardContent className="pt-4">
                                     {loading['wavv-docs'] ? (
                                         <LoadingSkeleton />
                                     ) : (
@@ -1147,7 +1147,7 @@ export default function SystemPage() {
                         {/* ── Idempotency Tokens Tab ───────────────────────── */}
                         <TabsContent value="idempotency">
                             <Card>
-                                <CardContent className="pt-6">
+                                <CardContent className="pt-4">
                                     {loading['idempotency'] ? (
                                         <LoadingSkeleton />
                                     ) : (

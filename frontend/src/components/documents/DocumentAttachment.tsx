@@ -185,7 +185,7 @@ export function DocumentAttachment({
     };
 
     return (
-        <div className={cn('flex flex-col gap-2', className)}>
+        <div className={cn('flex flex-col gap-1.5', className)}>
             <Popover open={open} onOpenChange={setOpen}>
                 <PopoverTrigger asChild>
                     {trigger ?? (
@@ -218,7 +218,7 @@ export function DocumentAttachment({
                         onValueChange={setActiveTab}
                         className="w-full"
                     >
-                        <div className="border-b px-3 pt-3 pb-0">
+                        <div className="border-b px-2 pt-3 pb-0">
                             <TabsList className="h-8 w-full">
                                 <TabsTrigger
                                     value="search"
@@ -238,7 +238,7 @@ export function DocumentAttachment({
                         </div>
 
                         <TabsContent value="search" className="mt-0">
-                            <div className="p-3 pb-2">
+                            <div className="p-2 pb-2">
                                 <div className="relative">
                                     <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
                                     <Input
@@ -287,13 +287,13 @@ export function DocumentAttachment({
                                                     }
                                                     disabled={isAttached}
                                                     className={cn(
-                                                        'w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-left transition-colors',
+                                                        'w-full flex items-center gap-2 px-2.5 py-1.5 rounded-sm text-left transition-colors',
                                                         isAttached
                                                             ? 'bg-muted/50 cursor-default'
                                                             : 'hover:bg-accent/50 cursor-pointer',
                                                     )}
                                                 >
-                                                    <div className="flex items-center justify-center h-7 w-7 rounded-md bg-muted shrink-0">
+                                                    <div className="flex items-center justify-center h-6 w-6 rounded-sm bg-muted shrink-0">
                                                         <Icon className="h-3.5 w-3.5 text-muted-foreground" />
                                                     </div>
                                                     <div className="flex-1 min-w-0">
@@ -324,7 +324,7 @@ export function DocumentAttachment({
                         </TabsContent>
 
                         <TabsContent value="upload" className="mt-0">
-                            <div className="p-4">
+                            <div className="p-2">
                                 <input
                                     ref={fileInputRef}
                                     type="file"
@@ -337,18 +337,18 @@ export function DocumentAttachment({
                                         fileInputRef.current?.click()
                                     }
                                     disabled={isUploading}
-                                    className="w-full flex flex-col items-center gap-3 py-8 border-2 border-dashed border-border rounded-lg hover:border-primary/50 hover:bg-accent/30 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                                    className="w-full flex flex-col items-center gap-1.5 py-8 border-2 border-dashed border-border rounded-sm hover:border-primary/50 hover:bg-accent/30 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                                 >
                                     {isUploading ? (
                                         <>
-                                            <Loader2 className="h-8 w-8 text-muted-foreground animate-spin" />
+                                            <Loader2 className="h-7 w-7 text-muted-foreground animate-spin" />
                                             <span className="text-xs text-muted-foreground">
                                                 Uploading...
                                             </span>
                                         </>
                                     ) : (
                                         <>
-                                            <FileUp className="h-8 w-8 text-muted-foreground" />
+                                            <FileUp className="h-7 w-7 text-muted-foreground" />
                                             <div className="text-center">
                                                 <p className="text-xs font-medium">
                                                     Click to upload
@@ -372,7 +372,7 @@ export function DocumentAttachment({
                     {attachedDocuments.map((doc) => (
                         <div
                             key={doc.id}
-                            className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-muted/60 border border-border/50 text-xs group"
+                            className="flex items-center gap-1.5 px-2 py-1 rounded-sm bg-muted/60 border border-border/50 text-xs group"
                         >
                             <FileText className="h-3 w-3 text-muted-foreground shrink-0" />
                             <span className="truncate max-w-32">

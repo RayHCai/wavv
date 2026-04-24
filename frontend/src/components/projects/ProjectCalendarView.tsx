@@ -446,7 +446,7 @@ export function ProjectCalendarView({
                                 'border-b border-[#e4e4e7] sticky top-0 z-20 bg-white',
                                 compact
                                     ? 'grid grid-cols-7'
-                                    : 'grid grid-cols-[250px_1fr]',
+                                    : 'grid grid-cols-[188px_1fr]',
                             )}
                         >
                             {!compact && (
@@ -504,14 +504,14 @@ export function ProjectCalendarView({
                         </div>
 
                         {/* Week View - Task Rows */}
-                        <div className="divide-y divide-[#e4e4e7]/30 relative bg-white min-h-[300px]">
+                        <div className="divide-y divide-[#e4e4e7]/30 relative bg-white min-h-[225px]">
                             {/* Background Grid Lines */}
                             <div
                                 className={cn(
                                     'absolute inset-0 pointer-events-none z-0',
                                     compact
                                         ? 'grid grid-cols-7'
-                                        : 'grid grid-cols-[250px_1fr]',
+                                        : 'grid grid-cols-[188px_1fr]',
                                 )}
                             >
                                 {!compact && (
@@ -568,7 +568,7 @@ export function ProjectCalendarView({
                                                     'min-h-[44px] relative group hover:bg-muted/30 transition-colors border-b border-border/40 last:border-0',
                                                     compact
                                                         ? 'grid grid-cols-7'
-                                                        : 'grid grid-cols-[250px_1fr]',
+                                                        : 'grid grid-cols-[188px_1fr]',
                                                 )}
                                             >
                                                 {!compact && (
@@ -881,7 +881,7 @@ export function ProjectCalendarView({
                                                         return (
                                                             <div
                                                                 key={`${task.id}-${weekIndex}`}
-                                                                className="absolute h-[20px] transition-all hover:z-20 group"
+                                                                className="absolute h-[15px] transition-all hover:z-20 group"
                                                                 style={{
                                                                     left: `${(startIdx * 100) / 7}%`,
                                                                     width: `${(span * 100) / 7}%`,

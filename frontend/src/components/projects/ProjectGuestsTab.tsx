@@ -194,7 +194,7 @@ export function ProjectGuestsTab({ project }: ProjectGuestsTabProps) {
     return (
         <>
             {/* Invite Guest Form */}
-            <div className="bg-card rounded-2xl shadow-sm overflow-hidden mb-4 border border-gray-200">
+            <div className="bg-card rounded-xl shadow-sm overflow-hidden mb-4 border border-gray-200">
                 <div className="p-5">
                     <div className="flex items-start gap-4">
                         <div className="w-12 h-12 rounded-xl bg-gray-50 flex items-center justify-center shrink-0">
@@ -259,7 +259,7 @@ export function ProjectGuestsTab({ project }: ProjectGuestsTabProps) {
 
             {/* Pending Guest Requests */}
             {guestRequests.length > 0 && (
-                <div className="bg-card rounded-2xl shadow-sm overflow-hidden mb-4 border border-gray-200">
+                <div className="bg-card rounded-xl shadow-sm overflow-hidden mb-4 border border-gray-200">
                     <div className="px-5 py-3 border-b border-[color:var(--gray-100)]">
                         <h4 className="text-[11px] font-semibold text-amber-700 uppercase tracking-[0.2em]">
                             Pending Requests ({guestRequests.length})
@@ -336,7 +336,7 @@ export function ProjectGuestsTab({ project }: ProjectGuestsTabProps) {
             )}
 
             {/* Guest Access Links */}
-            <div className="bg-card rounded-2xl shadow-sm overflow-hidden border border-gray-200">
+            <div className="bg-card rounded-xl shadow-sm overflow-hidden border border-gray-200">
                 {isLoadingInvites ? (
                     <div className="flex items-center justify-center py-12">
                         <Loader2 className="h-5 w-5 animate-spin text-gray-500" />

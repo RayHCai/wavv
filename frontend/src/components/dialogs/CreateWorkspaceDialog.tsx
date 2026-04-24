@@ -58,7 +58,7 @@ export function CreateWorkspaceDialog({
             description="Create a new workspace to organize your tax projects and files."
         >
             <form onSubmit={form.handleSubmit}>
-                <div className="grid gap-4 py-4">
+                <div className="grid gap-3 py-3">
                     <FormDialogField
                         label="Workspace Name"
                         name="name"

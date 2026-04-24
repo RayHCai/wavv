@@ -33,6 +33,8 @@ interface ThinkingStep {
 export interface ToolUseEvent {
     tool_use_id?: string;
     tool: string;
+    /** Human-readable display name provided by the backend (primarily for MCP tools). */
+    displayName?: string;
     input: unknown;
     timestamp: string;
     /** Filled in when the matching `tool_result` arrives. */
@@ -247,6 +249,10 @@ export function useAgentTaskSSE({
                                                 ((payload.tool_name ??
                                                     payload.tool) as string) ||
                                                 '',
+                                            displayName:
+                                                (payload.display_name as
+                                                    | string
+                                                    | undefined) ?? undefined,
                                             input: payload.input,
                                             timestamp:
                                                 (payload.timestamp as string) ||

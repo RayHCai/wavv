@@ -111,7 +111,7 @@ export function WorkspacePickerDialog({
             description={`Choose a workspace for "${projectName}".`}
         >
             <form onSubmit={handleSubmit}>
-                <div className="py-4">
+                <div className="py-3">
                     {loading ? (
                         <div className="space-y-2">
                             {[1, 2, 3].map((i) => (
@@ -119,20 +119,20 @@ export function WorkspacePickerDialog({
                                     key={i}
                                     className="flex items-center gap-3 p-3 rounded-md border border-border"
                                 >
-                                    <Skeleton className="h-8 w-8 rounded" />
+                                    <Skeleton className="h-7 w-7 rounded" />
                                     <Skeleton className="h-4 w-40" />
                                 </div>
                             ))}
                         </div>
                     ) : workspaces.length === 0 ? (
                         <Empty
-                            icon={<FolderOpen className="h-8 w-8" />}
+                            icon={<FolderOpen className="h-7 w-7" />}
                             title="No workspaces found"
                             description="Create a workspace first to add projects to it."
                             className="py-8"
                         />
                     ) : (
-                        <div className="space-y-1.5 max-h-64 overflow-y-auto">
+                        <div className="space-y-1.5 max-h-56 overflow-y-auto">
                             {workspaces.map((workspace) => (
                                 <button
                                     key={workspace.id}
@@ -147,11 +147,11 @@ export function WorkspacePickerDialog({
                                             : 'border-gray-200 hover:bg-gray-50',
                                     )}
                                 >
-                                    <div className="flex-shrink-0 h-8 w-8 rounded-md bg-gray-50 flex items-center justify-center">
+                                    <div className="flex-shrink-0 h-7 w-7 rounded-md bg-gray-50 flex items-center justify-center">
                                         <FolderOpen className="h-4 w-4 text-gray-500" />
                                     </div>
                                     <div className="flex-1 min-w-0">
-                                        <span className="text-[14px] font-medium text-gray-900 truncate block">
+                                        <span className="text-[11px] font-medium text-gray-900 truncate block">
                                             {workspace.name}
                                         </span>
                                         {workspace.description && (

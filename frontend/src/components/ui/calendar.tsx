@@ -186,17 +186,17 @@ function Calendar({
     return (
         <div
             className={cn(
-                'p-4 bg-background rounded-lg border border-border shadow-lg',
+                'p-3 bg-background rounded-md border border-border shadow-lg',
                 className,
             )}
         >
             {/* Header */}
-            <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center justify-between mb-3">
                 <Button
                     variant="ghost"
                     size="icon"
                     onClick={goToPreviousMonth}
-                    className="h-8 w-8 hover:bg-muted"
+                    className="h-7 w-7 hover:bg-muted"
                 >
                     <ChevronLeft className="h-4 w-4" />
                 </Button>
@@ -220,7 +220,7 @@ function Calendar({
                     variant="ghost"
                     size="icon"
                     onClick={goToNextMonth}
-                    className="h-8 w-8 hover:bg-muted"
+                    className="h-7 w-7 hover:bg-muted"
                 >
                     <ChevronRight className="h-4 w-4" />
                 </Button>

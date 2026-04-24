@@ -1,6 +1,8 @@
 'use client';
 
-import { AnimatePresence } from 'framer-motion';
+import { useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { ChevronRight, Brain, Wrench } from 'lucide-react';
 import { type Citation, type Document } from '@/lib/api';
 import {
     type ToolUseEvent,
@@ -13,6 +15,9 @@ import { HilPrompt } from './HilPrompt';
 import { StreamingContent } from './StreamingContent';
 import { DocumentCard } from './DocumentCard';
 import { InterruptedMarker } from './InterruptedMarker';
+import { collapseTransition } from './chat-animations';
+import { cn } from '@/lib/utils';
+import { getToolDisplayName } from './tool-display-names';
 
 interface AssistantResponseProps {
     streamedText: string;
@@ -35,6 +40,38 @@ interface AssistantResponseProps {
     reduceMotion?: boolean;
 }
 
+/** Build a short summary string for the collapsed toolchain toggle. */
+function toolchainSummary(
+    reasoningText: string,
+    toolUses: ToolUseEvent[],
+    thinkingDuration: number,
+): string {
+    const parts: string[] = [];
+    if (reasoningText.length > 0 && thinkingDuration > 0) {
+        parts.push(`Thought for ${thinkingDuration}s`);
+    }
+    if (toolUses.length > 0) {
+        // List unique tool display names (up to 3)
+        const seen = new Set<string>();
+        const names: string[] = [];
+        for (const t of toolUses) {
+            const dn = getToolDisplayName(t.tool, t.displayName);
+            if (!seen.has(dn)) {
+                seen.add(dn);
+                names.push(dn);
+            }
+        }
+        const toolLabel =
+            names.length <= 3
+                ? names.join(', ')
+                : `${names.slice(0, 3).join(', ')} +${names.length - 3} more`;
+        parts.push(
+            `${toolUses.length} tool${toolUses.length !== 1 ? 's' : ''} used (${toolLabel})`,
+        );
+    }
+    return parts.join(' · ');
+}
+
 export function AssistantResponse({
     streamedText,
     reasoningText,
@@ -55,12 +92,25 @@ export function AssistantResponse({
     isSubmitting,
     reduceMotion = false,
 }: AssistantResponseProps) {
+    const [toolchainExpanded, setToolchainExpanded] = useState(false);
+
     const showThinking = isThinking && !streamedText;
     const showReasoning = reasoningText.length > 0;
     const showTools = toolUses.length > 0;
     const showContent = Boolean(streamedText) || Boolean(error);
     const showCitations = citations.length > 0 && !isStreaming && !isThinking;
     const showDocument = outputDocument !== null && !isStreaming && !isThinking;
+
+    // The response is "done" when we have content and are no longer streaming/thinking.
+    const isDone = showContent && !isStreaming && !isThinking;
+    // Toolchain exists if there's reasoning or tool activity to show.
+    const hasToolchain = showReasoning || showTools;
+
+    // When the response is complete, reasoning + tools collapse into an
+    // expandable summary above the response text. During streaming they
+    // render inline as normal.
+    const showToolchainCollapsed = isDone && hasToolchain;
+    const showToolchainInline = !isDone && hasToolchain;
 
     // If nothing to show, render nothing
     if (
@@ -75,16 +125,89 @@ export function AssistantResponse({
     }
 
     return (
-        <div className="flex gap-3 items-start">
+        <div className="flex gap-2 items-start">
             {/* Wavv assistant icon — appears once for the entire response */}
-            <div className="h-6 w-6 rounded-lg bg-primary flex items-center justify-center shrink-0 mt-0.5">
-                <span className="text-white italic text-[10px] leading-none">
+            <div className="h-5 w-5 rounded-md bg-primary flex items-center justify-center shrink-0 mt-0.5">
+                <span className="text-white italic text-[8px] leading-none">
                     w
                 </span>
             </div>
 
             {/* Timeline phases */}
-            <div className="flex-1 min-w-0 space-y-2.5">
+            <div className="flex-1 min-w-0 space-y-2">
+                {/* ---- Collapsed toolchain (post-completion) ---- */}
+                {showToolchainCollapsed && (
+                    <div>
+                        <button
+                            type="button"
+                            onClick={() => setToolchainExpanded((v) => !v)}
+                            className={cn(
+                                'group inline-flex items-center gap-1.5 py-1 px-2.5 rounded-md transition-colors duration-150 cursor-pointer',
+                                'bg-gray-50 hover:bg-gray-100 border border-gray-200/80',
+                            )}
+                        >
+                            <div className="flex items-center gap-1 text-gray-500">
+                                {showReasoning && <Brain className="h-3 w-3" />}
+                                {showTools && <Wrench className="h-3 w-3" />}
+                            </div>
+                            <span className="font-sans text-[10px] font-medium text-gray-500">
+                                {toolchainSummary(
+                                    reasoningText,
+                                    toolUses,
+                                    thinkingDuration,
+                                )}
+                            </span>
+                            <motion.span
+                                animate={{
+                                    rotate: toolchainExpanded ? 90 : 0,
+                                }}
+                                transition={{ duration: 0.15 }}
+                                className="inline-flex"
+                            >
+                                <ChevronRight className="h-3 w-3 text-gray-400" />
+                            </motion.span>
+                        </button>
+
+                        <AnimatePresence initial={false}>
+                            {toolchainExpanded && (
+                                <motion.div
+                                    initial={
+                                        reduceMotion
+                                            ? false
+                                            : { height: 0, opacity: 0 }
+                                    }
+                                    animate={{
+                                        height: 'auto',
+                                        opacity: 1,
+                                    }}
+                                    exit={{ height: 0, opacity: 0 }}
+                                    transition={collapseTransition}
+                                    style={{ overflow: 'hidden' }}
+                                >
+                                    <div className="mt-2 space-y-2 pl-1 border-l-2 border-gray-200 ml-1">
+                                        {showReasoning && (
+                                            <ReasoningBlock
+                                                text={reasoningText}
+                                                isComplete={true}
+                                                thinkingDuration={
+                                                    thinkingDuration
+                                                }
+                                                reduceMotion={reduceMotion}
+                                            />
+                                        )}
+                                        {showTools && (
+                                            <ToolUseList
+                                                tools={toolUses}
+                                                reduceMotion={reduceMotion}
+                                            />
+                                        )}
+                                    </div>
+                                </motion.div>
+                            )}
+                        </AnimatePresence>
+                    </div>
+                )}
+
                 <AnimatePresence mode="sync">
                     {/* 1. Thinking indicator */}
                     {showThinking && (
@@ -95,8 +218,8 @@ export function AssistantResponse({
                         />
                     )}
 
-                    {/* 2. Reasoning block */}
-                    {showReasoning && (
+                    {/* 2. Reasoning block (inline during streaming) */}
+                    {showToolchainInline && showReasoning && (
                         <ReasoningBlock
                             key="reasoning"
                             text={reasoningText}
@@ -106,8 +229,8 @@ export function AssistantResponse({
                         />
                     )}
 
-                    {/* 3. Tool activity */}
-                    {showTools && (
+                    {/* 3. Tool activity (inline during streaming) */}
+                    {showToolchainInline && showTools && (
                         <ToolUseList
                             key="tools"
                             tools={toolUses}

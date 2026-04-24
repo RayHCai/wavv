@@ -100,8 +100,8 @@ export default function MemberSetupPage() {
         `${firstName[0] || ''}${lastName[0] || ''}`.toUpperCase() || undefined;
 
     return (
-        <div className="min-h-screen bg-background flex flex-col items-center justify-center p-6">
-            <div className="w-full max-w-md space-y-6">
+        <div className="min-h-screen bg-background flex flex-col items-center justify-center p-4">
+            <div className="w-full max-w-sm space-y-4">
                 {/* Brand */}
                 <motion.div
                     className="text-center"
@@ -123,9 +123,9 @@ export default function MemberSetupPage() {
                     transition={{ duration: 0.5, delay: 0.21, ease: EASING }}
                 >
                     <Card className="border-gray-200 shadow-sm">
-                        <CardHeader className="text-center pb-4">
-                            <div className="flex justify-center mb-4">
-                                <Avatar className="h-16 w-16">
+                        <CardHeader className="text-center pb-3">
+                            <div className="flex justify-center mb-3">
+                                <Avatar className="h-14 w-14">
                                     <AvatarFallback className="bg-gray-50 text-primary text-lg font-semibold">
                                         {initials || (
                                             <User className="h-7 w-7" />
@@ -133,7 +133,7 @@ export default function MemberSetupPage() {
                                     </AvatarFallback>
                                 </Avatar>
                             </div>
-                            <CardTitle className="font-semibold tracking-[-0.02em] text-gray-900 text-xl">
+                            <CardTitle className="font-semibold tracking-[-0.02em] text-gray-900 text-lg">
                                 Complete Your Profile
                             </CardTitle>
                             <CardDescription className="text-[15px] leading-[1.7] text-gray-500">
@@ -144,9 +144,9 @@ export default function MemberSetupPage() {
 
                         <Separator />
 
-                        <CardContent className="pt-6">
-                            <form onSubmit={handleSubmit} className="space-y-5">
-                                <div className="grid grid-cols-2 gap-4">
+                        <CardContent className="pt-4">
+                            <form onSubmit={handleSubmit} className="space-y-4">
+                                <div className="grid grid-cols-2 gap-3">
                                     <Field
                                         label="First Name"
                                         htmlFor="firstName"
@@ -162,7 +162,7 @@ export default function MemberSetupPage() {
                                             }
                                             required
                                             autoFocus
-                                            className="h-10"
+                                            className="h-9"
                                         />
                                     </Field>
                                     <Field
@@ -179,14 +179,14 @@ export default function MemberSetupPage() {
                                                 setLastName(e.target.value)
                                             }
                                             required
-                                            className="h-10"
+                                            className="h-9"
                                         />
                                     </Field>
                                 </div>
 
                                 <Button
                                     type="submit"
-                                    className="w-full h-11"
+                                    className="w-full h-10"
                                     disabled={
                                         isSubmitting ||
                                         !firstName.trim() ||
@@ -194,7 +194,7 @@ export default function MemberSetupPage() {
                                     }
                                 >
                                     {isSubmitting ? (
-                                        <span className="flex items-center gap-2">
+                                        <span className="flex items-center gap-1.5">
                                             <Spinner
                                                 size="sm"
                                                 className="text-current"

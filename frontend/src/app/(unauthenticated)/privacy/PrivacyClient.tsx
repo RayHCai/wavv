@@ -54,7 +54,7 @@ export default function PrivacyClient() {
         <div className="min-h-screen bg-background text-gray-900 overflow-x-hidden">
             <AppBar navItems={[]} />
 
-            <main className="max-w-4xl mx-auto px-6 pt-32 pb-16">
+            <main className="max-w-4xl mx-auto px-4 pt-24 pb-12">
                 <motion.div
                     initial={{ opacity: 0, y: 20 }}
                     animate={{ opacity: 1, y: 0 }}
@@ -68,7 +68,7 @@ export default function PrivacyClient() {
                         Back to home
                     </Link>
 
-                    <div className="mb-12">
+                    <div className="mb-10">
                         <h1 className="tracking-tight font-bold text-4xl md:text-5xl mb-4 text-gray-900">
                             Privacy Policy
                         </h1>
@@ -78,7 +78,7 @@ export default function PrivacyClient() {
                     </div>
 
                     <div className="prose prose-neutral max-w-none">
-                        <p className="text-[17px] leading-body mb-12 text-gray-500">
+                        <p className="text-[17px] leading-body mb-10 text-gray-500">
                             At Wavv, we take your privacy seriously. This
                             Privacy Policy describes how we collect, use, and
                             share information about you when you use our
@@ -87,7 +87,7 @@ export default function PrivacyClient() {
                             policy.
                         </p>
 
-                        <div className="space-y-6">
+                        <div className="space-y-4">
                             {sections.map((section, index) => (
                                 <motion.div
                                     key={section.title}
@@ -98,11 +98,11 @@ export default function PrivacyClient() {
                                         delay: 0.15 + index * 0.06,
                                         ease: EASING,
                                     }}
-                                    className="rounded-lg border p-6 shadow-sm hover:shadow-md transition-shadow bg-card border-gray-200"
+                                    className="rounded-md border p-6 shadow-sm hover:shadow-md transition-shadow bg-card border-gray-200"
                                 >
                                     <div className="flex items-start gap-4">
                                         <div
-                                            className="w-10 h-10 rounded-lg flex items-center justify-center shrink-0 shadow-sm"
+                                            className="w-9 h-9 rounded-md flex items-center justify-center shrink-0 shadow-sm"
                                             style={{
                                                 backgroundColor:
                                                     'var(--primary)',
@@ -113,7 +113,7 @@ export default function PrivacyClient() {
                                             </div>
                                         </div>
                                         <div>
-                                            <h2 className="text-xl mb-3 text-gray-900">
+                                            <h2 className="text-lg mb-2 text-gray-900">
                                                 {section.title}
                                             </h2>
                                             <p className="text-[15px] leading-body text-gray-500">
@@ -133,9 +133,9 @@ export default function PrivacyClient() {
                                 delay: 0.15 + sections.length * 0.06,
                                 ease: EASING,
                             }}
-                            className="mt-12 p-6 rounded-lg border bg-card border-gray-200"
+                            className="mt-10 p-4 rounded-md border bg-card border-gray-200"
                         >
-                            <h2 className="text-xl mb-3 text-gray-900">
+                            <h2 className="text-lg mb-2 text-gray-900">
                                 Contact Us
                             </h2>
                             <p className="text-[15px] leading-body text-gray-500">

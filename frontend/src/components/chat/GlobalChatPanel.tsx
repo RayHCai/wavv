@@ -261,6 +261,78 @@ export function GlobalChatPanel() {
         },
     });
 
+    // Polling fallback — if SSE does not deliver the terminal event
+    // (e.g. multi-instance deployment where in-memory broadcasts are
+    // local to a single process), periodically check the task status
+    // against the DB and reconcile.
+    useEffect(() => {
+        if (!activeTaskId) return;
+
+        let cancelled = false;
+
+        const poll = async () => {
+            if (cancelled) return;
+            try {
+                const token = await getToken();
+                if (!token || cancelled) return;
+                const res = await agentTaskApi.getAgentTaskById(
+                    token,
+                    activeTaskId,
+                );
+                if (!res.data || cancelled) return;
+
+                const task = res.data;
+                const isTerminal =
+                    task.status === 'COMPLETED' ||
+                    task.status === 'FAILED' ||
+                    task.status === 'INTERRUPTED';
+                if (!isTerminal) return;
+
+                // SSE already handled it — activeTaskId would have been
+                // cleared, unmounting this effect. If we reach here the
+                // live broadcast was missed.
+                if (task.status === 'COMPLETED' && task.response) {
+                    const output = extractOutputText(task.response.output);
+                    setTurns((prev) =>
+                        prev.map((t) =>
+                            t.agentTaskId === activeTaskId
+                                ? { ...t, response: output }
+                                : t,
+                        ),
+                    );
+                } else if (task.status === 'FAILED') {
+                    setTurns((prev) =>
+                        prev.map((t) =>
+                            t.agentTaskId === activeTaskId
+                                ? { ...t, error: 'Task failed' }
+                                : t,
+                        ),
+                    );
+                } else if (task.status === 'INTERRUPTED') {
+                    setTurns((prev) =>
+                        prev.map((t) =>
+                            t.agentTaskId === activeTaskId
+                                ? { ...t, interrupted: true }
+                                : t,
+                        ),
+                    );
+                }
+
+                refreshActiveConversation().catch(() => {});
+                setActiveTaskId(null);
+            } catch {
+                // Silent — polling is best-effort
+            }
+        };
+
+        const timer = setInterval(poll, 4000);
+
+        return () => {
+            cancelled = true;
+            clearInterval(timer);
+        };
+    }, [activeTaskId, getToken, refreshActiveConversation]);
+
     // Auto-scroll to bottom when content changes
     useEffect(() => {
         if (scrollRef.current) {
@@ -539,14 +611,14 @@ export function GlobalChatPanel() {
 
             {/* Empty state vs. message list */}
             {turns.length === 0 && !isLoadingConversation ? (
-                <div className="flex-1 min-h-0 flex flex-col items-center justify-center px-6">
+                <div className="flex-1 min-h-0 flex flex-col items-center justify-center px-4">
                     <div className="h-8 w-8 rounded-lg bg-primary flex items-center justify-center mb-4">
                         <span className="text-white italic text-sm">w</span>
                     </div>
                     <p className="font-sans text-sm font-semibold text-gray-800 tracking-tight">
                         How can I help you?
                     </p>
-                    <p className="font-sans text-xs text-gray-500 mt-1.5 max-w-[260px] text-center leading-normal">
+                    <p className="font-sans text-xs text-gray-500 mt-1.5 max-w-[195px] text-center leading-normal">
                         {pageContext.type !== 'general'
                             ? `Context: ${contextLabel(pageContext.type)}${pageContext.label ? ` - ${pageContext.label}` : ''}`
                             : 'Ask anything about your workspace'}
@@ -554,9 +626,9 @@ export function GlobalChatPanel() {
                 </div>
             ) : (
                 <ScrollArea className="flex-1 min-h-0" ref={scrollRef}>
-                    <div className="px-4 py-5 space-y-5">
+                    <div className="px-3 py-4 space-y-4">
                         {isLoadingConversation && turns.length === 0 ? (
-                            <div className="flex flex-col items-center justify-center py-12">
+                            <div className="flex flex-col items-center justify-center py-10">
                                 <Loader2 className="h-5 w-5 animate-spin text-gray-500" />
                                 <p className="font-sans text-[11px] text-gray-500 mt-2">
                                     Loading conversation...

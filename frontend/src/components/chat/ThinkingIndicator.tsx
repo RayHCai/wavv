@@ -18,9 +18,9 @@ export function ThinkingIndicator({
     const entrance = reduceMotion ? noMotion : phaseEntrance;
 
     return (
-        <motion.div className="flex items-center gap-2 py-1" {...entrance}>
+        <motion.div className="flex items-center gap-1.5 py-0.5" {...entrance}>
             <Loader2 className="h-3.5 w-3.5 text-gray-500 animate-spin" />
-            <span className="font-sans text-[13px] font-medium text-gray-500">
+            <span className="font-sans text-[10px] font-medium text-gray-500">
                 {elapsed > 0 ? `Thinking for ${elapsed}s` : 'Thinking...'}
             </span>
         </motion.div>

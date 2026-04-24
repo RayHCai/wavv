@@ -35,7 +35,7 @@ export function HilPrompt({
     return (
         <motion.div {...entrance}>
             <div className="flex-1 min-w-0 rounded-md border border-gray-200 bg-gray-50 p-3">
-                <p className="font-sans text-[12px] font-medium text-gray-800">
+                <p className="font-sans text-[9px] font-medium text-gray-800">
                     {request.question}
                 </p>
                 {request.options && request.options.length > 0 ? (
@@ -73,7 +73,7 @@ export function HilPrompt({
                             size="icon"
                             disabled={!reply.trim() || submitting}
                             onClick={() => submit(reply.trim())}
-                            className="shrink-0 h-7 w-7 rounded-md bg-gray-800 text-white hover:bg-gray-700 disabled:opacity-40 cursor-pointer"
+                            className="shrink-0 h-6 w-6 rounded-sm bg-gray-800 text-white hover:bg-gray-700 disabled:opacity-40 cursor-pointer"
                         >
                             {submitting ? (
                                 <Loader2 className="h-3 w-3 animate-spin" />

@@ -33,9 +33,9 @@ interface DashboardLayoutProps {
     children: React.ReactNode;
 }
 
-const CHAT_DEFAULT_WIDTH = 380;
-const CHAT_MIN_WIDTH = 320;
-const CHAT_MAX_WIDTH = 600;
+const CHAT_DEFAULT_WIDTH = 340;
+const CHAT_MIN_WIDTH = 300;
+const CHAT_MAX_WIDTH = 450;
 
 function ResizeHandle({
     onMouseDown,
@@ -109,7 +109,7 @@ function DashboardContent({ children }: { children: React.ReactNode }) {
         CHAT_MIN_WIDTH,
         CHAT_MAX_WIDTH,
     );
-    const doc = useResizable(600, 400, 1000);
+    const doc = useResizable(450, 300, 750);
 
     return (
         <SidebarInset

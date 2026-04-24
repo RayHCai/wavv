@@ -19,7 +19,7 @@ export function Empty({
     return (
         <div
             className={cn(
-                'flex flex-col items-center justify-center gap-3 py-12 text-center',
+                'flex flex-col items-center justify-center gap-2 py-10 text-center',
                 className,
             )}
         >
@@ -32,7 +32,7 @@ export function Empty({
                 <p className="text-sm font-medium text-foreground">{title}</p>
             )}
             {description && (
-                <p className="max-w-[240px] text-xs text-muted-foreground">
+                <p className="max-w-[180px] text-[10px] text-muted-foreground">
                     {description}
                 </p>
             )}

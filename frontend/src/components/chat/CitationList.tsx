@@ -11,7 +11,7 @@ import {
     TooltipProvider,
     TooltipTrigger,
 } from '@/components/ui/tooltip';
-import { type Citation, documentApi } from '@/lib/api';
+import { type Citation } from '@/lib/api';
 import { useDocumentViewer } from '@/contexts/DocumentViewerContext';
 import { phaseEntrance, noMotion } from './chat-animations';
 
@@ -26,6 +26,7 @@ function CitationPill({ citation }: { citation: Citation }) {
         documentId: openDocId,
         openDocumentAtCitation,
         navigateToCitation,
+        getOrFetchDownloadUrl,
     } = useDocumentViewer();
     const [isLoading, setIsLoading] = useState(false);
     const hasDocument = Boolean(citation.documentId);
@@ -64,19 +65,19 @@ function CitationPill({ citation }: { citation: Citation }) {
                 toast.error('Authentication required');
                 return;
             }
-            const response = await documentApi.getDownloadUrl(
+            const data = await getOrFetchDownloadUrl(
                 token,
                 citation.documentId,
             );
-            if (!response.data) throw new Error('No download URL');
 
             openDocumentAtCitation(
                 citation.documentId,
-                response.data.originalName ??
-                    citation.documentName ??
-                    'Document',
-                response.data.signedS3Url,
+                data.originalName ?? citation.documentName ?? 'Document',
+                data.signedS3Url,
                 citationLocation,
+                data.source ?? undefined,
+                data.sharepointWebUrl,
+                data.mimeType,
             );
         } catch {
             toast.error('Failed to load document');
@@ -95,6 +96,7 @@ function CitationPill({ citation }: { citation: Citation }) {
         openDocId,
         openDocumentAtCitation,
         navigateToCitation,
+        getOrFetchDownloadUrl,
     ]);
 
     const pillClasses = hasDocument
@@ -113,7 +115,7 @@ function CitationPill({ citation }: { citation: Citation }) {
             ) : (
                 <FileText className="h-2.5 w-2.5 text-gray-500" />
             )}
-            <span className="max-w-32 truncate">
+            <span className="max-w-28 truncate">
                 {label}
                 {page}
             </span>
@@ -124,7 +126,7 @@ function CitationPill({ citation }: { citation: Citation }) {
         <TooltipProvider delayDuration={200}>
             <Tooltip>
                 <TooltipTrigger asChild>{content}</TooltipTrigger>
-                <TooltipContent side="top" className="max-w-xs text-[10px]">
+                <TooltipContent side="top" className="max-w-[240px] text-[8px]">
                     {tooltipText}
                 </TooltipContent>
             </Tooltip>
