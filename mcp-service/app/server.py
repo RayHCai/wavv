@@ -271,3 +271,32 @@ async def retrieve_external(
     """
     result = await core_api.retrieve('external', query, organization_id, top_k)
     return _fmt(result)
+
+
+@mcp.tool()
+async def retrieve_pm(
+    query: str, organization_id: str, top_k: int | None = None
+) -> str:
+    """Search the ProjectManagement collection for projects, tasks, and
+    comments stored in the platform's project management system.
+
+    Use this when you need to find information about work items — e.g.
+    "What tasks are assigned to John?" or "Find the depreciation review
+    task" or "Show comments on the federal return project." This searches
+    across project names, task descriptions, section names, assignees,
+    approval statuses, and comment text.
+
+    Returns { query, items, metadata }. Each item includes entity_id,
+    entity_type ('project'|'task'|'comment'), content, score,
+    project_id, project_name, task_id, task_name, task_number,
+    section_name, approval_status, due_date, created_by,
+    created_by_name, assignees, is_resolved, created_at, and
+    updated_at.
+
+    Args:
+        query: Natural-language question to search for.
+        organization_id: The org whose PM data should be searched.
+        top_k: Number of items to return (optional, default 10).
+    """
+    result = await core_api.retrieve('pm', query, organization_id, top_k)
+    return _fmt(result)
