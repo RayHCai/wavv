@@ -23,7 +23,7 @@ CREATE TYPE "ApprovalActionType" AS ENUM ('SUBMITTED', 'APPROVED', 'REJECTED');
 CREATE TYPE "DocumentStatus" AS ENUM ('UPLOADING', 'PROCESSING', 'EMBEDDING', 'READY', 'FAILED', 'DELETING', 'DELETED');
 
 -- CreateEnum
-CREATE TYPE "DocumentSource" AS ENUM ('SHAREPOINT', 'TAX_LIBRARY', 'USER_UPLOAD', 'WAVV');
+CREATE TYPE "DocumentSource" AS ENUM ('SHAREPOINT', 'TAX_LIBRARY', 'USER_UPLOAD', 'WAVV', 'AGENT');
 
 -- CreateEnum
 CREATE TYPE "DocumentOwnerType" AS ENUM ('USER', 'WAVV');
@@ -202,6 +202,7 @@ CREATE TABLE "documents" (
     "status" "DocumentStatus" NOT NULL DEFAULT 'UPLOADING',
     "ocrS3Key" TEXT,
     "metadata" JSONB,
+    "agentTaskId" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
     "deletedAt" TIMESTAMP(3),
@@ -520,19 +521,6 @@ CREATE TABLE "organizations" (
 );
 
 -- CreateTable
-CREATE TABLE "subscriptions" (
-    "id" TEXT NOT NULL,
-    "plan" TEXT NOT NULL,
-    "status" TEXT NOT NULL,
-    "externalId" TEXT,
-    "organizationId" TEXT NOT NULL,
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMP(3) NOT NULL,
-
-    CONSTRAINT "subscriptions_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
 CREATE TABLE "users" (
     "id" TEXT NOT NULL,
     "clerkId" TEXT NOT NULL,
@@ -611,6 +599,17 @@ CREATE TABLE "projects" (
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
     CONSTRAINT "projects_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "workspace_memberships" (
+    "id" TEXT NOT NULL,
+    "role" "MembershipRole" NOT NULL,
+    "userId" TEXT NOT NULL,
+    "workspaceId" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "workspace_memberships_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -725,6 +724,9 @@ CREATE UNIQUE INDEX "documents_s3Key_key" ON "documents"("s3Key");
 CREATE UNIQUE INDEX "documents_previousVersionId_key" ON "documents"("previousVersionId");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "documents_agentTaskId_key" ON "documents"("agentTaskId");
+
+-- CreateIndex
 CREATE INDEX "documents_source_idx" ON "documents"("source");
 
 -- CreateIndex
@@ -756,6 +758,9 @@ CREATE INDEX "documents_ownerType_idx" ON "documents"("ownerType");
 
 -- CreateIndex
 CREATE INDEX "documents_organizationId_fileHash_idx" ON "documents"("organizationId", "fileHash");
+
+-- CreateIndex
+CREATE INDEX "documents_agentTaskId_idx" ON "documents"("agentTaskId");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "documents_versionGroupId_version_key" ON "documents"("versionGroupId", "version");
@@ -950,12 +955,6 @@ CREATE INDEX "CrawlCycle_sourceId_startedAt_idx" ON "CrawlCycle"("sourceId", "st
 CREATE UNIQUE INDEX "organizations_slug_key" ON "organizations"("slug");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "subscriptions_externalId_key" ON "subscriptions"("externalId");
-
--- CreateIndex
-CREATE UNIQUE INDEX "subscriptions_organizationId_key" ON "subscriptions"("organizationId");
-
--- CreateIndex
 CREATE UNIQUE INDEX "users_clerkId_key" ON "users"("clerkId");
 
 -- CreateIndex
@@ -1004,6 +1003,15 @@ CREATE INDEX "projects_createdById_idx" ON "projects"("createdById");
 CREATE UNIQUE INDEX "projects_organizationId_slug_key" ON "projects"("organizationId", "slug");
 
 -- CreateIndex
+CREATE INDEX "workspace_memberships_workspaceId_idx" ON "workspace_memberships"("workspaceId");
+
+-- CreateIndex
+CREATE INDEX "workspace_memberships_userId_idx" ON "workspace_memberships"("userId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "workspace_memberships_userId_workspaceId_key" ON "workspace_memberships"("userId", "workspaceId");
+
+-- CreateIndex
 CREATE INDEX "workspace_projects_workspaceId_idx" ON "workspace_projects"("workspaceId");
 
 -- CreateIndex
@@ -1031,7 +1039,7 @@ ALTER TABLE "agent_tasks" ADD CONSTRAINT "agent_tasks_createdById_fkey" FOREIGN 
 ALTER TABLE "agent_tasks" ADD CONSTRAINT "agent_tasks_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "agent_tasks" ADD CONSTRAINT "agent_tasks_conversationId_fkey" FOREIGN KEY ("conversationId") REFERENCES "chat_conversations"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE "agent_tasks" ADD CONSTRAINT "agent_tasks_conversationId_fkey" FOREIGN KEY ("conversationId") REFERENCES "chat_conversations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "agent_tasks" ADD CONSTRAINT "agent_tasks_previousTaskId_fkey" FOREIGN KEY ("previousTaskId") REFERENCES "agent_tasks"("id") ON DELETE SET NULL ON UPDATE CASCADE;
@@ -1080,6 +1088,9 @@ ALTER TABLE "documents" ADD CONSTRAINT "documents_previousVersionId_fkey" FOREIG
 
 -- AddForeignKey
 ALTER TABLE "documents" ADD CONSTRAINT "documents_sharepointSiteId_fkey" FOREIGN KEY ("sharepointSiteId") REFERENCES "selected_sharepoint_sites"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "documents" ADD CONSTRAINT "documents_agentTaskId_fkey" FOREIGN KEY ("agentTaskId") REFERENCES "agent_tasks"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "selected_sharepoint_sites" ADD CONSTRAINT "selected_sharepoint_sites_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -1178,9 +1189,6 @@ ALTER TABLE "UrlRegistry" ADD CONSTRAINT "UrlRegistry_discoveredInCycleId_fkey" 
 ALTER TABLE "CrawlCycle" ADD CONSTRAINT "CrawlCycle_sourceId_fkey" FOREIGN KEY ("sourceId") REFERENCES "CrawlSource"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "subscriptions" ADD CONSTRAINT "subscriptions_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
 ALTER TABLE "users" ADD CONSTRAINT "users_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
@@ -1212,6 +1220,12 @@ ALTER TABLE "projects" ADD CONSTRAINT "projects_organizationId_fkey" FOREIGN KEY
 
 -- AddForeignKey
 ALTER TABLE "projects" ADD CONSTRAINT "projects_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "workspace_memberships" ADD CONSTRAINT "workspace_memberships_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "workspace_memberships" ADD CONSTRAINT "workspace_memberships_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "workspaces"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "workspace_projects" ADD CONSTRAINT "workspace_projects_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "workspaces"("id") ON DELETE CASCADE ON UPDATE CASCADE;
