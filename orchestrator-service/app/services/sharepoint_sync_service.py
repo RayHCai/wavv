@@ -551,6 +551,7 @@ class SharePointSyncService:
                                         last_modified=item.last_modified_date_time,
                                         site_id=site_id,
                                         file_hash=None,
+                                        web_url=item.web_url,
                                     )
                                 )
 
@@ -987,6 +988,7 @@ class SharePointSyncService:
                         'lastModifiedDateTime': file_meta.last_modified.isoformat()
                         if file_meta.last_modified
                         else None,
+                        'sharepointWebUrl': file_meta.web_url,
                     },
                     # Job data
                     'parentJobId': parent_job_id,

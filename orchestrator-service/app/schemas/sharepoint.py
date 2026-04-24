@@ -204,3 +204,6 @@ class FileMetadata(BaseModel):
     file_hash: str | None = Field(
         default=None, description='SHA256 hash of file content'
     )
+    web_url: str | None = Field(
+        default=None, description='SharePoint browser URL for the file'
+    )
