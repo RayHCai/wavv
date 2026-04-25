@@ -150,10 +150,16 @@ class CoreAPIClient:
         self,
         collection: str,
         query: str,
-        organization_id: str,
+        organization_id: str = '_server_injected',
         top_k: int | None = None,
     ) -> dict[str, Any]:
-        """Search a RAG collection ('internal' or 'external')."""
+        """Search a RAG collection ('internal' or 'external').
+
+        ``organization_id`` is optional — core-api resolves the correct
+        org from the agent task's scoped auth token.  The placeholder
+        value ``'_server_injected'`` signals that the MCP server did not
+        receive an explicit org from the caller.
+        """
         body: dict[str, Any] = {
             'query': query,
             'organization_id': organization_id,

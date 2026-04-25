@@ -223,16 +223,19 @@ def _retrieval_tool(collection: str):
     The decorated function only needs a docstring — the body is never
     executed.  The wrapper calls ``core_api.retrieve`` with the fixed
     *collection* name and the caller-supplied arguments.
+
+    ``organization_id`` is NOT exposed to the agent — core-api resolves
+    the correct org from the agent task's scoped auth token.  Exposing it
+    previously caused the model to hallucinate org IDs and issue redundant
+    retrieval calls.
     """
 
     def decorator(fn):
         @functools.wraps(fn)
-        async def wrapper(
-            query: str, organization_id: str, top_k: int | None = None
-        ) -> str:
+        async def wrapper(query: str, top_k: int | None = None) -> str:
             try:
                 result = await core_api.retrieve(
-                    collection, query, organization_id, top_k
+                    collection, query, '_server_injected', top_k
                 )
             except CoreAPIError as exc:
                 raise ToolError(str(exc)) from exc
@@ -244,9 +247,7 @@ def _retrieval_tool(collection: str):
 
 
 @_retrieval_tool('internal')
-async def retrieve_internal(
-    query: str, organization_id: str, top_k: int | None = None
-) -> str:
+async def retrieve_internal(query: str, top_k: int | None = None) -> str:
     """Search the internal TaxDocuments collection for client-uploaded
     documents — tax returns, workpapers, schedules, and correspondence.
 
@@ -268,7 +269,6 @@ async def retrieve_internal(
 
     Args:
         query: Natural-language question to search for.
-        organization_id: The org whose corpus should be searched.
         top_k: Number of chunks to return (optional). Omit to use the
             worker's per-query-type default (50 for document_discovery,
             20 for exact_lookup, HYBRID_SEARCH_TOP_K otherwise).
@@ -276,9 +276,7 @@ async def retrieve_internal(
 
 
 @_retrieval_tool('external')
-async def retrieve_external(
-    query: str, organization_id: str, top_k: int | None = None
-) -> str:
+async def retrieve_external(query: str, top_k: int | None = None) -> str:
     """Search the external TaxLibrary collection for tax regulations,
     IRC guidance, state conformity rules, and other reference materials.
 
@@ -294,15 +292,12 @@ async def retrieve_external(
 
     Args:
         query: Natural-language question to search for.
-        organization_id: The org whose corpus should be searched.
         top_k: Number of chunks to return (optional).
     """
 
 
 @_retrieval_tool('pm')
-async def retrieve_pm(
-    query: str, organization_id: str, top_k: int | None = None
-) -> str:
+async def retrieve_pm(query: str, top_k: int | None = None) -> str:
     """Search the ProjectManagement collection for projects, tasks, and
     comments stored in the platform's project management system.
 
@@ -321,6 +316,5 @@ async def retrieve_pm(
 
     Args:
         query: Natural-language question to search for.
-        organization_id: The org whose PM data should be searched.
         top_k: Number of items to return (optional, default 10).
     """
