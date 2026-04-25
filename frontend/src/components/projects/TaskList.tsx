@@ -20,7 +20,6 @@ import {
     KeyboardSensor,
     useSensor,
     useSensors,
-    useDroppable,
     type DragEndEvent,
     type DragStartEvent,
 } from '@dnd-kit/core';
@@ -29,15 +28,11 @@ import {
     sortableKeyboardCoordinates,
     verticalListSortingStrategy,
     horizontalListSortingStrategy,
-    useSortable,
     arrayMove,
 } from '@dnd-kit/sortable';
-import { CSS } from '@dnd-kit/utilities';
 import {
     Plus,
     CheckCircle2,
-    MoreVertical,
-    Trash2,
     Calendar,
     Type,
     Hash,
@@ -45,38 +40,14 @@ import {
     User as UserIcon,
     ChevronRight,
     ChevronDown,
-    X,
     FileText,
     CheckSquare,
     Pencil,
     ExternalLink,
-    Bell,
-    Send,
-    XCircle,
-    RefreshCw,
-    Link2,
-    Activity,
-    Layers,
+    MoreVertical,
+    Trash2,
 } from 'lucide-react';
-import {
-    Dialog,
-    DialogContent,
-    DialogHeader,
-    DialogTitle,
-    DialogFooter,
-    DialogTrigger,
-} from '@/components/ui/dialog';
 import { useCustomFieldTemplates } from '@/hooks/useCustomFieldTemplates';
-import {
-    AlertDialog,
-    AlertDialogAction,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
 import {
     type Task,
     type CustomField,
@@ -96,7 +67,6 @@ import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
-    DropdownMenuLabel,
     DropdownMenuTrigger,
     DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu';
@@ -112,7 +82,6 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import { Label } from '@/components/ui/label';
 import { MultiSelect } from '@/components/ui/multi-select';
 import { useAuth } from '@clerk/nextjs';
 import { useUser } from '@/contexts/UserContext';
@@ -123,6 +92,25 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Calendar as CalendarComponent } from '@/components/ui/calendar';
 import { StatusPill } from './StatusPill';
 import { StatusIcon, getStatusLabel } from './StatusIcon';
+
+// Extracted sub-components
+import { EditableContent } from './EditableContent';
+import { EditableHeader } from './EditableHeader';
+import {
+    SortableRow,
+    SortableColumn,
+    DroppableSectionHeader,
+    ColumnResizeHandle,
+} from './TaskListDndWrappers';
+import { BulkActionsBar } from './TaskListBulkActions';
+import { FieldCreationPopover } from './TaskListFieldCreation';
+import { TaskRowActionsMenu } from './TaskRowActionsMenu';
+import {
+    BulkDeleteDialog,
+    DeleteFieldDialog,
+    SaveTemplateDialog,
+} from './TaskListDialogs';
+import { STATUS_COL_WIDTH, formatApprovalStatus } from './TaskListTypes';
 
 export interface TaskListRef {
     startCreatingTask: () => void;
@@ -144,545 +132,12 @@ interface TaskListProps {
     members: ApiUser[];
     documents?: OrganizationDocument[];
     groupByField: string | null;
-    columnFilters: Record<string, { value: string; type: 'text' | 'date' }>;
-    onColumnFilterChange: (
-        fieldId: string,
-        value: string,
-        type?: 'text' | 'date',
-    ) => void;
     sections?: Section[];
-    onAddSection?: () => void;
     onRenameSection?: (sectionId: string, name: string) => void;
     onDeleteSection?: (sectionId: string) => void;
     hiddenColumns?: Set<string>;
     readOnly?: boolean;
     isProjectOwner?: boolean;
-}
-
-const STATUS_COL_WIDTH = 160;
-
-function formatApprovalStatus(task: Task): string {
-    if (task.approvalStatus === 'COMPLETED') return 'Complete';
-    if (task.approvalStatus === 'IN_REVIEW') {
-        const totalSteps = (task.approvalChain ?? []).filter(
-            (e) => e.role === 'REVIEWER',
-        ).length;
-        if (totalSteps <= 1) return 'Under Review';
-        const level = task.currentStepIndex;
-        const s = ['th', 'st', 'nd', 'rd'];
-        const v = level % 100;
-        const ord = s[(v - 20) % 10] ?? s[v] ?? s[0];
-        return `${level}${ord} Level Review`;
-    }
-    if (task.approvalStatus === 'IN_PREPARATION') return 'In Preparation';
-    return task.approvalStatus ?? '—';
-}
-
-// Field types shown in the "New field" dropdown (Text is the default, not shown)
-const FIELD_TYPES = [
-    {
-        value: 'USER' as DataType,
-        label: 'Person',
-        icon: UserIcon,
-    },
-    {
-        value: 'CUSTOM' as DataType,
-        label: 'Status',
-        icon: CheckCircle2,
-    },
-    {
-        value: 'DATE' as DataType,
-        label: 'Date',
-        icon: Calendar,
-    },
-] as const;
-
-interface EditableContentProps {
-    value: string;
-    onSave: (value: string) => void;
-    placeholder?: string;
-    className?: string;
-    inputClassName?: string;
-    textStyle?: string;
-    autoFocus?: boolean;
-    readOnly?: boolean;
-}
-
-/** Notion-style inline editable: single contentEditable div, no visible box. */
-const EditableContent = ({
-    value,
-    onSave,
-    placeholder = 'Click to edit',
-    className = '',
-    inputClassName = '',
-    textStyle = '',
-    autoFocus = false,
-    readOnly: contentReadOnly = false,
-}: EditableContentProps) => {
-    const [isEditing, setIsEditing] = useState(autoFocus);
-    const [displayValue, setDisplayValue] = useState(value);
-    const [prevValue, setPrevValue] = useState(value);
-    // Derived state pattern to sync value from props when not editing
-    if (value !== prevValue && !isEditing) {
-        setPrevValue(value);
-        setDisplayValue(value);
-    }
-
-    const [editEmpty, setEditEmpty] = useState(autoFocus && !value.trim());
-    const ref = useRef<HTMLDivElement>(null);
-    const discardOnBlurRef = useRef(false);
-
-    useLayoutEffect(() => {
-        if (!isEditing || !ref.current) return;
-        const el = ref.current;
-        if (autoFocus) {
-            el.focus();
-        }
-        // Clear first to avoid appending to any residual content (e.g. <br> from browser)
-        el.textContent = '';
-        el.textContent = displayValue;
-        placeCaretAtEnd(el);
-    }, [isEditing, displayValue, autoFocus]);
-
-    const handleBlur = () => {
-        if (discardOnBlurRef.current) {
-            discardOnBlurRef.current = false;
-            setDisplayValue(value);
-            setIsEditing(false);
-            return;
-        }
-        const el = ref.current;
-        const raw = el?.textContent ?? '';
-        const trimmed = raw.trim();
-        if (trimmed !== value) onSave(trimmed);
-        setDisplayValue(trimmed || value);
-        setIsEditing(false);
-    };
-
-    const handleInput = () => {
-        const raw = ref.current?.textContent ?? '';
-        setEditEmpty(!raw.trim());
-    };
-
-    const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-        if (e.key === 'Enter') {
-            e.preventDefault();
-            (e.target as HTMLDivElement).blur();
-        }
-        if (e.key === 'Escape') {
-            discardOnBlurRef.current = true;
-            if (ref.current) ref.current.textContent = displayValue;
-            (e.target as HTMLDivElement).blur();
-        }
-    };
-
-    const handlePaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
-        e.preventDefault();
-        const text = e.clipboardData.getData('text/plain');
-        document.execCommand('insertText', false, text);
-        // Update empty state after paste (execCommand is sync but DOM updates after)
-        queueMicrotask(handleInput);
-    };
-
-    const handleClick = (e: React.MouseEvent | React.KeyboardEvent) => {
-        // Prevent row selection or opening side panel
-        e.stopPropagation();
-        if (contentReadOnly) return;
-        if (!isEditing) {
-            setIsEditing(true);
-            setEditEmpty(!displayValue.trim());
-        }
-    };
-
-    if (isEditing) {
-        return (
-            <div className={cn('relative', className)}>
-                <div
-                    ref={ref}
-                    contentEditable
-                    suppressContentEditableWarning
-                    onBlur={handleBlur}
-                    onInput={handleInput}
-                    onKeyDown={handleKeyDown}
-                    onPaste={handlePaste}
-                    className={cn(
-                        'outline-none cursor-text',
-                        'rounded px-1 py-0.5 -mx-1 -my-0.5',
-                        'bg-muted/40 focus:bg-muted/60',
-                        'transition-colors duration-150',
-                        'min-h-[1.5em] w-full',
-                        textStyle,
-                        inputClassName,
-                    )}
-                />
-                {/* Placeholder overlay when empty */}
-                {editEmpty && (
-                    <div
-                        className={cn(
-                            'pointer-events-none absolute left-0 top-0 px-1 py-0.5 text-muted-foreground/50 italic',
-                            'min-h-[1.5em]',
-                            textStyle,
-                        )}
-                        aria-hidden
-                    >
-                        {placeholder}
-                    </div>
-                )}
-            </div>
-        );
-    }
-
-    return (
-        <div
-            role={contentReadOnly ? undefined : 'button'}
-            tabIndex={contentReadOnly ? undefined : 0}
-            onClick={handleClick}
-            onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    handleClick(e);
-                }
-            }}
-            className={cn(
-                'group rounded -ml-1 pl-1 pr-1 border border-transparent',
-                !contentReadOnly &&
-                    'cursor-pointer hover:bg-muted/30 active:bg-muted/40',
-                'transition-colors duration-150',
-                'flex items-center gap-2',
-                className,
-            )}
-            title={contentReadOnly ? undefined : 'Click to edit'}
-        >
-            <div className={cn('flex-1 min-h-[1.5em]', textStyle)}>
-                {displayValue || (
-                    <span className="text-muted-foreground/50 italic">
-                        {contentReadOnly ? '—' : placeholder}
-                    </span>
-                )}
-            </div>
-            {!contentReadOnly && (
-                <Pencil className="h-3.5 w-3.5 text-muted-foreground/40 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
-            )}
-        </div>
-    );
-};
-
-function placeCaretAtEnd(el: HTMLElement) {
-    el.focus();
-    const range = document.createRange();
-    range.selectNodeContents(el);
-    range.collapse(false);
-    const sel = window.getSelection();
-    sel?.removeAllRanges();
-    sel?.addRange(range);
-}
-
-interface EditableHeaderProps {
-    initialValue: string;
-    icon?: React.ComponentType<{ className?: string }>;
-    className?: string;
-    onSave: (value: string) => void;
-    placeholder?: string;
-    readOnly?: boolean;
-}
-
-/** Notion-style inline editable header using contentEditable for seamless editing */
-const EditableHeader = ({
-    initialValue,
-    icon: Icon,
-    onSave,
-    placeholder = 'Field name...',
-    readOnly: editableReadOnly = false,
-}: EditableHeaderProps) => {
-    const [isEditing, setIsEditing] = useState(false);
-    const [displayValue, setDisplayValue] = useState(initialValue);
-    const [prevValue, setPrevValue] = useState(initialValue);
-    // Derived state pattern to sync value from props when not editing
-    if (initialValue !== prevValue && !isEditing) {
-        setPrevValue(initialValue);
-        setDisplayValue(initialValue);
-    }
-
-    const [editEmpty, setEditEmpty] = useState(false);
-    const headerRef = useRef<HTMLDivElement>(null);
-    const discardOnBlurRef = useRef(false);
-
-    useLayoutEffect(() => {
-        if (!isEditing || !headerRef.current) return;
-        const el = headerRef.current;
-        el.focus();
-        el.textContent = '';
-        el.textContent = displayValue;
-        placeCaretAtEnd(el);
-    }, [isEditing, displayValue]);
-
-    const handleBlur = () => {
-        if (discardOnBlurRef.current) {
-            discardOnBlurRef.current = false;
-            setDisplayValue(initialValue);
-            setIsEditing(false);
-            return;
-        }
-        const el = headerRef.current;
-        const raw = el?.textContent ?? '';
-        const trimmed = raw.trim();
-        if (trimmed && trimmed !== initialValue) {
-            onSave(trimmed);
-        }
-        setDisplayValue(trimmed || initialValue);
-        setIsEditing(false);
-    };
-
-    const handleInput = () => {
-        const raw = headerRef.current?.textContent ?? '';
-        setEditEmpty(!raw.trim());
-    };
-
-    const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-        if (e.key === 'Enter') {
-            e.preventDefault();
-            (e.target as HTMLDivElement).blur();
-        }
-        if (e.key === 'Escape') {
-            discardOnBlurRef.current = true;
-            if (headerRef.current) headerRef.current.textContent = displayValue;
-            (e.target as HTMLDivElement).blur();
-        }
-    };
-
-    const handlePaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
-        e.preventDefault();
-        const text = e.clipboardData.getData('text/plain');
-        document.execCommand('insertText', false, text);
-        queueMicrotask(handleInput);
-    };
-
-    const handleClick = (e: React.MouseEvent | React.KeyboardEvent) => {
-        e.stopPropagation();
-        if (editableReadOnly) return;
-        if (!isEditing) {
-            setIsEditing(true);
-            setEditEmpty(!displayValue.trim());
-        }
-    };
-
-    if (isEditing) {
-        return (
-            <div
-                className={cn(
-                    'relative flex items-center gap-2 min-w-0 flex-1',
-                )}
-            >
-                {Icon && (
-                    <Icon className="h-3 w-3 shrink-0 text-muted-foreground" />
-                )}
-                <div className="relative flex-1 min-w-0">
-                    <div
-                        ref={headerRef}
-                        contentEditable
-                        suppressContentEditableWarning
-                        onBlur={handleBlur}
-                        onInput={handleInput}
-                        onKeyDown={handleKeyDown}
-                        onPaste={handlePaste}
-                        className={cn(
-                            'outline-none cursor-text',
-                            'rounded px-1 py-0.5 -mx-1 -my-0.5',
-                            'bg-muted/40 focus:bg-muted/60',
-                            'transition-colors duration-150',
-                            'text-[11px] font-semibold tracking-wide uppercase truncate text-[#a1a1aa]',
-                            'min-h-[1.5em]',
-                        )}
-                        onClick={(e) => e.stopPropagation()}
-                    />
-                    {editEmpty && (
-                        <div
-                            className={cn(
-                                'pointer-events-none absolute left-0 top-0 px-1 py-0.5',
-                                'text-sm font-medium text-muted-foreground/50 italic',
-                            )}
-                            aria-hidden
-                        >
-                            {placeholder}
-                        </div>
-                    )}
-                </div>
-            </div>
-        );
-    }
-
-    return (
-        <div
-            role="button"
-            tabIndex={0}
-            onClick={handleClick}
-            onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    handleClick(e);
-                }
-            }}
-            className={cn(
-                'flex items-center gap-2 min-w-0 flex-1',
-                'group/header cursor-pointer',
-                'rounded px-1 py-0.5 -mx-1 -my-0.5',
-                'hover:bg-muted/50 active:bg-muted/70',
-                'transition-colors duration-150',
-                'relative',
-            )}
-            title="Click to edit"
-        >
-            {Icon && (
-                <Icon className="h-3 w-3 shrink-0 text-muted-foreground" />
-            )}
-            <span
-                className={cn(
-                    'text-[11px] font-semibold tracking-wide uppercase truncate text-[#a1a1aa]',
-                    !displayValue && 'text-muted-foreground/50 italic',
-                )}
-            >
-                {displayValue || placeholder}
-            </span>
-        </div>
-    );
-};
-
-/** Thin sortable wrapper for task rows — exposes drag handle props via render prop */
-function SortableRow({
-    id,
-    children,
-}: {
-    id: string;
-    children: (
-        dragHandleProps: React.HTMLAttributes<HTMLElement>,
-    ) => React.ReactNode;
-}) {
-    const {
-        attributes,
-        listeners,
-        setNodeRef,
-        transform,
-        transition,
-        isDragging,
-    } = useSortable({ id });
-
-    return (
-        <div
-            ref={setNodeRef}
-            style={{ transform: CSS.Transform.toString(transform), transition }}
-        >
-            {isDragging ? (
-                <div className="h-8 border border-dashed border-[var(--accent-500)]/20 rounded bg-[var(--accent-500)]/5 mx-0.5 my-px" />
-            ) : (
-                children({ ...attributes, ...listeners })
-            )}
-        </div>
-    );
-}
-
-/** Droppable wrapper for section headers — receives tasks dragged onto the header */
-function DroppableSectionHeader({
-    sectionId,
-    isOver: _isOver,
-    children,
-}: {
-    sectionId: string | null;
-    isOver?: boolean;
-    children: (isOver: boolean) => React.ReactNode;
-}) {
-    const { isOver, setNodeRef } = useDroppable({
-        id: sectionId ? `section:${sectionId}` : 'section:none',
-    });
-    return <div ref={setNodeRef}>{children(isOver)}</div>;
-}
-
-/** Thin sortable wrapper for column headers */
-function SortableColumn({
-    id,
-    className,
-    style,
-    children,
-}: {
-    id: string;
-    className?: string;
-    style?: React.CSSProperties;
-    children: (
-        dragHandleProps: React.HTMLAttributes<HTMLElement>,
-    ) => React.ReactNode;
-}) {
-    const {
-        attributes,
-        listeners,
-        setNodeRef,
-        transform,
-        transition,
-        isDragging,
-    } = useSortable({ id });
-
-    return (
-        <div
-            ref={setNodeRef}
-            style={{
-                transform: CSS.Transform.toString(transform),
-                transition,
-                ...style,
-            }}
-            className={cn(
-                className,
-                isDragging ? 'opacity-50 z-50' : undefined,
-            )}
-        >
-            {children({ ...attributes, ...listeners })}
-        </div>
-    );
-}
-
-/** Drag-to-resize handle anchored to the right edge of a column header */
-function ColumnResizeHandle({
-    fieldId,
-    currentWidth,
-    onResize,
-    onResizeEnd,
-}: {
-    fieldId: string;
-    currentWidth: number;
-    onResize: (fieldId: string, newWidth: number) => void;
-    onResizeEnd: (fieldId: string, finalWidth: number) => void;
-}) {
-    const handlePointerDown = (e: React.PointerEvent) => {
-        e.preventDefault();
-        e.stopPropagation();
-        const startX = e.clientX;
-        const startWidth = currentWidth;
-        (e.target as HTMLElement).setPointerCapture(e.pointerId);
-
-        const onPointerMove = (moveEvent: PointerEvent) => {
-            const newWidth = Math.max(
-                80,
-                startWidth + (moveEvent.clientX - startX),
-            );
-            onResize(fieldId, newWidth);
-        };
-        const onPointerUp = (upEvent: PointerEvent) => {
-            const finalWidth = Math.max(
-                80,
-                startWidth + (upEvent.clientX - startX),
-            );
-            onResizeEnd(fieldId, finalWidth);
-            document.removeEventListener('pointermove', onPointerMove);
-            document.removeEventListener('pointerup', onPointerUp);
-        };
-        document.addEventListener('pointermove', onPointerMove);
-        document.addEventListener('pointerup', onPointerUp);
-    };
-
-    return (
-        <div
-            onPointerDown={handlePointerDown}
-            onClick={(e) => e.stopPropagation()}
-            className="absolute right-0 top-0 h-full w-1 cursor-col-resize opacity-0 group-hover:opacity-100 hover:opacity-100 hover:bg-[var(--accent-500)]/30 transition-opacity z-10 select-none"
-        />
-    );
 }
 
 export const TaskList = forwardRef<TaskListRef, TaskListProps>(
@@ -703,10 +158,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
             members,
             documents = [],
             groupByField,
-            columnFilters: _columnFilters,
-            onColumnFilterChange: _onColumnFilterChange,
             sections = [],
-            onAddSection: _onAddSection,
             onRenameSection,
             onDeleteSection,
             hiddenColumns,
@@ -2252,156 +1704,55 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
         return (
             <div className="w-full h-full overflow-hidden flex flex-col min-w-0">
                 {/* Bulk Delete Confirmation Dialog */}
-                <AlertDialog
+                <BulkDeleteDialog
                     open={bulkDeleteDialogOpen}
                     onOpenChange={setBulkDeleteDialogOpen}
-                >
-                    <AlertDialogContent>
-                        <AlertDialogHeader>
-                            <AlertDialogTitle>
-                                Delete {selectedTaskIds.size} task
-                                {selectedTaskIds.size !== 1 ? 's' : ''}?
-                            </AlertDialogTitle>
-                            <AlertDialogDescription>
-                                This will permanently delete{' '}
-                                {selectedTaskIds.size} selected task
-                                {selectedTaskIds.size !== 1 ? 's' : ''}. This
-                                action cannot be undone.
-                            </AlertDialogDescription>
-                        </AlertDialogHeader>
-                        <AlertDialogFooter>
-                            <AlertDialogCancel>Cancel</AlertDialogCancel>
-                            <AlertDialogAction
-                                onClick={confirmBulkDelete}
-                                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                            >
-                                {`Delete ${selectedTaskIds.size} task${selectedTaskIds.size !== 1 ? 's' : ''}`}
-                            </AlertDialogAction>
-                        </AlertDialogFooter>
-                    </AlertDialogContent>
-                </AlertDialog>
+                    selectedCount={selectedTaskIds.size}
+                    onConfirm={confirmBulkDelete}
+                />
 
                 {/* Delete Field Confirmation Dialog */}
-                <AlertDialog
-                    open={!!fieldToDelete}
-                    onOpenChange={(open) => {
-                        if (!open)
-                            fieldDispatch({
-                                type: 'SET_FIELD_TO_DELETE',
-                                payload: null,
-                            });
-                    }}
-                >
-                    <AlertDialogContent>
-                        <AlertDialogHeader>
-                            <AlertDialogTitle>
-                                Delete &quot;{fieldToDelete?.name}&quot; field?
-                            </AlertDialogTitle>
-                            <AlertDialogDescription>
-                                This will permanently delete the field and all
-                                its values across every task. This action cannot
-                                be undone.
-                            </AlertDialogDescription>
-                        </AlertDialogHeader>
-                        <AlertDialogFooter>
-                            <AlertDialogCancel disabled={isDeletingField}>
-                                Cancel
-                            </AlertDialogCancel>
-                            <AlertDialogAction
-                                onClick={handleDeleteField}
-                                disabled={isDeletingField}
-                                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                            >
-                                {isDeletingField
-                                    ? 'Deleting...'
-                                    : 'Delete field'}
-                            </AlertDialogAction>
-                        </AlertDialogFooter>
-                    </AlertDialogContent>
-                </AlertDialog>
+                <DeleteFieldDialog
+                    fieldToDelete={fieldToDelete}
+                    isDeletingField={isDeletingField}
+                    onOpenChange={() =>
+                        fieldDispatch({
+                            type: 'SET_FIELD_TO_DELETE',
+                            payload: null,
+                        })
+                    }
+                    onConfirm={handleDeleteField}
+                />
 
                 {/* Save as Template Dialog */}
-                <Dialog
-                    open={!!templateTask}
-                    onOpenChange={(open) => {
-                        if (!open) {
-                            fieldDispatch({ type: 'CLEAR_TEMPLATE' });
-                        }
+                <SaveTemplateDialog
+                    templateTask={templateTask}
+                    templateName={templateName}
+                    onOpenChange={() => {
+                        fieldDispatch({ type: 'CLEAR_TEMPLATE' });
                     }}
-                >
-                    <DialogContent className="sm:max-w-[300px]">
-                        <DialogHeader>
-                            <DialogTitle>Save as Template</DialogTitle>
-                        </DialogHeader>
-                        <div className="py-3 space-y-3">
-                            <p className="text-sm text-muted-foreground">
-                                {(templateTask?.customFieldValues?.length ??
-                                    0) > 0
-                                    ? `Saves ${templateTask?.customFieldValues?.filter((cfv) => cfv.value?.trim()).length ?? 0} custom field value(s) from "${templateTask?.name}".`
-                                    : `"${templateTask?.name}" has no custom field values — the template will be saved empty.`}
-                            </p>
-                            <input
-                                type="text"
-                                value={templateName}
-                                onChange={(e) =>
-                                    fieldDispatch({
-                                        type: 'SET_TEMPLATE_NAME',
-                                        payload: e.target.value,
-                                    })
-                                }
-                                placeholder="Template name..."
-                                className="w-full px-3 py-2 text-sm border border-border rounded-md bg-background outline-none focus:ring-1 focus:ring-ring"
-                                autoFocus
-                                onKeyDown={(e) => {
-                                    if (
-                                        e.key === 'Enter' &&
-                                        templateName.trim()
-                                    ) {
-                                        saveTemplateFromTask(
-                                            templateName.trim(),
-                                            undefined,
-                                            templateTask?.customFieldValues ??
-                                                [],
-                                        );
-                                        toast.success(
-                                            `Template "${templateName.trim()}" saved`,
-                                        );
-                                        fieldDispatch({
-                                            type: 'CLEAR_TEMPLATE',
-                                        });
-                                    }
-                                }}
-                            />
-                        </div>
-                        <DialogFooter>
-                            <Button
-                                variant="ghost"
-                                onClick={() => {
-                                    fieldDispatch({ type: 'CLEAR_TEMPLATE' });
-                                }}
-                            >
-                                Cancel
-                            </Button>
-                            <Button
-                                disabled={!templateName.trim()}
-                                onClick={() => {
-                                    if (!templateName.trim()) return;
-                                    saveTemplateFromTask(
-                                        templateName.trim(),
-                                        undefined,
-                                        templateTask?.customFieldValues ?? [],
-                                    );
-                                    toast.success(
-                                        `Template "${templateName.trim()}" saved`,
-                                    );
-                                    fieldDispatch({ type: 'CLEAR_TEMPLATE' });
-                                }}
-                            >
-                                Save Template
-                            </Button>
-                        </DialogFooter>
-                    </DialogContent>
-                </Dialog>
+                    onTemplateNameChange={(name) =>
+                        fieldDispatch({
+                            type: 'SET_TEMPLATE_NAME',
+                            payload: name,
+                        })
+                    }
+                    onSave={() => {
+                        if (!templateName.trim()) return;
+                        saveTemplateFromTask(
+                            templateName.trim(),
+                            undefined,
+                            templateTask?.customFieldValues ?? [],
+                        );
+                        toast.success(
+                            `Template "${templateName.trim()}" saved`,
+                        );
+                        fieldDispatch({ type: 'CLEAR_TEMPLATE' });
+                    }}
+                    onCancel={() => {
+                        fieldDispatch({ type: 'CLEAR_TEMPLATE' });
+                    }}
+                />
 
                 <div
                     ref={scrollContainerRef}
@@ -2411,322 +1762,24 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                         {/* Table Header - Sticky Top */}
                         <div className="sticky top-0 z-30 flex border-b border-[#e4e4e7] bg-white">
                             {/* Bulk Action Bar Overlay */}
-                            {selectedTaskIds.size > 0 && (
-                                <div className="absolute inset-0 z-50 bg-[var(--accent-500)]/8 backdrop-blur-sm flex items-center justify-between px-4 border-b border-[#e4e4e7]">
-                                    <div className="flex items-center gap-3">
-                                        <Checkbox
-                                            checked={true}
-                                            onCheckedChange={() =>
-                                                toggleAllTasks(false)
-                                            }
-                                            aria-label="Deselect all"
-                                        />
-                                        <span className="text-[12px] font-medium text-[#1a1a2e]">
-                                            {selectedTaskIds.size} selected
-                                        </span>
-                                    </div>
-                                    <div className="flex items-center gap-2">
-                                        {/* Move to Section */}
-                                        {sections.length > 0 && (
-                                            <DropdownMenu
-                                                open={bulkMoveSectionOpen}
-                                                onOpenChange={
-                                                    setBulkMoveSectionOpen
-                                                }
-                                            >
-                                                <DropdownMenuTrigger asChild>
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="sm"
-                                                        className="h-7 text-[12px] gap-1.5 cursor-pointer"
-                                                    >
-                                                        <Layers className="h-3.5 w-3.5" />
-                                                        Move to
-                                                    </Button>
-                                                </DropdownMenuTrigger>
-                                                <DropdownMenuContent
-                                                    align="end"
-                                                    className="w-48"
-                                                >
-                                                    <DropdownMenuLabel>
-                                                        Move to Section
-                                                    </DropdownMenuLabel>
-                                                    <DropdownMenuSeparator />
-                                                    <DropdownMenuItem
-                                                        onClick={() =>
-                                                            handleBulkMoveSection(
-                                                                null,
-                                                            )
-                                                        }
-                                                    >
-                                                        No Section
-                                                    </DropdownMenuItem>
-                                                    {sections.map((s) => (
-                                                        <DropdownMenuItem
-                                                            key={s.id}
-                                                            onClick={() =>
-                                                                handleBulkMoveSection(
-                                                                    s.id,
-                                                                )
-                                                            }
-                                                        >
-                                                            {s.name}
-                                                        </DropdownMenuItem>
-                                                    ))}
-                                                </DropdownMenuContent>
-                                            </DropdownMenu>
-                                        )}
-
-                                        {/* Set Field Value */}
-                                        {displayedFields.length > 0 && (
-                                            <Dialog
-                                                open={bulkFieldOpen}
-                                                onOpenChange={(open) => {
-                                                    setBulkFieldOpen(open);
-                                                    if (!open) {
-                                                        setBulkFieldId(null);
-                                                        setBulkFieldValue('');
-                                                    }
-                                                }}
-                                            >
-                                                <DialogTrigger asChild>
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="sm"
-                                                        className="h-7 text-[12px] gap-1.5 cursor-pointer"
-                                                        onClick={() =>
-                                                            setBulkFieldOpen(
-                                                                true,
-                                                            )
-                                                        }
-                                                    >
-                                                        <Pencil className="h-3.5 w-3.5" />
-                                                        Set field
-                                                    </Button>
-                                                </DialogTrigger>
-                                                <DialogContent className="sm:max-w-sm">
-                                                    <DialogHeader>
-                                                        <DialogTitle>
-                                                            Set field for{' '}
-                                                            {
-                                                                selectedTaskIds.size
-                                                            }{' '}
-                                                            task
-                                                            {selectedTaskIds.size !==
-                                                            1
-                                                                ? 's'
-                                                                : ''}
-                                                        </DialogTitle>
-                                                    </DialogHeader>
-                                                    <div className="flex flex-col gap-3 py-2">
-                                                        <div className="flex flex-col gap-1.5">
-                                                            <label className="text-sm font-medium">
-                                                                Field
-                                                            </label>
-                                                            <select
-                                                                className="border border-input rounded-md px-3 py-2 text-sm bg-background"
-                                                                value={
-                                                                    bulkFieldId ??
-                                                                    ''
-                                                                }
-                                                                onChange={(
-                                                                    e,
-                                                                ) => {
-                                                                    setBulkFieldId(
-                                                                        e.target
-                                                                            .value ||
-                                                                            null,
-                                                                    );
-                                                                    setBulkFieldValue(
-                                                                        '',
-                                                                    );
-                                                                }}
-                                                            >
-                                                                <option value="">
-                                                                    Select a
-                                                                    field…
-                                                                </option>
-                                                                {displayedFields
-                                                                    .filter(
-                                                                        (f) =>
-                                                                            f.dataType ===
-                                                                                'STRING' ||
-                                                                            f.dataType ===
-                                                                                'NUMBER' ||
-                                                                            f.dataType ===
-                                                                                'CUSTOM',
-                                                                    )
-                                                                    .map(
-                                                                        (f) => (
-                                                                            <option
-                                                                                key={
-                                                                                    f.id
-                                                                                }
-                                                                                value={
-                                                                                    f.id
-                                                                                }
-                                                                            >
-                                                                                {
-                                                                                    f.name
-                                                                                }
-                                                                            </option>
-                                                                        ),
-                                                                    )}
-                                                            </select>
-                                                        </div>
-                                                        {bulkFieldId &&
-                                                            (() => {
-                                                                const field =
-                                                                    displayedFields.find(
-                                                                        (f) =>
-                                                                            f.id ===
-                                                                            bulkFieldId,
-                                                                    );
-                                                                if (!field)
-                                                                    return null;
-                                                                if (
-                                                                    field.dataType ===
-                                                                        'CUSTOM' &&
-                                                                    (
-                                                                        field.customOptions ||
-                                                                        []
-                                                                    ).length > 0
-                                                                ) {
-                                                                    return (
-                                                                        <div className="flex flex-col gap-1.5">
-                                                                            <label className="text-sm font-medium">
-                                                                                Value
-                                                                            </label>
-                                                                            <select
-                                                                                className="border border-input rounded-md px-3 py-2 text-sm bg-background"
-                                                                                value={
-                                                                                    bulkFieldValue
-                                                                                }
-                                                                                onChange={(
-                                                                                    e,
-                                                                                ) =>
-                                                                                    setBulkFieldValue(
-                                                                                        e
-                                                                                            .target
-                                                                                            .value,
-                                                                                    )
-                                                                                }
-                                                                            >
-                                                                                <option value="">
-                                                                                    Select…
-                                                                                </option>
-                                                                                {(
-                                                                                    field.customOptions ||
-                                                                                    []
-                                                                                ).map(
-                                                                                    (
-                                                                                        opt,
-                                                                                    ) => (
-                                                                                        <option
-                                                                                            key={
-                                                                                                opt
-                                                                                            }
-                                                                                            value={
-                                                                                                opt
-                                                                                            }
-                                                                                        >
-                                                                                            {
-                                                                                                opt
-                                                                                            }
-                                                                                        </option>
-                                                                                    ),
-                                                                                )}
-                                                                            </select>
-                                                                        </div>
-                                                                    );
-                                                                }
-                                                                return (
-                                                                    <div className="flex flex-col gap-1.5">
-                                                                        <label className="text-sm font-medium">
-                                                                            Value
-                                                                        </label>
-                                                                        <input
-                                                                            type={
-                                                                                field.dataType ===
-                                                                                'NUMBER'
-                                                                                    ? 'number'
-                                                                                    : 'text'
-                                                                            }
-                                                                            className="border border-input rounded-md px-3 py-2 text-sm bg-background"
-                                                                            value={
-                                                                                bulkFieldValue
-                                                                            }
-                                                                            onChange={(
-                                                                                e,
-                                                                            ) =>
-                                                                                setBulkFieldValue(
-                                                                                    e
-                                                                                        .target
-                                                                                        .value,
-                                                                                )
-                                                                            }
-                                                                            placeholder="Enter value…"
-                                                                        />
-                                                                    </div>
-                                                                );
-                                                            })()}
-                                                    </div>
-                                                    <DialogFooter>
-                                                        <Button
-                                                            variant="outline"
-                                                            onClick={() =>
-                                                                setBulkFieldOpen(
-                                                                    false,
-                                                                )
-                                                            }
-                                                        >
-                                                            Cancel
-                                                        </Button>
-                                                        <Button
-                                                            onClick={
-                                                                handleBulkSetField
-                                                            }
-                                                            disabled={
-                                                                !bulkFieldId ||
-                                                                !bulkFieldValue
-                                                            }
-                                                        >
-                                                            Apply to{' '}
-                                                            {
-                                                                selectedTaskIds.size
-                                                            }{' '}
-                                                            task
-                                                            {selectedTaskIds.size !==
-                                                            1
-                                                                ? 's'
-                                                                : ''}
-                                                        </Button>
-                                                    </DialogFooter>
-                                                </DialogContent>
-                                            </Dialog>
-                                        )}
-
-                                        <Button
-                                            variant="ghost"
-                                            size="sm"
-                                            onClick={handleBulkDelete}
-                                            className="h-7 text-[12px] text-destructive hover:text-destructive hover:bg-destructive/10 gap-1.5 cursor-pointer"
-                                        >
-                                            <Trash2 className="h-3.5 w-3.5" />
-                                            Delete
-                                        </Button>
-                                        <div className="h-4 w-px bg-[#ebebeb] mx-1" />
-                                        <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            onClick={deselectAll}
-                                            className="h-7 w-7 text-[#a1a1aa] cursor-pointer"
-                                        >
-                                            <X className="h-3.5 w-3.5" />
-                                        </Button>
-                                    </div>
-                                </div>
-                            )}
+                            <BulkActionsBar
+                                selectedCount={selectedTaskIds.size}
+                                sections={sections}
+                                displayedFields={displayedFields}
+                                bulkMoveSectionOpen={bulkMoveSectionOpen}
+                                setBulkMoveSectionOpen={setBulkMoveSectionOpen}
+                                bulkFieldOpen={bulkFieldOpen}
+                                setBulkFieldOpen={setBulkFieldOpen}
+                                bulkFieldId={bulkFieldId}
+                                setBulkFieldId={setBulkFieldId}
+                                bulkFieldValue={bulkFieldValue}
+                                setBulkFieldValue={setBulkFieldValue}
+                                onDeselectAll={deselectAll}
+                                onBulkDelete={handleBulkDelete}
+                                onBulkMoveSection={handleBulkMoveSection}
+                                onBulkSetField={handleBulkSetField}
+                                onToggleAllTasks={toggleAllTasks}
+                            />
                             {/* Task Name Column Header - Sticky Left & Top */}
                             <div
                                 className="sticky left-0 z-40 shrink-0 px-3 py-1 border-r border-[#e4e4e7] bg-white flex items-center justify-between shadow-[1px_0_0_0_#e4e4e7] group relative"
@@ -2926,276 +1979,46 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
 
                             {/* Add Column Button */}
                             {!readOnly && (
-                                <div className="w-[150px] shrink-0 px-2 py-1 bg-white border-r border-[#e4e4e7]">
-                                    <Popover
-                                        open={isCreatingField}
-                                        onOpenChange={(open) =>
-                                            fieldDispatch({
-                                                type: 'SET_IS_CREATING_FIELD',
-                                                payload: open,
-                                            })
-                                        }
-                                    >
-                                        <PopoverTrigger asChild>
-                                            <Button
-                                                variant="ghost"
-                                                size="sm"
-                                                className="w-full justify-start text-[#a1a1aa] hover:text-[#1a1a2e]"
-                                            >
-                                                <Plus className="h-4 w-4 mr-2" />
-                                                New field
-                                            </Button>
-                                        </PopoverTrigger>
-                                        <PopoverContent
-                                            className="w-auto p-3"
-                                            align="start"
-                                            sideOffset={5}
-                                            collisionPadding={20}
-                                            onOpenAutoFocus={(e) =>
-                                                e.preventDefault()
-                                            }
-                                        >
-                                            {!showRoleSelection ? (
-                                                <div className="space-y-2">
-                                                    <input
-                                                        type="text"
-                                                        value={fieldName}
-                                                        onChange={(e) =>
-                                                            fieldDispatch({
-                                                                type: 'SET_FIELD_NAME',
-                                                                payload:
-                                                                    e.target
-                                                                        .value,
-                                                            })
-                                                        }
-                                                        placeholder="Type property name..."
-                                                        className="w-full px-2 py-1.5 text-sm border border-border rounded-md bg-background outline-none focus:outline-none focus-visible:outline-none focus:ring-0 focus:border-ring"
-                                                        autoFocus
-                                                        onKeyDown={(e) => {
-                                                            if (
-                                                                e.key ===
-                                                                    'Enter' &&
-                                                                fieldName.trim()
-                                                            ) {
-                                                                handleCreateFieldWithType(
-                                                                    fieldType,
-                                                                );
-                                                            }
-                                                            if (
-                                                                e.key ===
-                                                                'Escape'
-                                                            ) {
-                                                                handleCancelFieldCreation();
-                                                            }
-                                                        }}
-                                                    />
-                                                    <div className="flex gap-1">
-                                                        {FIELD_TYPES.map(
-                                                            (type) => {
-                                                                const Icon =
-                                                                    type.icon;
-                                                                return (
-                                                                    <button
-                                                                        key={
-                                                                            type.value
-                                                                        }
-                                                                        onClick={() =>
-                                                                            handleFieldTypeSelect(
-                                                                                type.value,
-                                                                            )
-                                                                        }
-                                                                        className={cn(
-                                                                            'flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-sm hover:bg-muted transition-colors cursor-pointer whitespace-nowrap',
-                                                                            fieldType ===
-                                                                                type.value &&
-                                                                                'bg-muted',
-                                                                        )}
-                                                                    >
-                                                                        <Icon className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                                                                        {
-                                                                            type.label
-                                                                        }
-                                                                    </button>
-                                                                );
-                                                            },
-                                                        )}
-                                                    </div>
-                                                    <div className="flex gap-2 pt-1">
-                                                        <Button
-                                                            size="sm"
-                                                            onClick={() =>
-                                                                handleCreateFieldWithType(
-                                                                    fieldType,
-                                                                )
-                                                            }
-                                                            disabled={
-                                                                !fieldName.trim() ||
-                                                                isSubmitting
-                                                            }
-                                                            className="flex-1 cursor-pointer"
-                                                        >
-                                                            {isSubmitting
-                                                                ? 'Creating...'
-                                                                : 'Create'}
-                                                        </Button>
-                                                        <Button
-                                                            variant="outline"
-                                                            size="sm"
-                                                            onClick={
-                                                                handleCancelFieldCreation
-                                                            }
-                                                            disabled={
-                                                                isSubmitting
-                                                            }
-                                                            className="cursor-pointer"
-                                                        >
-                                                            Cancel
-                                                        </Button>
-                                                    </div>
-                                                </div>
-                                            ) : (
-                                                <div className="space-y-3 w-48">
-                                                    <div>
-                                                        <Label
-                                                            htmlFor="role-name"
-                                                            className="text-xs"
-                                                        >
-                                                            Display label
-                                                        </Label>
-                                                        <p className="text-xs text-muted-foreground mt-0.5 mb-1.5">
-                                                            e.g.
-                                                            &quot;Preparer&quot;,
-                                                            &quot;Reviewer&quot;,
-                                                            &quot;Manager&quot;
-                                                        </p>
-                                                        <input
-                                                            id="role-name"
-                                                            type="text"
-                                                            value={roleName}
-                                                            onChange={(e) =>
-                                                                fieldDispatch({
-                                                                    type: 'SET_ROLE_NAME',
-                                                                    payload:
-                                                                        e.target
-                                                                            .value,
-                                                                })
-                                                            }
-                                                            placeholder="Label..."
-                                                            className="w-full px-2 py-1.5 text-sm border border-border rounded-md bg-background outline-none focus:ring-0 focus:border-ring"
-                                                            autoFocus
-                                                            onKeyDown={(e) => {
-                                                                if (
-                                                                    e.key ===
-                                                                        'Enter' &&
-                                                                    roleName.trim()
-                                                                ) {
-                                                                    handleCreateFieldWithType(
-                                                                        'USER',
-                                                                    );
-                                                                }
-                                                                if (
-                                                                    e.key ===
-                                                                    'Escape'
-                                                                ) {
-                                                                    handleCancelFieldCreation();
-                                                                }
-                                                            }}
-                                                        />
-                                                    </div>
-                                                    <div>
-                                                        <Label className="text-xs">
-                                                            Select role
-                                                        </Label>
-                                                        <div className="flex flex-col gap-1.5 mt-1.5">
-                                                            {(
-                                                                [
-                                                                    {
-                                                                        value: 'PREPARER',
-                                                                        label: 'Preparer',
-                                                                    },
-                                                                    {
-                                                                        value: 'REVIEWER_1',
-                                                                        label: '1st-level Reviewer',
-                                                                    },
-                                                                    {
-                                                                        value: 'REVIEWER_2',
-                                                                        label: '2nd-level Reviewer',
-                                                                    },
-                                                                ] as const
-                                                            ).map((opt) => (
-                                                                <button
-                                                                    key={
-                                                                        opt.value
-                                                                    }
-                                                                    type="button"
-                                                                    onClick={() => {
-                                                                        fieldDispatch(
-                                                                            {
-                                                                                type: 'SET_SELECTED_APPROVAL_ROLE',
-                                                                                payload:
-                                                                                    opt.value,
-                                                                            },
-                                                                        );
-                                                                        if (
-                                                                            !roleName.trim()
-                                                                        ) {
-                                                                            fieldDispatch(
-                                                                                {
-                                                                                    type: 'SET_ROLE_NAME',
-                                                                                    payload:
-                                                                                        opt.label,
-                                                                                },
-                                                                            );
-                                                                        }
-                                                                    }}
-                                                                    className={`px-2.5 py-1.5 text-xs text-left rounded-md border transition-colors cursor-pointer ${
-                                                                        selectedApprovalRole ===
-                                                                        opt.value
-                                                                            ? 'bg-primary text-primary-foreground border-primary'
-                                                                            : 'bg-background text-muted-foreground border-border hover:border-ring'
-                                                                    }`}
-                                                                >
-                                                                    {opt.label}
-                                                                </button>
-                                                            ))}
-                                                        </div>
-                                                    </div>
-                                                    <div className="flex gap-2 pt-1">
-                                                        <Button
-                                                            size="sm"
-                                                            onClick={() =>
-                                                                handleCreateFieldWithType(
-                                                                    'USER',
-                                                                )
-                                                            }
-                                                            disabled={
-                                                                !roleName.trim() ||
-                                                                isSubmitting
-                                                            }
-                                                            className="flex-1"
-                                                        >
-                                                            {isSubmitting
-                                                                ? 'Creating...'
-                                                                : 'Create'}
-                                                        </Button>
-                                                        <Button
-                                                            variant="outline"
-                                                            size="sm"
-                                                            onClick={
-                                                                handleCancelFieldCreation
-                                                            }
-                                                            disabled={
-                                                                isSubmitting
-                                                            }
-                                                        >
-                                                            Back
-                                                        </Button>
-                                                    </div>
-                                                </div>
-                                            )}
-                                        </PopoverContent>
-                                    </Popover>
-                                </div>
+                                <FieldCreationPopover
+                                    isCreatingField={isCreatingField}
+                                    fieldName={fieldName}
+                                    fieldType={fieldType}
+                                    showRoleSelection={showRoleSelection}
+                                    roleName={roleName}
+                                    selectedApprovalRole={selectedApprovalRole}
+                                    isSubmitting={isSubmitting}
+                                    onOpenChange={(open) =>
+                                        fieldDispatch({
+                                            type: 'SET_IS_CREATING_FIELD',
+                                            payload: open,
+                                        })
+                                    }
+                                    onFieldNameChange={(name) =>
+                                        fieldDispatch({
+                                            type: 'SET_FIELD_NAME',
+                                            payload: name,
+                                        })
+                                    }
+                                    onFieldTypeSelect={handleFieldTypeSelect}
+                                    onCreateField={handleCreateFieldWithType}
+                                    onCancel={handleCancelFieldCreation}
+                                    onRoleNameChange={(name) =>
+                                        fieldDispatch({
+                                            type: 'SET_ROLE_NAME',
+                                            payload: name,
+                                        })
+                                    }
+                                    onApprovalRoleSelect={(role) =>
+                                        fieldDispatch({
+                                            type: 'SET_SELECTED_APPROVAL_ROLE',
+                                            payload: role as
+                                                | 'NONE'
+                                                | 'PREPARER'
+                                                | 'REVIEWER_1'
+                                                | 'REVIEWER_2',
+                                        })
+                                    }
+                                />
                             )}
                         </div>
 
@@ -3543,253 +2366,43 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
 
                                                                       {/* Actions Column */}
                                                                       <div className="w-[150px] shrink-0 px-3 py-1 flex items-center justify-end">
-                                                                          <DropdownMenu>
-                                                                              <DropdownMenuTrigger
-                                                                                  asChild
-                                                                              >
-                                                                                  <Button
-                                                                                      variant="ghost"
-                                                                                      size="icon"
-                                                                                      className="h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity"
-                                                                                      onClick={(
-                                                                                          e,
-                                                                                      ) =>
-                                                                                          e.stopPropagation()
-                                                                                      }
-                                                                                  >
-                                                                                      <MoreVertical className="h-4 w-4 text-muted-foreground" />
-                                                                                  </Button>
-                                                                              </DropdownMenuTrigger>
-                                                                              <DropdownMenuContent align="end">
-                                                                                  {!readOnly &&
-                                                                                      (() => {
-                                                                                          const effStatus =
-                                                                                              optimisticApprovalStatus[
-                                                                                                  task
-                                                                                                      .id
-                                                                                              ] ??
-                                                                                              task.approvalStatus;
-                                                                                          const chain =
-                                                                                              task.approvalChain ??
-                                                                                              [];
-                                                                                          const reviewers =
-                                                                                              chain
-                                                                                                  .filter(
-                                                                                                      (
-                                                                                                          e,
-                                                                                                      ) =>
-                                                                                                          e.role ===
-                                                                                                          'REVIEWER',
-                                                                                                  )
-                                                                                                  .sort(
-                                                                                                      (
-                                                                                                          a,
-                                                                                                          b,
-                                                                                                      ) =>
-                                                                                                          (a.stepOrder ??
-                                                                                                              0) -
-                                                                                                          (b.stepOrder ??
-                                                                                                              0),
-                                                                                                  );
-                                                                                          const preparerEntry =
-                                                                                              chain.find(
-                                                                                                  (
-                                                                                                      e,
-                                                                                                  ) =>
-                                                                                                      e.role ===
-                                                                                                      'PREPARER',
-                                                                                              );
-                                                                                          const activeReviewer =
-                                                                                              effStatus ===
-                                                                                                  'IN_REVIEW' &&
-                                                                                              task.currentStepIndex >
-                                                                                                  0
-                                                                                                  ? reviewers[
-                                                                                                        task.currentStepIndex -
-                                                                                                            1
-                                                                                                    ]
-                                                                                                  : null;
-                                                                                          const isPreparer =
-                                                                                              !!preparerEntry?.user &&
-                                                                                              preparerEntry
-                                                                                                  .user
-                                                                                                  .id ===
-                                                                                                  currentUser?.id;
-                                                                                          const isActiveReviewer =
-                                                                                              !!activeReviewer?.user &&
-                                                                                              activeReviewer
-                                                                                                  .user
-                                                                                                  .id ===
-                                                                                                  currentUser?.id;
-                                                                                          const isLastStep =
-                                                                                              task.currentStepIndex >=
-                                                                                                  reviewers.length &&
-                                                                                              reviewers.length >
-                                                                                                  0;
-
-                                                                                          const canSubmitRow =
-                                                                                              effStatus ===
-                                                                                                  'IN_PREPARATION' &&
-                                                                                              isPreparer;
-                                                                                          const canForwardRow =
-                                                                                              isActiveReviewer &&
-                                                                                              !isLastStep;
-                                                                                          const canApproveRow =
-                                                                                              isActiveReviewer &&
-                                                                                              isLastStep;
-                                                                                          const canRejectRow =
-                                                                                              isActiveReviewer;
-                                                                                          const isFinalReviewer =
-                                                                                              reviewers.length >
-                                                                                                  0 &&
-                                                                                              !!reviewers[
-                                                                                                  reviewers.length -
-                                                                                                      1
-                                                                                              ]
-                                                                                                  ?.user &&
-                                                                                              reviewers[
-                                                                                                  reviewers.length -
-                                                                                                      1
-                                                                                              ]
-                                                                                                  .user!
-                                                                                                  .id ===
-                                                                                                  currentUser?.id;
-                                                                                          const canReopenRow =
-                                                                                              effStatus ===
-                                                                                                  'COMPLETED' &&
-                                                                                              (isProjectOwner ||
-                                                                                                  isFinalReviewer);
-
-                                                                                          return (
-                                                                                              <>
-                                                                                                  {canSubmitRow && (
-                                                                                                      <>
-                                                                                                          <DropdownMenuSeparator />
-                                                                                                          <DropdownMenuItem
-                                                                                                              onClick={(
-                                                                                                                  e,
-                                                                                                              ) => {
-                                                                                                                  e.stopPropagation();
-                                                                                                                  handleSubmitTask(
-                                                                                                                      task,
-                                                                                                                  );
-                                                                                                              }}
-                                                                                                          >
-                                                                                                              <Send className="h-4 w-4 mr-2" />
-                                                                                                              Submit
-                                                                                                              for
-                                                                                                              Review
-                                                                                                          </DropdownMenuItem>
-                                                                                                      </>
-                                                                                                  )}
-                                                                                                  {canForwardRow && (
-                                                                                                      <>
-                                                                                                          <DropdownMenuSeparator />
-                                                                                                          <DropdownMenuItem
-                                                                                                              onClick={(
-                                                                                                                  e,
-                                                                                                              ) => {
-                                                                                                                  e.stopPropagation();
-                                                                                                                  handleSubmitTask(
-                                                                                                                      task,
-                                                                                                                  );
-                                                                                                              }}
-                                                                                                          >
-                                                                                                              <Send className="h-4 w-4 mr-2" />
-                                                                                                              Forward
-                                                                                                          </DropdownMenuItem>
-                                                                                                      </>
-                                                                                                  )}
-                                                                                                  {canApproveRow && (
-                                                                                                      <>
-                                                                                                          <DropdownMenuSeparator />
-                                                                                                          <DropdownMenuItem
-                                                                                                              onClick={(
-                                                                                                                  e,
-                                                                                                              ) => {
-                                                                                                                  e.stopPropagation();
-                                                                                                                  handleSubmitTask(
-                                                                                                                      task,
-                                                                                                                  );
-                                                                                                              }}
-                                                                                                              className="text-green-600 focus:text-green-600"
-                                                                                                          >
-                                                                                                              <CheckCircle2 className="h-4 w-4 mr-2" />
-                                                                                                              Approve
-                                                                                                          </DropdownMenuItem>
-                                                                                                      </>
-                                                                                                  )}
-                                                                                                  {canRejectRow && (
-                                                                                                      <DropdownMenuItem
-                                                                                                          onClick={(
-                                                                                                              e,
-                                                                                                          ) => {
-                                                                                                              e.stopPropagation();
-                                                                                                              handleRejectTask(
-                                                                                                                  task,
-                                                                                                              );
-                                                                                                          }}
-                                                                                                          className="text-red-600 focus:text-red-600"
-                                                                                                      >
-                                                                                                          <XCircle className="h-4 w-4 mr-2" />
-                                                                                                          Reject
-                                                                                                      </DropdownMenuItem>
-                                                                                                  )}
-                                                                                                  {canReopenRow && (
-                                                                                                      <DropdownMenuItem
-                                                                                                          onClick={(
-                                                                                                              e,
-                                                                                                          ) => {
-                                                                                                              e.stopPropagation();
-                                                                                                              handleReopenTask(
-                                                                                                                  task,
-                                                                                                              );
-                                                                                                          }}
-                                                                                                      >
-                                                                                                          <RefreshCw className="h-4 w-4 mr-2" />
-                                                                                                          Reopen
-                                                                                                          Task
-                                                                                                      </DropdownMenuItem>
-                                                                                                  )}
-                                                                                                  {(canSubmitRow ||
-                                                                                                      canForwardRow ||
-                                                                                                      canApproveRow ||
-                                                                                                      canRejectRow ||
-                                                                                                      canReopenRow) && (
-                                                                                                      <DropdownMenuSeparator />
-                                                                                                  )}
-                                                                                              </>
-                                                                                          );
-                                                                                      })()}
-                                                                                  <DropdownMenuItem
-                                                                                      onClick={(
-                                                                                          e,
-                                                                                      ) => {
-                                                                                          e.stopPropagation();
-                                                                                          onTaskClick(
-                                                                                              task,
-                                                                                          );
-                                                                                      }}
-                                                                                  >
-                                                                                      <Activity className="h-4 w-4 mr-2" />
-                                                                                      Activity
-                                                                                  </DropdownMenuItem>
-                                                                                  <DropdownMenuItem
-                                                                                      onClick={(
-                                                                                          e,
-                                                                                      ) => {
-                                                                                          e.stopPropagation();
-                                                                                          handleShareTaskLink(
-                                                                                              task,
-                                                                                          );
-                                                                                      }}
-                                                                                  >
-                                                                                      <Link2 className="h-4 w-4 mr-2" />
-                                                                                      Share
-                                                                                      Link
-                                                                                  </DropdownMenuItem>
-                                                                              </DropdownMenuContent>
-                                                                          </DropdownMenu>
+                                                                          <TaskRowActionsMenu
+                                                                              task={
+                                                                                  task
+                                                                              }
+                                                                              effectiveStatus={
+                                                                                  optimisticApprovalStatus[
+                                                                                      task
+                                                                                          .id
+                                                                                  ] ??
+                                                                                  task.approvalStatus
+                                                                              }
+                                                                              currentUserId={
+                                                                                  currentUser?.id
+                                                                              }
+                                                                              readOnly={
+                                                                                  readOnly
+                                                                              }
+                                                                              isProjectOwner={
+                                                                                  isProjectOwner
+                                                                              }
+                                                                              onTaskClick={
+                                                                                  onTaskClick
+                                                                              }
+                                                                              onSubmitTask={
+                                                                                  handleSubmitTask
+                                                                              }
+                                                                              onRejectTask={
+                                                                                  handleRejectTask
+                                                                              }
+                                                                              onReopenTask={
+                                                                                  handleReopenTask
+                                                                              }
+                                                                              onShareTaskLink={
+                                                                                  handleShareTaskLink
+                                                                              }
+                                                                              triggerClassName="h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity"
+                                                                          />
                                                                       </div>
                                                                   </div>
                                                               ),
@@ -4036,248 +2649,40 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
 
                                                       {/* Actions Column */}
                                                       <div className="w-[150px] shrink-0 px-3 py-1 flex items-center justify-end">
-                                                          <DropdownMenu>
-                                                              <DropdownMenuTrigger
-                                                                  asChild
-                                                              >
-                                                                  <Button
-                                                                      variant="ghost"
-                                                                      size="icon"
-                                                                      className="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity text-[#a1a1aa] hover:text-[#1a1a2e]"
-                                                                      onClick={(
-                                                                          e,
-                                                                      ) =>
-                                                                          e.stopPropagation()
-                                                                      }
-                                                                  >
-                                                                      <MoreVertical className="h-4 w-4" />
-                                                                  </Button>
-                                                              </DropdownMenuTrigger>
-                                                              <DropdownMenuContent align="end">
-                                                                  <DropdownMenuItem
-                                                                      onClick={(
-                                                                          e,
-                                                                      ) => {
-                                                                          e.stopPropagation();
-                                                                          toast.info(
-                                                                              'Task notifications coming soon',
-                                                                          );
-                                                                      }}
-                                                                  >
-                                                                      <Bell className="h-4 w-4 mr-2" />
-                                                                      Notify
-                                                                  </DropdownMenuItem>
-                                                                  {!readOnly &&
-                                                                      (() => {
-                                                                          const effStatus =
-                                                                              optimisticApprovalStatus[
-                                                                                  task
-                                                                                      .id
-                                                                              ] ??
-                                                                              task.approvalStatus;
-                                                                          const chain =
-                                                                              task.approvalChain ??
-                                                                              [];
-                                                                          const reviewers =
-                                                                              chain
-                                                                                  .filter(
-                                                                                      (
-                                                                                          e,
-                                                                                      ) =>
-                                                                                          e.role ===
-                                                                                          'REVIEWER',
-                                                                                  )
-                                                                                  .sort(
-                                                                                      (
-                                                                                          a,
-                                                                                          b,
-                                                                                      ) =>
-                                                                                          (a.stepOrder ??
-                                                                                              0) -
-                                                                                          (b.stepOrder ??
-                                                                                              0),
-                                                                                  );
-                                                                          const preparerEntry =
-                                                                              chain.find(
-                                                                                  (
-                                                                                      e,
-                                                                                  ) =>
-                                                                                      e.role ===
-                                                                                      'PREPARER',
-                                                                              );
-                                                                          const activeReviewer =
-                                                                              effStatus ===
-                                                                                  'IN_REVIEW' &&
-                                                                              task.currentStepIndex >
-                                                                                  0
-                                                                                  ? reviewers[
-                                                                                        task.currentStepIndex -
-                                                                                            1
-                                                                                    ]
-                                                                                  : null;
-                                                                          const isPreparer =
-                                                                              !!preparerEntry?.user &&
-                                                                              preparerEntry
-                                                                                  .user
-                                                                                  .id ===
-                                                                                  currentUser?.id;
-                                                                          const isActiveReviewer =
-                                                                              !!activeReviewer?.user &&
-                                                                              activeReviewer
-                                                                                  .user
-                                                                                  .id ===
-                                                                                  currentUser?.id;
-                                                                          const isLastStep =
-                                                                              task.currentStepIndex >=
-                                                                                  reviewers.length &&
-                                                                              reviewers.length >
-                                                                                  0;
-
-                                                                          const canSubmitRow =
-                                                                              effStatus ===
-                                                                                  'IN_PREPARATION' &&
-                                                                              isPreparer;
-                                                                          const canForwardRow =
-                                                                              isActiveReviewer &&
-                                                                              !isLastStep;
-                                                                          const canApproveRow =
-                                                                              isActiveReviewer &&
-                                                                              isLastStep;
-                                                                          const canRejectRow =
-                                                                              isActiveReviewer;
-                                                                          const canReopenRow =
-                                                                              effStatus ===
-                                                                              'COMPLETED';
-
-                                                                          return (
-                                                                              <>
-                                                                                  {canSubmitRow && (
-                                                                                      <>
-                                                                                          <DropdownMenuSeparator />
-                                                                                          <DropdownMenuItem
-                                                                                              onClick={(
-                                                                                                  e,
-                                                                                              ) => {
-                                                                                                  e.stopPropagation();
-                                                                                                  handleSubmitTask(
-                                                                                                      task,
-                                                                                                  );
-                                                                                              }}
-                                                                                          >
-                                                                                              <Send className="h-4 w-4 mr-2" />
-                                                                                              Submit
-                                                                                              for
-                                                                                              Review
-                                                                                          </DropdownMenuItem>
-                                                                                      </>
-                                                                                  )}
-                                                                                  {canForwardRow && (
-                                                                                      <>
-                                                                                          <DropdownMenuSeparator />
-                                                                                          <DropdownMenuItem
-                                                                                              onClick={(
-                                                                                                  e,
-                                                                                              ) => {
-                                                                                                  e.stopPropagation();
-                                                                                                  handleSubmitTask(
-                                                                                                      task,
-                                                                                                  );
-                                                                                              }}
-                                                                                          >
-                                                                                              <Send className="h-4 w-4 mr-2" />
-                                                                                              Forward
-                                                                                          </DropdownMenuItem>
-                                                                                      </>
-                                                                                  )}
-                                                                                  {canApproveRow && (
-                                                                                      <>
-                                                                                          <DropdownMenuSeparator />
-                                                                                          <DropdownMenuItem
-                                                                                              onClick={(
-                                                                                                  e,
-                                                                                              ) => {
-                                                                                                  e.stopPropagation();
-                                                                                                  handleSubmitTask(
-                                                                                                      task,
-                                                                                                  );
-                                                                                              }}
-                                                                                              className="text-green-600 focus:text-green-600"
-                                                                                          >
-                                                                                              <CheckCircle2 className="h-4 w-4 mr-2" />
-                                                                                              Approve
-                                                                                          </DropdownMenuItem>
-                                                                                      </>
-                                                                                  )}
-                                                                                  {canRejectRow && (
-                                                                                      <DropdownMenuItem
-                                                                                          onClick={(
-                                                                                              e,
-                                                                                          ) => {
-                                                                                              e.stopPropagation();
-                                                                                              handleRejectTask(
-                                                                                                  task,
-                                                                                              );
-                                                                                          }}
-                                                                                          className="text-red-600 focus:text-red-600"
-                                                                                      >
-                                                                                          <XCircle className="h-4 w-4 mr-2" />
-                                                                                          Reject
-                                                                                      </DropdownMenuItem>
-                                                                                  )}
-                                                                                  {canReopenRow && (
-                                                                                      <DropdownMenuItem
-                                                                                          onClick={(
-                                                                                              e,
-                                                                                          ) => {
-                                                                                              e.stopPropagation();
-                                                                                              handleReopenTask(
-                                                                                                  task,
-                                                                                              );
-                                                                                          }}
-                                                                                      >
-                                                                                          <RefreshCw className="h-4 w-4 mr-2" />
-                                                                                          Reopen
-                                                                                          Task
-                                                                                      </DropdownMenuItem>
-                                                                                  )}
-                                                                                  {(canSubmitRow ||
-                                                                                      canForwardRow ||
-                                                                                      canApproveRow ||
-                                                                                      canRejectRow ||
-                                                                                      canReopenRow) && (
-                                                                                      <DropdownMenuSeparator />
-                                                                                  )}
-                                                                              </>
-                                                                          );
-                                                                      })()}
-                                                                  <DropdownMenuItem
-                                                                      onClick={(
-                                                                          e,
-                                                                      ) => {
-                                                                          e.stopPropagation();
-                                                                          onTaskClick(
-                                                                              task,
-                                                                          );
-                                                                      }}
-                                                                  >
-                                                                      <Activity className="h-4 w-4 mr-2" />
-                                                                      Activity
-                                                                  </DropdownMenuItem>
-                                                                  <DropdownMenuItem
-                                                                      onClick={(
-                                                                          e,
-                                                                      ) => {
-                                                                          e.stopPropagation();
-                                                                          handleShareTaskLink(
-                                                                              task,
-                                                                          );
-                                                                      }}
-                                                                  >
-                                                                      <Link2 className="h-4 w-4 mr-2" />
-                                                                      Share Link
-                                                                  </DropdownMenuItem>
-                                                              </DropdownMenuContent>
-                                                          </DropdownMenu>
+                                                          <TaskRowActionsMenu
+                                                              task={task}
+                                                              effectiveStatus={
+                                                                  optimisticApprovalStatus[
+                                                                      task.id
+                                                                  ] ??
+                                                                  task.approvalStatus
+                                                              }
+                                                              currentUserId={
+                                                                  currentUser?.id
+                                                              }
+                                                              readOnly={
+                                                                  readOnly
+                                                              }
+                                                              isProjectOwner={
+                                                                  isProjectOwner
+                                                              }
+                                                              onTaskClick={
+                                                                  onTaskClick
+                                                              }
+                                                              onSubmitTask={
+                                                                  handleSubmitTask
+                                                              }
+                                                              onRejectTask={
+                                                                  handleRejectTask
+                                                              }
+                                                              onReopenTask={
+                                                                  handleReopenTask
+                                                              }
+                                                              onShareTaskLink={
+                                                                  handleShareTaskLink
+                                                              }
+                                                              showNotify
+                                                          />
                                                       </div>
                                                   </div>
                                               )}

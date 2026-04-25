@@ -3,29 +3,15 @@
 import React, { useState, useMemo } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import type { DashboardTask } from '@/lib/api';
+import { isSameDay } from '@/lib/dateUtils';
 
 interface MyAgendaCardProps {
-    calendarTasks: DashboardTask[];
-    onTaskClick?: (task: DashboardTask) => void;
     className?: string;
 }
 
 const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-function isSameDay(d1: Date, d2: Date): boolean {
-    return (
-        d1.getFullYear() === d2.getFullYear() &&
-        d1.getMonth() === d2.getMonth() &&
-        d1.getDate() === d2.getDate()
-    );
-}
-
-export function MyAgendaCard({
-    calendarTasks: _calendarTasks,
-    onTaskClick: _onTaskClick,
-    className,
-}: MyAgendaCardProps) {
+export function MyAgendaCard({ className }: MyAgendaCardProps) {
     const [currentDate, setCurrentDate] = useState(() => new Date());
 
     const today = useMemo(() => new Date(), []);

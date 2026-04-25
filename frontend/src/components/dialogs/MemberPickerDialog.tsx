@@ -26,7 +26,6 @@ import { toast } from 'sonner';
 interface MemberPickerDialogProps {
     open: boolean;
     onOpenChange: (open: boolean) => void;
-    type: 'workspace' | 'project';
     targetId: string;
     targetName: string;
     existingMembers: User[];
@@ -36,7 +35,6 @@ interface MemberPickerDialogProps {
 export function MemberPickerDialog({
     open,
     onOpenChange,
-    type: _type,
     targetId,
     targetName,
     existingMembers,

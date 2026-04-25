@@ -12,10 +12,6 @@ interface PermissionGuardProps {
     requireMember?: boolean;
     fallback?: ReactNode;
     redirectTo?: string;
-    // Legacy props kept for backwards-compatibility at call sites
-    scope?: string;
-    permission?: string;
-    resourceId?: string;
 }
 
 export function PermissionGuard({

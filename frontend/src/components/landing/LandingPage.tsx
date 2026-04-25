@@ -53,20 +53,14 @@ import { ExcelGridBackground } from './ExcelGridBackground';
 import { ReviewerFlowAnimation } from './ReviewerFlowAnimation';
 import { AppBar } from '@/components/AppBar';
 import { Footer } from '@/components/Footer';
-
-const NAV_ITEMS = [
-    { name: 'Features', href: '#features' },
-    { name: 'How It Works', href: '#how-it-works' },
-    { name: 'Why Wavv', href: '#why-wavv' },
-];
-
-const EASING = [0.22, 0.8, 0.26, 1] as const;
+import { LANDING_NAV_ITEMS } from '@/lib/navigation';
+import { EASING } from '@/lib/animation';
 
 export function LandingPage() {
     return (
         <div className="min-h-screen overflow-x-hidden bg-background">
             {/* Navigation - no login button */}
-            <AppBar navItems={NAV_ITEMS} showLoginLink={false} />
+            <AppBar navItems={LANDING_NAV_ITEMS} showLoginLink={false} />
 
             {/* Hero Section */}
             <HeroSection />

@@ -23,14 +23,8 @@ import { RetroWaterAnimation } from '@/components/landing/RetroWaterAnimation';
 import { AppBar } from '@/components/AppBar';
 import { Footer } from '@/components/Footer';
 import { toast } from 'sonner';
-
-const EASING = [0.22, 0.8, 0.26, 1] as const;
-
-const NAV_ITEMS = [
-    { name: 'Features', href: '/#features' },
-    { name: 'How It Works', href: '/#how-it-works' },
-    { name: 'Why Wavv', href: '/#why-wavv' },
-];
+import { EASING } from '@/lib/animation';
+import { LANDING_NAV_ITEMS } from '@/lib/navigation';
 
 export default function ContactClient() {
     const [formData, setFormData] = useState({
@@ -85,7 +79,7 @@ export default function ContactClient() {
                 <RetroWaterAnimation intensity="medium" />
             </div>
 
-            <AppBar navItems={NAV_ITEMS} />
+            <AppBar navItems={LANDING_NAV_ITEMS} />
 
             <section className="relative pt-16 pb-12 min-h-screen flex items-center justify-center z-10">
                 <div className="max-w-6xl mx-auto px-4 w-full">

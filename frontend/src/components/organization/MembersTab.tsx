@@ -12,10 +12,10 @@ import {
     Users,
     Trash2,
     RefreshCw,
-    Clock,
     XCircle,
     Send,
 } from 'lucide-react';
+import { InviteStatusBadge } from '@/components/shared/InviteStatusBadge';
 import {
     organizationApi,
     OrganizationMember,
@@ -280,39 +280,9 @@ export function MembersTab({ organizationId }: MembersTabProps) {
     const pendingInvites = invites.filter((i) => i.status === 'pending');
     const otherInvites = invites.filter((i) => i.status !== 'pending');
 
-    const getStatusBadge = (status: string) => {
-        switch (status) {
-            case 'pending':
-                return (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-medium bg-amber-50 text-amber-600">
-                        <Clock className="h-2.5 w-2.5" />
-                        Pending
-                    </span>
-                );
-            case 'accepted':
-                return (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-medium bg-gray-50 text-[color:var(--accent-teal)]">
-                        <CheckCircle2 className="h-2.5 w-2.5" />
-                        Accepted
-                    </span>
-                );
-            case 'expired':
-                return (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-medium bg-gray-50 text-[color:var(--destructive)]">
-                        <XCircle className="h-2.5 w-2.5" />
-                        Expired
-                    </span>
-                );
-            case 'archived':
-                return (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-medium bg-gray-50 text-gray-500">
-                        Revoked
-                    </span>
-                );
-            default:
-                return null;
-        }
-    };
+    const getStatusBadge = (status: string) => (
+        <InviteStatusBadge status={status} />
+    );
 
     return (
         <>

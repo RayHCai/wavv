@@ -1,13 +1,12 @@
 'use client';
 
 import { cn } from '@/lib/utils';
-import { colors } from '@/lib/colors';
 import type { ApprovalStatus } from '@/lib/api';
 
 const APPROVAL_COLORS: Record<ApprovalStatus, string> = {
-    COMPLETED: colors.status.complete,
-    IN_REVIEW: colors.status.review,
-    IN_PREPARATION: colors.steel[400],
+    COMPLETED: '#3b9b72',
+    IN_REVIEW: '#b5880a',
+    IN_PREPARATION: '#94a3b8',
 };
 
 /**

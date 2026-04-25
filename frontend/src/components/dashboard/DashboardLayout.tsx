@@ -99,7 +99,7 @@ function useResizable(
     return { width, onResizeStart };
 }
 
-function DashboardContent({ children }: { children: React.ReactNode }) {
+function DashboardShell({ children }: { children: React.ReactNode }) {
     const { isOpen: chatOpen } = useChatPanel();
     const { isOpen: docOpen } = useDocumentViewer();
     const { isImpersonating } = useImpersonation();
@@ -188,9 +188,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
                             <SidebarProvider>
                                 <SidebarRefreshProvider>
                                     <AppSidebar />
-                                    <DashboardContent>
-                                        {children}
-                                    </DashboardContent>
+                                    <DashboardShell>{children}</DashboardShell>
                                     <GlobalChatFab />
                                 </SidebarRefreshProvider>
                             </SidebarProvider>

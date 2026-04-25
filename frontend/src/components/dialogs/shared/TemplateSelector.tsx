@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Layers, ChevronDown, Save, Check, Trash2 } from 'lucide-react';
+import { Layers, ChevronDown, Save, Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -222,47 +222,5 @@ export function TemplateSelector({
                 </PopoverContent>
             </Popover>
         </div>
-    );
-}
-
-// Compact delete button for use inside ManageTemplatesDialog
-export function TemplateDeleteButton({ onDelete }: { onDelete: () => void }) {
-    const [confirming, setConfirming] = useState(false);
-
-    if (confirming) {
-        return (
-            <div className="flex items-center gap-1">
-                <Button
-                    type="button"
-                    variant="destructive"
-                    size="sm"
-                    className="h-7 text-xs"
-                    onClick={onDelete}
-                >
-                    Delete
-                </Button>
-                <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-7 text-xs"
-                    onClick={() => setConfirming(false)}
-                >
-                    Cancel
-                </Button>
-            </div>
-        );
-    }
-
-    return (
-        <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="h-7 w-7 text-muted-foreground hover:text-destructive"
-            onClick={() => setConfirming(true)}
-        >
-            <Trash2 className="h-3.5 w-3.5" />
-        </Button>
     );
 }

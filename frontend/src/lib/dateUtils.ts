@@ -38,43 +38,28 @@ export function isSameDay(d1: Date, d2: Date): boolean {
     );
 }
 
-/** Check whether a date falls within the week starting at weekStart. */
-export function isInWeek(date: Date, weekStart: Date): boolean {
-    const weekEnd = new Date(weekStart);
-    weekEnd.setDate(weekEnd.getDate() + 7);
-    return date >= weekStart && date < weekEnd;
-}
+/** Format a date/timestamp as a compact relative time string (e.g. "3h ago"). */
+export function formatRelativeTime(date: Date): string {
+    const now = new Date();
+    const diffMs = now.getTime() - date.getTime();
+    const diffMins = Math.floor(diffMs / 60000);
+    const diffHours = Math.floor(diffMs / 3600000);
+    const diffDays = Math.floor(diffMs / 86400000);
 
-/** Get the Monday of the week containing the given date. */
-export function getWeekStart(date: Date): Date {
-    const d = new Date(date);
-    const day = d.getDay();
-    const diff = d.getDate() - day + (day === 0 ? -6 : 1);
-    d.setDate(diff);
-    d.setHours(0, 0, 0, 0);
-    return d;
-}
+    if (diffMins < 1) return 'Just now';
+    if (diffMins < 60) return `${diffMins}m ago`;
+    if (diffHours < 24) return `${diffHours}h ago`;
+    if (diffDays < 7) return `${diffDays}d ago`;
 
-/** Format a date as e.g. "Mon, Apr 23". */
-export function formatDateShort(date: Date): string {
     return date.toLocaleDateString('en-US', {
         month: 'short',
         day: 'numeric',
-        weekday: 'short',
     });
 }
 
-/** Format a week range as e.g. "Apr 21 – Apr 27". */
-export function formatWeekRange(weekStart: Date): string {
-    const weekEnd = new Date(weekStart);
-    weekEnd.setDate(weekEnd.getDate() + 6);
-    const startStr = weekStart.toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-    });
-    const endStr = weekEnd.toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-    });
-    return `${startStr} – ${endStr}`;
+/** Return the English ordinal suffix for a number (e.g. 1→"st", 2→"nd"). */
+export function ordinal(n: number): string {
+    const s = ['th', 'st', 'nd', 'rd'];
+    const v = n % 100;
+    return s[(v - 20) % 10] ?? s[v] ?? s[0];
 }

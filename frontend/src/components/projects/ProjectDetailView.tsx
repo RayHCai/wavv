@@ -1535,14 +1535,7 @@ export function ProjectDetailView({
                                     )}
                                     // New Props
                                     groupByField={groupByField}
-                                    columnFilters={columnFilters}
-                                    onColumnFilterChange={
-                                        handleColumnFilterChange
-                                    }
                                     sections={sections}
-                                    onAddSection={
-                                        !isLocked ? handleAddSection : undefined
-                                    }
                                     onRenameSection={
                                         !isLocked
                                             ? handleRenameSection
@@ -1719,7 +1712,6 @@ export function ProjectDetailView({
             <MemberPickerDialog
                 open={memberPickerOpen}
                 onOpenChange={setMemberPickerOpen}
-                type="project"
                 targetId={project.id}
                 targetName={project.name}
                 existingMembers={[...project.owners, ...project.members]}

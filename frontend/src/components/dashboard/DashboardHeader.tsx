@@ -9,8 +9,7 @@ import { NotificationBell } from '@/components/notifications/NotificationBell';
 import { SearchTrigger } from '@/components/search/UniversalSearch';
 import { useChatPanel } from '@/contexts/ChatPanelContext';
 import { useTenantBranding } from '@/contexts/TenantBrandingContext';
-
-const EASING = [0.22, 0.8, 0.26, 1] as const;
+import { EASING } from '@/lib/animation';
 
 interface DashboardHeaderProps {
     userName: string;

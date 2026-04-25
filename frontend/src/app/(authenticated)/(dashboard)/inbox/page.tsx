@@ -9,8 +9,8 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Empty } from '@/components/ui/empty';
 import { WorkspacePickerDialog } from '@/components/dialogs/WorkspacePickerDialog';
-
-const EASING = [0.22, 0.8, 0.26, 1] as const;
+import { EASING } from '@/lib/animation';
+import { formatRelativeTime } from '@/lib/dateUtils';
 
 interface ProjectAssignedData {
     projectId?: string;
@@ -44,25 +44,6 @@ function getProjectName(item: FeedItem): string {
 function getProjectId(item: FeedItem): string | null {
     const data = item.data as ProjectAssignedData | null;
     return data?.projectId ?? null;
-}
-
-function formatTimestamp(dateStr: string): string {
-    const date = new Date(dateStr);
-    const now = new Date();
-    const diffMs = now.getTime() - date.getTime();
-    const diffMins = Math.floor(diffMs / 60000);
-    const diffHours = Math.floor(diffMs / 3600000);
-    const diffDays = Math.floor(diffMs / 86400000);
-
-    if (diffMins < 1) return 'Just now';
-    if (diffMins < 60) return `${diffMins}m ago`;
-    if (diffHours < 24) return `${diffHours}h ago`;
-    if (diffDays < 7) return `${diffDays}d ago`;
-
-    return date.toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-    });
 }
 
 export default function InboxPage() {
@@ -210,7 +191,9 @@ export default function InboxPage() {
                                             </span>
                                         </p>
                                         <p className="text-[12px] text-gray-500 mt-0.5 tabular-nums">
-                                            {formatTimestamp(item.inserted_at)}
+                                            {formatRelativeTime(
+                                                new Date(item.inserted_at),
+                                            )}
                                         </p>
                                     </div>
 

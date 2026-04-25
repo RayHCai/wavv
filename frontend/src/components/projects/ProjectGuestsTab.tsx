@@ -4,15 +4,8 @@ import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '@clerk/nextjs';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import {
-    Loader2,
-    Mail,
-    Send,
-    XCircle,
-    Clock,
-    CheckCircle2,
-    UserPlus,
-} from 'lucide-react';
+import { Loader2, Mail, Send, Clock, UserPlus } from 'lucide-react';
+import { InviteStatusBadge } from '@/components/shared/InviteStatusBadge';
 import {
     projectApi,
     guestRequestApi,
@@ -152,39 +145,9 @@ export function ProjectGuestsTab({ project }: ProjectGuestsTabProps) {
     const pendingInvites = invites.filter((i) => i.status === 'pending');
     const otherInvites = invites.filter((i) => i.status !== 'pending');
 
-    const getStatusBadge = (status: string) => {
-        switch (status) {
-            case 'pending':
-                return (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-medium bg-amber-50 text-amber-600">
-                        <Clock className="h-2.5 w-2.5" />
-                        Pending
-                    </span>
-                );
-            case 'accepted':
-                return (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-medium bg-green-50 text-green-600">
-                        <CheckCircle2 className="h-2.5 w-2.5" />
-                        Accepted
-                    </span>
-                );
-            case 'expired':
-                return (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-medium bg-red-50 text-red-600">
-                        <XCircle className="h-2.5 w-2.5" />
-                        Expired
-                    </span>
-                );
-            case 'archived':
-                return (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-medium bg-gray-50 text-gray-500">
-                        Revoked
-                    </span>
-                );
-            default:
-                return null;
-        }
-    };
+    const getStatusBadge = (status: string) => (
+        <InviteStatusBadge status={status} />
+    );
 
     // Set default expiry to 3 months from now
     const defaultExpiry = new Date();

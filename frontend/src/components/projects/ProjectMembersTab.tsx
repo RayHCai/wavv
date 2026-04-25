@@ -267,7 +267,6 @@ export function ProjectMembersTab({ project }: ProjectMembersTabProps) {
 
             {/* Member Picker Dialog */}
             <MemberPickerDialog
-                type="project"
                 targetId={project.id}
                 targetName={project.name}
                 existingMembers={members.map((m) => ({
