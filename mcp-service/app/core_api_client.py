@@ -17,55 +17,66 @@ class CoreAPIError(Exception):
 
 
 class CoreAPIClient:
-    """Wraps core-api HTTP calls, forwarding the per-request agent token."""
+    """Wraps core-api HTTP calls, forwarding the per-request agent token.
+
+    A single shared ``httpx.AsyncClient`` is used for connection pooling.
+    Auth headers are injected per-request from the ``agent_auth_token``
+    ContextVar set by :class:`AgentAuthMiddleware`.
+    """
 
     def __init__(self) -> None:
         self._base_url = settings.CORE_API_BASE_URL.rstrip('/')
         self._timeout = 30.0
+        self._http: httpx.AsyncClient | None = None
 
+    @property
     def _client(self) -> httpx.AsyncClient:
-        """HTTP client authenticated as the current agent (scoped token)."""
-        token = agent_auth_token.get()
-        return httpx.AsyncClient(
-            base_url=self._base_url,
-            headers={
-                'Authorization': f'Bearer {token}',
-                'Content-Type': 'application/json',
-            },
-            timeout=self._timeout,
-        )
+        """Lazily create (or recreate) a shared connection-pooled client."""
+        if self._http is None or self._http.is_closed:
+            self._http = httpx.AsyncClient(
+                base_url=self._base_url,
+                timeout=self._timeout,
+            )
+        return self._http
+
+    def _auth_headers(self) -> dict[str, str]:
+        """Return per-request auth headers from the current ContextVar."""
+        try:
+            token = agent_auth_token.get()
+        except LookupError:
+            msg = (
+                'No agent auth token in request context. '
+                'Ensure AgentAuthMiddleware runs before any tool handler.'
+            )
+            raise CoreAPIError(msg) from None
+        return {
+            'Authorization': f'Bearer {token}',
+            'Content-Type': 'application/json',
+        }
+
+    async def _request(
+        self, method: str, path: str, body: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        headers = self._auth_headers()
+        try:
+            r = await self._client.request(method, path, json=body, headers=headers)
+            r.raise_for_status()
+            return r.json()
+        except httpx.HTTPStatusError as exc:
+            msg = (
+                f'Core API returned {exc.response.status_code} for {method} {path}: '
+                f'{exc.response.text}'
+            )
+            raise CoreAPIError(msg, status_code=exc.response.status_code) from exc
+        except httpx.RequestError as exc:
+            msg = f'Failed to reach core API at {method} {path}: {exc}'
+            raise CoreAPIError(msg) from exc
 
     async def _get(self, path: str) -> dict[str, Any]:
-        try:
-            async with self._client() as c:
-                r = await c.get(path)
-                r.raise_for_status()
-                return r.json()
-        except httpx.HTTPStatusError as exc:
-            msg = (
-                f'Core API returned {exc.response.status_code} for GET {path}: '
-                f'{exc.response.text}'
-            )
-            raise CoreAPIError(msg, status_code=exc.response.status_code) from exc
-        except httpx.RequestError as exc:
-            msg = f'Failed to reach core API at GET {path}: {exc}'
-            raise CoreAPIError(msg) from exc
+        return await self._request('GET', path)
 
     async def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
-        try:
-            async with self._client() as c:
-                r = await c.post(path, json=body)
-                r.raise_for_status()
-                return r.json()
-        except httpx.HTTPStatusError as exc:
-            msg = (
-                f'Core API returned {exc.response.status_code} for POST {path}: '
-                f'{exc.response.text}'
-            )
-            raise CoreAPIError(msg, status_code=exc.response.status_code) from exc
-        except httpx.RequestError as exc:
-            msg = f'Failed to reach core API at POST {path}: {exc}'
-            raise CoreAPIError(msg) from exc
+        return await self._request('POST', path, body)
 
     # ── Documents ───────────────────────────────────────────────────────
 

@@ -5,9 +5,10 @@ import inspect
 import json
 
 from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 
-from app.core_api_client import core_api
+from app.core_api_client import CoreAPIError, core_api
 from app.settings import settings
 
 mcp = FastMCP(
@@ -48,7 +49,10 @@ def _mcp_tool(api_method_name: str | None = None):
 
         @functools.wraps(fn)
         async def wrapper(*args, **kwargs):
-            result = await api_method(*args, **kwargs)
+            try:
+                result = await api_method(*args, **kwargs)
+            except CoreAPIError as exc:
+                raise ToolError(str(exc)) from exc
             return _fmt(result)
 
         wrapper.__signature__ = inspect.signature(fn)
@@ -213,7 +217,33 @@ async def get_task(project_id: str, task_id: str) -> str:
 # ── RAG Retrieval ───────────────────────────────────────────────────────
 
 
-@mcp.tool()
+def _retrieval_tool(collection: str):
+    """Register an MCP tool that searches a specific RAG collection.
+
+    The decorated function only needs a docstring — the body is never
+    executed.  The wrapper calls ``core_api.retrieve`` with the fixed
+    *collection* name and the caller-supplied arguments.
+    """
+
+    def decorator(fn):
+        @functools.wraps(fn)
+        async def wrapper(
+            query: str, organization_id: str, top_k: int | None = None
+        ) -> str:
+            try:
+                result = await core_api.retrieve(
+                    collection, query, organization_id, top_k
+                )
+            except CoreAPIError as exc:
+                raise ToolError(str(exc)) from exc
+            return _fmt(result)
+
+        return mcp.tool()(wrapper)
+
+    return decorator
+
+
+@_retrieval_tool('internal')
 async def retrieve_internal(
     query: str, organization_id: str, top_k: int | None = None
 ) -> str:
@@ -243,11 +273,9 @@ async def retrieve_internal(
             worker's per-query-type default (50 for document_discovery,
             20 for exact_lookup, HYBRID_SEARCH_TOP_K otherwise).
     """
-    result = await core_api.retrieve('internal', query, organization_id, top_k)
-    return _fmt(result)
 
 
-@mcp.tool()
+@_retrieval_tool('external')
 async def retrieve_external(
     query: str, organization_id: str, top_k: int | None = None
 ) -> str:
@@ -269,11 +297,9 @@ async def retrieve_external(
         organization_id: The org whose corpus should be searched.
         top_k: Number of chunks to return (optional).
     """
-    result = await core_api.retrieve('external', query, organization_id, top_k)
-    return _fmt(result)
 
 
-@mcp.tool()
+@_retrieval_tool('pm')
 async def retrieve_pm(
     query: str, organization_id: str, top_k: int | None = None
 ) -> str:
@@ -298,5 +324,3 @@ async def retrieve_pm(
         organization_id: The org whose PM data should be searched.
         top_k: Number of items to return (optional, default 10).
     """
-    result = await core_api.retrieve('pm', query, organization_id, top_k)
-    return _fmt(result)
