@@ -1,5 +1,4 @@
 import asyncio
-import hashlib
 import json
 import re
 from dataclasses import dataclass, field
@@ -8,7 +7,6 @@ from operator import or_
 from typing import Any
 
 import structlog
-import voyageai
 import weaviate
 
 from app.core.config import settings
@@ -17,11 +15,17 @@ from app.services.business_logic.document_embedder import chunk_id_to_weaviate_u
 from app.services.business_logic.entity_normalization import normalize_entity_name
 from app.services.business_logic.haiku_helpers import parse_json_response
 from app.services.business_logic.patterns import CHUNK_LEVEL_TEXT
-from app.services.core_api_client import get_core_api_client
-from app.services.langfuse_client import (
-    langfuse_generation,
+from app.services.business_logic.retrieval_common import (
+    cached_query_embedding as _cached_query_embedding,
 )
-from app.services.redis_pool import get_async_redis, get_async_redis_text
+from app.services.business_logic.retrieval_common import (
+    hybrid_search as _common_hybrid_search,
+)
+from app.services.business_logic.retrieval_common import (
+    rerank_candidates as _common_rerank,
+)
+from app.services.core_api_client import get_core_api_client
+from app.services.redis_pool import get_async_redis_text
 from app.services.weaviate_client import create_weaviate_client, ensure_tenant_ready
 
 logger = structlog.get_logger()
@@ -556,85 +560,16 @@ async def _dispatch_query(query: str) -> QueryIntent:
 
 
 async def _get_query_embedding(query: str) -> list[float]:
+    """Step 3: Generate query embedding using VoyageAI with Redis cache.
+
+    Delegates to ``retrieval_common.cached_query_embedding`` with the
+    RAG-specific model and cache prefix.
     """
-    Step 3: Generate query embedding using VoyageAI with Redis cache.
-
-    Checks Redis cache first to avoid redundant API calls.
-    Uses voyage-finance-2 model with input_type="query" for asymmetric search.
-
-    Args:
-        query: User query text
-
-    Returns:
-        Embedding vector as list of floats
-
-    Raises:
-        ValueError: If VOYAGE_AI_API_KEY is not configured
-    """
-    if not settings.VOYAGE_AI_API_KEY:
-        msg = 'VOYAGE_AI_API_KEY not configured'
-        raise ValueError(msg)
-
-    # Generate cache key from query hash
-    query_hash = hashlib.sha256(query.encode()).hexdigest()
-    cache_key = f'query_embedding:{query_hash}'
-
-    # Try to get from Redis cache
-    try:
-        redis_client = get_async_redis()
-        cached_embedding = await redis_client.get(cache_key)
-
-        if cached_embedding:
-            logger.info('query_embedding_cache_hit', query_hash=query_hash)
-            return json.loads(cached_embedding)
-
-        logger.info('query_embedding_cache_miss', query_hash=query_hash)
-
-    except Exception as e:
-        logger.warning('redis_cache_error', error=str(e))
-        redis_client = None
-
-    # Generate embedding with VoyageAI
-    logger.info('generating_query_embedding', query=query[:100])
-
-    async with langfuse_generation(
-        name='query_embedding',
+    return await _cached_query_embedding(
+        query,
         model=settings.VOYAGE_EMBEDDING_MODEL,
-        input_payload={'query': query},
-        model_parameters={'input_type': 'query'},
-        metadata={'query_hash': query_hash},
-    ) as gen:
-        client = voyageai.Client(api_key=settings.VOYAGE_AI_API_KEY)
-        result = client.embed(
-            texts=[query],
-            model=settings.VOYAGE_EMBEDDING_MODEL,
-            input_type='query',  # Asymmetric search - query side
-        )
-
-        embedding = result.embeddings[0]
-        usage_details = None
-        total_tokens = getattr(result, 'total_tokens', None)
-        if total_tokens is not None:
-            usage_details = {'input': total_tokens}
-        gen.set_output(
-            output={'embedding_dimension': len(embedding)},
-            usage_details=usage_details,
-        )
-
-    # Cache the embedding
-    if redis_client:
-        try:
-            await redis_client.set(cache_key, json.dumps(embedding), ex=REDIS_CACHE_TTL)
-            logger.info('query_embedding_cached', query_hash=query_hash)
-        except Exception as e:
-            logger.warning('redis_cache_set_error', error=str(e))
-
-    logger.info(
-        'query_embedding_generated',
-        embedding_dimension=len(embedding),
+        cache_prefix='query_embedding',
     )
-
-    return embedding
 
 
 _ENTITY_RESOLVE_CACHE_TTL = 3600  # 1 hour
@@ -1076,26 +1011,10 @@ async def _hybrid_search(
     top_k: int = 30,
     tenant_collection: Any | None = None,
 ) -> list[ChunkCandidate]:
-    """
-    Step 4: Execute hybrid search on Weaviate.
+    """Step 4: Execute hybrid search on Weaviate.
 
-    Combines vector similarity with BM25 keyword matching.
-    Queries tenant-scoped collections with multi-tenant isolation.
-
-    Args:
-        query_embedding: Query embedding vector from VoyageAI
-        search_params: Search parameters from query analysis
-        organization_id: Organization ID (used as tenant)
-        query_text: Original query text for BM25
-        top_k: Number of candidates to retrieve (default: 50)
-        tenant_collection: Pre-connected tenant collection from caller.
-            When provided, skips client creation (caller manages lifecycle).
-
-    Returns:
-        List of ChunkCandidate objects sorted by relevance
-
-    Raises:
-        ValueError: If Weaviate URL is not configured
+    Builds tax-document-specific filters, delegates the Weaviate query to
+    ``retrieval_common.hybrid_search``, then adds domain-specific logging.
     """
     logger.info(
         'executing_hybrid_search',
@@ -1105,79 +1024,25 @@ async def _hybrid_search(
         organization_id=organization_id,
     )
 
-    owns_client = tenant_collection is None
-    client = None
-    all_candidates: list[ChunkCandidate] = []
+    combined_filter = _build_search_filters(
+        search_params, entity_resolved=search_params.entity_resolved
+    )
 
-    try:
-        if owns_client:
-            client = create_weaviate_client()
-            collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
-            ensure_tenant_ready(collection, organization_id)
-            tenant_collection = collection.with_tenant(organization_id)
+    final_candidates: list[ChunkCandidate] = await _common_hybrid_search(
+        query_text=query_text,
+        query_embedding=query_embedding,
+        alpha=search_params.alpha,
+        weaviate_filter=combined_filter,
+        collection_name=settings.WEAVIATE_COLLECTION_NAME,
+        organization_id=organization_id,
+        top_k=top_k,
+        bm25_query_properties=_BM25_QUERY_PROPERTIES,
+        return_properties=list(_ws.ALL_PROPERTIES),
+        converter=_convert_to_chunk_candidate,
+        tenant_collection=tenant_collection,
+    )
 
-        combined_filter = _build_search_filters(
-            search_params, entity_resolved=search_params.entity_resolved
-        )
-
-        # Search the organization tenant
-        logger.info('searching_tenant', tenant_id=organization_id)
-
-        # Execute hybrid search
-        # Phase 5: Route BM25 to content_bm25 when separate fields are enabled
-        hybrid_kwargs: dict[str, Any] = {
-            'query': query_text,
-            'vector': query_embedding,
-            'target_vector': 'default',
-            'alpha': search_params.alpha,
-            'limit': top_k,
-            'filters': combined_filter,
-            'return_metadata': weaviate.classes.query.MetadataQuery(score=True),
-            # Explicit query_properties to exclude TEXT_ARRAY properties
-            # (jurisdictions) whose roaringset index is incompatible with
-            # BM25's WAND algorithm.
-            'query_properties': _BM25_QUERY_PROPERTIES,
-        }
-
-        try:
-            response = tenant_collection.query.hybrid(**hybrid_kwargs)
-        except weaviate.exceptions.WeaviateQueryError as exc:
-            # Existing collections may still have a searchable index on
-            # TEXT_ARRAY properties (jurisdictions), causing BM25's WAND
-            # algorithm to crash with "got roaringset".  Fall back to
-            # pure vector search (alpha=1.0) to skip BM25 entirely.
-            if 'roaringset' in str(exc):
-                logger.warning(
-                    'hybrid_search_wand_roaringset_fallback',
-                    alpha=search_params.alpha,
-                    filters=search_params.filters,
-                )
-                hybrid_kwargs['alpha'] = 1.0
-                response = tenant_collection.query.hybrid(**hybrid_kwargs)
-            else:
-                raise
-
-        # Convert to ChunkCandidate objects
-        all_candidates.extend(
-            _convert_to_chunk_candidate(obj) for obj in response.objects
-        )
-
-        logger.info(
-            'tenant_search_complete',
-            tenant_id=organization_id,
-            num_results=len(response.objects),
-        )
-
-    finally:
-        if owns_client and client is not None:
-            client.close()
-
-    # Sort all candidates by score (descending)
-    all_candidates.sort(key=lambda c: c.score, reverse=True)
-
-    # Take top_k from all candidates
-    final_candidates = all_candidates[:top_k]
-
+    # Domain-specific logging: doc_id / category breakdowns
     doc_id_counts: dict[str, int] = {}
     category_counts: dict[str, int] = {}
     candidate_details: list[dict[str, Any]] = []
@@ -1209,75 +1074,18 @@ async def _hybrid_search(
 async def _rerank_candidates(
     query: str, candidates: list[ChunkCandidate], top_k: int = 10
 ) -> list[ChunkCandidate]:
+    """Step 5: Re-rank candidates using VoyageAI's rerank model.
+
+    Delegates the cross-encoder scoring to ``retrieval_common.rerank_candidates``
+    and adds tax-document-specific logging (category breakdowns, dropped docs).
     """
-    Step 5: Re-rank candidates using VoyageAI's rerank model.
+    reranked_candidates = await _common_rerank(
+        query,
+        candidates,
+        top_k=top_k,
+    )
 
-    Uses a cross-encoder to score each candidate on direct relevance to query.
-
-    Args:
-        query: User query text
-        candidates: List of candidate chunks from hybrid search
-        top_k: Number of top candidates to return after re-ranking (default: 10)
-
-    Returns:
-        List of re-ranked ChunkCandidate objects (top_k)
-
-    Raises:
-        ValueError: If VOYAGE_AI_API_KEY is not configured
-    """
-    if not settings.VOYAGE_AI_API_KEY:
-        msg = 'VOYAGE_AI_API_KEY not configured'
-        raise ValueError(msg)
-
-    if not candidates:
-        return []
-
-    logger.info('reranking_candidates', num_candidates=len(candidates), top_k=top_k)
-
-    # Prepare documents for reranking
-    documents = [c.content for c in candidates]
-
-    # Use VoyageAI rerank
-    async with langfuse_generation(
-        name='semantic_reranking',
-        model='rerank-2',
-        input_payload={
-            'query': query,
-            'num_documents': len(documents),
-            'top_k': top_k,
-        },
-        model_parameters={'top_k': top_k},
-    ) as gen:
-        client = voyageai.Client(api_key=settings.VOYAGE_AI_API_KEY)
-        rerank_result = client.rerank(
-            query=query,
-            documents=documents,
-            model='rerank-2',
-            top_k=top_k,
-        )
-        usage_details = None
-        total_tokens = getattr(rerank_result, 'total_tokens', None)
-        if total_tokens is not None:
-            usage_details = {'input': total_tokens}
-        gen.set_output(
-            output={
-                'num_results': len(rerank_result.results),
-                'top_scores': [
-                    round(r.relevance_score, 4) for r in rerank_result.results[:5]
-                ],
-            },
-            usage_details=usage_details,
-        )
-
-    # Map reranked results back to candidates
-    reranked_candidates = []
-    for result in rerank_result.results:
-        # result.index refers to the original position in documents list
-        original_candidate = candidates[result.index]
-        # Update score with rerank score
-        original_candidate.score = result.relevance_score
-        reranked_candidates.append(original_candidate)
-
+    # Domain-specific logging: category breakdowns + dropped documents
     rerank_details: list[dict[str, Any]] = []
     rerank_category_counts: dict[str, int] = {}
     for c in reranked_candidates:
@@ -1292,7 +1100,6 @@ async def _rerank_candidates(
             }
         )
 
-    # Which doc_ids were in the input but dropped by the reranker?
     input_doc_ids = {c.document_id for c in candidates}
     surviving_doc_ids = {c.document_id for c in reranked_candidates}
     dropped_doc_ids = input_doc_ids - surviving_doc_ids

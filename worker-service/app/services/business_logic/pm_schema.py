@@ -7,7 +7,7 @@ hierarchical chunking needed.
 
 Adding a new property checklist:
   1. Add a PM_PROP_* constant here
-  2. Add it to pm_object_to_properties() in pm_embedder.py
+  2. Add it to _pm_object_to_properties() in pm_embedder.py
   3. Add it to unpack_pm_properties() below
   4. Add it to _pm_desired_properties() in scripts/setup_weaviate.py
   5. If it needs filtering, add it to _build_pm_filters() in pm_retrieval.py
@@ -108,7 +108,7 @@ _PM_PROPERTY_DEFAULTS: dict[str, Any] = {
 def unpack_pm_properties(obj: Any) -> dict[str, Any]:
     """Read a Weaviate PM response object into a dict keyed by PM_PROP_* constants.
 
-    Canonical READ-side counterpart to pm_object_to_properties() in pm_embedder.py.
+    Canonical READ-side counterpart to _pm_object_to_properties() in pm_embedder.py.
     """
     raw = getattr(obj, 'properties', None) or {}
     out: dict[str, Any] = {}

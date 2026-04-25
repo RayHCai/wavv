@@ -630,12 +630,17 @@ async def _delete_s3_batch_keys(keys: list[str]) -> None:
         logger.warning('batch_s3_keys_delete_failed', keys=keys, error=str(e))
 
 
-async def _upload_file_to_s3(file_path: str, upload_url: str) -> None:
+async def _upload_file_to_s3(
+    file_path: str,
+    upload_url: str,
+    content_type: str = 'application/pdf',
+) -> None:
     """Upload a local file to S3 using a pre-signed upload URL.
 
     Args:
         file_path: Path to the local file
         upload_url: Pre-signed S3 upload URL
+        content_type: MIME type of the file being uploaded
     """
     with Path(file_path).open('rb') as f:
         content = f.read()
@@ -644,7 +649,7 @@ async def _upload_file_to_s3(file_path: str, upload_url: str) -> None:
         response = await client.put(
             upload_url,
             content=content,
-            headers={'Content-Type': 'application/pdf'},
+            headers={'Content-Type': content_type},
             timeout=300.0,
         )
         response.raise_for_status()

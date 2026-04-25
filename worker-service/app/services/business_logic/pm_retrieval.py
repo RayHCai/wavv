@@ -6,30 +6,26 @@ Follows the same pattern as rag_retrieval.py but with PM-specific:
   - Filter construction
   - Simpler relaxation (fewer filter dimensions)
 
-Reuses the same VoyageAI reranking and Weaviate hybrid search mechanics.
+Delegates embedding, hybrid search, and reranking to ``retrieval_common``.
 """
 
-import contextlib
-import hashlib
-import json
 from dataclasses import dataclass, field
 from typing import Any
 
 import structlog
-import voyageai
 import weaviate.classes.query
 
 from app.core.config import settings
 from app.services.business_logic import pm_schema as _ps
 from app.services.business_logic.haiku_helpers import parse_json_response
+from app.services.business_logic.retrieval_common import (
+    cached_query_embedding,
+    hybrid_search,
+    rerank_candidates,
+)
 from app.services.langfuse_client import langfuse_generation
-from app.services.redis_pool import get_async_redis
-from app.services.weaviate_client import create_weaviate_client, ensure_tenant_ready
 
 logger = structlog.get_logger()
-
-# Redis cache TTL for query embeddings
-_REDIS_CACHE_TTL = 3600
 
 # Default retrieval sizes
 _DEFAULT_SEARCH_TOP_K = 30
@@ -165,45 +161,6 @@ async def _analyse_pm_query(query: str) -> PmSearchParameters:
 
 
 # ---------------------------------------------------------------------------
-# Embedding
-# ---------------------------------------------------------------------------
-
-
-async def _get_pm_query_embedding(query: str) -> list[float]:
-    """Generate query embedding with voyage-3 and Redis cache."""
-    if not settings.VOYAGE_AI_API_KEY:
-        msg = 'VOYAGE_AI_API_KEY not configured'
-        raise ValueError(msg)
-
-    query_hash = hashlib.sha256(f'pm:{query}'.encode()).hexdigest()
-    cache_key = f'pm_query_embedding:{query_hash}'
-
-    try:
-        redis_client = get_async_redis()
-        cached = await redis_client.get(cache_key)
-        if cached:
-            return json.loads(cached)
-    except Exception:
-        redis_client = None
-
-    client = voyageai.Client(api_key=settings.VOYAGE_AI_API_KEY)
-    result = client.embed(
-        texts=[query],
-        model=settings.PM_EMBEDDING_MODEL,
-        input_type='query',
-    )
-    embedding = result.embeddings[0]
-
-    if redis_client:
-        with contextlib.suppress(Exception):
-            await redis_client.set(
-                cache_key, json.dumps(embedding), ex=_REDIS_CACHE_TTL
-            )
-
-    return embedding
-
-
-# ---------------------------------------------------------------------------
 # Filter construction
 # ---------------------------------------------------------------------------
 
@@ -245,7 +202,6 @@ def _build_pm_filters(
         return None
     if len(parts) == 1:
         return parts[0]
-    # AND all filter parts
     combined = parts[0]
     for p in parts[1:]:
         combined = combined & p
@@ -253,7 +209,7 @@ def _build_pm_filters(
 
 
 # ---------------------------------------------------------------------------
-# Hybrid search
+# Weaviate object → PmCandidate converter
 # ---------------------------------------------------------------------------
 
 
@@ -285,104 +241,6 @@ def _convert_to_pm_candidate(obj: Any) -> PmCandidate:
     )
 
 
-async def _pm_hybrid_search(
-    query_embedding: list[float],
-    search_params: PmSearchParameters,
-    organization_id: str,
-    query_text: str,
-    top_k: int = _DEFAULT_SEARCH_TOP_K,
-) -> list[PmCandidate]:
-    """Perform hybrid search over the PM collection."""
-    combined_filter = _build_pm_filters(search_params.filters)
-
-    client = create_weaviate_client()
-    try:
-        collection = client.collections.get(_ps.COLLECTION_PM)
-        ensure_tenant_ready(collection, organization_id)
-        tenant_coll = collection.with_tenant(organization_id)
-
-        # Return all PM properties
-        return_props = list(_ps.ALL_PM_PROPERTIES)
-
-        hybrid_kwargs: dict[str, Any] = {
-            'query': query_text,
-            'vector': query_embedding,
-            'target_vector': 'default',
-            'alpha': search_params.alpha,
-            'limit': top_k,
-            'return_metadata': weaviate.classes.query.MetadataQuery(score=True),
-            'return_properties': return_props,
-            'query_properties': _BM25_PM_QUERY_PROPERTIES,
-        }
-        if combined_filter is not None:
-            hybrid_kwargs['filters'] = combined_filter
-
-        try:
-            response = tenant_coll.query.hybrid(**hybrid_kwargs)
-        except Exception as exc:
-            if 'roaringset' in str(exc).lower():
-                # Fallback to pure vector search
-                hybrid_kwargs['alpha'] = 1.0
-                hybrid_kwargs.pop('filters', None)
-                response = tenant_coll.query.hybrid(**hybrid_kwargs)
-            else:
-                raise
-
-        candidates = [_convert_to_pm_candidate(obj) for obj in response.objects]
-        candidates.sort(key=lambda c: c.score, reverse=True)
-
-        logger.info(
-            'pm_hybrid_search_complete',
-            num_candidates=len(candidates),
-            alpha=search_params.alpha,
-            filters=search_params.filters,
-        )
-        return candidates
-
-    finally:
-        client.close()
-
-
-# ---------------------------------------------------------------------------
-# Reranking
-# ---------------------------------------------------------------------------
-
-
-async def _rerank_pm_candidates(
-    query: str,
-    candidates: list[PmCandidate],
-    top_k: int = _DEFAULT_RERANK_TOP_K,
-) -> list[PmCandidate]:
-    """Rerank PM candidates using VoyageAI rerank-2."""
-    if not candidates:
-        return []
-    if len(candidates) <= 1:
-        return candidates[:top_k]
-
-    documents = [c.content for c in candidates]
-
-    client = voyageai.Client(api_key=settings.VOYAGE_AI_API_KEY)
-    rerank_result = client.rerank(
-        query=query,
-        documents=documents,
-        model='rerank-2',
-        top_k=min(top_k, len(candidates)),
-    )
-
-    reranked: list[PmCandidate] = []
-    for result in rerank_result.results:
-        candidate = candidates[result.index]
-        candidate.score = result.relevance_score
-        reranked.append(candidate)
-
-    logger.info(
-        'pm_rerank_complete',
-        input_count=len(candidates),
-        output_count=len(reranked),
-    )
-    return reranked
-
-
 # ---------------------------------------------------------------------------
 # Main entry point
 # ---------------------------------------------------------------------------
@@ -401,38 +259,52 @@ async def retrieve_pm_chunks(
 
     # Step 1: Query analysis + embedding in parallel
     search_params_task = _analyse_pm_query(query)
-    embedding_task = _get_pm_query_embedding(query)
+    embedding_task = cached_query_embedding(
+        query,
+        model=settings.PM_EMBEDDING_MODEL,
+        cache_prefix='pm_query_embedding',
+    )
     search_params, query_embedding = await asyncio.gather(
         search_params_task, embedding_task
     )
 
     requested_top_k = top_k or _DEFAULT_RERANK_TOP_K
 
-    # Step 2: Hybrid search
-    candidates = await _pm_hybrid_search(
-        query_embedding=query_embedding,
-        search_params=search_params,
-        organization_id=organization_id,
+    # Step 2: Hybrid search (via shared module)
+    candidates: list[PmCandidate] = await hybrid_search(
         query_text=query,
+        query_embedding=query_embedding,
+        alpha=search_params.alpha,
+        weaviate_filter=_build_pm_filters(search_params.filters),
+        collection_name=_ps.COLLECTION_PM,
+        organization_id=organization_id,
         top_k=max(requested_top_k * 3, _DEFAULT_SEARCH_TOP_K),
+        bm25_query_properties=_BM25_PM_QUERY_PROPERTIES,
+        return_properties=list(_ps.ALL_PM_PROPERTIES),
+        converter=_convert_to_pm_candidate,
     )
 
     # Step 3: Filter relaxation — if no results and we had filters, retry without
     relaxation_level = 0
     if not candidates and search_params.filters:
         relaxation_level = 1
-        candidates = await _pm_hybrid_search(
-            query_embedding=query_embedding,
-            search_params=PmSearchParameters(alpha=search_params.alpha),
-            organization_id=organization_id,
+        candidates = await hybrid_search(
             query_text=query,
+            query_embedding=query_embedding,
+            alpha=search_params.alpha,
+            weaviate_filter=None,
+            collection_name=_ps.COLLECTION_PM,
+            organization_id=organization_id,
             top_k=max(requested_top_k * 3, _DEFAULT_SEARCH_TOP_K),
+            bm25_query_properties=_BM25_PM_QUERY_PROPERTIES,
+            return_properties=list(_ps.ALL_PM_PROPERTIES),
+            converter=_convert_to_pm_candidate,
         )
 
-    # Step 4: Rerank
-    reranked = await _rerank_pm_candidates(
-        query=query,
-        candidates=candidates,
+    # Step 4: Rerank (via shared module)
+    reranked = await rerank_candidates(
+        query,
+        candidates,
         top_k=requested_top_k,
     )
 

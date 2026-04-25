@@ -7,11 +7,19 @@ with its own embedding vector.  No chunking is needed because PM text is short.
 Uses ``voyage-3`` (general-purpose model) instead of ``voyage-finance-2``.
 """
 
+import functools
 import uuid
 from typing import Any
 
 import structlog
 import voyageai
+from tenacity import (
+    retry,
+    retry_if_exception_type,
+    stop_after_attempt,
+    stop_after_delay,
+    wait_exponential,
+)
 
 from app.core.config import settings
 from app.services.business_logic import pm_schema as _ps
@@ -27,8 +35,7 @@ logger = structlog.get_logger()
 
 def _entity_uuid(entity_id: str) -> str:
     """Derive a deterministic UUID-5 from a PM entity ID."""
-    namespace = uuid.UUID('6ba7b810-9dad-11d1-80b4-00c04fd430c8')  # URL namespace
-    return str(uuid.uuid5(namespace, f'pm:{entity_id}'))
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f'pm:{entity_id}'))
 
 
 # ---------------------------------------------------------------------------
@@ -101,7 +108,7 @@ _SERIALIZERS = {
 }
 
 
-def serialize_pm_entity(entity_type: str, data: dict[str, Any]) -> str:
+def _serialize_pm_entity(entity_type: str, data: dict[str, Any]) -> str:
     """Serialize a PM entity to searchable text."""
     serializer = _SERIALIZERS.get(entity_type)
     if not serializer:
@@ -124,7 +131,7 @@ def _extract_assignees(data: dict[str, Any]) -> list[str]:
     return assignees
 
 
-def pm_object_to_properties(
+def _pm_object_to_properties(
     entity_id: str,
     entity_type: str,
     data: dict[str, Any],
@@ -163,13 +170,29 @@ def pm_object_to_properties(
 # ---------------------------------------------------------------------------
 
 
+@functools.lru_cache(maxsize=1)
+def _get_voyage_client() -> voyageai.Client:
+    """Return a cached VoyageAI client (created once per process)."""
+    return voyageai.Client(
+        api_key=settings.VOYAGE_AI_API_KEY,
+        max_retries=0,
+    )
+
+
+@retry(
+    wait=wait_exponential(multiplier=2, min=1, max=30),
+    stop=(stop_after_attempt(4) | stop_after_delay(120)),
+    retry=retry_if_exception_type(Exception),
+    before_sleep=lambda rs: logger.warning(
+        'voyage_pm_embed_retrying',
+        attempt=rs.attempt_number,
+        wait=rs.next_action.sleep,
+    ),
+    reraise=True,
+)
 def _embed_text(text: str) -> list[float]:
     """Embed text using voyage-3 (general-purpose model)."""
-    client = voyageai.Client(
-        api_key=settings.VOYAGE_AI_API_KEY,
-        max_retries=3,
-    )
-    result = client.embed(
+    result = _get_voyage_client().embed(
         texts=[text],
         model=settings.PM_EMBEDDING_MODEL,
         input_type='document',
@@ -193,19 +216,19 @@ async def upsert_pm_entity(
     Idempotent — uses a deterministic UUID so repeated calls for the same
     entity_id overwrite the previous object.
     """
-    content = serialize_pm_entity(entity_type, data)
+    content = _serialize_pm_entity(entity_type, data)
     if not content.strip():
         logger.warning(
             'pm_empty_content_skip', entity_id=entity_id, entity_type=entity_type
         )
         return
 
-    properties = pm_object_to_properties(entity_id, entity_type, data, content)
+    properties = _pm_object_to_properties(entity_id, entity_type, data, content)
     embedding = _embed_text(content)
     weaviate_uuid = _entity_uuid(entity_id)
 
     with tenant_collection(organization_id, _ps.COLLECTION_PM) as coll:
-        coll.data.insert(
+        coll.data.replace(
             properties=properties,
             vector=embedding,
             uuid=weaviate_uuid,
