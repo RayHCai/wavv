@@ -4,6 +4,7 @@ import { UserService } from '@/services/user.service';
 import { ResponseUtil } from '@/utils/response';
 import { handleControllerError, getFullName } from '@/utils/controller-helpers';
 import { knock } from '@/lib/knock';
+import { logger } from '@/utils/logger';
 import { ServiceAuthRequest, ErrorCode } from '@/types';
 
 export class UserController {
@@ -30,7 +31,7 @@ export class UserController {
                 email: user.email,
             })
             .catch((err: unknown) =>
-                console.error('Knock identify error:', err),
+                logger.error('Knock identify error', { error: err }),
             );
 
         return ResponseUtil.success(res, user);
@@ -63,7 +64,7 @@ export class UserController {
                 name: getFullName(user),
             })
             .catch((err: unknown) =>
-                console.error('Knock identify error:', err),
+                logger.error('Knock identify error', { error: err }),
             );
 
         return ResponseUtil.success(res, user);
@@ -97,12 +98,11 @@ export class UserController {
             return ResponseUtil.success(res, user);
         }
         catch (error: any) {
-            console.error(
-                '[completeOnboarding] Error:',
-                error?.message,
-                error?.code,
-                error?.meta,
-            );
+            logger.error('Error completing onboarding', {
+                error: error?.message,
+                code: error?.code,
+                meta: error?.meta,
+            });
             if (error.message === 'User not found') {
                 return ResponseUtil.error(
                     res,

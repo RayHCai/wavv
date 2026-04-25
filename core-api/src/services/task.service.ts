@@ -9,6 +9,7 @@ import {
     computeDeleteChanges,
 } from '@/utils/action-helpers';
 import { ActorContext } from '@/types';
+import { TASK_INCLUDE } from '@/utils/prisma-includes';
 
 export interface CreateTaskParams {
     name: string;
@@ -27,47 +28,6 @@ export interface UpdateTaskParams {
     customFields?: Record<string, string>;
     sectionId?: string | null;
 }
-
-/**
- * Shared Prisma include block for task queries.
- */
-const TASK_INCLUDE = {
-    project: {
-        select: {
-            id: true,
-            description: true,
-        },
-    },
-    section: {
-        select: {
-            id: true,
-            name: true,
-        },
-    },
-    linkedFiles: {
-        select: {
-            id: true,
-            filename: true,
-            originalName: true,
-            filesize: true,
-            mimeType: true,
-        },
-    },
-    customFieldValues: {
-        include: {
-            customField: {
-                select: {
-                    id: true,
-                    name: true,
-                    dataType: true,
-                    required: true,
-                    order: true,
-                    customOptions: true,
-                },
-            },
-        },
-    },
-} as const;
 
 export class TaskService {
     /**

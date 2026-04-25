@@ -105,33 +105,4 @@ export class ActionService {
             throw error;
         }
     }
-
-    /**
-     * Get all actions for an organization (activity feed)
-     */
-    static async getActionsByOrganization(
-        organizationId: string,
-        options?: { limit?: number; cursor?: string },
-    ) {
-        try {
-            return await prisma.action.findMany({
-                where: { organizationId },
-                include: {
-                    user: { select: ACTION_USER_SELECT },
-                },
-                orderBy: { createdAt: 'desc' },
-                take: options?.limit ?? 50,
-                ...(options?.cursor
-                    ? { cursor: { id: options.cursor }, skip: 1 }
-                    : {}),
-            });
-        }
-        catch (error) {
-            logger.error('Error fetching actions by organization', {
-                error,
-                organizationId,
-            });
-            throw error;
-        }
-    }
 }

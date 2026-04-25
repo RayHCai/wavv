@@ -1,8 +1,8 @@
 import { Response } from 'express';
-import { ServiceAuthRequest, ErrorCode } from '../types';
-import { SectionService } from '../services/section.service';
-import { ResponseUtil } from '../utils/response';
-import { requireUser, requireResource } from '../utils/controller-helpers';
+import { ServiceAuthRequest, ErrorCode } from '@/types';
+import { SectionService } from '@/services/section.service';
+import { ResponseUtil } from '@/utils/response';
+import { requireUser, requireResource } from '@/utils/controller-helpers';
 
 export class SectionController {
     /**

@@ -61,6 +61,14 @@ model Document {
   // Document lifecycle status
   status DocumentStatus @default(UPLOADING)
 
+  // Failure tracking
+  failureReason  String?
+  failureMessage String?
+  failureDetails Json?
+
+  // Retry tracking
+  retryCount Int @default(0)
+
   // S3 key for the processed OCR document (JSON file)
   ocrS3Key String?
 

@@ -428,82 +428,6 @@ export class ServiceJobService {
     }
 
     /**
-     * Update a service job
-     */
-    static async updateServiceJob(
-        serviceJobId: string,
-        params: UpdateServiceJobParams,
-    ) {
-        try {
-            const serviceJob = await prisma.serviceJob.update({
-                where: { id: serviceJobId },
-                data: {
-                    ...(params.status && {
-                        status: params.status,
-                    }),
-                    ...(params.documentId && {
-                        document: { connect: { id: params.documentId } },
-                    }),
-                    ...(params.failureReason && {
-                        failureReason: params.failureReason,
-                    }),
-                    ...(params.failureMessage && {
-                        failureMessage: params.failureMessage,
-                    }),
-                    ...(params.failureDetails && {
-                        failureDetails: params.failureDetails as any,
-                    }),
-                    ...(params.failedAt && {
-                        failedAt: params.failedAt,
-                    }),
-                },
-                include: {
-                    organization: {
-                        select: {
-                            id: true,
-                            name: true,
-                        },
-                    },
-                    document: {
-                        select: {
-                            id: true,
-                            filename: true,
-                        },
-                    },
-                    parentJob: {
-                        select: {
-                            id: true,
-                            jobName: true,
-                        },
-                    },
-                    sharepointSite: {
-                        select: {
-                            id: true,
-                            siteName: true,
-                            webUrl: true,
-                        },
-                    },
-                },
-            });
-
-            logger.info('Updated service job', {
-                serviceJobId,
-                params,
-            });
-
-            return serviceJob;
-        }
-        catch (error) {
-            logger.error('Error updating service job', {
-                error,
-                serviceJobId,
-                params,
-            });
-            throw error;
-        }
-    }
-
-    /**
      * Compute parent status from children statuses
      * - completed: All children completed
      * - failed: Any child failed
@@ -597,34 +521,6 @@ export class ServiceJobService {
                 error,
                 parentJobId,
             });
-        }
-    }
-
-    /**
-     * Get the most recent service job for a document
-     */
-    static async getMostRecentJobForDocument(documentId: string) {
-        try {
-            const serviceJob = await prisma.serviceJob.findFirst({
-                where: { documentId },
-                orderBy: {
-                    createdAt: 'desc',
-                },
-                select: {
-                    id: true,
-                    status: true,
-                    createdAt: true,
-                },
-            });
-
-            return serviceJob;
-        }
-        catch (error) {
-            logger.error('Error fetching most recent job for document', {
-                error,
-                documentId,
-            });
-            throw error;
         }
     }
 

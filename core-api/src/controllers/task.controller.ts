@@ -1,22 +1,23 @@
 import { Response } from 'express';
 import { CustomField } from '@prisma/client';
-import { ServiceAuthRequest, ErrorCode } from '../types';
-import { TaskService } from '../services/task.service';
-import { ProjectService } from '../services/project.service';
-import { CustomFieldService } from '../services/customField.service';
-import { ApprovalService } from '../services/approval.service';
-import { ResponseUtil } from '../utils/response';
-import { prisma } from '../lib/prisma';
+import { ServiceAuthRequest, ErrorCode } from '@/types';
+import { TaskService } from '@/services/task.service';
+import { ProjectService } from '@/services/project.service';
+import { CustomFieldService } from '@/services/customField.service';
+import { ApprovalService } from '@/services/approval.service';
+import { ResponseUtil } from '@/utils/response';
+import { prisma } from '@/lib/prisma';
 import {
     requireUser,
     handleControllerError,
     requireResource,
     requireProjectMemberOrOwner,
     requireProjectOwner,
+    requireTaskBelongsToProject,
     notifyMembers,
     getFullName,
-} from '../utils/controller-helpers';
-import { PmEmbeddingService } from '../services/pm-embedding.service';
+} from '@/utils/controller-helpers';
+import { PmEmbeddingService } from '@/services/pm-embedding.service';
 
 /**
  * Parse a date-only string (YYYY-MM-DD) or ISO datetime string into a Date at noon UTC.
@@ -178,14 +179,7 @@ export class TaskController {
             const task = await TaskService.getTaskById(id);
             if (!requireResource(task, res, 'Task')) return;
 
-            if (task.projectId !== projectId) {
-                return ResponseUtil.error(
-                    res,
-                    'Task does not belong to this project',
-                    400,
-                    ErrorCode.VALIDATION_ERROR,
-                );
-            }
+            if (!requireTaskBelongsToProject(task, projectId, res)) return;
 
             if (
                 !(await requireProjectMemberOrOwner(
@@ -277,14 +271,8 @@ export class TaskController {
             const existingTask = await TaskService.getTaskById(id);
             if (!requireResource(existingTask, res, 'Task')) return;
 
-            if (existingTask.projectId !== projectId) {
-                return ResponseUtil.error(
-                    res,
-                    'Task does not belong to this project',
-                    400,
-                    ErrorCode.VALIDATION_ERROR,
-                );
-            }
+            if (!requireTaskBelongsToProject(existingTask, projectId, res))
+                return;
 
             if (
                 !(await requireProjectMemberOrOwner(
@@ -315,19 +303,18 @@ export class TaskController {
                 },
             );
 
-            if (name || description) {
-                const proj = await ProjectService.getProjectById(projectId);
-                if (proj) {
-                    notifyMembers(
-                        (proj as any).memberships ?? [],
-                        'task-updated',
-                        {
-                            clerkId: req.clerkUserId!,
-                            name: getFullName(user),
-                        },
-                        { taskName: task.name, projectName: proj.name },
-                    );
-                }
+            const proj = await ProjectService.getProjectById(projectId);
+
+            if ((name || description) && proj) {
+                notifyMembers(
+                    (proj as any).memberships ?? [],
+                    'task-updated',
+                    {
+                        clerkId: req.clerkUserId!,
+                        name: getFullName(user),
+                    },
+                    { taskName: task.name, projectName: proj.name },
+                );
             }
 
             PmEmbeddingService.scheduleEmbed(id, 'task', user.organizationId!, {
@@ -335,7 +322,10 @@ export class TaskController {
                 name: task.name,
                 description: (task as any).description ?? '',
                 projectId,
+                projectName: proj?.name ?? '',
                 organizationId: user.organizationId!,
+                createdById: user.id,
+                createdByName: getFullName(user),
             });
 
             return ResponseUtil.success(res, task);
@@ -363,14 +353,8 @@ export class TaskController {
             const existingTask = await TaskService.getTaskById(id);
             if (!requireResource(existingTask, res, 'Task')) return;
 
-            if (existingTask.projectId !== projectId) {
-                return ResponseUtil.error(
-                    res,
-                    'Task does not belong to this project',
-                    400,
-                    ErrorCode.VALIDATION_ERROR,
-                );
-            }
+            if (!requireTaskBelongsToProject(existingTask, projectId, res))
+                return;
 
             if (
                 !(await requireProjectOwner(
@@ -478,14 +462,8 @@ export class TaskController {
             const existingTask = await TaskService.getTaskById(id);
             if (!requireResource(existingTask, res, 'Task')) return;
 
-            if (existingTask.projectId !== projectId) {
-                return ResponseUtil.error(
-                    res,
-                    'Task does not belong to this project',
-                    400,
-                    ErrorCode.VALIDATION_ERROR,
-                );
-            }
+            if (!requireTaskBelongsToProject(existingTask, projectId, res))
+                return;
 
             if (
                 !(await requireProjectMemberOrOwner(
@@ -528,14 +506,8 @@ export class TaskController {
             const existingTask = await TaskService.getTaskById(id);
             if (!requireResource(existingTask, res, 'Task')) return;
 
-            if (existingTask.projectId !== projectId) {
-                return ResponseUtil.error(
-                    res,
-                    'Task does not belong to this project',
-                    400,
-                    ErrorCode.VALIDATION_ERROR,
-                );
-            }
+            if (!requireTaskBelongsToProject(existingTask, projectId, res))
+                return;
 
             if (
                 !(await requireProjectMemberOrOwner(
@@ -579,14 +551,8 @@ export class TaskController {
             const existingTask = await TaskService.getTaskById(id);
             if (!requireResource(existingTask, res, 'Task')) return;
 
-            if (existingTask.projectId !== projectId) {
-                return ResponseUtil.error(
-                    res,
-                    'Task does not belong to this project',
-                    400,
-                    ErrorCode.VALIDATION_ERROR,
-                );
-            }
+            if (!requireTaskBelongsToProject(existingTask, projectId, res))
+                return;
 
             if (
                 !(await requireProjectMemberOrOwner(
@@ -604,12 +570,18 @@ export class TaskController {
                 { userId: user.id, organizationId: user.organizationId! },
             );
 
+            const proj = await ProjectService.getProjectById(projectId);
+
             PmEmbeddingService.scheduleEmbed(id, 'task', user.organizationId!, {
                 id,
                 name: task.name,
+                description: (task as any).description ?? '',
                 projectId,
+                projectName: proj?.name ?? '',
                 dueAt: dueAt ?? '',
                 organizationId: user.organizationId!,
+                createdById: user.id,
+                createdByName: getFullName(user),
             });
 
             return ResponseUtil.success(res, task);
@@ -638,14 +610,8 @@ export class TaskController {
             const existingTask = await TaskService.getTaskById(id);
             if (!requireResource(existingTask, res, 'Task')) return;
 
-            if (existingTask.projectId !== projectId) {
-                return ResponseUtil.error(
-                    res,
-                    'Task does not belong to this project',
-                    400,
-                    ErrorCode.VALIDATION_ERROR,
-                );
-            }
+            if (!requireTaskBelongsToProject(existingTask, projectId, res))
+                return;
 
             if (
                 !(await requireProjectMemberOrOwner(

@@ -128,6 +128,60 @@ export async function requireProjectOwner(
 }
 
 /**
+ * Verify a task belongs to the given project.
+ * Sends a 400 response and returns false when mismatched.
+ * Usage: if (!requireTaskBelongsToProject(task, projectId, res)) return;
+ */
+export function requireTaskBelongsToProject(
+    task: { projectId: string },
+    projectId: string,
+    res: Response,
+): boolean {
+    if (task.projectId === projectId) return true;
+    ResponseUtil.error(
+        res,
+        'Task does not belong to this project',
+        400,
+        ErrorCode.VALIDATION_ERROR,
+    );
+    return false;
+}
+
+/**
+ * Extract unique recipient Clerk IDs from project memberships, excluding the actor.
+ */
+export function extractProjectRecipients(
+    project: any,
+    excludeClerkId: string,
+): string[] {
+    const memberships: any[] = (project as any).memberships ?? [];
+    return [
+        ...new Set(
+            memberships.map((m: any) => m.user?.clerkId).filter(Boolean),
+        ),
+    ].filter((cid) => cid !== excludeClerkId) as string[];
+}
+
+/**
+ * Validate that a role string is a valid MembershipRole.
+ * Sends a 400 response and returns false when invalid.
+ */
+export function validateMembershipRole(
+    role: string | undefined,
+    res: Response,
+    allowedRoles: readonly string[] = ['OWNER', 'MEMBER', 'GUEST'],
+): boolean {
+    if (role && allowedRoles.includes(role)) return true;
+    ResponseUtil.error(
+        res,
+        `Valid role is required (${allowedRoles.join(', ')})`,
+        400,
+        ErrorCode.VALIDATION_ERROR,
+    );
+    return false;
+}
+
+/**
  * Fire-and-forget notification to project members, excluding the actor.
  */
 export function notifyMembers(

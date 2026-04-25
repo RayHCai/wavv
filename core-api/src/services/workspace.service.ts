@@ -4,7 +4,10 @@ import { logger } from '@/utils/logger';
 import { getFullName } from '@/utils/controller-helpers';
 import { ActionService } from './action.service';
 import { ActorContext } from '@/types';
-import { MEMBERSHIP_USER_SELECT } from '@/utils/prisma-includes';
+import {
+    MEMBERSHIP_USER_SELECT,
+    WORKSPACE_PROJECT_INCLUDE,
+} from '@/utils/prisma-includes';
 import { getNextOrderValue } from '@/utils/order-helpers';
 import {
     recordCreateAction,
@@ -27,33 +30,6 @@ export interface UpdateWorkspaceParams {
     description?: string;
     order?: number;
 }
-
-const OWNER_SELECT = {
-    id: true,
-    firstName: true,
-    lastName: true,
-    email: true,
-};
-
-const WORKSPACE_PROJECT_INCLUDE = {
-    owner: { select: OWNER_SELECT },
-    workspaceProjects: {
-        include: {
-            project: {
-                include: {
-                    memberships: {
-                        include: {
-                            user: {
-                                select: MEMBERSHIP_USER_SELECT,
-                            },
-                        },
-                    },
-                },
-            },
-        },
-        orderBy: { order: 'asc' as const },
-    },
-};
 
 export class WorkspaceService {
     /**
@@ -673,45 +649,6 @@ export class WorkspaceService {
                 error,
                 workspaceId,
                 projectId,
-            });
-            throw error;
-        }
-    }
-
-    /**
-     * Get projects in a workspace via the join table
-     */
-    static async getWorkspaceProjects(workspaceId: string) {
-        try {
-            const workspaceProjects = await prisma.workspaceProject.findMany({
-                where: { workspaceId },
-                include: {
-                    project: {
-                        include: {
-                            memberships: {
-                                include: {
-                                    user: {
-                                        select: MEMBERSHIP_USER_SELECT,
-                                    },
-                                },
-                            },
-                        },
-                    },
-                },
-                orderBy: { order: 'asc' },
-            });
-
-            logger.info('Retrieved workspace projects', {
-                workspaceId,
-                count: workspaceProjects.length,
-            });
-
-            return workspaceProjects;
-        }
-        catch (error) {
-            logger.error('Error getting workspace projects', {
-                error,
-                workspaceId,
             });
             throw error;
         }

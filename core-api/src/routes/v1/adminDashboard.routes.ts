@@ -10,6 +10,7 @@ import { DocumentController } from '@/controllers/document.controller';
 import { OrganizationController } from '@/controllers/organization.controller';
 import { AccessLinkController } from '@/controllers/access-link.controller';
 import { ActionController } from '@/controllers/action.controller';
+import { CrawlerController } from '@/controllers/crawler.controller';
 import { ServiceAuthRequest } from '@/types';
 import { asyncHandler } from '@/utils/asyncHandler';
 
@@ -201,7 +202,13 @@ router.get(
     asyncHandler(ActionController.getWorkspaceActions),
 );
 
-// ── Crawl Trigger ──────────────────────────────────────────────────
+// ── Crawl Sources ─────────────────────────────────────────────────
+router.get(
+    '/crawl-sources',
+    guard,
+    asyncHandler(CrawlerController.getCrawlSources),
+);
+
 router.post(
     '/crawl-sources/:sourceId/trigger',
     guard,
@@ -212,6 +219,35 @@ router.post(
     '/crawl/trigger-all',
     guard,
     asyncHandler(AdminController.triggerGeneralCrawl),
+);
+
+// ── Crawl Cycles ──────────────────────────────────────────────────
+router.get(
+    '/crawl-cycles',
+    guard,
+    asyncHandler(CrawlerController.getCrawlCycles),
+);
+
+// ── URL Registry ──────────────────────────────────────────────────
+router.get(
+    '/url-registry',
+    guard,
+    asyncHandler(CrawlerController.getUrlRegistry),
+);
+router.post(
+    '/url-registry',
+    guard,
+    asyncHandler(CrawlerController.createUrlRegistryEntry),
+);
+router.patch(
+    '/url-registry/:id',
+    guard,
+    asyncHandler(CrawlerController.updateUrlRegistryEntry),
+);
+router.delete(
+    '/url-registry/:id',
+    guard,
+    asyncHandler(CrawlerController.deleteUrlRegistryEntry),
 );
 
 export default router;

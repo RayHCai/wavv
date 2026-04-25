@@ -1,8 +1,8 @@
 import { Response } from 'express';
-import { prisma } from '../lib/prisma';
-import { DashboardService } from '../services/dashboard.service';
-import { ResponseUtil } from '../utils/response';
-import { ServiceAuthRequest, ErrorCode } from '../types';
+import { prisma } from '@/lib/prisma';
+import { DashboardService } from '@/services/dashboard.service';
+import { ResponseUtil } from '@/utils/response';
+import { ServiceAuthRequest, ErrorCode } from '@/types';
 
 export class DashboardController {
     private static async getUserId(

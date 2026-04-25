@@ -1,14 +1,14 @@
 import { Response } from 'express';
-import { ServiceAuthRequest, ErrorCode } from '../types';
-import { ActionService } from '../services/action.service';
-import { TaskService } from '../services/task.service';
-import { ProjectService } from '../services/project.service';
-import { WorkspaceService } from '../services/workspace.service';
-import { ResponseUtil } from '../utils/response';
+import { ServiceAuthRequest, ErrorCode } from '@/types';
+import { ActionService } from '@/services/action.service';
+import { TaskService } from '@/services/task.service';
+import { ProjectService } from '@/services/project.service';
+import { WorkspaceService } from '@/services/workspace.service';
+import { ResponseUtil } from '@/utils/response';
 import {
     handleControllerError,
     requireResource,
-} from '../utils/controller-helpers';
+} from '@/utils/controller-helpers';
 
 export class ActionController {
     /**

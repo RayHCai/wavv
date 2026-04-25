@@ -1,7 +1,8 @@
 import { Knock } from '@knocklabs/node';
+import { logger } from '@/utils/logger';
 
 if (!process.env.KNOCK_SECRET_KEY) {
-    console.warn(
+    logger.warn(
         'KNOCK_SECRET_KEY is not set. Knock notifications will not work.',
     );
 }
@@ -27,6 +28,6 @@ export const triggerNotification = async (
         });
     }
     catch (error) {
-        console.error('Error triggering Knock notification:', error);
+        logger.error('Error triggering Knock notification', { error, key });
     }
 };

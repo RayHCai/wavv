@@ -1,6 +1,8 @@
 import { Router } from 'express';
 
 import { DocumentController } from '@/controllers/document.controller';
+import { DocumentUploadController } from '@/controllers/document-upload.controller';
+import { DocumentPreviewController } from '@/controllers/document-preview.controller';
 import { asyncHandler } from '@/utils/asyncHandler';
 import { authenticate, requireAuth, loadAuthContext } from '@/middleware';
 
@@ -20,7 +22,7 @@ router.post(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
-    asyncHandler(DocumentController.uploadDocument),
+    asyncHandler(DocumentUploadController.uploadDocument),
 );
 
 // Service upload for WAVV-owned documents
@@ -28,7 +30,7 @@ router.post(
     '/upload/service',
     authenticate,
     requireAuth('service'),
-    asyncHandler(DocumentController.serviceUploadDocument),
+    asyncHandler(DocumentUploadController.serviceUploadDocument),
 );
 
 // Agent document upload — creates doc record + returns signed upload URL
@@ -37,7 +39,7 @@ router.post(
     authenticate,
     requireAuth('agent'),
     loadAuthContext,
-    asyncHandler(DocumentController.agentUploadDocument),
+    asyncHandler(DocumentUploadController.agentUploadDocument),
 );
 
 // Service routes for orchestrator
@@ -59,7 +61,7 @@ router.post(
     '/download-url',
     authenticate,
     requireAuth('service'),
-    asyncHandler(DocumentController.getDocumentDownloadUrl),
+    asyncHandler(DocumentPreviewController.getDocumentDownloadUrl),
 );
 
 router.post(
@@ -67,7 +69,7 @@ router.post(
     authenticate,
     requireAuth('service', 'agent'),
     loadAuthContext,
-    asyncHandler(DocumentController.getOcrDocumentDownloadUrl),
+    asyncHandler(DocumentPreviewController.getOcrDocumentDownloadUrl),
 );
 
 // Lookup document by S3 key — returns document object with source + signed URL
@@ -75,7 +77,7 @@ router.get(
     '/by-s3-key',
     authenticate,
     requireAuth('service'),
-    asyncHandler(DocumentController.getDocumentByS3Key),
+    asyncHandler(DocumentPreviewController.getDocumentByS3Key),
 );
 
 // Lookup document by OCR S3 key — returns document object + signed URL
@@ -83,7 +85,7 @@ router.get(
     '/by-ocr-s3-key',
     authenticate,
     requireAuth('service'),
-    asyncHandler(DocumentController.getDocumentByOcrS3Key),
+    asyncHandler(DocumentPreviewController.getDocumentByOcrS3Key),
 );
 
 // Agent confirms upload completion — transitions UPLOADING → READY
@@ -92,7 +94,7 @@ router.post(
     authenticate,
     requireAuth('agent'),
     loadAuthContext,
-    asyncHandler(DocumentController.agentConfirmUpload),
+    asyncHandler(DocumentUploadController.agentConfirmUpload),
 );
 
 router.post(
@@ -167,7 +169,7 @@ router.get(
     authenticate,
     requireAuth('user', 'agent'),
     loadAuthContext,
-    asyncHandler(DocumentController.getDocumentDownloadUrlById),
+    asyncHandler(DocumentPreviewController.getDocumentDownloadUrlById),
 );
 
 // Server-side spreadsheet preview (first 200 rows, cached)
@@ -176,7 +178,7 @@ router.get(
     authenticate,
     requireAuth('user'),
     loadAuthContext,
-    asyncHandler(DocumentController.getSpreadsheetPreview),
+    asyncHandler(DocumentPreviewController.getSpreadsheetPreview),
 );
 
 // Get a signed download URL for a document's OCR file by ID (agent auth)
@@ -185,7 +187,7 @@ router.get(
     authenticate,
     requireAuth('agent'),
     loadAuthContext,
-    asyncHandler(DocumentController.getOcrDocumentDownloadUrlById),
+    asyncHandler(DocumentPreviewController.getOcrDocumentDownloadUrlById),
 );
 
 // Search documents within the user's organization

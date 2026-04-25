@@ -8,6 +8,7 @@ import {
     requireUser,
     requireResource,
     handleControllerError,
+    validateMembershipRole,
 } from '@/utils/controller-helpers';
 import { prisma } from '@/lib/prisma';
 
@@ -584,14 +585,7 @@ export class WorkspaceController {
         const { id, userId } = req.params;
         const { role } = req.body;
 
-        if (!role || !['OWNER', 'MEMBER', 'GUEST'].includes(role)) {
-            return ResponseUtil.error(
-                res,
-                'Valid role is required (OWNER, MEMBER, or GUEST)',
-                400,
-                ErrorCode.VALIDATION_ERROR,
-            );
-        }
+        if (!validateMembershipRole(role, res)) return;
 
         try {
             const user = await requireUser(req, res);

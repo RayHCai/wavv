@@ -9,7 +9,10 @@ import {
     wavvActor,
     ErrorCode,
 } from '@/types';
-import { handleControllerError } from '@/utils/controller-helpers';
+import {
+    handleControllerError,
+    validateMembershipRole,
+} from '@/utils/controller-helpers';
 
 export class OrganizationController {
     /**
@@ -513,23 +516,19 @@ export class OrganizationController {
             const { id, userId } = req.params;
             const { role } = req.body;
 
-            if (!id || !userId || !role) {
+            if (!id || !userId) {
                 return ResponseUtil.error(
                     res,
-                    'Organization ID, User ID, and role are required',
+                    'Organization ID and User ID are required',
                     400,
                     ErrorCode.VALIDATION_ERROR,
                 );
             }
 
-            if (role !== 'ADMIN' && role !== 'MEMBER' && role !== 'GUEST') {
-                return ResponseUtil.error(
-                    res,
-                    'Role must be ADMIN, MEMBER, or GUEST',
-                    400,
-                    ErrorCode.VALIDATION_ERROR,
-                );
-            }
+            if (
+                !validateMembershipRole(role, res, ['ADMIN', 'MEMBER', 'GUEST'])
+            )
+                return;
 
             let actor: ActorContext;
             if (req.isAdminDashboard) {

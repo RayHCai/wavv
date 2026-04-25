@@ -575,38 +575,6 @@ export class DocumentService {
     }
 
     /**
-     * Bulk update document statuses
-     */
-    static async bulkUpdateDocumentStatus(
-        documentIds: string[],
-        status: DocumentStatus,
-    ) {
-        try {
-            const result = await prisma.document.updateMany({
-                where: {
-                    id: { in: documentIds },
-                },
-                data: { status },
-            });
-
-            logger.info('Bulk document status update', {
-                count: result.count,
-                status,
-            });
-
-            return result;
-        }
-        catch (error) {
-            logger.error('Error bulk updating document status', {
-                error,
-                documentIds,
-                status,
-            });
-            throw error;
-        }
-    }
-
-    /**
      * Mark document for deletion (sets status to DELETING)
      */
     static async deleteDocument(documentId: string) {
@@ -687,66 +655,37 @@ export class DocumentService {
     }
 
     /**
-     * Get documents with status
-     */
-    static async findDocumentsByOrganizationIdWithStatus(
-        organizationId: string,
-    ) {
-        try {
-            const documents = await prisma.document.findMany({
-                where: {
-                    organizationId,
-                    deletedAt: null,
-                },
-                include: {
-                    createdBy: {
-                        select: {
-                            id: true,
-                            email: true,
-                        },
-                    },
-                    sharepointSite: {
-                        select: {
-                            id: true,
-                            siteId: true,
-                            siteName: true,
-                        },
-                    },
-                },
-                orderBy: {
-                    createdAt: 'desc',
-                },
-            });
-
-            return documents;
-        }
-        catch (error) {
-            logger.error(
-                'Error finding documents by organization ID with status',
-                {
-                    error,
-                    organizationId,
-                },
-            );
-            throw error;
-        }
-    }
-
-    /**
      * Mark a document as failed
      */
-    static async markDocumentFailed(documentId: string) {
+    static async markDocumentFailed(
+        documentId: string,
+        failureInfo?: {
+            failureReason?: string;
+            failureMessage?: string;
+            failureDetails?: Record<string, unknown>;
+        },
+    ) {
         try {
             const document = await prisma.document.update({
                 where: { id: documentId },
                 data: {
                     status: 'FAILED',
+                    ...(failureInfo?.failureReason && {
+                        failureReason: failureInfo.failureReason,
+                    }),
+                    ...(failureInfo?.failureMessage && {
+                        failureMessage: failureInfo.failureMessage,
+                    }),
+                    ...(failureInfo?.failureDetails && {
+                        failureDetails: failureInfo.failureDetails as any,
+                    }),
                     updatedAt: new Date(),
                 },
             });
 
             logger.error('Document marked as failed', {
                 documentId,
+                failureReason: failureInfo?.failureReason,
             });
 
             return document;
@@ -760,6 +699,8 @@ export class DocumentService {
         }
     }
 
+    static readonly MAX_DOCUMENT_RETRIES = 3;
+
     /**
      * Check if a document can be retried based on its status and retry count
      */
@@ -770,6 +711,7 @@ export class DocumentService {
                 select: {
                     id: true,
                     status: true,
+                    retryCount: true,
                 },
             });
 
@@ -780,15 +722,18 @@ export class DocumentService {
                 return false;
             }
 
-            if (document.status === 'FAILED') {
-                logger.info('Document can be retried', {
-                    documentId,
-                    status: document.status,
-                });
-                return true;
-            }
+            const canRetry =
+                document.status === 'FAILED' &&
+                document.retryCount < DocumentService.MAX_DOCUMENT_RETRIES;
 
-            return false;
+            logger.info('Document retry check', {
+                documentId,
+                status: document.status,
+                retryCount: document.retryCount,
+                canRetry,
+            });
+
+            return canRetry;
         }
         catch (error) {
             logger.error('Error checking if document can be retried', {
@@ -807,12 +752,14 @@ export class DocumentService {
             const document = await prisma.document.update({
                 where: { id: documentId },
                 data: {
+                    retryCount: { increment: 1 },
                     updatedAt: new Date(),
                 },
             });
 
             logger.info('Document retry count incremented', {
                 documentId,
+                retryCount: document.retryCount,
             });
 
             return document;

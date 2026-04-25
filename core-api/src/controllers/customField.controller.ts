@@ -1,13 +1,10 @@
 import { Response } from 'express';
-import { ServiceAuthRequest, ErrorCode } from '../types';
-import { CustomFieldService } from '../services/customField.service';
-import { ProjectService } from '../services/project.service';
-import { ResponseUtil } from '../utils/response';
+import { ServiceAuthRequest, ErrorCode } from '@/types';
+import { CustomFieldService } from '@/services/customField.service';
+import { ProjectService } from '@/services/project.service';
+import { ResponseUtil } from '@/utils/response';
 import { DataType } from '@prisma/client';
-import {
-    requireUser,
-    handleControllerError,
-} from '../utils/controller-helpers';
+import { requireUser, handleControllerError } from '@/utils/controller-helpers';
 
 export class CustomFieldController {
     /**

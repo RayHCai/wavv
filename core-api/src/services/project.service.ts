@@ -6,7 +6,7 @@ import { generateSlug } from '@/utils/slug';
 import { TaskService } from './task.service';
 import { ActionService } from './action.service';
 import { ActorContext } from '@/types';
-import { MEMBERSHIP_INCLUDE } from '@/utils/prisma-includes';
+import { PROJECT_INCLUDE } from '@/utils/prisma-includes';
 import { getNextOrderValue } from '@/utils/order-helpers';
 import {
     recordCreateAction,
@@ -27,10 +27,6 @@ export interface UpdateProjectParams {
     description?: string;
     order?: number;
 }
-
-const PROJECT_INCLUDE = {
-    ...MEMBERSHIP_INCLUDE,
-};
 
 export class ProjectService {
     /**

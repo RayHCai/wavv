@@ -1,13 +1,13 @@
 import { Response } from 'express';
-import { ServiceAuthRequest, ErrorCode } from '../types';
-import { ProjectService } from '../services/project.service';
-import { UserService } from '../services/user.service';
-import { CustomFieldService } from '../services/customField.service';
+import { ServiceAuthRequest, ErrorCode } from '@/types';
+import { ProjectService } from '@/services/project.service';
+import { UserService } from '@/services/user.service';
+import { CustomFieldService } from '@/services/customField.service';
 import { DataType } from '@prisma/client';
 
-import { ResponseUtil } from '../utils/response';
-import { logger } from '../utils/logger';
-import { triggerNotification } from '../lib/knock';
+import { ResponseUtil } from '@/utils/response';
+import { logger } from '@/utils/logger';
+import { triggerNotification } from '@/lib/knock';
 import {
     requireUser,
     requireResource,
@@ -15,8 +15,33 @@ import {
     handleControllerError,
     notifyMembers,
     getFullName,
-} from '../utils/controller-helpers';
-import { PmEmbeddingService } from '../services/pm-embedding.service';
+    validateMembershipRole,
+} from '@/utils/controller-helpers';
+import { PmEmbeddingService } from '@/services/pm-embedding.service';
+import { SectionService } from '@/services/section.service';
+
+/**
+ * Build a PM-embed-friendly data object for a project, including
+ * sections and members that the worker serializer can use.
+ */
+async function buildProjectEmbedData(
+    project: any,
+    organizationId: string,
+): Promise<Record<string, unknown>> {
+    const sections = await SectionService.getSectionsByProject(project.id);
+    const memberships: any[] = project.memberships ?? [];
+
+    return {
+        id: project.id,
+        name: project.name,
+        description: project.description ?? '',
+        organizationId,
+        sections: sections.map((s: any) => ({ name: s.name })),
+        members: memberships.map((m: any) => ({
+            name: getFullName(m.user),
+        })),
+    };
+}
 
 function formatProject(project: any) {
     const { memberships = [], ...rest } = project;
@@ -106,12 +131,7 @@ export class ProjectController {
                 project.id,
                 'project',
                 user.organizationId!,
-                {
-                    id: project.id,
-                    name: project.name,
-                    description: (project as any).description ?? '',
-                    organizationId: user.organizationId!,
-                },
+                await buildProjectEmbedData(project, user.organizationId!),
             );
 
             return ResponseUtil.success(res, formatProject(project), 201);
@@ -301,12 +321,7 @@ export class ProjectController {
                     id,
                     'project',
                     user.organizationId!,
-                    {
-                        id,
-                        name: project.name,
-                        description: (project as any).description ?? '',
-                        organizationId: user.organizationId!,
-                    },
+                    await buildProjectEmbedData(project, user.organizationId!),
                 );
             }
 
@@ -577,14 +592,7 @@ export class ProjectController {
         const { id, userId } = req.params;
         const { role } = req.body;
 
-        if (!role || !['OWNER', 'MEMBER', 'GUEST'].includes(role)) {
-            return ResponseUtil.error(
-                res,
-                'Valid role is required (OWNER, MEMBER, or GUEST)',
-                400,
-                ErrorCode.VALIDATION_ERROR,
-            );
-        }
+        if (!validateMembershipRole(role, res)) return;
 
         try {
             const user = await requireUser(req, res);

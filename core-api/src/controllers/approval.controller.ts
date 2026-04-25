@@ -1,21 +1,23 @@
 import { Response } from 'express';
-import { ServiceAuthRequest, ErrorCode } from '../types';
-import { ApprovalService } from '../services/approval.service';
-import { TaskService } from '../services/task.service';
-import { TaskCommentService } from '../services/task-comment.service';
-import { ProjectService } from '../services/project.service';
-import { ResponseUtil } from '../utils/response';
-import { logger } from '../utils/logger';
-import { triggerNotification } from '../lib/knock';
-import { prisma } from '../lib/prisma';
+import { ServiceAuthRequest, ErrorCode } from '@/types';
+import { ApprovalService } from '@/services/approval.service';
+import { TaskService } from '@/services/task.service';
+import { TaskCommentService } from '@/services/task-comment.service';
+import { ProjectService } from '@/services/project.service';
+import { ResponseUtil } from '@/utils/response';
+import { logger } from '@/utils/logger';
+import { triggerNotification } from '@/lib/knock';
+import { prisma } from '@/lib/prisma';
 import {
     requireUser,
     handleControllerError,
     requireResource,
     requireProjectMemberOrOwner,
     requireProjectOwner,
+    requireTaskBelongsToProject,
+    extractProjectRecipients,
     getFullName,
-} from '../utils/controller-helpers';
+} from '@/utils/controller-helpers';
 
 export class ApprovalController {
     /**
@@ -149,14 +151,7 @@ export class ApprovalController {
             const task = await TaskService.getTaskById(id);
             if (!requireResource(task, res, 'Task')) return;
 
-            if (task.projectId !== projectId) {
-                return ResponseUtil.error(
-                    res,
-                    'Task does not belong to this project',
-                    400,
-                    ErrorCode.VALIDATION_ERROR,
-                );
-            }
+            if (!requireTaskBelongsToProject(task, projectId, res)) return;
 
             if (task.approvalStatus === 'COMPLETED') {
                 return ResponseUtil.error(
@@ -234,23 +229,18 @@ export class ApprovalController {
                 const taskData = { taskName: updatedTask.name };
 
                 if (updatedTask.approvalStatus === 'COMPLETED') {
-                    // Notify all project members that the task is complete
                     const project =
                         await ProjectService.getProjectById(projectId);
                     if (project) {
-                        const memberships = (project as any).memberships ?? [];
-                        const recipients = [
-                            ...new Set(
-                                memberships
-                                    .map((m: any) => m.user?.clerkId)
-                                    .filter(Boolean),
-                            ),
-                        ].filter((cid) => cid !== req.clerkUserId!);
+                        const recipients = extractProjectRecipients(
+                            project,
+                            req.clerkUserId!,
+                        );
                         if (recipients.length > 0) {
                             triggerNotification(
                                 'task-completed',
                                 actor,
-                                recipients as string[],
+                                recipients,
                                 taskData,
                             );
                         }
@@ -291,14 +281,7 @@ export class ApprovalController {
             const task = await TaskService.getTaskById(id);
             if (!requireResource(task, res, 'Task')) return;
 
-            if (task.projectId !== projectId) {
-                return ResponseUtil.error(
-                    res,
-                    'Task does not belong to this project',
-                    400,
-                    ErrorCode.VALIDATION_ERROR,
-                );
-            }
+            if (!requireTaskBelongsToProject(task, projectId, res)) return;
 
             if (task.approvalStatus !== 'IN_REVIEW') {
                 return ResponseUtil.error(
@@ -348,23 +331,18 @@ export class ApprovalController {
                 const taskData = { taskName: updatedTask.name };
 
                 if (updatedTask.approvalStatus === 'IN_PREPARATION') {
-                    // Task returned to preparer — notify all project members
                     const project =
                         await ProjectService.getProjectById(projectId);
                     if (project) {
-                        const memberships = (project as any).memberships ?? [];
-                        const recipients = [
-                            ...new Set(
-                                memberships
-                                    .map((m: any) => m.user?.clerkId)
-                                    .filter(Boolean),
-                            ),
-                        ].filter((cid) => cid !== req.clerkUserId!);
+                        const recipients = extractProjectRecipients(
+                            project,
+                            req.clerkUserId!,
+                        );
                         if (recipients.length > 0) {
                             triggerNotification(
                                 'task-rejected',
                                 actor,
-                                recipients as string[],
+                                recipients,
                                 taskData,
                             );
                         }
@@ -402,14 +380,7 @@ export class ApprovalController {
             const task = await TaskService.getTaskById(id);
             if (!requireResource(task, res, 'Task')) return;
 
-            if (task.projectId !== projectId) {
-                return ResponseUtil.error(
-                    res,
-                    'Task does not belong to this project',
-                    400,
-                    ErrorCode.VALIDATION_ERROR,
-                );
-            }
+            if (!requireTaskBelongsToProject(task, projectId, res)) return;
 
             if (task.approvalStatus !== 'COMPLETED') {
                 return ResponseUtil.error(
@@ -453,19 +424,15 @@ export class ApprovalController {
                 const project = await ProjectService.getProjectById(projectId);
                 if (project) {
                     const actorName = getFullName(user);
-                    const memberships = (project as any).memberships ?? [];
-                    const recipients = [
-                        ...new Set(
-                            memberships
-                                .map((m: any) => m.user?.clerkId)
-                                .filter(Boolean),
-                        ),
-                    ].filter((cid) => cid !== req.clerkUserId!);
+                    const recipients = extractProjectRecipients(
+                        project,
+                        req.clerkUserId!,
+                    );
                     if (recipients.length > 0) {
                         triggerNotification(
                             'task-reopened',
                             { id: req.clerkUserId!, name: actorName },
-                            recipients as string[],
+                            recipients,
                             { taskName: updatedTask.name },
                         );
                     }
@@ -483,27 +450,6 @@ export class ApprovalController {
         catch (error) {
             return handleControllerError(res, error, 'reopen task', {
                 projectId,
-                taskId: id,
-            });
-        }
-    }
-
-    /**
-     * Get available approval actions for a task
-     * GET /projects/:projectId/tasks/:id/approval-actions
-     */
-    static async getApprovalActions(req: ServiceAuthRequest, res: Response) {
-        const { id } = req.params;
-
-        try {
-            const user = await requireUser(req, res);
-            if (!user) return;
-
-            const actions = await ApprovalService.getApprovalActions(id);
-            return ResponseUtil.success(res, actions);
-        }
-        catch (error) {
-            return handleControllerError(res, error, 'get approval actions', {
                 taskId: id,
             });
         }

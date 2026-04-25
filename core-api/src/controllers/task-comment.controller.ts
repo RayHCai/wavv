@@ -1,19 +1,20 @@
 import { Response } from 'express';
-import { ServiceAuthRequest, ErrorCode } from '../types';
-import { TaskCommentService } from '../services/task-comment.service';
-import { TaskService } from '../services/task.service';
-import { ProjectService } from '../services/project.service';
-import { ResponseUtil } from '../utils/response';
-import { triggerNotification } from '../lib/knock';
-import { prisma } from '../lib/prisma';
+import { ServiceAuthRequest, ErrorCode } from '@/types';
+import { TaskCommentService } from '@/services/task-comment.service';
+import { TaskService } from '@/services/task.service';
+import { ProjectService } from '@/services/project.service';
+import { ResponseUtil } from '@/utils/response';
+import { triggerNotification } from '@/lib/knock';
+import { prisma } from '@/lib/prisma';
 import {
     requireUser,
     handleControllerError,
     requireResource,
     requireProjectMemberOrOwner,
+    requireTaskBelongsToProject,
     getFullName,
-} from '../utils/controller-helpers';
-import { PmEmbeddingService } from '../services/pm-embedding.service';
+} from '@/utils/controller-helpers';
+import { PmEmbeddingService } from '@/services/pm-embedding.service';
 
 export class TaskCommentController {
     /**
@@ -40,14 +41,7 @@ export class TaskCommentController {
             const task = await TaskService.getTaskById(taskId);
             if (!requireResource(task, res, 'Task')) return;
 
-            if (task.projectId !== projectId) {
-                return ResponseUtil.error(
-                    res,
-                    'Task does not belong to this project',
-                    400,
-                    ErrorCode.VALIDATION_ERROR,
-                );
-            }
+            if (!requireTaskBelongsToProject(task, projectId, res)) return;
 
             if (
                 !(await requireProjectMemberOrOwner(
@@ -166,14 +160,7 @@ export class TaskCommentController {
             const task = await TaskService.getTaskById(taskId);
             if (!requireResource(task, res, 'Task')) return;
 
-            if (task.projectId !== projectId) {
-                return ResponseUtil.error(
-                    res,
-                    'Task does not belong to this project',
-                    400,
-                    ErrorCode.VALIDATION_ERROR,
-                );
-            }
+            if (!requireTaskBelongsToProject(task, projectId, res)) return;
 
             if (
                 !(await requireProjectMemberOrOwner(
@@ -224,14 +211,7 @@ export class TaskCommentController {
             const task = await TaskService.getTaskById(taskId);
             if (!requireResource(task, res, 'Task')) return;
 
-            if (task.projectId !== projectId) {
-                return ResponseUtil.error(
-                    res,
-                    'Task does not belong to this project',
-                    400,
-                    ErrorCode.VALIDATION_ERROR,
-                );
-            }
+            if (!requireTaskBelongsToProject(task, projectId, res)) return;
 
             if (
                 !(await requireProjectMemberOrOwner(
@@ -291,14 +271,7 @@ export class TaskCommentController {
             const task = await TaskService.getTaskById(taskId);
             if (!requireResource(task, res, 'Task')) return;
 
-            if (task.projectId !== projectId) {
-                return ResponseUtil.error(
-                    res,
-                    'Task does not belong to this project',
-                    400,
-                    ErrorCode.VALIDATION_ERROR,
-                );
-            }
+            if (!requireTaskBelongsToProject(task, projectId, res)) return;
 
             // Only the comment author or project owners can edit comments
             const isOwner = await ProjectService.isUserOwner(
@@ -322,6 +295,8 @@ export class TaskCommentController {
                 { userId: user.id, organizationId: user.organizationId! },
             );
 
+            const proj = await ProjectService.getProjectById(projectId);
+
             PmEmbeddingService.scheduleEmbed(
                 id,
                 'comment',
@@ -331,8 +306,11 @@ export class TaskCommentController {
                     comment,
                     parentTaskId: taskId,
                     taskName: task.name,
+                    projectName: proj?.name ?? '',
                     projectId,
                     organizationId: user.organizationId!,
+                    createdById: user.id,
+                    createdByName: getFullName(user),
                 },
             );
 
@@ -374,14 +352,7 @@ export class TaskCommentController {
             const task = await TaskService.getTaskById(taskId);
             if (!requireResource(task, res, 'Task')) return;
 
-            if (task.projectId !== projectId) {
-                return ResponseUtil.error(
-                    res,
-                    'Task does not belong to this project',
-                    400,
-                    ErrorCode.VALIDATION_ERROR,
-                );
-            }
+            if (!requireTaskBelongsToProject(task, projectId, res)) return;
 
             // Only the comment author or project owners can delete comments
             const isOwner = await ProjectService.isUserOwner(
@@ -460,14 +431,7 @@ export class TaskCommentController {
             const task = await TaskService.getTaskById(taskId);
             if (!requireResource(task, res, 'Task')) return;
 
-            if (task.projectId !== projectId) {
-                return ResponseUtil.error(
-                    res,
-                    'Task does not belong to this project',
-                    400,
-                    ErrorCode.VALIDATION_ERROR,
-                );
-            }
+            if (!requireTaskBelongsToProject(task, projectId, res)) return;
 
             if (
                 !(await requireProjectMemberOrOwner(
@@ -486,17 +450,23 @@ export class TaskCommentController {
                 { userId: user.id, organizationId: user.organizationId! },
             );
 
+            const proj = await ProjectService.getProjectById(projectId);
+
             PmEmbeddingService.scheduleEmbed(
                 id,
                 'comment',
                 user.organizationId!,
                 {
                     id,
+                    comment: (updatedComment as any).comment ?? '',
                     isResolved: resolved,
                     parentTaskId: taskId,
                     taskName: task.name,
+                    projectName: proj?.name ?? '',
                     projectId,
                     organizationId: user.organizationId!,
+                    createdById: user.id,
+                    createdByName: getFullName(user),
                 },
             );
 
@@ -553,14 +523,7 @@ export class TaskCommentController {
             const task = await TaskService.getTaskById(taskId);
             if (!requireResource(task, res, 'Task')) return;
 
-            if (task.projectId !== projectId) {
-                return ResponseUtil.error(
-                    res,
-                    'Task does not belong to this project',
-                    400,
-                    ErrorCode.VALIDATION_ERROR,
-                );
-            }
+            if (!requireTaskBelongsToProject(task, projectId, res)) return;
 
             if (
                 !(await requireProjectMemberOrOwner(
@@ -616,14 +579,7 @@ export class TaskCommentController {
             const task = await TaskService.getTaskById(taskId);
             if (!requireResource(task, res, 'Task')) return;
 
-            if (task.projectId !== projectId) {
-                return ResponseUtil.error(
-                    res,
-                    'Task does not belong to this project',
-                    400,
-                    ErrorCode.VALIDATION_ERROR,
-                );
-            }
+            if (!requireTaskBelongsToProject(task, projectId, res)) return;
 
             // Only comment author or project owners can unlink files
             const isOwner = await ProjectService.isUserOwner(
