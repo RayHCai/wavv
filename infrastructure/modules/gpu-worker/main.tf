@@ -29,6 +29,18 @@ data "aws_ami" "deep_learning" {
 
 data "aws_caller_identity" "current" {}
 
+locals {
+  user_data_rendered = templatefile("${path.module}/scripts/user-data.sh", {
+    aws_region           = var.aws_region
+    environment          = var.environment
+    ecr_repo_url         = aws_ecr_repository.gpu_worker.repository_url
+    secrets_manager_arn  = aws_secretsmanager_secret.gpu_worker.arn
+    log_group            = aws_cloudwatch_log_group.gpu_worker.name
+    log_retention_days   = var.log_retention_days
+    idle_timeout_minutes = var.idle_timeout_minutes
+  })
+}
+
 # -----------------------------------------------------------------------------
 # Secrets Manager — Shell for GPU worker secrets (values set manually or via CI)
 # Keys: REDIS_HOST_URL, CELERY_BROKER_URL, CORE_API_BASE_URL,
@@ -401,15 +413,7 @@ resource "aws_spot_instance_request" "gpu_worker" {
     ]
   }
 
-  user_data = templatefile("${path.module}/scripts/user-data.sh", {
-    aws_region           = var.aws_region
-    environment          = var.environment
-    ecr_repo_url         = aws_ecr_repository.gpu_worker.repository_url
-    secrets_manager_arn  = aws_secretsmanager_secret.gpu_worker.arn
-    log_group            = aws_cloudwatch_log_group.gpu_worker.name
-    log_retention_days   = var.log_retention_days
-    idle_timeout_minutes = var.idle_timeout_minutes
-  })
+  user_data = local.user_data_rendered
 
   tags = {
     Name = "gpu-worker-${var.environment}"
@@ -466,15 +470,7 @@ resource "aws_s3_bucket_versioning" "deploy_artifacts" {
 resource "aws_s3_object" "user_data" {
   bucket  = aws_s3_bucket.deploy_artifacts.id
   key     = "user-data.b64"
-  content = base64encode(templatefile("${path.module}/scripts/user-data.sh", {
-    aws_region           = var.aws_region
-    environment          = var.environment
-    ecr_repo_url         = aws_ecr_repository.gpu_worker.repository_url
-    secrets_manager_arn  = aws_secretsmanager_secret.gpu_worker.arn
-    log_group            = aws_cloudwatch_log_group.gpu_worker.name
-    log_retention_days   = var.log_retention_days
-    idle_timeout_minutes = var.idle_timeout_minutes
-  }))
+  content = base64encode(local.user_data_rendered)
 
   tags = {
     Name = "gpu-worker-${var.environment}-user-data"

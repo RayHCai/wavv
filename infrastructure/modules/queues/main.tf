@@ -1,9 +1,10 @@
 # =============================================================================
-# SQS Queues Module — All FIFO
+# SQS Queues Module
 # =============================================================================
 #
 # Best practices applied:
-#   1. All queues are FIFO — guarantees exactly-once processing and ordering
+#   1. FIFO queues — guarantees exactly-once processing and ordering
+#      (s3_events is standard because S3 notifications don't support FIFO)
 #   2. Content-based deduplication — prevents duplicate messages within 5-min window
 #   3. Dead letter queues (DLQ) — failed messages go to a DLQ after max retries
 #      instead of being lost or blocking the queue
@@ -14,10 +15,29 @@
 # FIFO queue naming requires the .fifo suffix.
 # =============================================================================
 
+locals {
+  fifo_queues = {
+    sharepoint_sync = {
+      queue_name = "sharepoint-sync-queue"
+      ssm_key    = "sharepoint-sync"
+    }
+    reembed = {
+      queue_name = "reembed"
+      ssm_key    = "reembed"
+    }
+    reprocess = {
+      queue_name = "reprocess"
+      ssm_key    = "reprocess"
+    }
+    deletion = {
+      queue_name = "delete-document"
+      ssm_key    = "deletion"
+    }
+  }
+}
+
 # =============================================================================
-# Dead Letter Queues (one per main queue)
-# Messages land here after max_receive_count failed processing attempts.
-# Monitor these — messages here mean something is broken.
+# S3 Events Queue (standard — S3 notifications don't support FIFO)
 # =============================================================================
 
 resource "aws_sqs_queue" "s3_events_dlq" {
@@ -26,46 +46,6 @@ resource "aws_sqs_queue" "s3_events_dlq" {
 
   tags = { Name = "s3-event-${var.environment}-dlq" }
 }
-
-resource "aws_sqs_queue" "sharepoint_sync_dlq" {
-  name                        = "sharepoint-sync-queue-${var.environment}-dlq.fifo"
-  fifo_queue                  = true
-  content_based_deduplication = true
-  message_retention_seconds   = var.dlq_retention_seconds
-
-  tags = { Name = "sharepoint-sync-queue-${var.environment}-dlq" }
-}
-
-resource "aws_sqs_queue" "reembed_dlq" {
-  name                        = "reembed-${var.environment}-dlq.fifo"
-  fifo_queue                  = true
-  content_based_deduplication = true
-  message_retention_seconds   = var.dlq_retention_seconds
-
-  tags = { Name = "reembed-${var.environment}-dlq" }
-}
-
-resource "aws_sqs_queue" "reprocess_dlq" {
-  name                        = "reprocess-${var.environment}-dlq.fifo"
-  fifo_queue                  = true
-  content_based_deduplication = true
-  message_retention_seconds   = var.dlq_retention_seconds
-
-  tags = { Name = "reprocess-${var.environment}-dlq" }
-}
-
-resource "aws_sqs_queue" "deletion_dlq" {
-  name                        = "delete-document-${var.environment}-dlq.fifo"
-  fifo_queue                  = true
-  content_based_deduplication = true
-  message_retention_seconds   = var.dlq_retention_seconds
-
-  tags = { Name = "delete-document-${var.environment}-dlq" }
-}
-
-# =============================================================================
-# Main Queues
-# =============================================================================
 
 resource "aws_sqs_queue" "s3_events" {
   name                       = "s3-event-${var.environment}"
@@ -81,83 +61,6 @@ resource "aws_sqs_queue" "s3_events" {
   tags = { Name = "s3-event-${var.environment}" }
 }
 
-resource "aws_sqs_queue" "sharepoint_sync" {
-  name                        = "sharepoint-sync-queue-${var.environment}.fifo"
-  fifo_queue                  = true
-  content_based_deduplication = true
-  fifo_throughput_limit       = "perMessageGroupId"
-  deduplication_scope         = "messageGroup"
-  visibility_timeout_seconds  = var.default_visibility_timeout
-  message_retention_seconds   = var.default_retention_seconds
-  receive_wait_time_seconds   = var.receive_wait_time_seconds
-
-  redrive_policy = jsonencode({
-    deadLetterTargetArn = aws_sqs_queue.sharepoint_sync_dlq.arn
-    maxReceiveCount     = var.max_receive_count
-  })
-
-  tags = { Name = "sharepoint-sync-queue-${var.environment}" }
-}
-
-resource "aws_sqs_queue" "reembed" {
-  name                        = "reembed-${var.environment}.fifo"
-  fifo_queue                  = true
-  content_based_deduplication = true
-  fifo_throughput_limit       = "perMessageGroupId"
-  deduplication_scope         = "messageGroup"
-  visibility_timeout_seconds  = var.default_visibility_timeout
-  message_retention_seconds   = var.default_retention_seconds
-  receive_wait_time_seconds   = var.receive_wait_time_seconds
-
-  redrive_policy = jsonencode({
-    deadLetterTargetArn = aws_sqs_queue.reembed_dlq.arn
-    maxReceiveCount     = var.max_receive_count
-  })
-
-  tags = { Name = "reembed-${var.environment}" }
-}
-
-resource "aws_sqs_queue" "reprocess" {
-  name                        = "reprocess-${var.environment}.fifo"
-  fifo_queue                  = true
-  content_based_deduplication = true
-  fifo_throughput_limit       = "perMessageGroupId"
-  deduplication_scope         = "messageGroup"
-  visibility_timeout_seconds  = var.default_visibility_timeout
-  message_retention_seconds   = var.default_retention_seconds
-  receive_wait_time_seconds   = var.receive_wait_time_seconds
-
-  redrive_policy = jsonencode({
-    deadLetterTargetArn = aws_sqs_queue.reprocess_dlq.arn
-    maxReceiveCount     = var.max_receive_count
-  })
-
-  tags = { Name = "reprocess-${var.environment}" }
-}
-
-resource "aws_sqs_queue" "deletion" {
-  name                        = "delete-document-${var.environment}.fifo"
-  fifo_queue                  = true
-  content_based_deduplication = true
-  fifo_throughput_limit       = "perMessageGroupId"
-  deduplication_scope         = "messageGroup"
-  visibility_timeout_seconds  = var.default_visibility_timeout
-  message_retention_seconds   = var.default_retention_seconds
-  receive_wait_time_seconds   = var.receive_wait_time_seconds
-
-  redrive_policy = jsonencode({
-    deadLetterTargetArn = aws_sqs_queue.deletion_dlq.arn
-    maxReceiveCount     = var.max_receive_count
-  })
-
-  tags = { Name = "delete-document-${var.environment}" }
-}
-
-# =============================================================================
-# Redrive Allow Policies
-# Tells each DLQ which source queue is allowed to send it failed messages.
-# =============================================================================
-
 resource "aws_sqs_queue_redrive_allow_policy" "s3_events_dlq" {
   queue_url = aws_sqs_queue.s3_events_dlq.id
 
@@ -167,39 +70,56 @@ resource "aws_sqs_queue_redrive_allow_policy" "s3_events_dlq" {
   })
 }
 
-resource "aws_sqs_queue_redrive_allow_policy" "sharepoint_sync_dlq" {
-  queue_url = aws_sqs_queue.sharepoint_sync_dlq.id
+# =============================================================================
+# FIFO Queues (one DLQ + one main queue per entry)
+# Messages land in the DLQ after max_receive_count failed processing attempts.
+# Monitor DLQs — messages here mean something is broken.
+# =============================================================================
 
-  redrive_allow_policy = jsonencode({
-    redrivePermission = "byQueue"
-    sourceQueueArns   = [aws_sqs_queue.sharepoint_sync.arn]
-  })
+resource "aws_sqs_queue" "fifo_dlq" {
+  for_each = local.fifo_queues
+
+  name                        = "${each.value.queue_name}-${var.environment}-dlq.fifo"
+  fifo_queue                  = true
+  content_based_deduplication = true
+  message_retention_seconds   = var.dlq_retention_seconds
+
+  tags = { Name = "${each.value.queue_name}-${var.environment}-dlq" }
 }
 
-resource "aws_sqs_queue_redrive_allow_policy" "reembed_dlq" {
-  queue_url = aws_sqs_queue.reembed_dlq.id
+resource "aws_sqs_queue" "fifo" {
+  for_each = local.fifo_queues
 
-  redrive_allow_policy = jsonencode({
-    redrivePermission = "byQueue"
-    sourceQueueArns   = [aws_sqs_queue.reembed.arn]
+  name                        = "${each.value.queue_name}-${var.environment}.fifo"
+  fifo_queue                  = true
+  content_based_deduplication = true
+  fifo_throughput_limit       = "perMessageGroupId"
+  deduplication_scope         = "messageGroup"
+  visibility_timeout_seconds  = var.default_visibility_timeout
+  message_retention_seconds   = var.default_retention_seconds
+  receive_wait_time_seconds   = var.receive_wait_time_seconds
+
+  redrive_policy = jsonencode({
+    deadLetterTargetArn = aws_sqs_queue.fifo_dlq[each.key].arn
+    maxReceiveCount     = var.max_receive_count
   })
+
+  tags = { Name = "${each.value.queue_name}-${var.environment}" }
 }
 
-resource "aws_sqs_queue_redrive_allow_policy" "reprocess_dlq" {
-  queue_url = aws_sqs_queue.reprocess_dlq.id
+# =============================================================================
+# Redrive Allow Policies
+# Tells each DLQ which source queue is allowed to send it failed messages.
+# =============================================================================
+
+resource "aws_sqs_queue_redrive_allow_policy" "fifo_dlq" {
+  for_each = local.fifo_queues
+
+  queue_url = aws_sqs_queue.fifo_dlq[each.key].id
 
   redrive_allow_policy = jsonencode({
     redrivePermission = "byQueue"
-    sourceQueueArns   = [aws_sqs_queue.reprocess.arn]
-  })
-}
-
-resource "aws_sqs_queue_redrive_allow_policy" "deletion_dlq" {
-  queue_url = aws_sqs_queue.deletion_dlq.id
-
-  redrive_allow_policy = jsonencode({
-    redrivePermission = "byQueue"
-    sourceQueueArns   = [aws_sqs_queue.deletion.arn]
+    sourceQueueArns   = [aws_sqs_queue.fifo[each.key].arn]
   })
 }
 
@@ -208,13 +128,10 @@ resource "aws_sqs_queue_redrive_allow_policy" "deletion_dlq" {
 # =============================================================================
 
 resource "aws_cloudwatch_metric_alarm" "dlq_not_empty" {
-  for_each = {
-    s3_events        = aws_sqs_queue.s3_events_dlq.name
-    sharepoint_sync  = aws_sqs_queue.sharepoint_sync_dlq.name
-    reembed          = aws_sqs_queue.reembed_dlq.name
-    reprocess        = aws_sqs_queue.reprocess_dlq.name
-    deletion         = aws_sqs_queue.deletion_dlq.name
-  }
+  for_each = merge(
+    { s3_events = aws_sqs_queue.s3_events_dlq.name },
+    { for k, v in local.fifo_queues : k => aws_sqs_queue.fifo_dlq[k].name }
+  )
 
   alarm_name          = "${each.value}-not-empty"
   comparison_operator = "GreaterThanThreshold"
@@ -251,34 +168,96 @@ resource "aws_ssm_parameter" "s3_events_url" {
   tags = { Name = "s3-events-queue-url" }
 }
 
-resource "aws_ssm_parameter" "sharepoint_sync_url" {
-  name  = "/${var.environment}/queues/sharepoint-sync-url"
-  type  = "String"
-  value = aws_sqs_queue.sharepoint_sync.url
+resource "aws_ssm_parameter" "fifo_url" {
+  for_each = local.fifo_queues
 
-  tags = { Name = "sharepoint-sync-queue-url" }
+  name  = "/${var.environment}/queues/${each.value.ssm_key}-url"
+  type  = "String"
+  value = aws_sqs_queue.fifo[each.key].url
+
+  tags = { Name = "${each.value.ssm_key}-queue-url" }
 }
 
-resource "aws_ssm_parameter" "reembed_url" {
-  name  = "/${var.environment}/queues/reembed-url"
-  type  = "String"
-  value = aws_sqs_queue.reembed.url
+# =============================================================================
+# State Migrations — moved blocks to avoid destroy+recreate
+# =============================================================================
 
-  tags = { Name = "reembed-queue-url" }
+moved {
+  from = aws_sqs_queue.sharepoint_sync_dlq
+  to   = aws_sqs_queue.fifo_dlq["sharepoint_sync"]
 }
 
-resource "aws_ssm_parameter" "reprocess_url" {
-  name  = "/${var.environment}/queues/reprocess-url"
-  type  = "String"
-  value = aws_sqs_queue.reprocess.url
-
-  tags = { Name = "reprocess-queue-url" }
+moved {
+  from = aws_sqs_queue.reembed_dlq
+  to   = aws_sqs_queue.fifo_dlq["reembed"]
 }
 
-resource "aws_ssm_parameter" "deletion_url" {
-  name  = "/${var.environment}/queues/deletion-url"
-  type  = "String"
-  value = aws_sqs_queue.deletion.url
+moved {
+  from = aws_sqs_queue.reprocess_dlq
+  to   = aws_sqs_queue.fifo_dlq["reprocess"]
+}
 
-  tags = { Name = "deletion-queue-url" }
+moved {
+  from = aws_sqs_queue.deletion_dlq
+  to   = aws_sqs_queue.fifo_dlq["deletion"]
+}
+
+moved {
+  from = aws_sqs_queue.sharepoint_sync
+  to   = aws_sqs_queue.fifo["sharepoint_sync"]
+}
+
+moved {
+  from = aws_sqs_queue.reembed
+  to   = aws_sqs_queue.fifo["reembed"]
+}
+
+moved {
+  from = aws_sqs_queue.reprocess
+  to   = aws_sqs_queue.fifo["reprocess"]
+}
+
+moved {
+  from = aws_sqs_queue.deletion
+  to   = aws_sqs_queue.fifo["deletion"]
+}
+
+moved {
+  from = aws_sqs_queue_redrive_allow_policy.sharepoint_sync_dlq
+  to   = aws_sqs_queue_redrive_allow_policy.fifo_dlq["sharepoint_sync"]
+}
+
+moved {
+  from = aws_sqs_queue_redrive_allow_policy.reembed_dlq
+  to   = aws_sqs_queue_redrive_allow_policy.fifo_dlq["reembed"]
+}
+
+moved {
+  from = aws_sqs_queue_redrive_allow_policy.reprocess_dlq
+  to   = aws_sqs_queue_redrive_allow_policy.fifo_dlq["reprocess"]
+}
+
+moved {
+  from = aws_sqs_queue_redrive_allow_policy.deletion_dlq
+  to   = aws_sqs_queue_redrive_allow_policy.fifo_dlq["deletion"]
+}
+
+moved {
+  from = aws_ssm_parameter.sharepoint_sync_url
+  to   = aws_ssm_parameter.fifo_url["sharepoint_sync"]
+}
+
+moved {
+  from = aws_ssm_parameter.reembed_url
+  to   = aws_ssm_parameter.fifo_url["reembed"]
+}
+
+moved {
+  from = aws_ssm_parameter.reprocess_url
+  to   = aws_ssm_parameter.fifo_url["reprocess"]
+}
+
+moved {
+  from = aws_ssm_parameter.deletion_url
+  to   = aws_ssm_parameter.fifo_url["deletion"]
 }
