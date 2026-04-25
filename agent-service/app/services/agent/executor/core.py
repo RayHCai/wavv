@@ -26,7 +26,10 @@ from app.schemas.types import (
 from app.services.agent.context_assembler import (
     format_resource_ids as _format_resource_ids,
 )
-from app.services.agent.core_api_client import get_core_api_client
+from app.services.agent.core_api_client import (
+    TaskCancelledException,
+    get_core_api_client,
+)
 from app.services.agent.json_utils import extract_json_object
 from app.services.agent.llm_utils import (
     _strip_parsed,
@@ -1487,6 +1490,7 @@ def execute(  # noqa: PLR0915
                                 workspace_dir=workspace_dir,
                                 call_budget=call_budget,
                                 tracer=tracer,
+                                parent_span=parent_span,
                             )
                         else:
                             result_content = summarize_large_output(
@@ -1696,6 +1700,7 @@ def execute(  # noqa: PLR0915
                             workspace_dir=workspace_dir,
                             call_budget=call_budget,
                             tracer=tracer,
+                            parent_span=parent_span,
                         )
                     else:
                         result_content = summarize_large_output(
@@ -2085,6 +2090,9 @@ def execute(  # noqa: PLR0915
                 )
                 budget_exceeded = True
 
+    except TaskCancelledException:
+        logger.info('Task cancelled (agent token revoked) — aborting execution')
+        raise
     except BudgetExhaustedError:
         logger.warning('LLM call budget exhausted during execution')
         budget_exceeded = True

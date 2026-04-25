@@ -31,6 +31,7 @@ from app.services.agent.tools import bash, download, file_tools, mcp_client, pyt
 from app.services.agent.tools.docling_utils import extract_docling_text, is_docling_json
 
 from .constants import (
+    _EVIDENCE_TOOL_SCHEMA,
     _HUMAN_INPUT_TOOL_SCHEMA,
     _LOOKUP_SKILL_TOOL_SCHEMA,
     _MATERIALIZATION_MODEL,
@@ -432,6 +433,7 @@ def materialize_tool_result(
     workspace_dir: str,
     call_budget: CallBudget | None,
     tracer: Any | None = None,
+    parent_span: Any | None = None,
 ) -> str:
     """Write a large tool result to a workspace file and return a summary.
 
@@ -468,6 +470,7 @@ def materialize_tool_result(
                 call_budget=call_budget,
                 tracer=tracer,
                 trace_name='materialize_summary',
+                parent_span=parent_span,
             )
             summary = extract_text(mat_response)
         except Exception:
@@ -643,10 +646,11 @@ def build_tool_schemas(
         schemas.extend(mcp_client.mcp_tools_to_anthropic_schemas(mcp_tools))
 
     # 4. Always-present internal tools (scratch pad, history search, skill
-    #    lookup, and human-in-the-loop)
+    #    lookup, evidence ledger, and human-in-the-loop)
     schemas.append(_SCRATCH_PAD_TOOL_SCHEMA)
     schemas.append(_SEARCH_HISTORY_TOOL_SCHEMA)
     schemas.append(_LOOKUP_SKILL_TOOL_SCHEMA)
+    schemas.append(_EVIDENCE_TOOL_SCHEMA)
     schemas.append(_HUMAN_INPUT_TOOL_SCHEMA)
 
     # 5. Annotate each tool description with its cost tier

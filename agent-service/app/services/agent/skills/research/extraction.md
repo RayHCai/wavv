@@ -3,7 +3,7 @@
 
 ## When to Activate
 
-- Immediately after any `mcp_create_conversation` response that returns chunk content
+- Immediately after any RAG search response that returns chunk content
 - When processing chunks from a prior retrieval step that haven't been extracted yet
 - Before making any decision about whether to download source documents
 
@@ -87,8 +87,8 @@ Trigger download if ANY of these conditions apply:
 #### Download Procedure
 
 When download is triggered:
-1. **Resolve chunk to parent document**: Use the chunk ID from extraction to look up the parent document ID (via chunk retrieval tool or chunk metadata)
-2. **Get download URL**: `mcp_get_document_ocr_download_url` with the parent document ID
+1. **Resolve chunk to parent document**: Use the chunk ID from extraction to look up the parent document ID (via chunk metadata or a follow-up retrieval query)
+2. **Get download URL**: Use the document download tool to get a pre-signed URL for the parent document ID
 3. **Download**: `download_file` with the pre-signed URL
 4. **Parse**: Use appropriate tool based on file type:
    - Excel/CSV → `excel_inspect` + `excel_read_range`

@@ -104,6 +104,7 @@ def evaluate_soft_metrics(
     tracer: AgentTracer,
     call_budget: CallBudget | None = None,
     complexity: str = 'medium',
+    parent_span: Any | None = None,
 ) -> tuple[list[SoftMetricResult], FailureMode | None]:
     """Evaluate soft metrics via a single LLM call.
 
@@ -161,6 +162,7 @@ def evaluate_soft_metrics(
             call_budget=call_budget,
             tracer=tracer,
             trace_name='soft_evaluate',
+            parent_span=parent_span,
         )
 
         if tool_input is not None:

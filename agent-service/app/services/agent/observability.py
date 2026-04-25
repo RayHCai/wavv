@@ -195,17 +195,23 @@ class AgentTracer:
 
         *usage* should be the raw ``response.usage`` object from an Anthropic
         ``Message`` — it is converted to Langfuse format automatically.
+
+        Uses a two-step pattern (create → end) so that Langfuse records both
+        ``startTime`` and ``endTime`` explicitly, avoiding ``endTime: null``
+        in traces caused by the single-call fire-and-forget pattern.
         """
         if self._trace is None:
             return
         try:
             node = _node(self._trace, parent)
-            node.generation(
+            gen = node.generation(
                 name=name,
                 model=model,
                 input=_sanitize_value(prompt),
-                output=_sanitize_value(response),
                 metadata=_sanitize_value(metadata) if metadata else {},
+            )
+            gen.end(
+                output=_sanitize_value(response),
                 usage=_to_langfuse_usage(usage),
             )
         except Exception as exc:
@@ -293,6 +299,22 @@ class AgentTracer:
             if span:
                 with suppress(Exception):
                     span.end()
+
+    def flush(self) -> None:
+        """Force-flush all pending Langfuse events to the server.
+
+        Call this at lifecycle phase boundaries (after planning, execution,
+        evaluation) to ensure spans and generations are fully transmitted
+        before the next phase begins.  Without explicit flushes the
+        Langfuse async queue may not deliver events before ``shutdown()``,
+        causing spans with ``endTime: null`` or entirely missing spans
+        in the trace.
+        """
+        if self._client is not None:
+            try:
+                self._client.flush()
+            except Exception as exc:
+                logger.debug('Langfuse flush error: %s', exc)
 
     def finish(
         self,

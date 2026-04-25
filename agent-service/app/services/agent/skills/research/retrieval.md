@@ -1,9 +1,9 @@
 # Research / Chunk Retrieval
-> **TLDR:** Use MCP conversation tools to retrieve document chunks from the internal store or external regulatory indexes. The endpoint returns chunk arrays — not full documents. Treat every call as a retrieval operation that produces raw chunks requiring downstream extraction.
+> **TLDR:** Use RAG search tools to retrieve document chunks from the internal document store or external regulatory indexes. Each search returns chunk arrays — not full documents. Treat every call as a retrieval operation that produces raw chunks requiring downstream extraction.
 
-## What the Endpoint Returns
+## What RAG Search Returns
 
-`mcp_create_conversation` is a **chunk retrieval endpoint**. It queries a semantic index and returns an array of ranked chunks. Each chunk contains:
+The RAG search tool is a **chunk retrieval endpoint**. It queries a semantic index and returns an array of ranked chunks. Each chunk contains:
 
 - **Text content** — a passage extracted from a source document (may be OCR'd, may be truncated mid-sentence)
 - **Chunk ID** — hex identifier in `[ID: <hex>]` format, resolvable to the parent document
@@ -41,7 +41,7 @@ The index uses **semantic embeddings**. Write queries as natural-language questi
 
 ## One Query at a Time
 
-Never fire multiple `mcp_create_conversation` calls in the same turn.
+Never fire multiple RAG search calls in the same turn.
 
 - Avoids duplicate/overlapping retrievals that waste budget
 - Lets you refine the next query using chunk content from the previous response
@@ -49,23 +49,16 @@ Never fire multiple `mcp_create_conversation` calls in the same turn.
 
 ## Separate Internal vs External Intent
 
-Never blend entity-specific terms with regulatory concepts in a single query. They hit different indexes and mixing them degrades retrieval quality.
+Never blend entity-specific terms with regulatory concepts in a single query. They search different indexes and mixing them degrades retrieval quality.
 
-1. **Internal** (entity-scoped): `What was [Entity]'s [State] apportionment factor for [year]?`
-2. **External** (regulatory, only if needed): `Does [State] require the use of a single sales factor for apportionment?`
+1. **Internal** (entity-scoped): Search client-uploaded documents — `What was [Entity]'s [State] apportionment factor for [year]?`
+2. **External** (regulatory, only if needed): Search the tax regulation library — `Does [State] require the use of a single sales factor for apportionment?`
 
-## Verify Search Mode
-
-After creating a conversation, confirm the response matches your intended search mode:
-
-- **Internal retrieval**: response draws from the document store
-- **External retrieval**: `externalSearchEnabled` is `true` in the response
-
-If the mode doesn't match your intent, flag it as a gap or retry with the external-search parameter explicitly set.
+Choose the search tool whose scope matches your intent. If you need entity-specific data (tax returns, workpapers, filings), use the internal document search. If you need statutory or regulatory text (IRC, Treasury Regs, state statutes), use the external regulation search.
 
 ## Polling
 
-If `mcp_get_conversation` returns `"response": null`:
+If an async search response returns `"response": null`:
 1. Retry **at most once**.
 2. If still null, proceed with available information and record the gap in scratch pad `open_questions`.
 
@@ -98,8 +91,8 @@ Stop immediately if:
 
 ## Budget Constraints
 
-- Max **10** `create_conversation` calls per full attempt
-- Max **15** total MCP calls per step (all types combined)
+- Max **10** RAG search calls per full attempt
+- Max **15** total MCP tool calls per step (all types combined)
 
 ## Guardrails
 

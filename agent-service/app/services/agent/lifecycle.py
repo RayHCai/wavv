@@ -31,7 +31,10 @@ from app.schemas.types import (
     TaskResult,
 )
 from app.services.agent import executor, planner, skills, validator
-from app.services.agent.core_api_client import get_core_api_client
+from app.services.agent.core_api_client import (
+    TaskCancelledException,
+    get_core_api_client,
+)
 from app.services.agent.hard_evaluator import evaluate_hard_metrics
 from app.services.agent.observability import get_tracer
 from app.services.agent.skill_config import clamp_budget
@@ -501,6 +504,7 @@ def _evaluate(
                     tracer,
                     call_budget,
                     complexity=plan_output.complexity,
+                    parent_span=_parent_span,
                 )
                 if soft_failure_mode is not None:
                     failure_mode = FailureMode(
@@ -541,6 +545,7 @@ def _evaluate(
         tracer,
         call_budget,
         complexity=plan_output.complexity,
+        parent_span=_parent_span,
     )
     soft_failures = [r for r in soft_results if not r.passed and not r.bypass_accepted]
 
@@ -606,11 +611,27 @@ def run_task(task: TaskRequest) -> TaskResult:
                 exc_info=True,
             )
 
-    result = _run_task_inner(task)
+    try:
+        result = _run_task_inner(task)
+    except TaskCancelledException:
+        logger.info(
+            'Task %s | cancelled (agent token revoked) — returning early',
+            task.task_id,
+        )
+        return TaskResult(
+            task_id=task.task_id,
+            status=TaskStatus.FAILED,
+            error='Task cancelled by user',
+        )
 
     if forward_to_core_api:
         try:
             _push_result_to_core_api(task, result)
+        except TaskCancelledException:
+            logger.info(
+                'Task %s | token revoked during result push — skipping',
+                task.task_id,
+            )
         except Exception:
             logger.warning(
                 'Task %s | failed to forward result to core-api',
@@ -860,6 +881,7 @@ def _run_task_inner(task: TaskRequest) -> TaskResult:  # noqa: PLR0911, PLR0915
                     prior_run_context=prior_run_context,
                     scratch_pad=scratch_pad,
                 )
+            tracer.flush()
 
             logger.info(
                 'Task %s | %s | plan: type=%s complexity=%s unsolvable=%s',
@@ -915,6 +937,7 @@ def _run_task_inner(task: TaskRequest) -> TaskResult:  # noqa: PLR0911, PLR0915
                     workspace_dir=task_workspace,
                     evaluator_feedback=evaluator_feedback_str,
                 )
+            tracer.flush()
 
             if replan_requested:
                 logger.info(
@@ -962,6 +985,7 @@ def _run_task_inner(task: TaskRequest) -> TaskResult:  # noqa: PLR0911, PLR0915
                     _parent_span=eval_span,
                     retries_remaining=max_retries - attempt,
                 )
+            tracer.flush()
 
             logger.info(
                 'Task %s | %s | evaluation: passed=%s score=%d',

@@ -97,8 +97,8 @@ Chunk retrieval is for **discovery** — finding which documents exist and where
 
 ## Budget Constraints
 
-- Max 5 `create_conversation` calls per fallback rung
-- Max 15 total `create_conversation` calls across the full search
+- Max 5 RAG search calls per fallback rung
+- Max 15 total RAG search calls across the full search
 - **Max 1 RAG query per document once identified** — after any RAG response that names a document ID, your next action for that document must be direct access, not another RAG query
 - Do NOT exceed these limits — if a document cannot be found within budget, record the gap and proceed
 

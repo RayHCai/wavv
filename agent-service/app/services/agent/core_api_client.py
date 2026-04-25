@@ -31,6 +31,19 @@ import httpx
 
 logger = logging.getLogger(__name__)
 
+
+class TaskCancelledError(Exception):
+    """Raised when core-api rejects a request with 401 (token revoked).
+
+    This signals that the user has stopped the agent run and the worker
+    should abort immediately rather than continuing to burn LLM tokens.
+    """
+
+
+# Back-compat alias so existing imports keep working during migration.
+TaskCancelledException = TaskCancelledError
+
+
 # Valid event names accepted by core-api `/stream-events` endpoint.
 # See core-api/src/controllers/agent-task.controller.ts → VALID_STREAM_EVENTS.
 VALID_STREAM_EVENTS: frozenset[str] = frozenset(
@@ -47,6 +60,8 @@ VALID_STREAM_EVENTS: frozenset[str] = frozenset(
 
 # HTTP status codes >= this value are treated as errors.
 HTTP_ERROR_THRESHOLD = 400
+# 401 Unauthorized — used to detect revoked agent tokens.
+_HTTP_UNAUTHORIZED = 401
 # S3 PUTs should return 200; anything >= 300 is an error.
 S3_ERROR_THRESHOLD = 300
 
@@ -221,6 +236,7 @@ class CoreAPIClient:
             'eventId': event_id or str(uuid.uuid4()),
             'data': data,
         }
+        resp = None
         try:
             client = self._get_client()
             resp = client.post(
@@ -228,13 +244,6 @@ class CoreAPIClient:
                 headers=self._headers(auth_token),
                 json=payload,
             )
-            if resp.status_code >= HTTP_ERROR_THRESHOLD:
-                logger.warning(
-                    'CoreAPIClient: stream event %s rejected (status=%d, body=%s)',
-                    event,
-                    resp.status_code,
-                    resp.text[:200],
-                )
         except httpx.HTTPError as exc:
             logger.debug(
                 'CoreAPIClient: failed to push stream event %s for task %s: %s',
@@ -242,6 +251,18 @@ class CoreAPIClient:
                 agent_task_id,
                 exc,
             )
+            return
+
+        if resp.status_code >= HTTP_ERROR_THRESHOLD:
+            logger.warning(
+                'CoreAPIClient: stream event %s rejected (status=%d, body=%s)',
+                event,
+                resp.status_code,
+                resp.text[:200],
+            )
+            if resp.status_code == _HTTP_UNAUTHORIZED:
+                msg = f'Agent token revoked (task {agent_task_id})'
+                raise TaskCancelledError(msg)
 
     # ------------------------------------------------------------------
     # Final response submission

@@ -6,12 +6,12 @@
 
 Before choosing a retrieval method, check what you already have:
 
-| Situation | Method | Tools |
-|-----------|--------|-------|
-| Document IDs provided in input context | **Direct access** — download and parse the file | `mcp_get_document_ocr_download_url` → `download_file` → file tools |
-| Need to find documents you don't have IDs for | **RAG discovery** — search the document store | `mcp_create_conversation` with targeted queries |
+| Situation | Method | Approach |
+|-----------|--------|----------|
+| Document IDs provided in input context | **Direct access** — download and parse the file | Get the document's download URL → `download_file` → file tools |
+| Need to find documents you don't have IDs for | **RAG discovery** — search the document store | Use the appropriate semantic search tool with targeted queries |
 
-**NEVER use RAG (create_conversation) to look up a document whose ID you already have.** RAG is a search tool for discovering unknown documents. When you have the ID, go straight to download — it's faster, cheaper, and gives you the full file instead of chunks.
+**NEVER use RAG to look up a document whose ID you already have.** RAG is a search tool for discovering unknown documents. When you have the ID, go straight to download — it's faster, cheaper, and gives you the full file instead of chunks.
 
 ## When to Activate
 
@@ -19,7 +19,7 @@ Before choosing a retrieval method, check what you already have:
 - Task requires finding specific documents, workpapers, or tax returns (RAG discovery)
 - Task requires looking up IRC sections, Treasury Regulations, or state statutes
 - Task requires verifying facts against authoritative sources
-- Plan steps reference `mcp_client` tools (search, create_conversation, retrieval)
+- Plan steps involve document search, retrieval, or download operations
 - Context documents are insufficient and additional retrieval is needed
 
 ## Available Sub-Skills
@@ -94,12 +94,23 @@ Record all discovered documents in the scratch pad `extracted_values` section (e
 
 When pre-fetched context is insufficient, call the appropriate MCP tools directly. Each query should build on findings from prior queries.
 
-## Conversation Tool Mechanics
+## RAG Search Mechanics
 
-When using `mcp_create_conversation`, the response is usually returned inline. If a creation tool returns only an ID without content, call the corresponding retrieval tool (e.g., `mcp_get_conversation`) to fetch the result.
+### Search Scopes
+
+Choose the search scope that matches your intent:
+- **Internal documents** — client-uploaded tax returns, workpapers, schedules, filings
+- **External regulations** — IRC sections, Treasury Regulations, state statutes, regulatory guidance
+- **Project data** — project management context, task details, engagement information
+
+Never blend internal (entity-specific) and external (regulatory) queries in a single search — they target different indexes and mixing degrades results.
+
+### Async Responses
+
+If a search tool returns only an ID without content, call the corresponding retrieval tool to fetch the result.
 
 **Polling rules:**
-1. After creating a conversation, do at least one OTHER useful tool call before polling.
+1. After initiating a search, do at least one OTHER useful tool call before polling.
 2. Poll at most 2 times. If still empty, record a gap and move on.
 
 After every chunk response, run the extraction pass defined in `research/extraction`. The extraction skill handles chunk scanning, confidence assessment, citation resolution, and the download-vs-extract routing decision.
