@@ -93,6 +93,9 @@ class CacheState:
     python_call_cache: dict[str, Any] = field(default_factory=dict)
     download_call_cache: dict[str, Any] = field(default_factory=dict)
     python_opened_paths: set[str] = field(default_factory=set)
+    # Retrieval cache keyed on normalized query text.  Prevents the agent
+    # from re-issuing the same query across different (hallucinated) org IDs.
+    retrieval_cache: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass

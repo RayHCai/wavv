@@ -23,6 +23,7 @@ from app.schemas.types import (
     FailureMode,
     GapEntry,
     PartialResult,
+    PlanEvalCriteria,
     PlanOutput,
     PriorRunContext,
     SkillConfig,
@@ -651,8 +652,21 @@ def _initialize_execution(
     tracer: Any,
 ) -> tuple[SkillConfig, list[dict], StructuredScratchPad, Any, CallBudget, str]:
     """Load skills, discover MCP tools, and initialize shared execution state."""
-    with tracer.span('skill-load'):
+    with tracer.span('skill-load') as _skill_span:
         skill = _build_skill(task)
+        # Surface skill-load metadata in the trace for observability.
+        # Previously this span had empty metadata, making it impossible
+        # to verify whether skills were actually loaded.
+        if _skill_span is not None:
+            import hashlib as _hashlib_sl
+
+            _skill_span.metadata = {
+                'allowed_tools': list(skill.allowed_tools),
+                'instructions_length': len(skill.instructions),
+                'instructions_hash': _hashlib_sl.sha256(
+                    skill.instructions.encode()
+                ).hexdigest()[:12],
+            }
 
     logger.info('Task %s | tools=%s', task.task_id, skill.allowed_tools)
 
@@ -862,6 +876,9 @@ def _run_task_inner(task: TaskRequest) -> TaskResult:  # noqa: PLR0911, PLR0915
 
         prior_run_context: PriorRunContext | None = None
         max_retries = _MAX_RETRIES
+        # Freeze eval criteria from the first plan so replans cannot mutate
+        # the evaluation bar.  Replans change strategy, not the rubric.
+        frozen_eval_criteria: PlanEvalCriteria | None = None
 
         for attempt in range(1 + max_retries):
             attempt_label = f'attempt-{attempt + 1}'
@@ -882,6 +899,13 @@ def _run_task_inner(task: TaskRequest) -> TaskResult:  # noqa: PLR0911, PLR0915
                     scratch_pad=scratch_pad,
                 )
             tracer.flush()
+
+            # Freeze eval criteria on first plan; restore on replans so the
+            # replanner cannot escalate the rubric across attempts.
+            if frozen_eval_criteria is None:
+                frozen_eval_criteria = plan_output.eval_criteria.model_copy(deep=True)
+            else:
+                plan_output.eval_criteria = frozen_eval_criteria
 
             logger.info(
                 'Task %s | %s | plan: type=%s complexity=%s unsolvable=%s',

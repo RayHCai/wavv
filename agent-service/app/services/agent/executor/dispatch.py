@@ -33,6 +33,7 @@ from app.services.agent.tools.docling_utils import extract_docling_text, is_docl
 from .constants import (
     _EVIDENCE_TOOL_SCHEMA,
     _HUMAN_INPUT_TOOL_SCHEMA,
+    _INSPECT_RETRIEVALS_TOOL_SCHEMA,
     _LOOKUP_SKILL_TOOL_SCHEMA,
     _MATERIALIZATION_MODEL,
     _MATERIALIZATION_SUBDIR,
@@ -426,6 +427,17 @@ def summarize_large_output(output_str: str, limit: int) -> str:
 # ---------------------------------------------------------------------------
 
 
+# Content-addressed materialization cache.  Keyed on the first 8 hex chars of
+# SHA-256(content) so duplicate chunks produce the same key.  Avoids redundant
+# Haiku calls when the same chunk appears across multiple retrieval rounds.
+_materialization_cache: dict[str, str] = {}
+
+
+def clear_materialization_cache() -> None:
+    """Reset the materialization cache (for tests)."""
+    _materialization_cache.clear()
+
+
 def materialize_tool_result(
     content: str,
     tool_name: str,
@@ -434,12 +446,16 @@ def materialize_tool_result(
     call_budget: CallBudget | None,
     tracer: Any | None = None,
     parent_span: Any | None = None,
+    task_description: str = '',
 ) -> str:
     """Write a large tool result to a workspace file and return a summary.
 
     The full content is persisted as a structured JSON file under
     ``{workspace_dir}/context/``.  A Haiku summary replaces the inline
     content in the conversation, reducing context pressure.
+
+    When *task_description* is provided the summary prompt is scoped to
+    the user's question so that only relevant values are extracted.
 
     Returns the replacement string for the message content.
     """
@@ -450,38 +466,62 @@ def materialize_tool_result(
     context_dir.mkdir(parents=True, exist_ok=True)
     file_path = str(context_dir / filename)
 
-    # Attempt Haiku summary
-    summary = ''
-    if has_budget(call_budget, 10):
-        summary_prompt = (
-            'Extract and list the key data values from this content: '
-            'identifiers (EIN, SSN, account numbers), dollar amounts, dates, '
-            'names, form numbers/types, and any other concrete values that '
-            'a downstream task might need. Format as a bullet list of '
-            '"field: value" pairs. Then in one sentence describe the '
-            'document structure.\n\n'
-            f'Content (first 6000 chars):\n{content[:6000]}'
+    # Check materialization cache first — skip Haiku if we've already
+    # summarised the same content in a prior round.
+    cached_summary = _materialization_cache.get(content_hash)
+    if cached_summary:
+        logger.info(
+            'Materialization cache hit for %s (hash=%s)', tool_name, content_hash
         )
-        try:
-            mat_response = traced_llm_call(
-                model=_MATERIALIZATION_MODEL,
-                max_tokens=512,
-                messages=[{'role': 'user', 'content': summary_prompt}],
-                call_budget=call_budget,
-                tracer=tracer,
-                trace_name='materialize_summary',
-                parent_span=parent_span,
-            )
-            summary = extract_text(mat_response)
-        except Exception:
-            logger.debug(
-                'Haiku summary for materialization failed -- using prefix',
-                exc_info=True,
-            )
+        summary = cached_summary
+    else:
+        # Attempt Haiku summary
+        summary = ''
+        if has_budget(call_budget, 10):
+            if task_description:
+                summary_prompt = (
+                    f'Given the question: "{task_description}"\n\n'
+                    'Extract ONLY values from this content that directly '
+                    'support answering the question above. For each value, '
+                    'include the entity name, jurisdiction, metric, amount, '
+                    'and currency. Skip values about other jurisdictions or '
+                    'topics. Format as a bullet list of "field: value" pairs.'
+                    '\n\n'
+                    f'Content (first 6000 chars):\n{content[:6000]}'
+                )
+            else:
+                summary_prompt = (
+                    'Extract and list the key data values from this content: '
+                    'identifiers (EIN, SSN, account numbers), dollar amounts, '
+                    'dates, names, form numbers/types, and any other concrete '
+                    'values that a downstream task might need. Format as a '
+                    'bullet list of "field: value" pairs. Then in one sentence '
+                    'describe the document structure.\n\n'
+                    f'Content (first 6000 chars):\n{content[:6000]}'
+                )
+            try:
+                mat_response = traced_llm_call(
+                    model=_MATERIALIZATION_MODEL,
+                    max_tokens=512,
+                    messages=[{'role': 'user', 'content': summary_prompt}],
+                    call_budget=call_budget,
+                    tracer=tracer,
+                    trace_name='materialize_summary',
+                    parent_span=parent_span,
+                )
+                summary = extract_text(mat_response)
+            except Exception:
+                logger.debug(
+                    'Haiku summary for materialization failed -- using prefix',
+                    exc_info=True,
+                )
 
-    # Fallback summary if Haiku unavailable or failed
-    if not summary.strip():
-        summary = content[:500].replace('\n', ' ')
+        # Fallback summary if Haiku unavailable or failed
+        if not summary.strip():
+            summary = content[:500].replace('\n', ' ')
+
+        # Store in cache for future dedup
+        _materialization_cache[content_hash] = summary.strip()
 
     # Detect document type heuristically
     doc_type = 'unknown'
@@ -649,6 +689,7 @@ def build_tool_schemas(
     #    lookup, evidence ledger, and human-in-the-loop)
     schemas.append(_SCRATCH_PAD_TOOL_SCHEMA)
     schemas.append(_SEARCH_HISTORY_TOOL_SCHEMA)
+    schemas.append(_INSPECT_RETRIEVALS_TOOL_SCHEMA)
     schemas.append(_LOOKUP_SKILL_TOOL_SCHEMA)
     schemas.append(_EVIDENCE_TOOL_SCHEMA)
     schemas.append(_HUMAN_INPUT_TOOL_SCHEMA)

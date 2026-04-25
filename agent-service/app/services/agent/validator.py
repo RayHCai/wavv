@@ -135,6 +135,29 @@ def normalize_citations(output: dict[str, Any]) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+def _validate_citation_markers(output: AgentOutput) -> None:
+    """Warn if ``[N]`` markers in output_text don't resolve to citations.
+
+    This is advisory — it logs warnings rather than raising, so the agent
+    still produces output even with broken citations.  The warnings feed
+    into observability so we can track citation quality over time.
+    """
+    markers = {int(m) for m in re.findall(r'\[(\d+)\]', output.output_text)}
+    for n in sorted(markers):
+        idx = n - 1
+        if idx < 0 or idx >= len(output.citations):
+            logger.warning(
+                'Citation marker [%d] has no corresponding entry in citations '
+                'array (length=%d)',
+                n,
+                len(output.citations),
+            )
+        elif not output.citations[idx]:
+            logger.warning(
+                'Citation marker [%d] references an empty citations entry', n
+            )
+
+
 def validate_output(output: Any, skill: SkillConfig) -> AgentOutput:  # noqa: ARG001
     """Validate *output* against the fixed :class:`AgentOutput` Pydantic model.
 
@@ -151,7 +174,11 @@ def validate_output(output: Any, skill: SkillConfig) -> AgentOutput:  # noqa: AR
         raise OutputValidationError(msg)
 
     try:
-        return AgentOutput.model_validate(instance)
+        validated = AgentOutput.model_validate(instance)
     except ValidationError as exc:
         msg = f'Output failed AgentOutput validation: {exc}'
         raise OutputValidationError(msg) from exc
+
+    # Advisory citation validation — warns but does not reject
+    _validate_citation_markers(validated)
+    return validated

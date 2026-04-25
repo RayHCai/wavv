@@ -362,10 +362,18 @@ _SCRATCH_PAD_TOOL_SCHEMA: dict = {
         'properties': {
             'action': {
                 'type': 'string',
-                'enum': ['write_section', 'append_section', 'read_section', 'read_all'],
+                'enum': [
+                    'write_section',
+                    'append_section',
+                    'replace_section',
+                    'read_section',
+                    'read_all',
+                ],
                 'description': (
-                    'write_section: replace content of a section; '
+                    'write_section: write content to a section (appends for '
+                    'extracted_values to prevent data loss); '
                     'append_section: add text to a section; '
+                    'replace_section: explicitly overwrite a section (destructive); '
                     'read_section: return content of a specific section; '
                     'read_all: return all sections'
                 ),
@@ -389,6 +397,33 @@ _SCRATCH_PAD_TOOL_SCHEMA: dict = {
         },
     },
 }
+
+# Inspect past retrievals — lets the agent look back at previously retrieved
+# chunks without guessing workspace file paths or re-issuing queries.
+
+_INSPECT_RETRIEVALS_TOOL_NAME = 'inspect_retrievals'
+
+_INSPECT_RETRIEVALS_TOOL_SCHEMA: dict = {
+    'name': _INSPECT_RETRIEVALS_TOOL_NAME,
+    'description': (
+        'List past retrieval calls in this session with their queries and '
+        'chunk previews. Use this instead of python3 to inspect previously '
+        'retrieved data. Much cheaper than re-running a retrieval.'
+    ),
+    'input_schema': {
+        'type': 'object',
+        'properties': {
+            'query_filter': {
+                'type': 'string',
+                'description': (
+                    'Optional keyword to filter retrievals by query text. '
+                    'Omit to list all past retrievals.'
+                ),
+            },
+        },
+    },
+}
+
 
 # Search conversation history tool — lets the LLM search prior messages
 

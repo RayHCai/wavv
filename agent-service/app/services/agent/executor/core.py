@@ -56,6 +56,7 @@ from .constants import (
     _ERROR_CIRCUIT_BREAKER_THRESHOLD,
     _EVIDENCE_TOOL_NAME,
     _HUMAN_INPUT_TOOL_NAME,
+    _INSPECT_RETRIEVALS_TOOL_NAME,
     _LOOKUP_SKILL_TOOL_NAME,
     _MATERIALIZATION_THRESHOLD,
     _MAX_PLAN_AMENDMENTS,
@@ -83,6 +84,7 @@ from .dispatch import (
 from .evidence import (
     _enrich_citations,
     _index_retrieval_chunks,
+    _inject_chunk_headers,
     _process_evidence_action,
 )
 from .history import (
@@ -97,6 +99,51 @@ from .streaming import _stream_llm_call
 from .types import ExecutionContext, ExecutionState
 
 logger = logging.getLogger(__name__)
+
+
+# ---------------------------------------------------------------------------
+# Retrieval preview helper — used by inspect_retrievals tool
+# ---------------------------------------------------------------------------
+
+
+def _format_retrieval_preview(raw_output: Any, max_chunks: int = 5) -> str:
+    """Format a compact preview of retrieval results for the agent."""
+    try:
+        data = raw_output
+        if isinstance(data, list):
+            # MCP content blocks: find first text block
+            for item in data:
+                if isinstance(item, dict) and item.get('type') == 'text':
+                    data = json.loads(item['text'])
+                    break
+        elif isinstance(data, str):
+            data = json.loads(data)
+
+        chunks = data.get('chunks', []) if isinstance(data, dict) else []
+        lines = []
+        for chunk in chunks[:max_chunks]:
+            cid = chunk.get('chunk_id', '?')[:12]
+            doc = chunk.get('original_filename', '?')
+            page = chunk.get('page_number', '?')
+            section = chunk.get('section_header', '')
+            jurisdiction = chunk.get('jurisdiction', '')
+            entity = chunk.get('entity_name', '')
+            content_preview = chunk.get('content', '')[:150].replace('\n', ' ')
+            meta_parts = [f'doc={doc}', f'page={page}']
+            if section:
+                meta_parts.append(f'section={section}')
+            if jurisdiction:
+                meta_parts.append(f'jurisdiction={jurisdiction}')
+            if entity:
+                meta_parts.append(f'entity={entity}')
+            lines.append(
+                f'  [{cid}] {" | ".join(meta_parts)}\n    {content_preview}...'
+            )
+        if len(chunks) > max_chunks:
+            lines.append(f'  ... and {len(chunks) - max_chunks} more chunks')
+        return '\n'.join(lines) if lines else '  (no chunks)'
+    except Exception:
+        return '  (unable to parse retrieval result)'
 
 
 # ---------------------------------------------------------------------------
@@ -395,6 +442,7 @@ def execute(  # noqa: PLR0915
     sub_agent_counter = state.calls.sub_agent_counter
     python_call_cache = state.cache.python_call_cache
     download_call_cache = state.cache.download_call_cache
+    _retrieval_cache = state.cache.retrieval_cache
     _pending_uploads = state.pending_uploads
     _last_checkpointed_count = state.last_checkpointed_count
     _last_nudge_rounds = state.last_nudge_rounds
@@ -774,6 +822,25 @@ def execute(  # noqa: PLR0915
                                 }
                             )
 
+                        elif sp_action == 'replace_section' and scratch_pad is not None:
+                            scratch_pad.replace_section(
+                                sp_section, sp_content, round_num
+                            )
+                            result_text = f'Section "{sp_section}" replaced ({len(sp_content)} chars).'
+                            tracer.tool_call(
+                                tool='scratch_pad',
+                                inputs=block.input,
+                                output={'result': result_text},
+                                parent=parent_span,
+                            )
+                            tool_results.append(
+                                {
+                                    'type': 'tool_result',
+                                    'tool_use_id': block.id,
+                                    'content': result_text,
+                                }
+                            )
+
                         elif sp_action == 'append_section' and scratch_pad is not None:
                             scratch_pad.append_section(
                                 sp_section, sp_content, round_num
@@ -920,6 +987,42 @@ def execute(  # noqa: PLR0915
                             {
                                 'tool': block.name,
                                 'result': search_result[:200],
+                            }
+                        )
+                        continue
+
+                    # --- Inspect past retrievals (handled locally) ---
+                    if block.name == _INSPECT_RETRIEVALS_TOOL_NAME:
+                        _ir_filter = block.input.get('query_filter', '').lower()
+                        _ir_entries: list[str] = []
+                        for _ir_idx, (_ir_q, _ir_res) in enumerate(
+                            _retrieval_cache.items()
+                        ):
+                            if _ir_filter and _ir_filter not in _ir_q:
+                                continue
+                            # Build a compact chunk preview
+                            _ir_chunks_preview = _format_retrieval_preview(
+                                _ir_res, max_chunks=5
+                            )
+                            _ir_entries.append(
+                                f'[{_ir_idx}] query="{_ir_q}"\n{_ir_chunks_preview}'
+                            )
+                        _ir_result = (
+                            '\n\n'.join(_ir_entries)
+                            if _ir_entries
+                            else 'No retrievals found in this session.'
+                        )
+                        tool_results.append(
+                            {
+                                'type': 'tool_result',
+                                'tool_use_id': block.id,
+                                'content': _ir_result,
+                            }
+                        )
+                        tool_calls_summary.append(
+                            {
+                                'tool': block.name,
+                                'result': f'{len(_ir_entries)} retrievals listed',
                             }
                         )
                         continue
@@ -1323,6 +1426,44 @@ def execute(  # noqa: PLR0915
 
                                 _async_poll_counts[_poll_key] = _poll_count + 1
 
+                        # --- Retrieval cache: deduplicate by query text ---
+                        _rc_inner = mcp_client.strip_mcp_prefix(block.name)
+                        if _rc_inner in (
+                            'retrieve_internal',
+                            'retrieve_external',
+                            'retrieve_pm',
+                        ):
+                            _rc_query = block.input.get('query', '').strip().lower()
+                            if _rc_query and _rc_query in _retrieval_cache:
+                                logger.info(
+                                    'Retrieval cache hit for query=%r (tool=%s)',
+                                    _rc_query[:80],
+                                    block.name,
+                                )
+                                _rc_output_str = str(_retrieval_cache[_rc_query])
+                                tool_results.append(
+                                    {
+                                        'type': 'tool_result',
+                                        'tool_use_id': block.id,
+                                        'content': (
+                                            '[Cached — a retrieval with this query was '
+                                            'already executed. Using the previous result. '
+                                            'Check scratch_pad for extracted values.]\n\n'
+                                            + summarize_large_output(
+                                                _rc_output_str, tool_result_limit
+                                            )
+                                        ),
+                                    }
+                                )
+                                tool_calls_summary.append(
+                                    {
+                                        'tool': block.name,
+                                        'result': f'[retrieval-cache] {_rc_query[:60]}',
+                                    }
+                                )
+                                _mcp_calls -= 1  # undo increment — not a real call
+                                continue
+
                         _pending_mcp.append((block, _call_key))
                         continue
 
@@ -1491,6 +1632,7 @@ def execute(  # noqa: PLR0915
                                 call_budget=call_budget,
                                 tracer=tracer,
                                 parent_span=parent_span,
+                                task_description=task.task_description,
                             )
                         else:
                             result_content = summarize_large_output(
@@ -1646,11 +1788,28 @@ def execute(  # noqa: PLR0915
 
                     # Index retrieval chunks for citation enrichment
                     _inner_name = mcp_client.strip_mcp_prefix(blk.name)
+                    _skip_materialize = False
                     if _inner_name in (
                         'retrieve_internal',
                         'retrieve_external',
+                        'retrieve_pm',
                     ):
+                        # Count new vs already-known chunks before indexing
+                        _pre_registry_size = len(_chunk_registry)
                         _index_retrieval_chunks(output, _chunk_registry)
+                        _new_chunk_count = len(_chunk_registry) - _pre_registry_size
+                        if _new_chunk_count == 0:
+                            _skip_materialize = True
+
+                        # Inject structured metadata headers into each chunk
+                        # so the synthesiser can ground extractions by document,
+                        # page, section, jurisdiction, and entity.
+                        output = _inject_chunk_headers(output)
+
+                        # Populate retrieval cache for query-level dedup
+                        _rc_q = blk.input.get('query', '').strip().lower()
+                        if _rc_q:
+                            _retrieval_cache[_rc_q] = output
 
                     tracer.tool_call(
                         tool=blk.name,
@@ -1691,8 +1850,14 @@ def execute(  # noqa: PLR0915
                     last_tool_output = output
                     output_str = str(output)
 
-                    # Materialize large MCP results to workspace files
-                    if workspace_dir and len(output_str) > _MATERIALIZATION_THRESHOLD:
+                    # Materialize large MCP results to workspace files.
+                    # Skip when all chunks were already in the registry —
+                    # re-materializing duplicate data wastes a Haiku call.
+                    if (
+                        workspace_dir
+                        and len(output_str) > _MATERIALIZATION_THRESHOLD
+                        and not _skip_materialize
+                    ):
                         result_content = materialize_tool_result(
                             content=output_str,
                             tool_name=blk.name,
@@ -1701,6 +1866,7 @@ def execute(  # noqa: PLR0915
                             call_budget=call_budget,
                             tracer=tracer,
                             parent_span=parent_span,
+                            task_description=task.task_description,
                         )
                     else:
                         result_content = summarize_large_output(

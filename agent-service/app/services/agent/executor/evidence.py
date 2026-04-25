@@ -154,6 +154,64 @@ def _index_retrieval_chunks(raw_output: Any, registry: dict[str, dict]) -> None:
         pass  # best-effort — don't break execution
 
 
+def _inject_chunk_headers(raw_output: Any) -> Any:
+    """Prepend a structured metadata header to each chunk's content.
+
+    This gives the synthesiser explicit metadata (document name, page,
+    section, jurisdiction, entity) so it can ground extractions and build
+    citations without guessing from chunk text alone.
+
+    Returns the mutated output (same object or a new string).
+    """
+    try:
+        data = raw_output
+        if isinstance(data, list):
+            for block in data:
+                if isinstance(block, dict) and block.get('type') == 'text':
+                    data = json.loads(block['text'])
+                    break
+            else:
+                return raw_output
+        elif isinstance(data, str):
+            data = json.loads(data)
+
+        if not isinstance(data, dict):
+            return raw_output
+
+        for chunk in data.get('chunks', []):
+            cid = (chunk.get('chunk_id') or '?')[:12]
+            doc = chunk.get('original_filename', '')
+            page = chunk.get('page_number', '')
+            section = chunk.get('section_header', '')
+            jurisdiction = chunk.get('jurisdiction', '')
+            entity = chunk.get('entity_name', '')
+            parts = [f'chunk_id={cid}']
+            if doc:
+                parts.append(f'doc={doc}')
+            if page not in (None, '', 0):
+                parts.append(f'page={page}')
+            if section:
+                parts.append(f'section={section}')
+            if jurisdiction:
+                parts.append(f'jurisdiction={jurisdiction}')
+            if entity:
+                parts.append(f'entity={entity}')
+            header = f'[{" | ".join(parts)}]'
+            original_content = chunk.get('content', '')
+            chunk['content'] = f'{header}\n{original_content}'
+
+        # Re-serialize back to string if the original was a string
+        if isinstance(raw_output, str):
+            return json.dumps(data)
+        if isinstance(raw_output, list):
+            # Re-wrap as MCP content block
+            return [{'type': 'text', 'text': json.dumps(data)}]
+    except Exception:
+        return raw_output  # best-effort — don't break execution
+    else:
+        return data
+
+
 def _group_citations_by_page(
     payloads: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:

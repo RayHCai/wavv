@@ -36,6 +36,12 @@ _TOOLS_CACHE_TTL: float = 300.0  # 5 minutes
 
 _id_counter = itertools.count(1)
 
+# Hard timeout for individual MCP tool calls (seconds).  The previous value
+# of 45s for the HTTP call plus up to ~230s of empty-content polling caused
+# hung tools to block the agent loop for minutes.
+_MCP_TOOL_TIMEOUT: float = 15.0
+_MCP_EMPTY_RETRY_DELAY: float = 5.0  # single retry on empty content
+
 
 def _next_id() -> int:
     return next(_id_counter)
@@ -113,7 +119,9 @@ def _rpc(method: str, params: dict, token: str) -> Any:
     retries = list(_exp_backoff(1.0, 4.0, 3))
     for attempt, delay in enumerate(retries):
         try:
-            resp = httpx.post(url, json=payload, headers=headers, timeout=45)
+            resp = httpx.post(
+                url, json=payload, headers=headers, timeout=_MCP_TOOL_TIMEOUT
+            )
             resp.raise_for_status()
             break
         except (httpx.TimeoutException, httpx.HTTPStatusError) as exc:
@@ -268,70 +276,51 @@ def call_tool(tool_name: str, inputs: dict[str, Any], *, token: str) -> Any:
 
     content = result.get('content') if isinstance(result, dict) else result
 
-    # Poll for async / empty responses with exponential backoff
+    # Single fast retry on empty content.  The previous 4-retry loop with
+    # backoffs of 15/30/60/80s could block the agent for ~230s on a hung
+    # tool.  Now we try once more after a short delay and then surface a
+    # structured error so the agent can self-correct.
     if content is None or content in ([], ''):
-        last_poll_error: str | None = None
-        poll_delays = list(_exp_backoff(15.0, 80.0, 4))
-        for poll, delay in enumerate(poll_delays):
-            logger.info(
-                'MCP tool %r returned empty content — retrying in %.0fs (%d/%d)',
-                tool_name,
-                delay,
-                poll + 1,
-                len(poll_delays),
+        logger.info(
+            'MCP tool %r returned empty content — retrying in %.0fs',
+            tool_name,
+            _MCP_EMPTY_RETRY_DELAY,
+        )
+        time.sleep(_MCP_EMPTY_RETRY_DELAY)
+        try:
+            result = _rpc(
+                'tools/call',
+                {'name': tool_name, 'arguments': inputs},
+                token,
             )
-            time.sleep(delay)
-            try:
-                result = _rpc(
-                    'tools/call',
-                    {'name': tool_name, 'arguments': inputs},
-                    token,
-                )
-            except MCPClientError as exc:
-                last_poll_error = str(exc)
-                logger.warning(
-                    'MCP tool %r poll %d/%d transport error: %s — continuing',
-                    tool_name,
-                    poll + 1,
-                    len(poll_delays),
-                    exc,
-                )
-                continue
-            if isinstance(result, dict) and result.get('isError'):
-                raw_content = result.get('content', '')
-                last_poll_error = (
-                    _content_to_text(raw_content) if raw_content else 'Unknown error'
-                )
-                logger.warning(
-                    'MCP tool %r poll %d/%d returned isError: %s — continuing',
-                    tool_name,
-                    poll + 1,
-                    len(poll_delays),
-                    last_poll_error,
-                )
-                continue
-            content = result.get('content') if isinstance(result, dict) else result
-            if content is not None and content not in ([], ''):
-                break
-        else:
-            provided = ', '.join(f'{k}={v!r}' for k, v in inputs.items()) or '(none)'
-            detail = (
-                f'Last error: {last_poll_error}'
-                if last_poll_error
-                else 'All retries returned empty output'
-            )
-            total_wait = int(sum(poll_delays))
+        except MCPClientError as exc:
             logger.warning(
-                'MCP tool %r still empty after %d retries. Inputs: %s',
+                'MCP tool %r retry failed: %s',
                 tool_name,
-                len(poll_delays),
-                provided,
+                exc,
             )
             return _format_error_result(
                 tool_name,
                 inputs,
-                f'{tool_name} failed after {len(poll_delays)} retries '
-                f'(total wait ~{total_wait}s). {detail}',
+                f'Tool returned empty content and retry failed ({exc}). '
+                'The data you need may already be in your scratch pad '
+                'or prior retrievals.',
+            )
+
+        content = result.get('content') if isinstance(result, dict) else result
+        if content is None or content in ([], ''):
+            logger.warning(
+                'MCP tool %r still empty after retry. Inputs: %s',
+                tool_name,
+                ', '.join(f'{k}={v!r}' for k, v in inputs.items()) or '(none)',
+            )
+            return _format_error_result(
+                tool_name,
+                inputs,
+                f'Tool returned empty content after retry '
+                f'(~{_MCP_TOOL_TIMEOUT + _MCP_EMPTY_RETRY_DELAY:.0f}s total). '
+                'The data you need may already be in your scratch pad '
+                'or prior retrievals.',
             )
 
     # Check for known boolean param mismatches between request and response

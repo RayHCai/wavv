@@ -125,6 +125,20 @@ Define how the output should be evaluated:
 define **no soft metrics**. `form_completeness` and `source_traceability` hard metrics
 are sufficient. Leaving soft_metrics empty automatically skips the LLM evaluation call.
 
+**Eval criteria proportionality:** Eval criteria must be answerable from chunk
+evidence alone. Do not invent fields the source document doesn't provide.
+
+- For retrieval questions: criteria should mirror the question's shape.
+  A "what is the position?" question → criteria: "states the position, names
+  entities involved, gives dollar amount if available" — NOT "list every entity
+  in a table with prior-year comparison and currency reconciliation."
+- Do not name specific entity codes in eval criteria unless the user mentioned them.
+  The user said "French entities" → the rubric says "French entities", not
+  "ACME183, ACME233" (which may be non-French).
+- Do not require output fields beyond what a knowledgeable human would include
+  in a direct answer to the question.
+- For medium-complexity retrieval: max 3 soft metrics, all `breakable_with_reasoning: true`.
+
 ## Replan Triggers
 
 Define conditions that should cause the executor to break back to planning mid-execution:
@@ -158,6 +172,15 @@ When prior run context is provided, you are re-planning after a failed attempt. 
 2. What the scratch pad already contains (don't re-gather existing data)
 3. What specific changes to the strategy will address the failures
 4. Whether the skill load order needs adjustment
+
+When revising, change the **plan** (what to retrieve, what to extract), not the
+**evaluation bar**. The eval criteria are frozen from the first plan — your revised
+plan must satisfy the same criteria, not escalated ones.
+
+Do not reference specific entity names, codes, or dollar amounts in eval criteria
+unless they appear in the original task description. Eval criteria that reference
+entities discovered during execution encode the current confusion as future
+requirements.
 
 ## Internal vs. External Routing
 

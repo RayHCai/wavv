@@ -491,7 +491,20 @@ class StructuredScratchPad(BaseModel):
         self._progress_tracker = tracker
 
     def write_section(self, key: str, content: str, round_num: int) -> None:
-        """Replace content of a section (creates it if needed)."""
+        """Replace content of a section (creates it if needed).
+
+        For 'extracted_values', this appends rather than replaces to prevent
+        loss of correctly-classified data from earlier rounds.  Use
+        :meth:`replace_section` for an explicit destructive overwrite.
+        """
+        if (
+            key == 'extracted_values'
+            and key in self.sections
+            and self.sections[key].content.strip()
+        ):
+            self.append_section(key, content, round_num)
+            return
+
         with self._lock:
             old_section = self.sections.get(key)
             self.sections[key] = ScratchPadSection(
@@ -530,6 +543,27 @@ class StructuredScratchPad(BaseModel):
                         round_num,
                         detail=f'reduced from {old_lines} to {new_lines} questions',
                     )
+
+    def replace_section(self, key: str, content: str, round_num: int) -> None:
+        """Explicitly replace content of a section (destructive overwrite).
+
+        Unlike :meth:`write_section` (which appends for ``extracted_values``),
+        this always replaces.  Use when intentionally refining content such as
+        ``current_hypothesis``.
+        """
+        with self._lock:
+            self.sections[key] = ScratchPadSection(
+                key=key, content=content, last_updated_round=round_num
+            )
+        if self._progress_tracker is not None:
+            if key == 'extracted_values':
+                self._progress_tracker.record_event(
+                    'new_value_extracted', round_num, detail=f'replace:{key}'
+                )
+            elif key == 'current_hypothesis':
+                self._progress_tracker.record_event(
+                    'hypothesis_updated', round_num, detail=f'replace:{key}'
+                )
 
     def append_section(self, key: str, content: str, round_num: int) -> None:
         """Append content to a section (creates it if needed)."""
