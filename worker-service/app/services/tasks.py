@@ -1,4 +1,5 @@
 import asyncio
+import threading
 from http import HTTPStatus
 from pathlib import Path
 from typing import Any
@@ -37,18 +38,28 @@ from app.services.redis_pool import get_sync_redis
 logger = structlog.get_logger()
 
 
+_worker_loop: asyncio.AbstractEventLoop | None = None
+_loop_lock = threading.Lock()
+
+
+def _get_worker_loop() -> asyncio.AbstractEventLoop:
+    """Get or create a persistent event loop for this Celery worker process.
+
+    Reusing the same loop avoids the 'Event loop is closed' error caused by
+    singleton httpx clients whose transports are bound to a previous
+    (now-closed) loop created by asyncio.run().
+    """
+    global _worker_loop  # noqa: PLW0603
+    with _loop_lock:
+        if _worker_loop is None or _worker_loop.is_closed():
+            _worker_loop = asyncio.new_event_loop()
+        return _worker_loop
+
+
 def run_async(coro):
-    """Run an async coroutine in a fresh event loop with proper transport cleanup."""
-
-    async def _with_cleanup():
-        try:
-            return await coro
-        finally:
-            # Yield control so httpx transport close() callbacks complete
-            # before the event loop is destroyed by asyncio.run()
-            await asyncio.sleep(0)
-
-    return asyncio.run(_with_cleanup())
+    """Run an async coroutine on the worker's persistent event loop."""
+    loop = _get_worker_loop()
+    return loop.run_until_complete(coro)
 
 
 async def _mark_document_failed(

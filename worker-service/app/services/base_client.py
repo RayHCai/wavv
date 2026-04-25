@@ -2,6 +2,7 @@
 Base HTTP client for external API communication.
 """
 
+import asyncio
 from typing import Any
 
 import httpx
@@ -18,6 +19,7 @@ class BaseAPIClient:
         self.timeout = timeout
         self._client_name = client_name
         self._client: httpx.AsyncClient | None = None
+        self._client_loop: asyncio.AbstractEventLoop | None = None
 
     def _get_headers(self) -> dict[str, str]:
         """Get headers for API requests. Override in subclasses for auth."""
@@ -27,8 +29,19 @@ class BaseAPIClient:
         }
 
     def _get_client(self) -> httpx.AsyncClient:
-        """Return the persistent httpx client, creating it on first use."""
-        if self._client is None or self._client.is_closed:
+        """Return the persistent httpx client, creating it on first use.
+
+        Recreates the client if the running event loop has changed (e.g. after
+        a fork or if asyncio.run() was used), since the old transport sockets
+        are bound to the previous loop and would raise 'Event loop is closed'.
+        """
+        current_loop = asyncio.get_running_loop()
+        stale = (
+            self._client is None
+            or self._client.is_closed
+            or self._client_loop is not current_loop
+        )
+        if stale:
             self._client = httpx.AsyncClient(
                 timeout=self.timeout,
                 limits=httpx.Limits(
@@ -37,6 +50,7 @@ class BaseAPIClient:
                     keepalive_expiry=30,
                 ),
             )
+            self._client_loop = current_loop
         return self._client
 
     async def close(self) -> None:
