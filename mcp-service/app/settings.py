@@ -12,6 +12,8 @@ class Settings(BaseSettings):
         'localhost:*',
         '[::1]:*',
         'host.docker.internal:*',
+        # Railway private networking (worker-service connects via this)
+        'mcp-service.railway.internal:*',
         # Railway public hostname (SDK only supports exact match, not globs)
         'mcp-service-development-d85a.up.railway.app',
     ]
