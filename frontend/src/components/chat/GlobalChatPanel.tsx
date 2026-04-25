@@ -18,6 +18,7 @@ import {
     type ChatTurnContext,
 } from '@/lib/api';
 import { useChatPanel } from '@/contexts/ChatPanelContext';
+import { enrichTurnsWithEvents } from '@/lib/chat/reconstruct-events';
 import { useAgentTaskSSE, type DoneSnapshot } from '@/hooks/useAgentTaskSSE';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -163,6 +164,32 @@ export function GlobalChatPanel() {
                 setConversationId(response.data.id);
                 setTurns(loaded);
 
+                // Enrich completed turns with reasoning chain data
+                // from persisted events (non-blocking background fetch).
+                enrichTurnsWithEvents(loaded, getToken).then((enriched) => {
+                    if (cancelled) return;
+                    setTurns((prev) => {
+                        const enrichMap = new Map(
+                            enriched
+                                .filter((t) => t.agentTaskId)
+                                .map((t) => [t.agentTaskId, t]),
+                        );
+                        return prev.map((t) => {
+                            const e = t.agentTaskId
+                                ? enrichMap.get(t.agentTaskId)
+                                : undefined;
+                            return e
+                                ? {
+                                      ...t,
+                                      toolUses: e.toolUses,
+                                      reasoningText: e.reasoningText,
+                                      thinkingDuration: e.thinkingDuration,
+                                  }
+                                : t;
+                        });
+                    });
+                });
+
                 // If the most recent turn is still running, resume streaming.
                 const last = loaded[loaded.length - 1];
                 if (last && last.response === null && last.agentTaskId) {
@@ -180,7 +207,8 @@ export function GlobalChatPanel() {
         };
     }, [activeConversationId, conversationId, getToken]);
 
-    /** Re-fetch the open conversation and merge server state into Turns. */
+    /** Re-fetch the open conversation and merge server state into Turns.
+     *  Preserves reasoning/tool data from SSE snapshots or event enrichment. */
     const refreshActiveConversation = useCallback(async () => {
         if (!conversationId) return;
         try {
@@ -191,7 +219,31 @@ export function GlobalChatPanel() {
                 conversationId,
             );
             if (response.data) {
-                setTurns(response.data.agentTasks.map(turnFromAgentTask));
+                const fresh = response.data.agentTasks.map(turnFromAgentTask);
+                setTurns((prev) => {
+                    const enrichedMap = new Map<
+                        string,
+                        Pick<
+                            Turn,
+                            'toolUses' | 'reasoningText' | 'thinkingDuration'
+                        >
+                    >();
+                    for (const t of prev) {
+                        if (t.agentTaskId && (t.toolUses || t.reasoningText)) {
+                            enrichedMap.set(t.agentTaskId, {
+                                toolUses: t.toolUses,
+                                reasoningText: t.reasoningText,
+                                thinkingDuration: t.thinkingDuration,
+                            });
+                        }
+                    }
+                    return fresh.map((t) => {
+                        const saved = t.agentTaskId
+                            ? enrichedMap.get(t.agentTaskId)
+                            : undefined;
+                        return saved ? { ...t, ...saved } : t;
+                    });
+                });
             }
         } catch {
             // Silent -- citations will appear on the next refresh.

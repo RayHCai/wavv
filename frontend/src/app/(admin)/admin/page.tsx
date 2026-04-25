@@ -34,7 +34,7 @@ import {
 const EASING = [0.22, 0.8, 0.26, 1] as const;
 
 export default function AdminDashboardPage() {
-    const { token } = useAdminAuth();
+    const { token, logout } = useAdminAuth();
     const router = useRouter();
     const [stats, setStats] = useState<AdminDashboardStats | null>(null);
     const [orgs, setOrgs] = useState<AdminDashboardOrg[]>([]);
@@ -54,8 +54,10 @@ export default function AdminDashboardPage() {
             ]);
             if (statsRes.success && statsRes.data) setStats(statsRes.data);
             if (orgsRes.success && orgsRes.data) setOrgs(orgsRes.data);
-        } catch {
-            // Token might be expired
+        } catch (err) {
+            if (err instanceof Error && err.message.includes('401')) {
+                logout();
+            }
         }
         setLoading(false);
     }, [token, search]);
