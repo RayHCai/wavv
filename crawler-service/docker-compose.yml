@@ -1,0 +1,127 @@
+version: '3.8'
+
+services:
+    # Redis - Message broker and result backend
+    redis:
+        image: redis:7-alpine
+        container_name: crawler-service-redis
+        ports:
+            - '6380:6379'
+        volumes:
+            - redis-data:/data
+        command: redis-server --appendonly yes
+        healthcheck:
+            test: ['CMD', 'redis-cli', 'ping']
+            interval: 5s
+            timeout: 3s
+            retries: 5
+        networks:
+            - crawler-network
+
+    # FastAPI Application
+    api:
+        build:
+            context: .
+            dockerfile: Dockerfile
+        container_name: crawler-service-api
+        ports:
+            - '7100:7100'
+        env_file:
+            - ${ENV_FILE:-.env}
+        environment:
+            # Override URLs for Docker networking
+            - CELERY_BROKER_URL=redis://redis:6379/1
+            - CELERY_RESULT_BACKEND=redis://redis:6379/1
+            # Set to 'true' to use CORE_API_BASE_URL from .env.development
+            - USE_DEV_CORE_API=${USE_DEV_CORE_API:-false}
+        volumes:
+            - ./app:/app/app
+            - ./.env.development:/app/.env.development:ro
+        depends_on:
+            redis:
+                condition: service_healthy
+        command: uvicorn app.main:app --host 0.0.0.0 --port 7100 --reload
+        networks:
+            - crawler-network
+        healthcheck:
+            test: ['CMD', 'curl', '-f', 'http://localhost:7100/api/v1/health']
+            interval: 10s
+            timeout: 5s
+            retries: 5
+
+    # Celery Worker - Crawl tasks
+    celery-worker:
+        build:
+            context: .
+            dockerfile: Dockerfile
+        container_name: crawler-service-celery
+        shm_size: '256m'
+        env_file:
+            - ${ENV_FILE:-.env}
+        environment:
+            - CELERY_BROKER_URL=redis://redis:6379/1
+            - CELERY_RESULT_BACKEND=redis://redis:6379/1
+            - USE_DEV_CORE_API=${USE_DEV_CORE_API:-false}
+        volumes:
+            - ./app:/app/app
+            - ./.env.development:/app/.env.development:ro
+        depends_on:
+            redis:
+                condition: service_healthy
+        command: celery -A app.services.celery_app worker --loglevel=info --concurrency=4 -Q crawl
+        networks:
+            - crawler-network
+        deploy:
+            resources:
+                limits:
+                    cpus: '2.0'
+                    memory: 4G
+
+    # Celery Beat - Periodic scheduler (polls every 15 min)
+    celery-beat:
+        build:
+            context: .
+            dockerfile: Dockerfile
+        container_name: crawler-service-beat
+        env_file:
+            - ${ENV_FILE:-.env}
+        environment:
+            - CELERY_BROKER_URL=redis://redis:6379/1
+            - CELERY_RESULT_BACKEND=redis://redis:6379/1
+            - USE_DEV_CORE_API=${USE_DEV_CORE_API:-false}
+        volumes:
+            - ./app:/app/app
+            - ./.env.development:/app/.env.development:ro
+        depends_on:
+            redis:
+                condition: service_healthy
+        command: celery -A app.services.celery_app beat --loglevel=info
+        networks:
+            - crawler-network
+
+    # Celery Flower - Task monitoring UI (optional)
+    flower:
+        build:
+            context: .
+            dockerfile: Dockerfile
+        container_name: crawler-service-flower
+        env_file:
+            - ${ENV_FILE:-.env}
+        environment:
+            - CELERY_BROKER_URL=redis://redis:6379/1
+            - CELERY_RESULT_BACKEND=redis://redis:6379/1
+        ports:
+            - '5556:5556'
+        depends_on:
+            - redis
+            - celery-worker
+        command: celery -A app.services.celery_app flower --port=5556
+        networks:
+            - crawler-network
+
+networks:
+    crawler-network:
+        driver: bridge
+
+volumes:
+    redis-data:
