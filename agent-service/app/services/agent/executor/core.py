@@ -19,7 +19,6 @@ from app.schemas.types import (
     CallBudget,
     ExecutionBudget,
     PlanOutput,
-    ProgressTracker,
     SkillConfig,
     StructuredScratchPad,
     TaskRequest,
@@ -30,6 +29,7 @@ from app.services.agent.context_assembler import (
 from app.services.agent.core_api_client import get_core_api_client
 from app.services.agent.json_utils import extract_json_object
 from app.services.agent.llm_utils import (
+    _strip_parsed,
     get_client,
     has_budget,
     system_with_cache,
@@ -83,7 +83,6 @@ from .evidence import (
     _process_evidence_action,
 )
 from .history import (
-    _dump_content_block,
     _save_step_conversation,
     _search_conversation_history,
 )
@@ -92,85 +91,83 @@ from .recovery import (
     _recover_json_output,
 )
 from .streaming import _stream_llm_call
+from .types import ExecutionContext, ExecutionState
 
 logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
-# Public API — Autonomous single-loop execution
+# Initialization helpers — extracted from execute() for clarity
 # ---------------------------------------------------------------------------
 
 
-def execute(  # noqa: PLR0915
+def _build_execution_context(
     plan: PlanOutput,
     task: TaskRequest,
     skill: SkillConfig,
     tracer: AgentTracer,
-    mcp_tools: list[dict] | None = None,
-    call_budget: CallBudget | None = None,
-    parent_span: Any | None = None,
-    prior_attempt_output: Any | None = None,
-    download_manifest: Any | None = None,
-    scratch_pad: StructuredScratchPad | None = None,
-    workspace_dir: str | None = None,
-    evaluator_feedback: str | None = None,
-) -> tuple[Any, bool, bool]:
-    """Execute the plan autonomously in a single continuous conversation.
-
-    The agent receives the plan text and task context, then runs tool calls
-    in a loop until it decides it's done (produces a text response with no
-    tool calls), budget is exceeded, or a replanning trigger fires.
-
-    Returns ``(final_output, budget_exceeded, replan_requested)``.
-    """
-    budget: ExecutionBudget = skill.execution_budget
-    budget_exceeded = False
-    replan_requested = False
-    step_number = 1  # single execution — always step 1
-
-    # Chunk registry: maps chunk_id → full chunk metadata dict.
-    # Populated when MCP retrieval tools return results so we can
-    # enrich citations with document metadata before submission.
-    _chunk_registry: dict[str, dict] = {}
-
-    # ---- Resolve execution limits from PlanOutput --------------------------
-    max_tool_rounds = plan.budget.max_tool_rounds
-    execution_timeout = plan.budget.timeout_seconds
-    max_mcp_calls = plan.budget.max_mcp_calls
-    context_budget = plan.budget.context_budget_chars
-    tool_result_limit = plan.budget.tool_result_limit
-    execute_max_tokens = plan.budget.execute_max_tokens
-    reasoning_summary_limit = 8_000  # default
-
-    checkpoint_interval = _CHECKPOINT_INTERVAL
-    error_cb_threshold = _ERROR_CIRCUIT_BREAKER_THRESHOLD
-
-    tool_schemas = build_tool_schemas(skill.allowed_tools, mcp_tools)
+    mcp_tools: list[dict] | None,
+    call_budget: CallBudget | None,
+    parent_span: Any | None,
+    download_manifest: Any | None,
+    scratch_pad: StructuredScratchPad | None,
+    workspace_dir: str | None,
+) -> ExecutionContext:
+    """Bundle all immutable execution parameters into an ExecutionContext."""
     _async_get_tools, _async_create_tools = _build_async_pairs(mcp_tools)
 
-    # ---- Build system prompt ------------------------------------------------
-    system = skill.instructions
-    # Pre-compute cached system blocks — the static portion is identical
-    # across all loop iterations so we cache it once and append dynamic
-    # suffixes (pinned skills, budget warning) as separate uncached blocks.
-    system += _COST_AWARENESS_PROMPT
+    system = skill.instructions + _COST_AWARENESS_PROMPT
     _static_system_blocks = system_with_cache(system)
 
-    # ---- Build initial user message -----------------------------------------
+    return ExecutionContext(
+        plan=plan,
+        task=task,
+        skill=skill,
+        tracer=tracer,
+        mcp_tools=mcp_tools,
+        call_budget=call_budget,
+        download_manifest=download_manifest,
+        scratch_pad=scratch_pad,
+        workspace_dir=workspace_dir,
+        parent_span=parent_span,
+        max_tool_rounds=plan.budget.max_tool_rounds,
+        execution_timeout=plan.budget.timeout_seconds,
+        max_mcp_calls=plan.budget.max_mcp_calls,
+        context_budget=plan.budget.context_budget_chars,
+        tool_result_limit=plan.budget.tool_result_limit,
+        execute_max_tokens=plan.budget.execute_max_tokens,
+        checkpoint_interval=_CHECKPOINT_INTERVAL,
+        tool_schemas=build_tool_schemas(skill.allowed_tools, mcp_tools),
+        async_get_tools=_async_get_tools,
+        async_create_tools=_async_create_tools,
+        static_system_blocks=_static_system_blocks,
+        exec_model=skill.resolve_model('execute'),
+        deadline=time.monotonic() + plan.budget.timeout_seconds,
+    )
+
+
+def _build_initial_messages(
+    ctx: ExecutionContext,
+    prior_attempt_output: Any | None,
+    evaluator_feedback: str | None,
+    python_opened_paths: set[str],
+) -> list[dict[str, Any]]:
+    """Build the initial conversation messages for the executor."""
+    plan = ctx.plan
+    task = ctx.task
+    skill = ctx.skill
+    scratch_pad = ctx.scratch_pad
+
     user_parts: list[str] = []
 
     # Resolved context preamble (FIRST so LLM sees it before anything else)
-    python_opened_paths: set[str] = set()
     resolved_ctx = _format_resolved_context(
-        download_manifest, python_opened_paths=python_opened_paths
+        ctx.download_manifest, python_opened_paths=python_opened_paths
     )
     if resolved_ctx:
         user_parts.append(resolved_ctx)
 
-    # Conversation history for multi-turn chat (pop so it doesn't appear
-    # in the raw "Input context:" dump later).  The planner already saw
-    # the full history — only send the last 2 turns to the executor to
-    # reduce input tokens while preserving immediate context.
+    # Conversation history for multi-turn chat
     conv_history = task.input_context.pop('conversation_history', None)
     if conv_history:
         recent_turns = conv_history[-2:]
@@ -262,9 +259,7 @@ def execute(  # noqa: PLR0915
             f'Required schema:\n```json\n{json.dumps(skill.output_schema, indent=2)}\n```'
         )
 
-    # First user message uses block format with cache_control so the
-    # system prompt + tools + initial context form a stable cached prefix.
-    messages: list[dict[str, Any]] = [
+    return [
         {
             'role': 'user',
             'content': [
@@ -277,27 +272,15 @@ def execute(  # noqa: PLR0915
         }
     ]
 
-    # ---- Execution state ----------------------------------------------------
-    final_output: Any = None
-    last_tool_output: Any = None
-    _seen_tool_calls: dict[str, Any] = {}
-    _mcp_calls = 0
-    # Legacy evidence accumulators — kept because the update_evidence tool
-    # handler still references them; data is discarded at end of loop.
-    step_ledger_entries: list = []
-    step_ledger_gaps: list = []
-    sub_agent_counter: dict = {'count': 0}
-    python_call_cache: dict[str, Any] = {}
-    download_call_cache: dict[str, Any] = {}
-    _pending_uploads: list[dict] = []
-    _last_checkpointed_count = 0  # tracks JSONL incremental append progress
-    _last_nudge_rounds: dict[str, int] = {}  # nudge_type → last round fired
-    _pinned_skills: list[str] = []  # skills discovered mid-run via lookup_skill
-    _cheap_calls_used = 0  # cost-aware budget tracking
-    _expensive_calls_used = 0
-    _sufficiency_bounces = 0  # sufficiency gate rejection count
 
-    # Pre-load skills from planner's skill_load_order (PlanOutput only)
+def _init_state(
+    plan: PlanOutput,
+    scratch_pad: StructuredScratchPad | None,
+) -> ExecutionState:
+    """Create the initial mutable ExecutionState and pre-load skills."""
+    state = ExecutionState()
+
+    # Pre-load skills from planner's skill_load_order
     if plan.skill_load_order:
         from app.services.agent.skills import load_folder as _load_folder
 
@@ -312,7 +295,7 @@ def execute(  # noqa: PLR0915
                     selected_skills=selected,
                 )
                 if content:
-                    _pinned_skills.append(content)
+                    state.pinned_skills.append(content)
                     logger.info(
                         'Pre-loaded skill from plan: %s (%d chars)',
                         skill_ref,
@@ -321,25 +304,113 @@ def execute(  # noqa: PLR0915
             except Exception:
                 logger.warning('Failed to pre-load skill: %s', skill_ref, exc_info=True)
 
-    _async_poll_counts: dict[str, int] = {}  # "get_tool:id" → poll count
-    _async_create_rounds: dict[str, int] = {}  # async resource "id" → round created
-
-    # Circuit breaker state (Feature 1)
-    _tool_error_streak: dict[str, list[str]] = {}  # tool → consecutive identical errors
-    _disabled_tools: set[str] = set()
-    _disabled_this_round: set[str] = set()  # tools disabled during current round
-
-    # Stagnation detector state — driven by ProgressTracker
-    _consecutive_unproductive = 0
-    progress_tracker = ProgressTracker()
+    # Wire up progress tracker
     if scratch_pad is not None:
-        scratch_pad.set_progress_tracker(progress_tracker)
+        scratch_pad.set_progress_tracker(state.progress_tracker)
 
-    # Replan trigger state
-    _replan_fire_counts: dict[str, int] = {}
+    return state
 
-    exec_model = skill.resolve_model('execute')
-    deadline = time.monotonic() + execution_timeout
+
+# ---------------------------------------------------------------------------
+# Public API — Autonomous single-loop execution
+# ---------------------------------------------------------------------------
+
+
+def execute(  # noqa: PLR0915
+    plan: PlanOutput,
+    task: TaskRequest,
+    skill: SkillConfig,
+    tracer: AgentTracer,
+    mcp_tools: list[dict] | None = None,
+    call_budget: CallBudget | None = None,
+    parent_span: Any | None = None,
+    prior_attempt_output: Any | None = None,
+    download_manifest: Any | None = None,
+    scratch_pad: StructuredScratchPad | None = None,
+    workspace_dir: str | None = None,
+    evaluator_feedback: str | None = None,
+) -> tuple[Any, bool, bool]:
+    """Execute the plan autonomously in a single continuous conversation.
+
+    The agent receives the plan text and task context, then runs tool calls
+    in a loop until it decides it's done (produces a text response with no
+    tool calls), budget is exceeded, or a replanning trigger fires.
+
+    Returns ``(final_output, budget_exceeded, replan_requested)``.
+    """
+    # ---- Build context and state -------------------------------------------
+    ctx = _build_execution_context(
+        plan,
+        task,
+        skill,
+        tracer,
+        mcp_tools,
+        call_budget,
+        parent_span,
+        download_manifest,
+        scratch_pad,
+        workspace_dir,
+    )
+    state = _init_state(plan, scratch_pad)
+
+    # Local aliases for the loop (keeps the existing code unchanged)
+    budget: ExecutionBudget = skill.execution_budget
+    budget_exceeded = False
+    replan_requested = False
+    step_number = 1
+
+    _chunk_registry = state.evidence.chunk_registry
+    max_tool_rounds = ctx.max_tool_rounds
+    execution_timeout = ctx.execution_timeout
+    max_mcp_calls = ctx.max_mcp_calls
+    context_budget = ctx.context_budget
+    tool_result_limit = ctx.tool_result_limit
+    execute_max_tokens = ctx.execute_max_tokens
+    reasoning_summary_limit = 8_000
+
+    checkpoint_interval = ctx.checkpoint_interval
+    error_cb_threshold = _ERROR_CIRCUIT_BREAKER_THRESHOLD
+
+    tool_schemas = ctx.tool_schemas
+    _async_get_tools = ctx.async_get_tools
+    _async_create_tools = ctx.async_create_tools
+    _static_system_blocks = ctx.static_system_blocks
+    exec_model = ctx.exec_model
+    deadline = ctx.deadline
+
+    python_opened_paths = state.cache.python_opened_paths
+    messages = _build_initial_messages(
+        ctx, prior_attempt_output, evaluator_feedback, python_opened_paths
+    )
+
+    final_output: Any = None
+    last_tool_output: Any = None
+    _seen_tool_calls = state.calls.seen_tool_calls
+    _mcp_calls = state.calls.mcp_calls
+    step_ledger_entries = state.evidence.step_ledger_entries
+    step_ledger_gaps = state.evidence.step_ledger_gaps
+    sub_agent_counter = state.calls.sub_agent_counter
+    python_call_cache = state.cache.python_call_cache
+    download_call_cache = state.cache.download_call_cache
+    _pending_uploads = state.pending_uploads
+    _last_checkpointed_count = state.last_checkpointed_count
+    _last_nudge_rounds = state.last_nudge_rounds
+    _pinned_skills = state.pinned_skills
+    _cheap_calls_used = state.calls.cheap_calls_used
+    _expensive_calls_used = state.calls.expensive_calls_used
+    _sufficiency_bounces = state.output.sufficiency_bounces
+
+    _async_poll_counts = state.async_state.async_poll_counts
+    _async_create_rounds = state.async_state.async_create_rounds
+
+    _tool_error_streak = state.circuit_breaker.tool_error_streak
+    _disabled_tools = state.circuit_breaker.disabled_tools
+    _disabled_this_round = state.circuit_breaker.disabled_this_round
+
+    _consecutive_unproductive = state.circuit_breaker.consecutive_unproductive
+    progress_tracker = state.progress_tracker
+
+    _replan_fire_counts = state.replan_fire_counts
 
     try:
         for round_num in range(max_tool_rounds):
@@ -541,7 +612,7 @@ def execute(  # noqa: PLR0915
             tracer.llm_call(
                 model=exec_model,
                 prompt=messages,
-                response=[_dump_content_block(b) for b in response.content],
+                response=[_strip_parsed(b) for b in response.content],
                 name='execute',
                 parent=parent_span,
                 usage=response.usage,
@@ -569,9 +640,7 @@ def execute(  # noqa: PLR0915
                     messages.append(
                         {
                             'role': 'assistant',
-                            'content': [
-                                _dump_content_block(b) for b in response.content
-                            ],
+                            'content': [_strip_parsed(b) for b in response.content],
                         }
                     )
                     # Build tool_result stubs for every tool_use block so the
@@ -1673,9 +1742,7 @@ def execute(  # noqa: PLR0915
                     messages.append(
                         {
                             'role': 'assistant',
-                            'content': [
-                                _dump_content_block(b) for b in response.content
-                            ],
+                            'content': [_strip_parsed(b) for b in response.content],
                         }
                     )
                     messages.append({'role': 'user', 'content': _insufficiency})
@@ -1686,7 +1753,7 @@ def execute(  # noqa: PLR0915
             messages.append(
                 {
                     'role': 'assistant',
-                    'content': [_dump_content_block(b) for b in response.content],
+                    'content': [_strip_parsed(b) for b in response.content],
                 }
             )
             messages.append({'role': 'user', 'content': tool_results})
@@ -1962,9 +2029,7 @@ def execute(  # noqa: PLR0915
                         _blk
                         if isinstance(_blk, dict)
                         else (
-                            _dump_content_block(_blk)
-                            if hasattr(_blk, 'model_dump')
-                            else {}
+                            _strip_parsed(_blk) if hasattr(_blk, 'model_dump') else {}
                         )
                     )
                     if _blk_dict.get('type') != 'tool_use':

@@ -9,11 +9,10 @@ from pathlib import Path as _Path
 from typing import Any
 from urllib.parse import urljoin
 
-import httpx
-
 from app.services.agent.tools.http_utils import (
+    handle_http_error,
     http_request_with_retry,
-    validate_url_scheme,
+    validate_url_or_error,
 )
 
 logger = logging.getLogger(__name__)
@@ -71,9 +70,9 @@ def web_fetch(
     Returns ``{content, content_type, url, char_count, pdf_links?}``
     or ``{error}``.
     """
-    url_err = validate_url_scheme(url)
+    url_err = validate_url_or_error(url)
     if url_err:
-        return {'error': url_err}
+        return url_err
 
     max_chars = min(max_chars, _MAX_EXTRACTED_CHARS)
 
@@ -119,16 +118,12 @@ def web_fetch(
 
         return result  # noqa: TRY300
 
-    except httpx.HTTPStatusError as exc:
-        return {'error': f'HTTP {exc.response.status_code}: {url}'}
-    except httpx.TimeoutException:
-        return {'error': f'Fetch timed out after {_DEFAULT_TIMEOUT}s'}
-    except httpx.ConnectError as exc:
-        logger.warning('Web fetch connect error: %s', exc)
-        return {'error': f'Connection failed: {exc}'}
     except Exception as exc:
-        logger.warning('Web fetch failed: %s', exc, exc_info=True)
-        return {'error': f'Fetch failed: {exc}'}
+        return {
+            'error': handle_http_error(
+                exc, context='Web fetch', timeout_val=_DEFAULT_TIMEOUT
+            )
+        }
 
 
 def _extract_html(raw_bytes: bytes, fallback_text: str) -> str:

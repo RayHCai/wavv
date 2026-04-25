@@ -57,6 +57,73 @@ _TOOL_COST_TIERS: dict[str, str] = {
 _MCP_CHEAP_PATTERNS = ('get_', 'download_', 'list_', 'read_')
 _MCP_EXPENSIVE_PATTERNS = ('create_', 'analyze_', 'search_')
 
+# ---------------------------------------------------------------------------
+# Human-readable display names for streaming UI
+# ---------------------------------------------------------------------------
+
+_TOOL_DISPLAY_NAMES: dict[str, str] = {
+    ToolName.BASH: 'Bash',
+    ToolName.PYTHON: 'Python',
+    ToolName.DOWNLOAD: 'Download File',
+    ToolName.EXCEL_INSPECT: 'Excel Inspect',
+    ToolName.EXCEL_READ_RANGE: 'Excel Read Range',
+    ToolName.HTTP_CALL: 'HTTP Request',
+    ToolName.WEB_SEARCH: 'Web Search',
+    ToolName.WEB_FETCH: 'Web Fetch',
+    ToolName.SITE_TRAVERSE: 'Site Crawl',
+    ToolName.SPAWN_SUB_AGENT: 'Sub-Agent',
+    ToolName.SPAWN_SUB_AGENTS: 'Sub-Agents',
+    ToolName.HUMAN_INPUT: 'Ask User',
+    ToolName.UPLOAD_DOCUMENT: 'Upload Document',
+    'file_excel_read': 'Read Excel',
+    'file_excel_write': 'Write Excel',
+    'file_word_read': 'Read Word',
+    'file_word_write': 'Write Word',
+    'file_pdf_read': 'Read PDF',
+    'scratch_pad': 'Scratch Pad',
+    'search_conversation_history': 'Search History',
+    'lookup_skill': 'Lookup Skill',
+    'update_evidence': 'Update Evidence',
+    # MCP tools — explicit names for acronyms and clarity
+    'mcp_get_document': 'Get Document',
+    'mcp_get_document_download_url': 'Get Document Download URL',
+    'mcp_get_ocr_download_url': 'Get OCR Download URL',
+    'mcp_get_document_ocr_download_url': 'Get Document OCR Download URL',
+    'mcp_agent_upload_document': 'Agent Upload Document',
+    'mcp_agent_confirm_upload': 'Agent Confirm Upload',
+    'mcp_list_projects': 'List Projects',
+    'mcp_get_project': 'Get Project',
+    'mcp_list_tasks': 'List Tasks',
+    'mcp_get_task': 'Get Task',
+    'mcp_retrieve_internal': 'Search Documents',
+    'mcp_retrieve_external': 'Search Tax Library',
+    'mcp_retrieve_pm': 'Search Projects',
+}
+
+# Words that should always be fully uppercased in auto-generated display names.
+_ACRONYMS: frozenset[str] = frozenset({'url', 'ocr', 'pm', 'api', 'id', 's3'})
+
+
+def get_tool_display_name(tool_name: str) -> str:
+    """Return a human-readable display name for *tool_name*.
+
+    Built-in and known MCP tools are looked up from a hard-coded map.
+    Unknown tools (e.g. dynamically added MCP tools) have the ``mcp_``
+    prefix stripped and the remainder converted from snake_case to
+    Title Case, with common acronyms uppercased.
+    """
+    mapped = _TOOL_DISPLAY_NAMES.get(tool_name)
+    if mapped:
+        return mapped
+    # Fallback: strip mcp_ prefix, title-case with acronym awareness
+    raw = tool_name
+    if raw.startswith('mcp_'):
+        raw = raw[4:]
+    return ' '.join(
+        w.upper() if w in _ACRONYMS else w.capitalize() for w in raw.split('_')
+    )
+
+
 _COST_AWARENESS_PROMPT = (
     '\n\n## Tool Cost Awareness\n\n'
     'Tools are annotated with cost tiers: [Cost: cheap], [Cost: medium], [Cost: expensive].\n'

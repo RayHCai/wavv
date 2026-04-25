@@ -22,19 +22,23 @@ def evaluate_hard_metrics(
     Each check is pure Python — no LLM calls.  Returns one
     ``HardMetricResult`` per metric.
     """
+    # Dispatch registry: each checker has the signature
+    # (output, metric, scratch_pad) -> HardMetricResult.
+    # Checkers that don't need scratch_pad ignore it via lambda.
+    checkers: dict[str, Any] = {
+        'math_check': lambda o, m, _sp: _check_math(o, m),
+        'form_completeness': lambda o, m, _sp: _check_form_completeness(o, m),
+        'cross_reference': lambda o, m, _sp: _check_cross_reference(o, m),
+        'source_traceability': _check_source_traceability,
+        'citation_integrity': lambda o, m, _sp: _check_citation_integrity(o, m),
+    }
+
     results: list[HardMetricResult] = []
     for metric in hard_metrics:
         try:
-            if metric.metric_type == 'math_check':
-                results.append(_check_math(output, metric))
-            elif metric.metric_type == 'form_completeness':
-                results.append(_check_form_completeness(output, metric))
-            elif metric.metric_type == 'cross_reference':
-                results.append(_check_cross_reference(output, metric))
-            elif metric.metric_type == 'source_traceability':
-                results.append(_check_source_traceability(output, metric, scratch_pad))
-            elif metric.metric_type == 'citation_integrity':
-                results.append(_check_citation_integrity(output, metric))
+            checker = checkers.get(metric.metric_type)
+            if checker is not None:
+                results.append(checker(output, metric, scratch_pad))
             else:
                 results.append(
                     HardMetricResult(

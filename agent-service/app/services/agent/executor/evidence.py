@@ -154,12 +154,97 @@ def _index_retrieval_chunks(raw_output: Any, registry: dict[str, dict]) -> None:
         pass  # best-effort — don't break execution
 
 
+def _group_citations_by_page(
+    payloads: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Merge citation payloads that share the same document + page.
+
+    For PDFs and documents with page numbers, multiple chunks from the same
+    page are collapsed into a single citation.  The merged citation keeps the
+    highest score, concatenates snippets (separated by ``' … '``), and unions
+    metadata (preferring the first non-None value for scalar keys; collecting
+    unique ``section_header`` values into a list).
+
+    Citations without a ``documentId`` or ``pageNumber`` pass through as-is.
+    """
+    grouped: dict[tuple[str, int], dict[str, Any]] = {}
+    ungrouped: list[dict[str, Any]] = []
+    # Preserve first-seen order
+    order: list[tuple[str, int]] = []
+
+    for p in payloads:
+        doc_id = p.get('documentId')
+        page = p.get('pageNumber')
+        if doc_id is None or page is None:
+            ungrouped.append(p)
+            continue
+        key = (doc_id, page)
+        if key not in grouped:
+            # Clone so we don't mutate the original
+            grouped[key] = {**p, '_chunk_ids': [p.get('chunkId', '')]}
+            order.append(key)
+        else:
+            existing = grouped[key]
+            existing['_chunk_ids'].append(p.get('chunkId', ''))
+            # Keep the highest score
+            if p.get('score') is not None and (
+                existing.get('score') is None or p['score'] > existing['score']
+            ):
+                existing['score'] = p['score']
+            # Concatenate snippets
+            new_snip = p.get('snippet', '')
+            if new_snip:
+                old_snip = existing.get('snippet', '')
+                if old_snip:
+                    existing['snippet'] = (old_snip + ' … ' + new_snip)[:800]
+                else:
+                    existing['snippet'] = new_snip[:800]
+            # Merge metadata
+            new_meta = p.get('metadata', {})
+            if new_meta:
+                old_meta = existing.setdefault('metadata', {})
+                for mk, mv in new_meta.items():
+                    if mk == 'section_header':
+                        # Collect unique section headers
+                        prev = old_meta.get('section_header')
+                        if prev is None:
+                            old_meta['section_header'] = mv
+                        else:
+                            prev_list = prev if isinstance(prev, list) else [prev]
+                            if mv not in prev_list:
+                                prev_list.append(mv)
+                            old_meta['section_header'] = prev_list
+                    elif mk not in old_meta:
+                        old_meta[mk] = mv
+
+    # Flatten back to a list, maintaining original encounter order
+    result: list[dict[str, Any]] = []
+    for key in order:
+        entry = grouped[key]
+        # Use the first chunk id as the primary chunkId
+        entry.pop('_chunk_ids', None)
+        result.append(entry)
+    result.extend(ungrouped)
+    return result
+
+
 def _enrich_citations(
     citations: list[str], registry: dict[str, dict]
 ) -> list[dict[str, Any]]:
     """Map citation source IDs to CitationPayload dicts using the chunk registry."""
     enriched: list[dict[str, Any]] = []
-    for source_id in citations:
+    for raw_id in citations:
+        # LLM may return citation as a dict instead of a plain string ID
+        if isinstance(raw_id, dict):
+            source_id = (
+                raw_id.get('source_id')
+                or raw_id.get('chunk_id')
+                or raw_id.get('id', '')
+            )
+        else:
+            source_id = raw_id
+        if not isinstance(source_id, str) or not source_id:
+            continue
         chunk = registry.get(source_id)
         if chunk:
             payload: dict[str, Any] = {
@@ -199,19 +284,7 @@ def _enrich_citations(
         else:
             # URL or untracked chunk — pass through as minimal citation
             enriched.append({'chunkId': source_id})
-    return enriched
-
-
-# ---------------------------------------------------------------------------
-# Output capture fallback chain
-# ---------------------------------------------------------------------------
-
-
-def _capture_output_fallback(final_output: Any) -> Any:
-    """Return *final_output* if it is a non-empty dict, else ``None``."""
-    if isinstance(final_output, dict) and final_output:
-        return final_output
-    return None
+    return _group_citations_by_page(enriched)
 
 
 def _build_output_from_scratch_pad(

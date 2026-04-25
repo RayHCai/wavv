@@ -15,14 +15,15 @@ runtime via ``TaskRequest.auth_token`` and we use it as a bearer token here.
 
 The client is intentionally best-effort: network failures are logged and
 swallowed for stream events so an unreachable core-api never crashes a
-running agent.  The final response submission propagates errors so the
-caller can react (the lifecycle wraps it in a try/except).
+running agent.  The final response submission retries transient failures
+(timeouts, connection errors, 429/5xx) before giving up.
 """
 
 from __future__ import annotations
 
 import logging
-import os
+import threading
+import time
 import uuid
 from typing import Any
 
@@ -53,22 +54,52 @@ S3_ERROR_THRESHOLD = 300
 # timeout (typically 60s on most managed deployments).
 HIL_AWAIT_POLL_SECONDS = 25.0
 
+# Retry configuration for critical calls (submit_response, update_status).
+_MAX_RETRIES = 3
+_RETRY_INITIAL_DELAY = 1.0
+_RETRY_MAX_DELAY = 8.0
+_RETRYABLE_STATUSES = (429, 500, 502, 503, 504)
+
 
 class CoreAPIClient:
-    """HTTP client for core-api agent-task callbacks."""
+    """HTTP client for core-api agent-task callbacks.
+
+    Uses a persistent ``httpx.Client`` for TCP connection reuse across
+    requests.  The client is created lazily on first use and is safe for
+    Celery prefork mode (each worker process gets its own instance
+    post-fork).  ``httpx.Client`` itself is **not** thread-safe, so avoid
+    sharing the same ``CoreAPIClient`` across threads without external
+    synchronisation.
+    """
 
     def __init__(
         self,
         base_url: str | None = None,
-        timeout_seconds: float = 10.0,
+        timeout_seconds: float | None = None,
     ) -> None:
-        self._base_url = (
-            base_url
-            or os.getenv('CORE_API_URL')
-            or os.getenv('CORE_API_BASE_URL')
-            or ''
-        ).rstrip('/')
-        self._timeout = timeout_seconds
+        self._base_url = (base_url or '').rstrip('/')
+        self._timeout = timeout_seconds if timeout_seconds is not None else 10.0
+        self._client: httpx.Client | None = None
+        self._lock = threading.Lock()
+
+    # ------------------------------------------------------------------
+    # Connection management
+    # ------------------------------------------------------------------
+
+    def _get_client(self) -> httpx.Client:
+        """Return the persistent httpx.Client, creating it lazily."""
+        if self._client is None:
+            with self._lock:
+                if self._client is None:  # double-check after acquiring lock
+                    self._client = httpx.Client(timeout=self._timeout)
+        return self._client
+
+    def close(self) -> None:
+        """Close the underlying httpx.Client and release TCP connections."""
+        with self._lock:
+            if self._client is not None:
+                self._client.close()
+                self._client = None
 
     @property
     def is_configured(self) -> bool:
@@ -87,6 +118,69 @@ class CoreAPIClient:
 
     def _url(self, agent_task_id: str, suffix: str) -> str:
         return f'{self._base_url}/api/v1/agent-tasks/{agent_task_id}{suffix}'
+
+    def _request_with_retry(
+        self,
+        method: str,
+        url: str,
+        *,
+        headers: dict[str, str],
+        json: dict[str, Any] | None = None,
+        max_retries: int = _MAX_RETRIES,
+        timeout: float | None = None,
+    ) -> httpx.Response:
+        """Execute an HTTP request with retry on transient failures.
+
+        Retries on timeout, connection errors, and 429/5xx status codes.
+        Raises the last exception if all attempts fail.
+        """
+        client = self._get_client()
+        req_timeout = timeout or self._timeout
+        last_exc: Exception | None = None
+
+        for attempt in range(max_retries + 1):
+            try:
+                resp = client.request(
+                    method,
+                    url,
+                    headers=headers,
+                    json=json,
+                    timeout=req_timeout,
+                )
+            except (httpx.TimeoutException, httpx.ConnectError) as exc:
+                last_exc = exc
+                if attempt < max_retries:
+                    delay = min(_RETRY_INITIAL_DELAY * (2**attempt), _RETRY_MAX_DELAY)
+                    logger.warning(
+                        'CoreAPIClient: %s %s failed (%s), retrying in %.1fs (%d/%d)',
+                        method,
+                        url,
+                        type(exc).__name__,
+                        delay,
+                        attempt + 1,
+                        max_retries,
+                    )
+                    time.sleep(delay)
+                    continue
+                raise
+            else:
+                if resp.status_code in _RETRYABLE_STATUSES and attempt < max_retries:
+                    delay = min(_RETRY_INITIAL_DELAY * (2**attempt), _RETRY_MAX_DELAY)
+                    logger.warning(
+                        'CoreAPIClient: %s %s returned %d, retrying in %.1fs (%d/%d)',
+                        method,
+                        url,
+                        resp.status_code,
+                        delay,
+                        attempt + 1,
+                        max_retries,
+                    )
+                    time.sleep(delay)
+                    continue
+                return resp
+
+        # Should be unreachable, but satisfy type checker
+        raise last_exc  # type: ignore[misc]
 
     # ------------------------------------------------------------------
     # Stream events (best-effort)
@@ -128,19 +222,19 @@ class CoreAPIClient:
             'data': data,
         }
         try:
-            with httpx.Client(timeout=self._timeout) as client:
-                resp = client.post(
-                    url,
-                    headers=self._headers(auth_token),
-                    json=payload,
+            client = self._get_client()
+            resp = client.post(
+                url,
+                headers=self._headers(auth_token),
+                json=payload,
+            )
+            if resp.status_code >= HTTP_ERROR_THRESHOLD:
+                logger.warning(
+                    'CoreAPIClient: stream event %s rejected (status=%d, body=%s)',
+                    event,
+                    resp.status_code,
+                    resp.text[:200],
                 )
-                if resp.status_code >= HTTP_ERROR_THRESHOLD:
-                    logger.warning(
-                        'CoreAPIClient: stream event %s rejected (status=%d, body=%s)',
-                        event,
-                        resp.status_code,
-                        resp.text[:200],
-                    )
         except httpx.HTTPError as exc:
             logger.debug(
                 'CoreAPIClient: failed to push stream event %s for task %s: %s',
@@ -163,13 +257,13 @@ class CoreAPIClient:
     ) -> bool:
         """Submit the agent's final response to core-api.
 
-        Returns True on success, False on failure.  Errors are logged but
-        not raised so the agent runtime can complete its lifecycle (Redis
-        result write, tracer finalize) regardless of network state.
+        Returns True on success, False on failure.  Transient errors
+        (timeouts, connection failures, 429/5xx) are retried with
+        exponential backoff before giving up.
         """
         if not self.is_configured:
             logger.info(
-                'CoreAPIClient: CORE_API_URL not set — skipping submit_response for %s',
+                'CoreAPIClient: CORE_API_BASE_URL not set — skipping submit_response for %s',
                 agent_task_id,
             )
             return False
@@ -182,15 +276,15 @@ class CoreAPIClient:
             body['citations'] = citations
 
         try:
-            with httpx.Client(timeout=self._timeout) as client:
-                resp = client.post(
-                    url,
-                    headers=self._headers(auth_token),
-                    json=body,
-                )
+            resp = self._request_with_retry(
+                'POST',
+                url,
+                headers=self._headers(auth_token),
+                json=body,
+            )
         except httpx.HTTPError as exc:
             logger.warning(
-                'CoreAPIClient: submit_response failed for %s: %s',
+                'CoreAPIClient: submit_response failed for %s after retries: %s',
                 agent_task_id,
                 exc,
             )
@@ -253,12 +347,12 @@ class CoreAPIClient:
             register_body['metadata'] = metadata
 
         try:
-            with httpx.Client(timeout=self._timeout) as client:
-                resp = client.post(
-                    register_url,
-                    headers=self._headers(auth_token),
-                    json=register_body,
-                )
+            client = self._get_client()
+            resp = client.post(
+                register_url,
+                headers=self._headers(auth_token),
+                json=register_body,
+            )
         except httpx.HTTPError as exc:
             logger.warning(
                 'CoreAPIClient: HIL register failed for %s: %s',
@@ -309,11 +403,9 @@ class CoreAPIClient:
         poll_ms = int(poll_seconds * 1000)
         deadline = timeout_seconds if timeout_seconds and timeout_seconds > 0 else 0
 
-        import time as _time
-
-        started = _time.monotonic()
+        started = time.monotonic()
         while True:
-            elapsed = _time.monotonic() - started
+            elapsed = time.monotonic() - started
             if deadline and elapsed >= deadline:
                 return {
                     'status': 'timeout',
@@ -321,12 +413,13 @@ class CoreAPIClient:
                 }
 
             try:
-                with httpx.Client(timeout=poll_http_timeout) as client:
-                    poll_resp = client.get(
-                        await_url,
-                        headers=self._headers(auth_token),
-                        params={'timeoutMs': str(poll_ms)},
-                    )
+                client = self._get_client()
+                poll_resp = client.get(
+                    await_url,
+                    headers=self._headers(auth_token),
+                    params={'timeoutMs': str(poll_ms)},
+                    timeout=poll_http_timeout,
+                )
             except httpx.HTTPError as exc:
                 logger.warning(
                     'CoreAPIClient: HIL poll error for %s/%s: %s',
@@ -336,7 +429,7 @@ class CoreAPIClient:
                 )
                 # Brief backoff then continue — transient network errors
                 # should not abandon a paused agent.
-                _time.sleep(min(2.0, max(0.1, poll_seconds / 10)))
+                time.sleep(min(2.0, max(0.1, poll_seconds / 10)))
                 continue
 
             if poll_resp.status_code >= HTTP_ERROR_THRESHOLD:
@@ -390,8 +483,8 @@ class CoreAPIClient:
 
         url = self._url(agent_task_id, '/conversation-context')
         try:
-            with httpx.Client(timeout=self._timeout) as client:
-                resp = client.get(url, headers=self._headers(auth_token))
+            client = self._get_client()
+            resp = client.get(url, headers=self._headers(auth_token))
             if resp.status_code >= HTTP_ERROR_THRESHOLD:
                 logger.warning(
                     'CoreAPIClient: conversation-context rejected (status=%d)',
@@ -434,12 +527,12 @@ class CoreAPIClient:
             'filesize': filesize,
         }
         try:
-            with httpx.Client(timeout=self._timeout) as client:
-                resp = client.post(
-                    url,
-                    headers=self._headers(auth_token),
-                    json=body,
-                )
+            client = self._get_client()
+            resp = client.post(
+                url,
+                headers=self._headers(auth_token),
+                json=body,
+            )
             if resp.status_code >= HTTP_ERROR_THRESHOLD:
                 logger.warning(
                     'CoreAPIClient: request_document_upload rejected (status=%d, body=%s)',
@@ -478,12 +571,12 @@ class CoreAPIClient:
             body['fileHash'] = file_hash
 
         try:
-            with httpx.Client(timeout=self._timeout) as client:
-                resp = client.post(
-                    url,
-                    headers=self._headers(auth_token),
-                    json=body,
-                )
+            client = self._get_client()
+            resp = client.post(
+                url,
+                headers=self._headers(auth_token),
+                json=body,
+            )
             if resp.status_code >= HTTP_ERROR_THRESHOLD:
                 logger.warning(
                     'CoreAPIClient: confirm_document_upload rejected (status=%d)',
@@ -538,7 +631,10 @@ class CoreAPIClient:
         auth_token: str,
         status: str,
     ) -> bool:
-        """PATCH the agent task status (only IN_PROGRESS or FAILED are valid)."""
+        """PATCH the agent task status (only IN_PROGRESS or FAILED are valid).
+
+        Retries transient failures with exponential backoff.
+        """
         if not self.is_configured:
             return False
         valid = {'IN_PROGRESS', 'FAILED'}
@@ -550,15 +646,15 @@ class CoreAPIClient:
 
         url = self._url(agent_task_id, '/status')
         try:
-            with httpx.Client(timeout=self._timeout) as client:
-                resp = client.patch(
-                    url,
-                    headers=self._headers(auth_token),
-                    json={'status': status},
-                )
+            resp = self._request_with_retry(
+                'PATCH',
+                url,
+                headers=self._headers(auth_token),
+                json={'status': status},
+            )
         except httpx.HTTPError as exc:
             logger.warning(
-                'CoreAPIClient: update_status failed for %s: %s',
+                'CoreAPIClient: update_status failed for %s after retries: %s',
                 agent_task_id,
                 exc,
             )
@@ -585,5 +681,10 @@ def get_core_api_client() -> CoreAPIClient:
     """Return the process-wide CoreAPIClient (constructed lazily)."""
     global _default_client  # noqa: PLW0603
     if _default_client is None:
-        _default_client = CoreAPIClient()
+        from app.core.config import settings
+
+        _default_client = CoreAPIClient(
+            base_url=settings.CORE_API_BASE_URL,
+            timeout_seconds=float(settings.CORE_API_TIMEOUT),
+        )
     return _default_client

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 import json
 import logging
 import os
@@ -22,31 +23,56 @@ class MCPClientError(RuntimeError):
 # JSON-RPC 2.0 transport with lazy session initialisation
 
 _lock = threading.Lock()
-_initialized_tokens: set[str] = set()
+_initialized_tokens: dict[str, float] = {}  # token → monotonic timestamp
 _session_ids: dict[str, str] = {}  # token → Mcp-Session-Id (if server provides one)
-_request_counter = 0
+
+_SESSION_TTL: float = 600.0  # 10 minutes — re-initialise after this
+_MAX_SESSIONS: int = 256  # cap to prevent unbounded growth
 
 # Tool list cache — MCP tool schemas are global and change infrequently
 _tools_cache: list[dict] | None = None
 _tools_cache_ts: float = 0.0
 _TOOLS_CACHE_TTL: float = 300.0  # 5 minutes
 
+_id_counter = itertools.count(1)
+
 
 def _next_id() -> int:
-    global _request_counter  # noqa: PLW0603
-    _request_counter += 1
-    return _request_counter
+    return next(_id_counter)
+
+
+def _evict_stale_sessions() -> None:
+    """Remove expired and excess session entries.  Caller must hold ``_lock``."""
+    now = time.monotonic()
+    stale = [k for k, ts in _initialized_tokens.items() if (now - ts) > _SESSION_TTL]
+    for k in stale:
+        _initialized_tokens.pop(k, None)
+        _session_ids.pop(k, None)
+    # Hard cap — evict oldest if still over limit
+    if len(_initialized_tokens) > _MAX_SESSIONS:
+        oldest = sorted(_initialized_tokens, key=_initialized_tokens.get)
+        for k in oldest[: len(_initialized_tokens) - _MAX_SESSIONS]:
+            _initialized_tokens.pop(k, None)
+            _session_ids.pop(k, None)
 
 
 def _parse_sse_json(body: str) -> dict:
-    """Extract the first JSON-RPC message from an SSE stream body."""
+    """Extract the last JSON-RPC message from an SSE stream body.
+
+    The MCP server may emit multiple SSE events (e.g. progress before
+    the final result).  We parse the *last* ``data:`` line so that
+    earlier non-result events don't shadow the actual response.
+    """
+    last_payload: str | None = None
     for line in body.splitlines():
         if line.startswith('data:'):
             payload = line[len('data:') :].strip()
             if payload:
-                return json.loads(payload)
-    msg = 'No data event found in SSE response'
-    raise MCPClientError(msg)
+                last_payload = payload
+    if last_payload is None:
+        msg = 'No data event found in SSE response'
+        raise MCPClientError(msg)
+    return json.loads(last_payload)
 
 
 _SERVER_ERROR_THRESHOLD = 500
@@ -66,7 +92,7 @@ def _rpc(method: str, params: dict, token: str) -> Any:
     Retries transient HTTP failures (timeouts, 5xx) up to ``_MAX_RETRIES``
     times with exponential backoff.
     """
-    url = (MCP_SERVER_URL or '').rstrip('/') + '/'
+    url = MCP_SERVER_URL or ''
     headers: dict[str, str] = {
         'Authorization': f'Bearer {token}',
         'Content-Type': 'application/json',
@@ -139,11 +165,14 @@ def _rpc(method: str, params: dict, token: str) -> Any:
 
 
 def _ensure_initialized(token: str) -> None:
-    """Lazily initialise the MCP session for *token* (thread-safe)."""
-    if token in _initialized_tokens:
+    """Lazily initialise the MCP session for *token* (thread-safe, with TTL)."""
+    now = time.monotonic()
+    ts = _initialized_tokens.get(token)
+    if ts is not None and (now - ts) < _SESSION_TTL:
         return
     with _lock:
-        if token in _initialized_tokens:
+        ts = _initialized_tokens.get(token)
+        if ts is not None and (now - ts) < _SESSION_TTL:
             return
         result = _rpc(
             'initialize',
@@ -154,7 +183,8 @@ def _ensure_initialized(token: str) -> None:
             },
             token,
         )
-        _initialized_tokens.add(token)
+        _initialized_tokens[token] = now
+        _evict_stale_sessions()
         logger.info('MCP session initialised: %s', result)
 
 

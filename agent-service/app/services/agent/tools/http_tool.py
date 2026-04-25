@@ -7,7 +7,11 @@ from typing import Any
 
 import httpx
 
-from app.services.agent.tools.http_utils import validate_url_scheme
+from app.services.agent.tools.http_utils import (
+    clamp,
+    handle_http_error,
+    validate_url_or_error,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -69,13 +73,11 @@ def http_call(
     if method not in ('GET', 'POST', 'PUT', 'DELETE'):
         return {'error': f'Unsupported HTTP method: {method}'}
 
-    # Basic URL validation
-    url_err = validate_url_scheme(url)
+    url_err = validate_url_or_error(url)
     if url_err:
-        return {'error': url_err}
+        return url_err
 
-    # Clamp timeout
-    timeout = min(max(timeout, 1), 120)
+    timeout = int(clamp(timeout, 1, 120))
 
     try:
         with httpx.Client(timeout=timeout, follow_redirects=True) as client:
@@ -100,10 +102,7 @@ def http_call(
                 'body': body_text,
             }
 
-    except httpx.TimeoutException:
-        return {'error': f'Request timed out after {timeout}s'}
-    except httpx.ConnectError as exc:
-        return {'error': f'Connection failed: {exc}'}
     except Exception as exc:
-        logger.warning('HTTP call failed: %s', exc, exc_info=True)
-        return {'error': f'HTTP request failed: {exc}'}
+        return {
+            'error': handle_http_error(exc, context='HTTP call', timeout_val=timeout)
+        }

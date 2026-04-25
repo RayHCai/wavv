@@ -7,7 +7,7 @@ from app.schemas.types import TaskRequest
 from app.services.agent.core_api_client import get_core_api_client
 from app.services.agent.llm_utils import get_client
 
-from .constants import _CONTENT_DELTA_FLUSH_CHARS
+from .constants import _CONTENT_DELTA_FLUSH_CHARS, get_tool_display_name
 
 logger = logging.getLogger(__name__)
 
@@ -88,13 +88,15 @@ def _stream_llm_call(  # noqa: PLR0915
                 if block is not None and getattr(block, 'type', None) == 'tool_use':
                     # Flush any pending text before announcing a tool call
                     _flush_text()
+                    tool_name = getattr(block, 'name', None) or ''
                     core_api.push_stream_event(
                         agent_task_id,
                         auth_token,
                         'tool_use',
                         {
-                            'tool_name': getattr(block, 'name', None),
+                            'tool_name': tool_name,
                             'tool_use_id': getattr(block, 'id', None),
+                            'display_name': get_tool_display_name(tool_name),
                         },
                     )
 

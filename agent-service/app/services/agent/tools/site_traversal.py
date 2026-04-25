@@ -11,7 +11,7 @@ from urllib.parse import urljoin, urlparse
 
 import httpx
 
-from app.services.agent.tools.http_utils import validate_url_scheme
+from app.services.agent.tools.http_utils import clamp, validate_url_or_error
 
 logger = logging.getLogger(__name__)
 
@@ -78,12 +78,12 @@ def site_traverse(  # noqa: PLR0915
 
     Returns ``{pages: [{url, title, content, depth}], pages_fetched, pages_skipped}``.
     """
-    url_err = validate_url_scheme(start_url)
+    url_err = validate_url_or_error(start_url)
     if url_err:
-        return {'error': url_err}
+        return url_err
 
-    max_depth = min(max(max_depth, 1), _DEFAULT_MAX_DEPTH)
-    max_pages = min(max(max_pages, 1), _MAX_PAGES_CAP)
+    max_depth = int(clamp(max_depth, 1, _DEFAULT_MAX_DEPTH))
+    max_pages = int(clamp(max_pages, 1, _MAX_PAGES_CAP))
     content_keywords = content_keywords or []
 
     start_domain = urlparse(start_url).netloc

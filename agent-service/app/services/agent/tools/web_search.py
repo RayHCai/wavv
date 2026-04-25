@@ -6,9 +6,12 @@ import logging
 import os
 from typing import Any
 
-import httpx
-
-from app.services.agent.tools.http_utils import http_request_with_retry
+from app.services.agent.tools.http_utils import (
+    CircuitBreaker,
+    clamp,
+    handle_http_error,
+    http_request_with_retry,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -26,10 +29,7 @@ _FRESHNESS_MAP: dict[str, str] = {
     'year': 'py',
 }
 
-# Circuit breaker: disable after N consecutive failures
-_CIRCUIT_BREAKER_THRESHOLD = 3
-_consecutive_failures: int = 0
-_circuit_open: bool = False
+_breaker = CircuitBreaker(threshold=3)
 
 TOOL_SCHEMA: dict[str, Any] = {
     'name': 'web_search',
@@ -80,9 +80,7 @@ def web_search(
     Returns ``{results: [{title, url, description, age, domain}], total_count, query}``
     or ``{error}`` on failure.
     """
-    global _consecutive_failures, _circuit_open  # noqa: PLW0603
-
-    if _circuit_open:
+    if _breaker.is_open:
         return {
             'error': (
                 'Web search circuit breaker is open — too many consecutive failures. '
@@ -94,7 +92,7 @@ def web_search(
     if not api_key:
         return {'error': 'BRAVE_SEARCH_API_KEY not configured'}
 
-    count = min(max(count, 1), _MAX_RESULTS)
+    count = int(clamp(count, 1, _MAX_RESULTS))
     effective_query = f'site:{site_filter} {query}' if site_filter else query
 
     params: dict[str, Any] = {
@@ -135,29 +133,23 @@ def web_search(
                 }
             )
 
-        # Success — reset circuit breaker
-        _consecutive_failures = 0
+        _breaker.record_success()
         return {
             'results': results,
             'total_count': len(results),
             'query': query,
         }
 
-    except httpx.HTTPStatusError as exc:
-        last_error = f'Brave API error: {exc.response.status_code}'
-    except httpx.TimeoutException:
-        last_error = f'Brave search timed out after {_DEFAULT_TIMEOUT}s'
     except Exception as exc:
-        logger.warning('Web search failed: %s', exc, exc_info=True)
-        last_error = f'Web search failed: {exc}'
+        last_error = handle_http_error(
+            exc, context='Web search', timeout_val=_DEFAULT_TIMEOUT
+        )
 
-    # All retries exhausted — update circuit breaker
-    _consecutive_failures += 1
-    if _consecutive_failures >= _CIRCUIT_BREAKER_THRESHOLD:
-        _circuit_open = True
+    _breaker.record_failure()
+    if _breaker.is_open:
         logger.warning(
             'Web search circuit breaker OPEN after %d consecutive failures',
-            _consecutive_failures,
+            _breaker.consecutive_failures,
         )
 
     return {'error': last_error}

@@ -9,6 +9,7 @@ from typing import Any
 from app.core.constants import ModelName
 from app.schemas.types import CallBudget
 from app.services.agent.llm_utils import (
+    _strip_parsed,
     extract_text,
     system_with_cache,
     traced_llm_call,
@@ -51,16 +52,8 @@ def _conversation_file_path(
     return str(Path(_conversation_dir(workspace_dir)) / f'step_{step_number:03d}.{ext}')
 
 
-def _dump_content_block(block: Any) -> dict:
-    """Dump an Anthropic content block, stripping SDK-internal fields.
-
-    The SDK may attach ``parsed_output`` to text blocks (structured output
-    parsing).  The API rejects that field when the block is sent back in
-    conversation history, so we exclude it here.
-    """
-    d = block.model_dump() if hasattr(block, 'model_dump') else dict(block)
-    d.pop('parsed_output', None)
-    return d
+# Re-export for backward compatibility — canonical implementation is in llm_utils.
+_dump_content_block = _strip_parsed
 
 
 def _serialize_messages(messages: list[dict]) -> list[dict]:

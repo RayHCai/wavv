@@ -18,7 +18,6 @@ class Settings(BaseSettings):
 
     # Core API
     CORE_API_BASE_URL: str = ''
-    CORE_API_SERVICE_SECRET: str = ''  # used by agent callbacks to core-api
     CORE_API_TIMEOUT: int = 60
 
     # Inbound auth — callers (core-api) must present this secret

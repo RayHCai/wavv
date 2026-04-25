@@ -26,11 +26,9 @@ def extract_json_object(text: str) -> str:
     """
     cleaned = text.strip()
 
-    # Case 1: fences at start/end
+    # Case 1: fences at start/end — delegate to strip_json_fences
     if cleaned.startswith('```'):
-        cleaned = re.sub(r'^```(?:json)?\s*\n?', '', cleaned)
-        cleaned = re.sub(r'\n?```\s*$', '', cleaned)
-        return cleaned.strip()
+        return strip_json_fences(cleaned)
 
     # Case 2: prose followed by a fenced JSON block — extract the fenced block
     fence_match = re.search(r'```(?:json)?\s*\n(\{.*?\})\s*\n?```', cleaned, re.DOTALL)

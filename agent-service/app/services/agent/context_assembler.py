@@ -13,28 +13,6 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 
-def _format_download_manifest(manifest: Any) -> str:
-    """Format download manifest as context preamble."""
-    if manifest is None:
-        return ''
-    entries = getattr(manifest, 'entries', {})
-    if not entries:
-        return ''
-
-    lines = ['## Downloaded Files (available on disk)\n']
-    for entry in entries.values():
-        path = getattr(entry, 'path', '')
-        filename = getattr(entry, 'filename', '')
-        doc_id = getattr(entry, 'document_id', '')
-        lines.append(f'- {filename} → {path} (doc_id: {doc_id})')
-
-    lines.append(
-        '\nThese files are already downloaded. Do NOT re-download them. '
-        'Use the local path directly.'
-    )
-    return '\n'.join(lines)
-
-
 def format_resource_ids(input_context: dict[str, Any]) -> str:
     """Format resource IDs into a text block for prompt injection.
 
