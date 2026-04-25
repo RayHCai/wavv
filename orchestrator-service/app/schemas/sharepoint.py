@@ -72,16 +72,6 @@ class SharePointTokenResponse(BaseModel):
     meta: SharePointTokenMeta = Field(..., description='Response metadata')
 
 
-class AccessTokenResponse(BaseModel):
-    """Microsoft OAuth2 access token response."""
-
-    access_token: str
-    token_type: str
-    expires_in: int
-    scope: str | None = None
-    refresh_token: str | None = None
-
-
 class DriveItemIdentity(BaseModel):
     """Identity of a user or application."""
 
@@ -182,7 +172,6 @@ class SyncResult(BaseModel):
 
     success: bool
     user_id: str
-    connection_id: str
     files_processed: int = 0
     files_uploaded: int = 0
     files_skipped: int = 0

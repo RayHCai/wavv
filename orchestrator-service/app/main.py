@@ -7,7 +7,8 @@ import logging
 from contextlib import asynccontextmanager, suppress
 
 import structlog
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
+from fastapi.exceptions import RequestValidationError
 from prometheus_fastapi_instrumentator import Instrumentator
 
 from app.core.config import settings
@@ -16,6 +17,11 @@ from app.handlers.reembed_handler import create_reembed_handler
 from app.handlers.reprocess_handler import create_reprocess_handler
 from app.handlers.s3_event_handler import S3EventHandler
 from app.handlers.sharepoint_sync_handler import SharePointSyncHandler
+from app.middleware.error_handler import (
+    general_exception_handler,
+    http_exception_handler,
+    validation_exception_handler,
+)
 from app.middleware.logging import LoggingMiddleware
 from app.services.sqs_consumer import SQSConsumer
 
@@ -68,6 +74,14 @@ def _register_consumer(
     )
 
 
+async def _close_handler_clients(handler) -> None:
+    """Close any BaseAPIClient instances held by a message handler."""
+    for attr in vars(handler).values():
+        if hasattr(attr, 'close') and callable(attr.close):
+            with suppress(Exception):
+                await attr.close()
+
+
 async def _shutdown_all_consumers() -> None:
     """Shutdown all registered SQS consumers and cancel their polling tasks."""
     for name, entry in _consumers.items():
@@ -78,6 +92,8 @@ async def _shutdown_all_consumers() -> None:
         polling_task.cancel()
         with suppress(asyncio.CancelledError):
             await polling_task
+
+        await _close_handler_clients(consumer.message_handler)
 
         logger.info('consumer_stopped', consumer_name=name)
 
@@ -151,6 +167,11 @@ app = FastAPI(
 
 # Add logging middleware
 app.add_middleware(LoggingMiddleware)
+
+# Register exception handlers
+app.add_exception_handler(HTTPException, http_exception_handler)  # type: ignore[arg-type]
+app.add_exception_handler(RequestValidationError, validation_exception_handler)  # type: ignore[arg-type]
+app.add_exception_handler(Exception, general_exception_handler)
 
 # Add Prometheus metrics (if enabled)
 if settings.ENABLE_METRICS:

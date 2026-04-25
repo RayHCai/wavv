@@ -84,7 +84,7 @@ class DeletionHandler:
         try:
             # Call Core API to update document status to DELETED
             response = await self.core_api_client.post(
-                f'/api/v1/document/{deletion_message.document_id}/mark-deleted',
+                f'/api/v1/documents/{deletion_message.document_id}/mark-deleted',
                 data={},
             )
 

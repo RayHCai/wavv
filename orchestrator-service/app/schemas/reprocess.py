@@ -27,9 +27,8 @@ class ReprocessDocumentMessage(WorkerDocumentMessage):
         None, alias='childJobId', description='Child ServiceJob ID'
     )
 
-    # Document metadata (optional for backward compatibility)
-    organization_id: str | None = Field(
-        None, alias='organizationId', description='Organization ID'
+    organization_id: str = Field(
+        ..., alias='organizationId', description='Organization ID'
     )
     filename: str | None = Field(None, description='Document filename')
 

@@ -222,7 +222,7 @@ class SQSConsumer:
         """
         if not self.queue_url:
             logger.error(
-                's3_event_sqs_queue_url_not_configured',
+                'sqs_queue_url_not_configured',
                 consumer=self.consumer_name,
             )
             return

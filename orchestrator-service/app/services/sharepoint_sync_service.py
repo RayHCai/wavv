@@ -10,8 +10,9 @@ Handles the full sync flow:
 
 import json
 import time
-from collections.abc import Awaitable, Callable
-from typing import Any, TypeVar
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+from typing import Any, NoReturn, TypeVar
 
 import aioboto3
 import aiohttp
@@ -37,10 +38,16 @@ T = TypeVar('T')
 MAX_TOKEN_RETRIES = 3
 
 
-def _raise_token_expired_error() -> None:
+def _raise_token_expired_error() -> NoReturn:
     """Raise a TokenExpiredError for expired or invalid tokens."""
     msg = 'Access token expired during file download'
     raise TokenExpiredError(msg)
+
+
+def _raise_token_fetch_error(status: int, error_text: str) -> NoReturn:
+    """Raise a TokenFetchError for failed token requests."""
+    msg = f'Failed to fetch SharePoint token: {status} - {error_text}'
+    raise TokenFetchError(msg)
 
 
 class SharePointSyncError(Exception):
@@ -75,6 +82,18 @@ class SharePointSyncService:
         self.http_session = http_session
         self.s3_session = None
         self.core_api_client = CoreAPIClient()
+
+    @asynccontextmanager
+    async def _get_http_session(self) -> AsyncIterator[aiohttp.ClientSession]:
+        """Yield the injected HTTP session or a temporary one that is closed on exit."""
+        if self.http_session:
+            yield self.http_session
+        else:
+            session = aiohttp.ClientSession()
+            try:
+                yield session
+            finally:
+                await session.close()
 
     async def _with_token_retry(
         self,
@@ -140,7 +159,6 @@ class SharePointSyncService:
         result = SyncResult(
             success=False,
             user_id=user_id,
-            connection_id='',  # No longer using connection_id
         )
 
         try:
@@ -250,40 +268,35 @@ class SharePointSyncService:
         payload = {'userId': user_id}
 
         try:
-            session = self.http_session or aiohttp.ClientSession()
-            should_close = self.http_session is None
-
-            try:
-                async with session.post(
+            async with (
+                self._get_http_session() as session,
+                session.post(
                     token_url,
                     json=payload,
                     headers=headers,
                     timeout=aiohttp.ClientTimeout(total=settings.CORE_API_TIMEOUT),
-                ) as response:
-                    if response.status == HTTP_OK:
-                        response_data = await response.json()
+                ) as response,
+            ):
+                if response.status == HTTP_OK:
+                    response_data = await response.json()
 
-                        token_response = SharePointTokenResponse(**response_data)
-                        logger.info(
-                            'sharepoint_token_fetched',
-                            user_id=user_id,
-                        )
-                        return token_response.data.access_token
-
-                    # Handle errors
-                    error_text = await response.text()
-                    logger.error(
-                        'token_fetch_failed',
-                        status=response.status,
+                    token_response = SharePointTokenResponse(**response_data)
+                    logger.info(
+                        'sharepoint_token_fetched',
                         user_id=user_id,
-                        error=error_text,
                     )
+                    return token_response.data.access_token
 
-                    msg = f'Failed to fetch SharePoint token: {response.status} - {error_text}'
-                    raise TokenFetchError(msg)
-            finally:
-                if should_close:
-                    await session.close()
+                # Handle errors
+                error_text = await response.text()
+                logger.error(
+                    'token_fetch_failed',
+                    status=response.status,
+                    user_id=user_id,
+                    error=error_text,
+                )
+
+                _raise_token_fetch_error(response.status, error_text)
 
         except TokenFetchError:
             raise
@@ -360,10 +373,7 @@ class SharePointSyncService:
         next_link: str | None = endpoint
         fail_event = f'{error_label}_failed'
 
-        session = self.http_session or aiohttp.ClientSession()
-        should_close = self.http_session is None
-
-        try:
+        async with self._get_http_session() as session:
             while next_link:
                 async with session.get(next_link, headers=headers) as response:
                     if response.status == HTTP_OK:
@@ -385,38 +395,6 @@ class SharePointSyncService:
                         raise MicrosoftAPIError(msg)
 
             return results
-        finally:
-            if should_close:
-                await session.close()
-
-    async def _list_all_sites(self, access_token: str) -> list[dict]:
-        """
-        List all SharePoint sites the user has access to.
-
-        Args:
-            access_token: Microsoft Graph API access token
-
-        Returns:
-            List of site objects with id, name, and webUrl
-
-        Raises:
-            MicrosoftAPIError: If API call fails
-        """
-        try:
-            sites = await self._paginate_graph_api(
-                'https://graph.microsoft.com/v1.0/sites?search=*',
-                access_token,
-                'list_sites',
-            )
-        except (TokenExpiredError, MicrosoftAPIError):
-            raise
-        except Exception as e:
-            logger.exception('list_sites_error', error=str(e))
-            msg = f'Error listing sites: {e!s}'
-            raise MicrosoftAPIError(msg) from e
-        else:
-            logger.info('sharepoint_sites_listed', count=len(sites))
-            return sites
 
     async def _list_site_drives(self, access_token: str, site_id: str) -> list[dict]:
         """
@@ -511,10 +489,7 @@ class SharePointSyncService:
         folders_to_process = []
 
         try:
-            session = self.http_session or aiohttp.ClientSession()
-            should_close = self.http_session is None
-
-            try:
+            async with self._get_http_session() as session:
                 next_link: str | None = endpoint
                 while next_link and len(files) < max_files:
                     async with session.get(next_link, headers=headers) as response:
@@ -580,10 +555,6 @@ class SharePointSyncService:
                     files.extend(subfolder_files)
 
                 return files
-
-            finally:
-                if should_close:
-                    await session.close()
 
         except (TokenExpiredError, MicrosoftAPIError):
             raise
@@ -743,10 +714,7 @@ class SharePointSyncService:
             selected_sharepoint_site_id
         )
 
-        session = self.http_session or aiohttp.ClientSession()
-        should_close_http = self.http_session is None
-
-        try:
+        async with self._get_http_session() as session:
             for file_meta in files:
                 job_id = None
                 try:
@@ -844,10 +812,6 @@ class SharePointSyncService:
                     # Continue with next file
 
             return uploaded_count, skipped_count
-
-        finally:
-            if should_close_http:
-                await session.close()
 
     def _ensure_s3_session(self) -> None:
         """Create S3 session if it doesn't exist."""

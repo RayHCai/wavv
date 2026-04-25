@@ -9,8 +9,8 @@ from cachetools import TTLCache
 
 from app.core.config import settings
 from app.core.constants import HTTP_NOT_FOUND
-from app.core.exceptions import CoreAPIError, WorkerServiceError
-from app.handlers.handler_utils import is_successful_response
+from app.core.exceptions import CoreAPIError
+from app.handlers.handler_utils import _validate_worker_response, is_successful_response
 from app.handlers.protocol import ProcessingResult
 from app.schemas.message import S3Event, S3ObjectInfo
 from app.services.core_api_client import CoreAPIClient
@@ -48,43 +48,34 @@ class S3EventHandler:
     def _init_redis_client(self) -> None:
         """Initialize Redis client for distributed locking and caching."""
         try:
-            # Check if Redis URL is configured (preferred)
-            redis_url = getattr(settings, 'REDIS_URL', None)
-            redis_db = getattr(settings, 'REDIS_DB', 0)
-
-            if redis_url:
+            if settings.REDIS_URL:
                 # Use full Redis URL (e.g., redis://user:pass@host:port)
                 self._redis_client = redis.Redis.from_url(
-                    redis_url,
-                    db=redis_db,
+                    settings.REDIS_URL,
+                    db=settings.REDIS_DB,
                     decode_responses=True,
                     socket_connect_timeout=5,
                 )
                 logger.info(
                     'redis_client_initialized_from_url',
-                    db=redis_db,
+                    db=settings.REDIS_DB,
+                )
+            elif settings.REDIS_HOST:
+                self._redis_client = redis.Redis(
+                    host=settings.REDIS_HOST,
+                    port=settings.REDIS_PORT,
+                    db=settings.REDIS_DB,
+                    decode_responses=True,
+                    socket_connect_timeout=5,
+                )
+                logger.info(
+                    'redis_client_initialized',
+                    host=settings.REDIS_HOST,
+                    port=settings.REDIS_PORT,
+                    db=settings.REDIS_DB,
                 )
             else:
-                # Fallback to separate host/port configuration
-                redis_host = getattr(settings, 'REDIS_HOST', None)
-                redis_port = getattr(settings, 'REDIS_PORT', 6379)
-
-                if redis_host:
-                    self._redis_client = redis.Redis(
-                        host=redis_host,
-                        port=redis_port,
-                        db=redis_db,
-                        decode_responses=True,
-                        socket_connect_timeout=5,
-                    )
-                    logger.info(
-                        'redis_client_initialized',
-                        host=redis_host,
-                        port=redis_port,
-                        db=redis_db,
-                    )
-                else:
-                    logger.warning('redis_not_configured_event_deduplication_disabled')
+                logger.warning('redis_not_configured_event_deduplication_disabled')
         except Exception as e:
             logger.exception('redis_initialization_failed', error=str(e))
             self._redis_client = None
@@ -393,16 +384,22 @@ class S3EventHandler:
             )
 
             # Route Docling JSON files to the appropriate downstream handler
-            if classification_type == 'embedding':
-                result = await self._handle_processed_file(
-                    bucket, key, size, document_data=classification.get('document_data')
-                )
-                await self._mark_event_completed(idempotency_key)
-                return result
-
-            if classification_type == 'metadata_extraction':
-                result = await self._handle_metadata_extraction(
-                    bucket, key, size, document_data=classification.get('document_data')
+            if classification_type in ('embedding', 'metadata_extraction'):
+                phase_map = {
+                    'embedding': ('EMBEDDING', '/api/v1/tasks/document-embed'),
+                    'metadata_extraction': (
+                        'METADATA_EXTRACTION',
+                        '/api/v1/tasks/document-metadata',
+                    ),
+                }
+                phase, worker_endpoint = phase_map[classification_type]
+                result = await self._handle_docling_output(
+                    bucket,
+                    key,
+                    size,
+                    phase=phase,
+                    worker_endpoint=worker_endpoint,
+                    document_data=classification.get('document_data'),
                 )
                 await self._mark_event_completed(idempotency_key)
                 return result
@@ -813,17 +810,12 @@ class S3EventHandler:
             data={
                 'document_url': s3_url,
                 'document_key': key,
-                'source': source,
                 'parent_job_id': parent_job_id,
                 'child_job_id': child_job_id,
             },
         )
 
-        if not worker_response.get('task_id'):
-            raise WorkerServiceError(
-                message='Worker service processing failed',
-                response=worker_response,
-            )
+        _validate_worker_response(worker_response, 'processing')
 
         return {
             'processed': True,
@@ -905,96 +897,122 @@ class S3EventHandler:
             )
             return False
 
-    async def _handle_processed_file(
+    async def _resolve_docling_document_data(
+        self,
+        key: str,
+        phase_lower: str,
+        document_data: dict[str, Any] | None,
+    ) -> dict[str, Any]:
+        """
+        Resolve document fields from pre-fetched data or Core API fallback.
+
+        Returns:
+            Dict with keys: signedS3Url, documentId, organizationId,
+            originalName, source, sharepointSiteId.
+        """
+        if document_data:
+            return {
+                'signedS3Url': document_data.get('signedS3Url'),
+                'documentId': document_data.get('documentId'),
+                'organizationId': document_data.get('organizationId'),
+                'originalName': document_data.get('originalName'),
+                'source': document_data.get('source', '').lower(),
+                'sharepointSiteId': document_data.get('sharepointSiteId'),
+            }
+
+        # Fallback: fetch from Core API directly (e.g. for retries)
+        async with self._core_api_semaphore:
+            core_api_response = await self.core_api_client.get(
+                endpoint='/api/v1/documents/by-ocr-s3-key',
+                params={'ocrS3Key': key},
+            )
+
+        if not core_api_response.get('success', False):
+            raise CoreAPIError(
+                message='Core API document lookup failed for ' + phase_lower,
+                response=core_api_response,
+            )
+
+        data = core_api_response.get('data', {})
+        return {
+            'signedS3Url': data.get('signedS3Url'),
+            'documentId': data.get('documentId'),
+            'organizationId': data.get('organizationId'),
+            'originalName': data.get('originalName'),
+            'source': data.get('source', '').lower(),
+            'sharepointSiteId': data.get('sharepointSiteId'),
+        }
+
+    async def _handle_docling_output(
         self,
         bucket: str,
         key: str,
         size: int,
+        *,
+        phase: str,
+        worker_endpoint: str,
         document_data: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """
-        Handle processed/OCR files for the embedding phase.
+        Handle Docling JSON output for a downstream phase (embedding or metadata extraction).
 
         Args:
             bucket: S3 bucket name
             key: S3 object key
             size: Object size in bytes
+            phase: Job phase ('EMBEDDING' or 'METADATA_EXTRACTION')
+            worker_endpoint: Worker service endpoint to POST to
             document_data: Pre-fetched document data from _fetch_and_classify_document.
                            If provided, skips the Core API lookup.
 
         Returns:
             Processing result dictionary
         """
-        logger.info(
-            'processing_file_for_embedding',
-            bucket=bucket,
-            key=key,
-            size=size,
+        phase_lower = phase.lower()
+
+        # Pre-compute log event names to avoid f-strings in logger calls (G004)
+        event_processing = 'processing_file_for_' + phase_lower
+        event_data_obtained = phase_lower + '_document_data_obtained'
+        event_skip_duplicate = 'skipping_duplicate_' + phase_lower
+        event_skip_job_exists = (
+            'skipping_worker_submission_' + phase_lower + '_job_exists'
         )
+        event_sent = 'processed_file_sent_for_' + phase_lower
 
-        if document_data:
-            # Use pre-fetched data from classification step
-            signed_url = document_data.get('signedS3Url')
-            document_id = document_data.get('documentId')
-            sharepoint_site_id = document_data.get('sharepointSiteId')
-            organization_id = document_data.get('organizationId')
-            original_name = document_data.get('originalName')
-        else:
-            # Fallback: fetch from Core API directly (e.g. for retries)
-            async with self._core_api_semaphore:
-                core_api_response = await self.core_api_client.post(
-                    endpoint='/api/v1/documents/ocr-download-url',
-                    data={'s3Key': key},
-                )
+        logger.info(event_processing, bucket=bucket, key=key, size=size)
 
-            if not core_api_response.get('success', False):
-                raise CoreAPIError(
-                    message='Core API OCR download URL request failed',
-                    response=core_api_response,
-                )
+        doc = await self._resolve_docling_document_data(key, phase_lower, document_data)
+        signed_url = doc['signedS3Url']
+        document_id = doc['documentId']
+        organization_id = doc['organizationId']
+        original_name = doc['originalName']
+        source = doc['source']
+        sharepoint_site_id = doc['sharepointSiteId']
 
-            response_data = core_api_response.get('data', {})
-            signed_url = response_data.get('signedS3Url')
-            document_id = response_data.get('documentId')
-            sharepoint_site_id = response_data.get('sharepointSiteId')
-            organization_id = response_data.get('organizationId')
-            original_name = response_data.get('originalName')
+        logger.info(event_data_obtained, document_id=document_id, key=key)
 
-        logger.info(
-            'ocr_download_url_obtained',
-            document_id=document_id,
-            key=key,
-        )
-
-        # Check for existing active embedding jobs to prevent duplicate embedding
-        if document_id and await self._check_for_active_job_phase(
-            document_id, 'EMBEDDING'
-        ):
-            logger.info(
-                'skipping_duplicate_embedding',
-                document_id=document_id,
-                key=key,
-            )
+        # Check for existing active jobs to prevent duplicates
+        if document_id and await self._check_for_active_job_phase(document_id, phase):
+            logger.info(event_skip_duplicate, document_id=document_id, key=key)
             return {
                 'processed': False,
                 'bucket': bucket,
                 'key': key,
                 'size': size,
                 'document_id': document_id,
-                'source': 'processed_folder',
-                'message': 'Active job already exists for this document, skipping embedding',
+                'source': source,
+                'message': 'Active ' + phase_lower + ' job already exists, skipping',
                 'skipped_duplicate': True,
             }
 
         # Extract filename from S3 key
         filename = key.rsplit('/', maxsplit=1)[-1]
 
-        # Retrieve parent job and create child job for embedding
+        # Retrieve parent job and create child job
         parent_job_id = None
         child_job_id = None
         job_was_existing = False
 
-        # Look up parent job: by SharePoint site ID or by document ID
         if sharepoint_site_id:
             parent_job_id = await self._get_parent_job('sharepoint', sharepoint_site_id)
         elif document_id:
@@ -1006,13 +1024,13 @@ class S3EventHandler:
                 document_id=document_id,
                 filename=filename,
                 organization_id=organization_id,
-                phase='EMBEDDING',
+                phase=phase,
             )
 
         # If job already existed, skip worker submission
         if job_was_existing:
             logger.info(
-                'skipping_worker_submission_embedding_job_exists',
+                event_skip_job_exists,
                 document_id=document_id,
                 child_job_id=child_job_id,
                 key=key,
@@ -1023,199 +1041,47 @@ class S3EventHandler:
                 'key': key,
                 'size': size,
                 'document_id': document_id,
-                'sharepoint_site_id': sharepoint_site_id,
-                'source': 'processed_folder',
-                'message': 'Embedding job already exists, skipping worker submission',
+                'source': source,
+                'message': phase + ' job already exists, skipping worker submission',
                 'skipped_existing_job': True,
             }
 
-        # Send document to worker service for embedding
-        worker_response = await self.worker_service_client.post(
-            endpoint='/api/v1/tasks/document-embed',
-            data={
-                'document_id': document_id,
-                'document_url': signed_url,
-                'document_key': key,
-                'sharepoint_site_id': sharepoint_site_id,
-                'parent_job_id': parent_job_id,
-                'child_job_id': child_job_id,
-                'organization_id': organization_id,
-                'filename': filename,
-                'original_filename': original_name,
-            },
-        )
-
-        if not worker_response.get('task_id'):
-            raise WorkerServiceError(
-                message='Worker service embedding request failed',
-                response=worker_response,
+        # Validate required fields before dispatching to worker
+        if not document_id or not organization_id:
+            raise CoreAPIError(
+                message=(
+                    f'Cannot dispatch {phase_lower}: '
+                    f'missing document_id or organization_id for key {key}'
+                ),
+                response={
+                    'document_id': document_id,
+                    'organization_id': organization_id,
+                },
             )
 
-        logger.info(
-            'processed_file_sent_for_embedding',
-            document_id=document_id,
-            key=key,
-        )
-
-        return {
-            'processed': True,
-            'bucket': bucket,
-            'key': key,
-            'size': size,
+        # Build worker payload
+        worker_payload: dict[str, Any] = {
             'document_id': document_id,
-            'sharepoint_site_id': sharepoint_site_id,
-            'source': 'processed_folder',
-            'message': 'Processed file sent for embedding',
+            'document_url': signed_url,
+            'document_key': key,
+            'parent_job_id': parent_job_id,
+            'child_job_id': child_job_id,
+            'organization_id': organization_id,
+            'filename': filename,
+            'original_filename': original_name,
         }
+        if sharepoint_site_id:
+            worker_payload['sharepoint_site_id'] = sharepoint_site_id
+        if source:
+            worker_payload['source'] = source
 
-    async def _handle_metadata_extraction(
-        self,
-        bucket: str,
-        key: str,
-        size: int,
-        document_data: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        """
-        Handle Docling JSON files for the metadata extraction phase (wavv / tax_library).
-
-        Args:
-            bucket: S3 bucket name
-            key: S3 object key
-            size: Object size in bytes
-            document_data: Pre-fetched document data from _fetch_and_classify_document.
-                           If provided, skips the Core API lookup.
-
-        Returns:
-            Processing result dictionary
-        """
-        logger.info(
-            'processing_file_for_metadata_extraction',
-            bucket=bucket,
-            key=key,
-            size=size,
-        )
-
-        if document_data:
-            signed_url = document_data.get('signedS3Url')
-            document_id = document_data.get('documentId')
-            organization_id = document_data.get('organizationId')
-            original_name = document_data.get('originalName')
-            source = document_data.get('source', '').lower()
-        else:
-            # Fallback: fetch from Core API directly (e.g. for retries)
-            async with self._core_api_semaphore:
-                core_api_response = await self.core_api_client.get(
-                    endpoint='/api/v1/documents/by-ocr-s3-key',
-                    params={'ocrS3Key': key},
-                )
-
-            if not core_api_response.get('success', False):
-                raise CoreAPIError(
-                    message='Core API OCR document lookup failed',
-                    response=core_api_response,
-                )
-
-            response_data = core_api_response.get('data', {})
-            signed_url = response_data.get('signedS3Url')
-            document_id = response_data.get('documentId')
-            organization_id = response_data.get('organizationId')
-            original_name = response_data.get('originalName')
-            source = response_data.get('source', '').lower()
-
-        logger.info(
-            'metadata_extraction_document_data_obtained',
-            document_id=document_id,
-            source=source,
-            key=key,
-        )
-
-        # Check for existing active metadata extraction jobs to prevent duplicates
-        if document_id and await self._check_for_active_job_phase(
-            document_id, 'METADATA_EXTRACTION'
-        ):
-            logger.info(
-                'skipping_duplicate_metadata_extraction',
-                document_id=document_id,
-                key=key,
-            )
-            return {
-                'processed': False,
-                'bucket': bucket,
-                'key': key,
-                'size': size,
-                'document_id': document_id,
-                'source': source,
-                'message': 'Active metadata extraction job already exists, skipping',
-                'skipped_duplicate': True,
-            }
-
-        # Extract filename from S3 key
-        filename = key.rsplit('/', maxsplit=1)[-1]
-
-        # Retrieve parent job and create child job for metadata extraction
-        parent_job_id = None
-        child_job_id = None
-        job_was_existing = False
-
-        if document_id:
-            parent_job_id = await self._get_parent_job('document', document_id)
-
-        if parent_job_id and document_id and organization_id:
-            child_job_id, job_was_existing = await self._try_create_child_job(
-                parent_job_id=parent_job_id,
-                document_id=document_id,
-                filename=filename,
-                organization_id=organization_id,
-                phase='METADATA_EXTRACTION',
-            )
-
-        # If job already existed, skip worker submission
-        if job_was_existing:
-            logger.info(
-                'skipping_worker_submission_metadata_extraction_job_exists',
-                document_id=document_id,
-                child_job_id=child_job_id,
-                key=key,
-            )
-            return {
-                'processed': False,
-                'bucket': bucket,
-                'key': key,
-                'size': size,
-                'document_id': document_id,
-                'source': source,
-                'message': 'Metadata extraction job already exists, skipping worker submission',
-                'skipped_existing_job': True,
-            }
-
-        # Send document to worker service for metadata extraction
         worker_response = await self.worker_service_client.post(
-            endpoint='/api/v1/tasks/document-metadata',
-            data={
-                'document_id': document_id,
-                'document_url': signed_url,
-                'document_key': key,
-                'parent_job_id': parent_job_id,
-                'child_job_id': child_job_id,
-                'organization_id': organization_id,
-                'filename': filename,
-                'original_filename': original_name,
-                'source': source,
-            },
+            endpoint=worker_endpoint,
+            data=worker_payload,
         )
+        _validate_worker_response(worker_response, phase_lower)
 
-        if not worker_response.get('task_id'):
-            raise WorkerServiceError(
-                message='Worker service metadata extraction request failed',
-                response=worker_response,
-            )
-
-        logger.info(
-            'processed_file_sent_for_metadata_extraction',
-            document_id=document_id,
-            source=source,
-            key=key,
-        )
+        logger.info(event_sent, document_id=document_id, key=key)
 
         return {
             'processed': True,
@@ -1224,7 +1090,7 @@ class S3EventHandler:
             'size': size,
             'document_id': document_id,
             'source': source,
-            'message': 'Processed file sent for metadata extraction',
+            'message': 'Processed file sent for ' + phase_lower,
         }
 
     async def _get_parent_job(self, lookup_type: str, lookup_id: str) -> str | None:
