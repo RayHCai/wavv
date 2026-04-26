@@ -11,6 +11,7 @@ import {
 } from '@/types';
 import {
     handleControllerError,
+    parsePagination,
     validateMembershipRole,
 } from '@/utils/controller-helpers';
 
@@ -228,8 +229,12 @@ export class OrganizationController {
     }
 
     /**
-     * Get all members of an organization
+     * Get all members of an organization.
      * GET /api/v1/organizations/:id/members
+     *
+     * When ?page is provided, returns a paginated envelope
+     * `{ items, total, page, limit, totalPages }`.
+     * Without ?page, returns a flat `User[]` array (backward-compat).
      */
     static async getMembers(req: ServiceAuthRequest, res: Response) {
         try {
@@ -244,6 +249,28 @@ export class OrganizationController {
                 );
             }
 
+            // Paginated path — activated when ?page is present
+            if (req.query.page !== undefined) {
+                const { page, limit, skip } = parsePagination(req);
+                const search = (req.query.search as string) || undefined;
+                const role = (req.query.role as string) || undefined;
+
+                const { members, total } =
+                    await OrganizationService.getOrganizationMembersPaginated(
+                        id,
+                        { skip, take: limit, search, role },
+                    );
+
+                return ResponseUtil.success(res, {
+                    items: members,
+                    total,
+                    page,
+                    limit,
+                    totalPages: Math.ceil(total / limit),
+                });
+            }
+
+            // Flat array (backward-compat for MemberPickerDialog, etc.)
             const members =
                 await OrganizationService.getOrganizationMembers(id);
 

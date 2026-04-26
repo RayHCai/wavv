@@ -545,6 +545,194 @@ export class DocumentService {
     }
 
     /**
+     * Paginated document listing with server-side filtering and status counts.
+     */
+    static async findDocumentsByOrganizationIdPaginated(
+        organizationId: string,
+        options: {
+            page?: number;
+            limit?: number;
+            status?: string;
+            search?: string;
+            source?: string;
+            type?: string;
+            sortBy?: string;
+            sortOrder?: 'asc' | 'desc';
+        } = {},
+    ) {
+        const {
+            page = 1,
+            limit = 50,
+            status,
+            search,
+            source,
+            type,
+            sortBy = 'createdAt',
+            sortOrder = 'desc',
+        } = options;
+
+        const skip = (page - 1) * limit;
+
+        try {
+            // Build where clause for the filtered query
+            const baseWhere: any = {
+                organizationId,
+                deletedAt: null,
+            };
+
+            // Status filter
+            if (status && status !== 'all') {
+                if (status === 'ready') {
+                    baseWhere.status = DocumentStatus.READY;
+                }
+                else if (status === 'processing') {
+                    baseWhere.status = {
+                        in: [
+                            DocumentStatus.UPLOADING,
+                            DocumentStatus.PROCESSING,
+                            DocumentStatus.EMBEDDING,
+                        ],
+                    };
+                }
+                else if (status === 'failed') {
+                    baseWhere.status = {
+                        in: [
+                            DocumentStatus.FAILED,
+                            'FAILED_CORRUPTED' as any,
+                            'FAILED_UNSUPPORTED' as any,
+                            'FAILED_TOO_LARGE' as any,
+                            'FAILED_PROCESSING' as any,
+                            'FAILED_EMBEDDING' as any,
+                        ],
+                    };
+                }
+            }
+
+            // Source filter
+            if (source) {
+                baseWhere.source = source as DocumentSource;
+            }
+
+            // Type (mimeType) filter
+            if (type) {
+                const mimeTypeMap: Record<string, string[]> = {
+                    pdf: ['application/pdf'],
+                    docx: [
+                        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                        'application/msword',
+                    ],
+                    xlsx: [
+                        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                        'application/vnd.ms-excel',
+                    ],
+                    csv: ['text/csv'],
+                };
+                const mimeTypes = mimeTypeMap[type.toLowerCase()];
+                if (mimeTypes) {
+                    baseWhere.mimeType = { in: mimeTypes };
+                }
+            }
+
+            // Search filter
+            if (search) {
+                baseWhere.OR = [
+                    { originalName: { contains: search, mode: 'insensitive' } },
+                    { filename: { contains: search, mode: 'insensitive' } },
+                ];
+            }
+
+            // Build orderBy
+            const validSortFields = ['createdAt', 'originalName', 'filesize'];
+            const orderByField = validSortFields.includes(sortBy)
+                ? sortBy
+                : 'createdAt';
+
+            // Run count + data queries in parallel
+            const [documents, total, statusCounts] = await Promise.all([
+                prisma.document.findMany({
+                    where: baseWhere,
+                    include: {
+                        createdBy: {
+                            select: { id: true, email: true },
+                        },
+                        sharepointSite: {
+                            select: { id: true, siteId: true, siteName: true },
+                        },
+                    },
+                    orderBy: { [orderByField]: sortOrder },
+                    skip,
+                    take: limit,
+                }),
+                prisma.document.count({ where: baseWhere }),
+                // Get status counts for the entire org (ignoring current filters)
+                prisma.document.groupBy({
+                    by: ['status'],
+                    where: {
+                        organizationId,
+                        deletedAt: null,
+                        // Apply search filter to counts too so they stay contextual
+                        ...(search
+                            ? {
+                                OR: [
+                                    {
+                                        originalName: {
+                                            contains: search,
+                                            mode: 'insensitive' as const,
+                                        },
+                                    },
+                                    {
+                                        filename: {
+                                            contains: search,
+                                            mode: 'insensitive' as const,
+                                        },
+                                    },
+                                ],
+                            }
+                            : {}),
+                    },
+                    _count: { id: true },
+                }),
+            ]);
+
+            // Aggregate status counts into categories
+            const counts = { all: 0, ready: 0, processing: 0, failed: 0 };
+            for (const row of statusCounts) {
+                const c = row._count.id;
+                counts.all += c;
+                if (row.status === 'READY') {
+                    counts.ready += c;
+                }
+                else if (
+                    ['UPLOADING', 'PROCESSING', 'EMBEDDING'].includes(
+                        row.status,
+                    )
+                ) {
+                    counts.processing += c;
+                }
+                else if (row.status.startsWith('FAILED')) {
+                    counts.failed += c;
+                }
+            }
+
+            return {
+                documents,
+                total,
+                page,
+                limit,
+                totalPages: Math.ceil(total / limit),
+                statusCounts: counts,
+            };
+        }
+        catch (error) {
+            logger.error(
+                'Error finding paginated documents by organization ID',
+                { error, organizationId },
+            );
+            throw error;
+        }
+    }
+
+    /**
      * Update document status
      */
     static async updateDocumentStatus(

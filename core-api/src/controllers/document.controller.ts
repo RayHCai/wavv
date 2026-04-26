@@ -347,13 +347,55 @@ export class DocumentController {
             return;
         }
 
-        try {
-            const documents =
-                await DocumentService.findDocumentsByOrganizationId(
-                    organizationId,
-                );
+        // Check if pagination params are present
+        const hasPagination = req.query.page || req.query.limit;
 
-            ResponseUtil.success(res, { documents });
+        try {
+            if (hasPagination) {
+                const page = Math.max(
+                    1,
+                    parseInt((req.query.page as string) || '1', 10),
+                );
+                const limit = Math.min(
+                    100,
+                    Math.max(
+                        1,
+                        parseInt((req.query.limit as string) || '50', 10),
+                    ),
+                );
+                const status = (req.query.status as string) || undefined;
+                const search = (req.query.search as string) || undefined;
+                const source = (req.query.source as string) || undefined;
+                const type = (req.query.type as string) || undefined;
+                const sortBy = (req.query.sortBy as string) || undefined;
+                const sortOrder =
+                    (req.query.sortOrder as 'asc' | 'desc') || undefined;
+
+                const result =
+                    await DocumentService.findDocumentsByOrganizationIdPaginated(
+                        organizationId,
+                        {
+                            page,
+                            limit,
+                            status,
+                            search,
+                            source,
+                            type,
+                            sortBy,
+                            sortOrder,
+                        },
+                    );
+
+                ResponseUtil.success(res, result);
+            }
+            else {
+                // Legacy: return all documents (no pagination)
+                const documents =
+                    await DocumentService.findDocumentsByOrganizationId(
+                        organizationId,
+                    );
+                ResponseUtil.success(res, { documents });
+            }
         }
         catch (error) {
             logger.error('Error fetching organization documents', {

@@ -327,6 +327,77 @@ export class OrganizationService {
     }
 
     /**
+     * Get organization members with pagination, search, and role filter.
+     */
+    static async getOrganizationMembersPaginated(
+        organizationId: string,
+        params: {
+            skip: number;
+            take: number;
+            search?: string;
+            role?: string;
+        },
+    ) {
+        try {
+            const where: Prisma.UserWhereInput = {
+                organizationId,
+                deletedAt: null,
+            };
+
+            if (params.search) {
+                where.OR = [
+                    { email: { contains: params.search, mode: 'insensitive' } },
+                    {
+                        firstName: {
+                            contains: params.search,
+                            mode: 'insensitive',
+                        },
+                    },
+                    {
+                        lastName: {
+                            contains: params.search,
+                            mode: 'insensitive',
+                        },
+                    },
+                ];
+            }
+
+            if (params.role) {
+                where.organizationRole = params.role as OrganizationRole;
+            }
+
+            const [members, total] = await Promise.all([
+                prisma.user.findMany({
+                    where,
+                    select: {
+                        id: true,
+                        email: true,
+                        firstName: true,
+                        lastName: true,
+                        organizationRole: true,
+                        guestExpiresAt: true,
+                        createdAt: true,
+                        updatedAt: true,
+                    },
+                    orderBy: { createdAt: 'desc' },
+                    skip: params.skip,
+                    take: params.take,
+                }),
+                prisma.user.count({ where }),
+            ]);
+
+            return { members, total };
+        }
+        catch (error) {
+            logger.error('Error getting paginated organization members', {
+                error,
+                organizationId,
+            });
+            throw error;
+        }
+    }
+
+    /**
      * Remove a user from an organization — soft-delete
      */
     static async removeUserFromOrganization(

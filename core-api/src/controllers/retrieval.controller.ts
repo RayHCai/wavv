@@ -97,15 +97,17 @@ export class RetrievalController {
         catch (error) {
             const errorMessage =
                 error instanceof Error ? error.message : 'Unknown error';
+            const statusCode = (error as any)?.statusCode ?? 502;
             logger.error('Retrieval request failed', {
                 error: errorMessage,
                 collection,
                 organizationId,
+                statusCode,
             });
             return ResponseUtil.error(
                 res,
                 `Retrieval failed: ${errorMessage}`,
-                502,
+                statusCode,
                 'WORKER_SERVICE_ERROR',
             );
         }

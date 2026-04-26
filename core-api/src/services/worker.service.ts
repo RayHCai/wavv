@@ -146,6 +146,9 @@ export class WorkerService {
             topK: params.topK,
         });
 
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 55_000);
+
         try {
             const response = await fetch(url, {
                 method: 'POST',
@@ -154,13 +157,16 @@ export class WorkerService {
                     'X-Service-Secret': config.auth.workerServiceSecret,
                 },
                 body: JSON.stringify(body),
+                signal: controller.signal,
             });
 
             if (!response.ok) {
                 const errorText = await response.text();
-                throw new Error(
+                const err = new Error(
                     `Worker Service /${endpoint} returned ${response.status}: ${errorText}`,
                 );
+                (err as any).statusCode = response.status;
+                throw err;
             }
 
             return (await response.json()) as T;
@@ -172,6 +178,9 @@ export class WorkerService {
                 organizationId: params.organizationId,
             });
             throw error;
+        }
+        finally {
+            clearTimeout(timeoutId);
         }
     }
 }
