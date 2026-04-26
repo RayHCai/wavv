@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { DatePicker } from '@/components/ui/date-picker';
 import { taskApi, type Task } from '@/lib/api';
-import { formatDateOnly, parseDateOnly } from '@/lib/utils';
+import { formatDateOnly, parseDateOnly } from '@/lib/dateUtils';
 import { useAuthenticatedMutation } from '@/hooks/useAuthenticatedMutation';
 import { useDialogForm } from '@/hooks/useDialogForm';
 import { FormDialog } from './shared/FormDialog';

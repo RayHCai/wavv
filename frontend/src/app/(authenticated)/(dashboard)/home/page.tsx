@@ -1,9 +1,13 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth, useUser } from '@clerk/nextjs';
-import { dashboardApi, type DashboardTask } from '@/lib/api';
+import {
+    dashboardApi,
+    type DashboardTask,
+    type PaginationMeta,
+} from '@/lib/api';
 import { getCached, setCached } from '@/lib/pageCache';
 import { DashboardHeader } from '@/components/dashboard/DashboardHeader';
 import {
@@ -18,8 +22,11 @@ import {
     type NewsItem,
 } from '@/components/dashboard/brief';
 
-type DashboardData = {
+const TASKS_PER_PAGE = 5;
+
+type TaskPageData = {
     tasks: DashboardTask[];
+    meta: Pick<PaginationMeta, 'total' | 'page' | 'totalPages'>;
 };
 
 const CACHE_KEY = 'dashboard';
@@ -85,35 +92,107 @@ export default function HomePage() {
     const getTokenRef = useRef(getToken);
     getTokenRef.current = getToken;
 
-    const [data, setData] = useState<DashboardData>(
+    const [tasks, setTasks] = useState<DashboardTask[]>(
+        () => getCached<TaskPageData>(`${CACHE_KEY}-tasks-1`)?.tasks ?? [],
+    );
+    const [taskMeta, setTaskMeta] = useState<TaskPageData['meta']>(
         () =>
-            getCached<DashboardData>(CACHE_KEY) ?? {
-                tasks: [],
+            getCached<TaskPageData>(`${CACHE_KEY}-tasks-1`)?.meta ?? {
+                total: 0,
+                page: 1,
+                totalPages: 0,
             },
     );
     const [isLoading, setIsLoading] = useState(true);
+    const pageCache = useRef<Map<number, TaskPageData>>(new Map());
 
-    useEffect(() => {
-        const fetchAll = async () => {
+    const applyPage = useCallback((data: TaskPageData) => {
+        setTasks(data.tasks);
+        setTaskMeta(data.meta);
+        setCached(`${CACHE_KEY}-tasks-${data.meta.page}`, data);
+    }, []);
+
+    const fetchAndCache = useCallback(
+        async (page: number): Promise<TaskPageData | null> => {
+            const token = await getTokenRef.current();
+            if (!token) return null;
             try {
-                const token = await getTokenRef.current();
-                if (!token) return;
-
-                const tasks = await dashboardApi.getMyTasks(token);
-
-                const newData: DashboardData = {
-                    tasks: tasks.data || [],
+                const response = await dashboardApi.getMyTasks(
+                    token,
+                    page,
+                    TASKS_PER_PAGE,
+                );
+                const data: TaskPageData = {
+                    tasks: response.data || [],
+                    meta: {
+                        total: response.meta?.total ?? 0,
+                        page: response.meta?.page ?? page,
+                        totalPages: response.meta?.totalPages ?? 0,
+                    },
                 };
-                setCached(CACHE_KEY, newData);
-                setData(newData);
+                pageCache.current.set(page, data);
+                return data;
             } catch (error) {
-                console.error('Dashboard error:', error);
+                console.error('Error fetching tasks page:', error);
+                return null;
+            }
+        },
+        [],
+    );
+
+    const prefetchAdjacent = useCallback(
+        (currentPage: number, totalPages: number) => {
+            if (
+                currentPage < totalPages &&
+                !pageCache.current.has(currentPage + 1)
+            ) {
+                fetchAndCache(currentPage + 1);
+            }
+            if (currentPage > 1 && !pageCache.current.has(currentPage - 1)) {
+                fetchAndCache(currentPage - 1);
+            }
+        },
+        [fetchAndCache],
+    );
+
+    // Initial load
+    useEffect(() => {
+        const init = async () => {
+            try {
+                const result = await fetchAndCache(1);
+                if (result) {
+                    applyPage(result);
+                    prefetchAdjacent(1, result.meta.totalPages);
+                }
             } finally {
                 setIsLoading(false);
             }
         };
-        fetchAll();
-    }, []);
+        init();
+    }, [fetchAndCache, applyPage, prefetchAdjacent]);
+
+    const handleTaskPageChange = useCallback(
+        (newPage: number) => {
+            // Apply from cache instantly if available — no loading state
+            const cached = pageCache.current.get(newPage);
+            if (cached) {
+                applyPage(cached);
+                prefetchAdjacent(newPage, cached.meta.totalPages);
+                return;
+            }
+
+            // Cache miss — fetch with loading indicator
+            setIsLoading(true);
+            fetchAndCache(newPage).then((result) => {
+                if (result) {
+                    applyPage(result);
+                    prefetchAdjacent(newPage, result.meta.totalPages);
+                }
+                setIsLoading(false);
+            });
+        },
+        [applyPage, fetchAndCache, prefetchAdjacent],
+    );
 
     const handleTaskClick = (task: DashboardTask) => {
         router.push(
@@ -138,9 +217,13 @@ export default function HomePage() {
                             <UpNextSection meeting={MOCK_NEXT_MEETING} />
 
                             <YourTasksSection
-                                tasks={data.tasks}
+                                tasks={tasks}
                                 onTaskClick={handleTaskClick}
                                 isLoading={isLoading}
+                                page={taskMeta.page}
+                                totalPages={taskMeta.totalPages}
+                                total={taskMeta.total}
+                                onPageChange={handleTaskPageChange}
                             />
 
                             <DayAheadSection

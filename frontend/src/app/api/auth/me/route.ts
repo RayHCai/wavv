@@ -14,8 +14,6 @@ export async function GET() {
         );
     }
 
-    // console.log('CLERK USER:', JSON.stringify(user, null, 2));
-
     // Resolve email server-side so the frontend never needs to know where it lives.
     // Microsoft OAuth: email lives in externalAccounts, primaryEmailAddress is null
     // when email is disabled as an identifier in the Clerk dashboard.

@@ -51,7 +51,7 @@ export function UserMessage({
                 )}
             </div>
             {/* Message content — serif, body-weight */}
-            <p className="font-serif text-sm leading-relaxed text-gray-900">
+            <p className="font-serif text-xs leading-relaxed text-gray-900">
                 {text}
             </p>
         </motion.div>

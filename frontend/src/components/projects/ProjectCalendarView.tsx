@@ -1,7 +1,8 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { cn, parseDateOnly } from '@/lib/utils';
+import { cn } from '@/lib/utils';
+import { parseDateOnly } from '@/lib/dateUtils';
 import { type Task } from '@/lib/api';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import {

@@ -2,7 +2,6 @@
 
 import {
     ArrowUp,
-    AtSign,
     CornerDownLeft,
     Loader2,
     Plus,
@@ -123,7 +122,7 @@ export function InputBar({
                         placeholder={placeholder}
                         disabled={disabled}
                         rows={1}
-                        className="flex-1 min-h-7 max-h-28 resize-none bg-transparent border-0 font-sans text-sm leading-snug text-gray-700 placeholder:text-sm placeholder:text-gray-400 focus:outline-none focus:ring-0 overflow-y-auto py-1.5"
+                        className="flex-1 min-h-7 max-h-28 resize-none bg-transparent border-0 font-sans text-xs leading-snug text-gray-700 placeholder:text-xs placeholder:text-gray-400 focus:outline-none focus:ring-0 overflow-y-auto py-1.5"
                     />
                     {isRunning ? (
                         <Button
@@ -175,10 +174,6 @@ export function InputBar({
                 <span className="inline-flex items-center gap-1">
                     <span className="text-[9px]">⇧↵</span>
                     new line
-                </span>
-                <span className="inline-flex items-center gap-1">
-                    <AtSign className="h-2.5 w-2.5" />
-                    mention
                 </span>
             </div>
         </div>

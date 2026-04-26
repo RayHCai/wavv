@@ -40,6 +40,7 @@ export type {
     Task,
     OrganizationMember,
     PaginatedMembersResponse,
+    PaginationMeta,
     ProjectMember,
     AccessLink,
     AccessLinkListItem,

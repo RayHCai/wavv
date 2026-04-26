@@ -2,8 +2,16 @@
 
 import { useAuth } from '@clerk/nextjs';
 import { useUser } from '@/contexts/UserContext';
-import { TaxLibraryTab } from '@/components/tax-library/TaxLibraryTab';
+import dynamic from 'next/dynamic';
 import { Loader2 } from 'lucide-react';
+
+const TaxLibraryTab = dynamic(
+    () =>
+        import('@/components/tax-library/TaxLibraryTab').then((mod) => ({
+            default: mod.TaxLibraryTab,
+        })),
+    { ssr: false },
+);
 import { usePageChatContext } from '@/hooks/usePageChatContext';
 import { motion } from 'framer-motion';
 

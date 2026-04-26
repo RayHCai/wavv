@@ -228,7 +228,7 @@ export function StreamingContent({
     return (
         <motion.div {...entrance}>
             <div className="flex-1 min-w-0">
-                <div className="prose prose-sm max-w-none font-serif text-sm leading-relaxed text-gray-800 [&_p]:mb-2.5 [&_p:last-child]:mb-0 [&_ul]:my-2 [&_li]:my-0.5 prose-code:text-[11px] prose-code:font-mono prose-code:bg-gray-50 prose-code:border prose-code:border-gray-200 prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded-md prose-code:text-gray-800 prose-pre:bg-gray-50 prose-pre:border prose-pre:border-gray-200 prose-pre:rounded-md prose-pre:p-2 prose-pre:text-[11px] prose-a:text-(--accent) prose-strong:text-gray-900 prose-strong:font-semibold">
+                <div className="prose prose-sm max-w-none font-serif text-xs leading-relaxed text-gray-800 [&_p]:mb-2.5 [&_p:last-child]:mb-0 [&_ul]:my-2 [&_li]:my-0.5 prose-code:text-[11px] prose-code:font-mono prose-code:bg-gray-50 prose-code:border prose-code:border-gray-200 prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded-md prose-code:text-gray-800 prose-pre:bg-gray-50 prose-pre:border prose-pre:border-gray-200 prose-pre:rounded-md prose-pre:p-2 prose-pre:text-[11px] prose-a:text-(--accent) prose-strong:text-gray-900 prose-strong:font-semibold">
                     <ReactMarkdown
                         remarkPlugins={[remarkGfm]}
                         components={mdComponents}

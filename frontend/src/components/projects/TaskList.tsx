@@ -86,7 +86,8 @@ import { MultiSelect } from '@/components/ui/multi-select';
 import { useAuth } from '@clerk/nextjs';
 import { useUser } from '@/contexts/UserContext';
 import { toast } from 'sonner';
-import { cn, formatDateOnly, parseDateOnly } from '@/lib/utils';
+import { cn } from '@/lib/utils';
+import { formatDateOnly, parseDateOnly } from '@/lib/dateUtils';
 
 import { Checkbox } from '@/components/ui/checkbox';
 import { Calendar as CalendarComponent } from '@/components/ui/calendar';

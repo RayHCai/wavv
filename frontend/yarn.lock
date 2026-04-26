@@ -857,18 +857,6 @@
   resolved "https://registry.npmjs.org/@knocklabs/types/-/types-0.1.5.tgz"
   integrity sha512-Wu/0XsrTKBM2JO2eoazhz6MWpnmm6uCUsozPyg4aeJS7vndtqLPwniW6fzVn1gSrR7upWkWThrv5ZzokZ6BAHQ==
 
-"@lottiefiles/dotlottie-react@^0.17.10":
-  version "0.17.15"
-  resolved "https://registry.npmjs.org/@lottiefiles/dotlottie-react/-/dotlottie-react-0.17.15.tgz"
-  integrity sha512-4wYAjsJhM28eUvJ/gT3KRM6fcyT7EM9n7PDrP71LaBTacc6bSN43qFTSJc1Li3QxUiraz23p0Q8EJBzXo8DsRw==
-  dependencies:
-    "@lottiefiles/dotlottie-web" "0.63.0"
-
-"@lottiefiles/dotlottie-web@0.63.0":
-  version "0.63.0"
-  resolved "https://registry.npmjs.org/@lottiefiles/dotlottie-web/-/dotlottie-web-0.63.0.tgz"
-  integrity sha512-oYIkvu6E4n8fZH7ciQsVqamlUDeBnd6JbNYa1UWC/npkNzEHqM5saL3vk/nNorqdfjYwdcdmhLtYbnuwVy+3/Q==
-
 "@modelcontextprotocol/sdk@^1.26.0":
   version "1.27.0"
   resolved "https://registry.npmjs.org/@modelcontextprotocol/sdk/-/sdk-1.27.0.tgz"

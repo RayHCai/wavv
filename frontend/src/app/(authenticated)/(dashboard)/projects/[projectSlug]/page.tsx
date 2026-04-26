@@ -3,8 +3,16 @@
 import { useState, useEffect } from 'react';
 import { useParams, notFound } from 'next/navigation';
 import { useAuth } from '@clerk/nextjs';
-import { ProjectDetailView } from '@/components/projects/ProjectDetailView';
+import dynamic from 'next/dynamic';
 import { projectApi, taskApi, type Project, type Task } from '@/lib/api';
+
+const ProjectDetailView = dynamic(
+    () =>
+        import('@/components/projects/ProjectDetailView').then((mod) => ({
+            default: mod.ProjectDetailView,
+        })),
+    { ssr: false },
+);
 import { toast } from 'sonner';
 import { Skeleton } from '@/components/ui/skeleton';
 import { getCached, setCached } from '@/lib/pageCache';
@@ -140,7 +148,6 @@ export default function ProjectPage() {
             project={project}
             tasks={tasks}
             onRefresh={fetchData}
-            onCreateTask={() => {}}
             onTaskAdded={handleTaskAdded}
             onTaskRemoved={handleTaskRemoved}
             onTasksRemoved={handleTasksRemoved}

@@ -3,22 +3,28 @@
 import { useState, useEffect } from 'react';
 import { useParams, notFound } from 'next/navigation';
 import { useAuth } from '@clerk/nextjs';
-import { ProjectDetailView } from '@/components/projects/ProjectDetailView';
+import dynamic from 'next/dynamic';
 import { projectApi, taskApi, type Project, type Task } from '@/lib/api';
+
+const ProjectDetailView = dynamic(
+    () =>
+        import('@/components/projects/ProjectDetailView').then((mod) => ({
+            default: mod.ProjectDetailView,
+        })),
+    { ssr: false },
+);
 import { toast } from 'sonner';
 import { Skeleton } from '@/components/ui/skeleton';
 import { getCached, setCached } from '@/lib/pageCache';
 import { usePageChatContext } from '@/hooks/usePageChatContext';
+import { resolveProjectId } from '@/lib/projectUtils';
 
 type ProjectPageData = { project: Project; tasks: Task[] };
-
-const CUID_REGEX = /^c[a-z0-9]{20,}$/;
 
 export default function ProjectPage() {
     const params = useParams();
     const { getToken } = useAuth();
     const projectId = params.projectSlug as string;
-    const _workspaceSlug = params.workspaceSlug as string;
     const cacheKey = `project:${projectId}`;
 
     const [project, setProject] = useState<Project | null>(
@@ -39,24 +45,13 @@ export default function ProjectPage() {
     const fetchData = async () => {
         try {
             const token = await getToken();
-            if (!token) {
-                // toast.error('You must be logged in')
-                return;
-            }
+            if (!token) return;
 
-            // Resolve project slug → real ID (for backends without slug resolution)
-            let resolvedProjectId = projectId;
-            if (!CUID_REGEX.test(projectId)) {
-                // Search all projects to find the matching one by slug
-                const allProjectsRes = await projectApi.getAllProjects(token);
-                const matchedProject = (allProjectsRes.data || []).find(
-                    (p) => p.id === projectId || p.slug === projectId,
-                );
-                if (!matchedProject) {
-                    notFound();
-                    return;
-                }
-                resolvedProjectId = matchedProject.id;
+            // Resolve project slug → real ID
+            const resolvedProjectId = await resolveProjectId(token, projectId);
+            if (!resolvedProjectId) {
+                notFound();
+                return;
             }
 
             // Fetch project details
@@ -161,7 +156,6 @@ export default function ProjectPage() {
             project={project}
             tasks={tasks}
             onRefresh={fetchData}
-            onCreateTask={() => {}} // No longer used, but keeping for interface compatibility
             onTaskAdded={handleTaskAdded}
             onTaskRemoved={handleTaskRemoved}
             onTasksRemoved={handleTasksRemoved}

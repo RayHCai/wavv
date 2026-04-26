@@ -1,5 +1,6 @@
 import {
     apiRequest,
+    buildQs,
     SSE_API_URL,
     parseSSEStream,
     type Document,
@@ -324,8 +325,9 @@ export const agentTaskApi = {
 // ─── Dashboard API ───────────────────────────────────────────────────────────
 
 export const dashboardApi = {
-    getMyTasks: async (token: string) => {
-        return apiRequest<DashboardTask[]>('/api/v1/dashboard/my-tasks', {
+    getMyTasks: async (token: string, page: number = 1, limit: number = 5) => {
+        const qs = buildQs({ page, limit });
+        return apiRequest<DashboardTask[]>(`/api/v1/dashboard/my-tasks${qs}`, {
             method: 'GET',
             token,
         });

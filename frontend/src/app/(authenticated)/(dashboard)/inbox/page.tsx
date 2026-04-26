@@ -4,12 +4,20 @@ import { useState, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import { useKnockFeed } from '@knocklabs/react';
 import type { FeedItem } from '@knocklabs/client';
+import dynamic from 'next/dynamic';
 import { Inbox, User, FolderOpen } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Empty } from '@/components/ui/empty';
-import { WorkspacePickerDialog } from '@/components/dialogs/WorkspacePickerDialog';
 import { EASING } from '@/lib/animation';
+
+const WorkspacePickerDialog = dynamic(
+    () =>
+        import('@/components/dialogs/WorkspacePickerDialog').then((mod) => ({
+            default: mod.WorkspacePickerDialog,
+        })),
+    { ssr: false },
+);
 import { formatRelativeTime } from '@/lib/dateUtils';
 
 interface ProjectAssignedData {

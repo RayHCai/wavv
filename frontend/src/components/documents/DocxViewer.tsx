@@ -1,17 +1,7 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback } from 'react';
-import { Loader2, AlertCircle, ZoomIn, ZoomOut, RotateCcw } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import {
-    Tooltip,
-    TooltipContent,
-    TooltipProvider,
-    TooltipTrigger,
-} from '@/components/ui/tooltip';
-
-const ZOOM_STEPS = [50, 75, 100, 125, 150, 200];
-const DEFAULT_ZOOM = 100;
+import { useState, useEffect, useRef } from 'react';
+import { Loader2, AlertCircle } from 'lucide-react';
 
 interface DocxViewerProps {
     url: string;
@@ -22,23 +12,6 @@ export function DocxViewer({ url, fileName }: DocxViewerProps) {
     const containerRef = useRef<HTMLDivElement>(null);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
-    const [zoom, setZoom] = useState(DEFAULT_ZOOM);
-
-    const zoomIn = useCallback(() => {
-        setZoom((z) => {
-            const next = ZOOM_STEPS.find((s) => s > z);
-            return next ?? z;
-        });
-    }, []);
-
-    const zoomOut = useCallback(() => {
-        setZoom((z) => {
-            const prev = [...ZOOM_STEPS].reverse().find((s) => s < z);
-            return prev ?? z;
-        });
-    }, []);
-
-    const resetZoom = useCallback(() => setZoom(DEFAULT_ZOOM), []);
 
     useEffect(() => {
         if (!url) return;
@@ -102,77 +75,8 @@ export function DocxViewer({ url, fileName }: DocxViewerProps) {
         );
     }
 
-    const canZoomIn = zoom < ZOOM_STEPS[ZOOM_STEPS.length - 1];
-    const canZoomOut = zoom > ZOOM_STEPS[0];
-
     return (
         <div className="w-full h-full relative flex flex-col">
-            {/* Zoom toolbar */}
-            {!isLoading && (
-                <TooltipProvider delayDuration={300}>
-                    <div className="flex items-center justify-center gap-1 py-1.5 px-2 bg-[#3e4144] border-b border-white/10 shrink-0">
-                        <Tooltip>
-                            <TooltipTrigger asChild>
-                                <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-6 w-6 text-white/70 hover:text-white hover:bg-white/10 disabled:opacity-30"
-                                    onClick={zoomOut}
-                                    disabled={!canZoomOut}
-                                >
-                                    <ZoomOut className="h-3.5 w-3.5" />
-                                </Button>
-                            </TooltipTrigger>
-                            <TooltipContent side="bottom">
-                                Zoom out
-                            </TooltipContent>
-                        </Tooltip>
-
-                        <button
-                            onClick={resetZoom}
-                            className="text-[11px] text-white/70 hover:text-white tabular-nums min-w-[3rem] text-center"
-                        >
-                            {zoom}%
-                        </button>
-
-                        <Tooltip>
-                            <TooltipTrigger asChild>
-                                <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-6 w-6 text-white/70 hover:text-white hover:bg-white/10 disabled:opacity-30"
-                                    onClick={zoomIn}
-                                    disabled={!canZoomIn}
-                                >
-                                    <ZoomIn className="h-3.5 w-3.5" />
-                                </Button>
-                            </TooltipTrigger>
-                            <TooltipContent side="bottom">
-                                Zoom in
-                            </TooltipContent>
-                        </Tooltip>
-
-                        <Tooltip>
-                            <TooltipTrigger asChild>
-                                <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className={`h-6 w-6 ml-1 ${zoom !== DEFAULT_ZOOM ? 'text-white/70 hover:text-white hover:bg-white/10' : 'invisible'}`}
-                                    onClick={resetZoom}
-                                    disabled={zoom === DEFAULT_ZOOM}
-                                >
-                                    <RotateCcw className="h-3 w-3" />
-                                </Button>
-                            </TooltipTrigger>
-                            <TooltipContent side="bottom">
-                                Reset zoom
-                            </TooltipContent>
-                        </Tooltip>
-                    </div>
-                </TooltipProvider>
-            )}
-
-            {/* Document content */}
             <div className="flex-1 min-h-0 relative">
                 {isLoading && (
                     <div className="absolute inset-0 flex items-center justify-center text-white/70 z-10">
@@ -183,11 +87,6 @@ export function DocxViewer({ url, fileName }: DocxViewerProps) {
                     ref={containerRef}
                     className="docx-viewer-container w-full h-full overflow-auto bg-[#525659]"
                     aria-label={fileName}
-                    style={
-                        {
-                            '--docx-zoom': zoom / 100,
-                        } as React.CSSProperties
-                    }
                 />
             </div>
 
@@ -203,8 +102,6 @@ export function DocxViewer({ url, fileName }: DocxViewerProps) {
                     background: white;
                     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
                     margin-bottom: 16px;
-                    transform: scale(var(--docx-zoom, 1));
-                    transform-origin: top center;
                 }
             `}</style>
         </div>

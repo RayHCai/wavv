@@ -75,6 +75,7 @@ import {
     Trash2,
     MoreVertical,
     ChevronsLeft,
+    ChevronsRight,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useSidebarRefresh } from '@/contexts/SidebarContext';
@@ -177,7 +178,7 @@ export function AppSidebar() {
 
     const getTokenRef = useRef(getToken);
     getTokenRef.current = getToken;
-    const { toggleSidebar, state: sidebarState } = useSidebar();
+    const { toggleSidebar } = useSidebar();
 
     const isAdmin = dbUser?.organizationRole === 'ADMIN';
     const isGuest = dbUser?.organizationRole === 'GUEST';
@@ -611,7 +612,7 @@ export function AppSidebar() {
                                 className={`flex items-center gap-0 group/ws ${canReorder ? 'cursor-grab active:cursor-grabbing' : ''}`}
                             >
                                 {canReorder && (
-                                    <div className="shrink-0 h-7 w-4 flex items-center justify-center opacity-0 group-hover/ws:opacity-100 transition-opacity text-sidebar-foreground/20">
+                                    <div className="shrink-0 h-7 w-4 flex items-center justify-center opacity-0 group-hover/ws:opacity-100 transition-opacity text-[#9C9C95]">
                                         <GripVertical className="h-3 w-3" />
                                     </div>
                                 )}
@@ -620,12 +621,12 @@ export function AppSidebar() {
                                         handleWorkspaceClick(workspace)
                                     }
                                     isActive={isWorkspaceActive}
-                                    className="text-[13px] font-normal cursor-pointer rounded-sm flex-1 min-w-0 h-auto min-h-[2rem] py-1"
+                                    className="flex-1 min-w-0"
                                 >
                                     {workspace.accessType === 'shell' ? (
-                                        <FolderOpen className="h-3.5 w-3.5 shrink-0 text-sidebar-foreground/30" />
+                                        <FolderOpen />
                                     ) : (
-                                        <Folder className="h-3.5 w-3.5 shrink-0 text-sidebar-foreground/40" />
+                                        <Folder />
                                     )}
                                     <div className="flex flex-col min-w-0">
                                         <span className="truncate tracking-tight leading-tight">
@@ -649,10 +650,10 @@ export function AppSidebar() {
                                                 onClick={(e) =>
                                                     e.stopPropagation()
                                                 }
-                                                className="shrink-0 h-7 w-6 flex items-center justify-center rounded-sm hover:bg-sidebar-accent/50 transition-colors opacity-0 group-hover/ws:opacity-100 cursor-pointer"
+                                                className="shrink-0 h-7 w-6 flex items-center justify-center rounded-sm hover:bg-black/[0.035] transition-colors opacity-0 group-hover/ws:opacity-100"
                                                 title="Add project"
                                             >
-                                                <Plus className="h-3 w-3 text-sidebar-foreground/50" />
+                                                <Plus className="h-3 w-3 text-[#9C9C95]" />
                                             </button>
                                         </DropdownMenuTrigger>
                                         <DropdownMenuContent
@@ -685,7 +686,7 @@ export function AppSidebar() {
                                     onClick={() =>
                                         handleToggleWorkspace(workspace.id)
                                     }
-                                    className="shrink-0 h-7 w-6 flex items-center justify-center rounded-sm hover:bg-sidebar-accent/50 transition-colors mr-0.5 cursor-pointer"
+                                    className="shrink-0 h-7 w-6 flex items-center justify-center rounded-sm hover:bg-black/[0.035] transition-colors mr-0.5"
                                     title={
                                         isExpanded
                                             ? 'Collapse'
@@ -693,7 +694,7 @@ export function AppSidebar() {
                                     }
                                 >
                                     <ChevronRight
-                                        className={`h-3 w-3 text-sidebar-foreground/30 transition-transform duration-150 ${isExpanded ? 'rotate-90' : ''}`}
+                                        className={`h-3 w-3 text-[#9C9C95] transition-transform duration-150 ${isExpanded ? 'rotate-90' : ''}`}
                                     />
                                 </button>
                             </div>
@@ -746,7 +747,7 @@ export function AppSidebar() {
                                                                     className={`flex items-center group/proj ${canModify ? 'cursor-grab active:cursor-grabbing' : ''}`}
                                                                 >
                                                                     {canModify && (
-                                                                        <div className="shrink-0 h-7 w-4 flex items-center justify-center opacity-0 group-hover/proj:opacity-100 transition-opacity text-sidebar-foreground/20">
+                                                                        <div className="shrink-0 h-7 w-4 flex items-center justify-center opacity-0 group-hover/proj:opacity-100 transition-opacity text-[#9C9C95]">
                                                                             <GripVertical className="h-3 w-3" />
                                                                         </div>
                                                                     )}
@@ -756,10 +757,11 @@ export function AppSidebar() {
                                                                                 `/projects/${project.slug ?? project.id}`,
                                                                             )
                                                                         }
-                                                                        className="text-[13px] font-normal cursor-pointer rounded-sm pl-5 flex-1 h-7"
+                                                                        size="sm"
+                                                                        className="pl-5 flex-1"
                                                                     >
-                                                                        <LayoutList className="h-3.5 w-3.5 shrink-0 text-sidebar-foreground/25" />
-                                                                        <span className="truncate tracking-tight">
+                                                                        <LayoutList />
+                                                                        <span className="truncate">
                                                                             {
                                                                                 project.name
                                                                             }
@@ -778,7 +780,7 @@ export function AppSidebar() {
                                         workspaceId={workspace.id}
                                     >
                                         <SidebarMenuItem>
-                                            <div className="pl-9 py-1 text-[11px] text-sidebar-foreground/40 italic">
+                                            <div className="pl-9 py-1 text-[11px] text-[#9C9C95] italic">
                                                 No projects
                                             </div>
                                         </SidebarMenuItem>
@@ -788,7 +790,7 @@ export function AppSidebar() {
                                     <SidebarMenuItem>
                                         <DropdownMenu>
                                             <DropdownMenuTrigger asChild>
-                                                <button className="flex items-center gap-1 pl-9 pr-2 py-1 w-full text-[12px] text-sidebar-foreground/35 hover:text-sidebar-foreground/60 transition-colors rounded-sm hover:bg-sidebar-accent/30 cursor-pointer">
+                                                <button className="flex items-center gap-1 pl-9 pr-2 py-1 w-full text-[11px] text-[#9C9C95] hover:text-[#5A5A56] transition-colors rounded-md hover:bg-black/[0.035]">
                                                     <Plus className="h-3 w-3 shrink-0" />
                                                     <span>Add project</span>
                                                 </button>
@@ -833,38 +835,45 @@ export function AppSidebar() {
     return (
         <Sidebar collapsible="icon">
             {/* ── Header: Logo + Org + User ── */}
-            <SidebarHeader className="px-3 pt-4 pb-2">
-                <div className="flex items-center gap-2.5 group-data-[collapsible=icon]:justify-center">
+            <SidebarHeader className="px-3 pt-4 pb-6 group-data-[collapsible=icon]:px-0">
+                {/* Expanded header */}
+                <div className="flex items-center gap-2.5 group-data-[collapsible=icon]:hidden">
                     <div className="h-8 w-8 rounded-lg bg-gray-900 flex items-center justify-center shrink-0">
                         <span className="text-white text-sm font-bold italic leading-none">
                             w
                         </span>
                     </div>
-                    <div className="flex flex-col min-w-0 flex-1 group-data-[collapsible=icon]:hidden">
+                    <div className="flex flex-col min-w-0 flex-1">
                         <span className="text-sm font-semibold text-sidebar-foreground truncate leading-tight tracking-tight">
                             {organization?.name || 'Wavv'}
                         </span>
-                        <span className="text-[11px] text-sidebar-foreground/50 truncate leading-tight">
+                        <span className="text-[11px] text-[#9C9C95] truncate leading-tight">
                             {userDisplayName}
                         </span>
                     </div>
                     <button
                         onClick={toggleSidebar}
-                        className="hidden md:flex h-7 w-7 items-center justify-center rounded-md text-sidebar-foreground/40 hover:text-sidebar-foreground hover:bg-sidebar-accent/60 transition-colors cursor-pointer shrink-0 group-data-[collapsible=icon]:hidden"
-                        title={
-                            sidebarState === 'expanded'
-                                ? 'Collapse sidebar'
-                                : 'Expand sidebar'
-                        }
+                        className="hidden md:flex h-7 w-7 items-center justify-center rounded-md text-[#9C9C95] hover:text-[#1A1A18] hover:bg-black/[0.035] transition-colors cursor-pointer shrink-0"
+                        title="Collapse sidebar"
                     >
                         <ChevronsLeft className="h-4 w-4" />
+                    </button>
+                </div>
+                {/* Collapsed header — expand button */}
+                <div className="hidden group-data-[collapsible=icon]:flex flex-col items-center gap-2">
+                    <button
+                        onClick={toggleSidebar}
+                        className="h-8 w-8 rounded-lg bg-gray-900 flex items-center justify-center shrink-0 cursor-pointer hover:opacity-80 transition-opacity"
+                        title="Expand sidebar"
+                    >
+                        <ChevronsRight className="h-4 w-4 text-white" />
                     </button>
                 </div>
             </SidebarHeader>
 
             <SidebarContent>
                 {/* ── Primary nav ── */}
-                <SidebarGroup className="px-3 py-1 group-data-[collapsible=icon]:px-1">
+                <SidebarGroup className="px-3 py-0 group-data-[collapsible=icon]:px-0.5">
                     <SidebarGroupContent>
                         <SidebarMenu>
                             {navItems.map(
@@ -874,12 +883,10 @@ export function AppSidebar() {
                                             onClick={onClick}
                                             isActive={isActive}
                                             tooltip={label}
-                                            className="h-9 text-[13px] font-normal cursor-pointer rounded-lg data-[active=true]:font-medium data-[active=true]:bg-sidebar-accent group-data-[collapsible=icon]:mx-auto"
+                                            className="group-data-[collapsible=icon]:mx-auto"
                                         >
-                                            <Icon className="h-[18px] w-[18px] shrink-0" />
-                                            <span className="tracking-tight">
-                                                {label}
-                                            </span>
+                                            <Icon />
+                                            <span>{label}</span>
                                         </SidebarMenuButton>
                                     </SidebarMenuItem>
                                 ),
@@ -888,14 +895,41 @@ export function AppSidebar() {
                     </SidebarGroupContent>
                 </SidebarGroup>
 
-                {/* ── Workspaces — hidden entirely in icon mode ── */}
-                <SidebarGroup className="group-data-[collapsible=icon]:hidden px-2 mt-5">
-                    <SidebarGroupLabel className="h-auto py-1.5 px-1">
+                {/* ── Workspaces/Chats icon shortcut (collapsed mode only) ── */}
+                <SidebarGroup className="hidden group-data-[collapsible=icon]:block px-0.5 mt-2">
+                    <SidebarGroupContent>
+                        <SidebarMenu>
+                            <SidebarMenuItem>
+                                <SidebarMenuButton
+                                    onClick={() => router.push('/workspaces')}
+                                    tooltip="Workspaces"
+                                    className="group-data-[collapsible=icon]:mx-auto"
+                                >
+                                    <Folder />
+                                    <span>Workspaces</span>
+                                </SidebarMenuButton>
+                            </SidebarMenuItem>
+                            <SidebarMenuItem>
+                                <SidebarMenuButton
+                                    onClick={handleNewChat}
+                                    tooltip="New Chat"
+                                    className="group-data-[collapsible=icon]:mx-auto"
+                                >
+                                    <MessageSquare />
+                                    <span>Chats</span>
+                                </SidebarMenuButton>
+                            </SidebarMenuItem>
+                        </SidebarMenu>
+                    </SidebarGroupContent>
+                </SidebarGroup>
+                {/* ── Workspaces (expanded mode) ── */}
+                <SidebarGroup className="group-data-[collapsible=icon]:hidden px-3 mt-2">
+                    <SidebarGroupLabel>
                         <button
                             onClick={() => router.push('/workspaces')}
-                            className="text-xs font-medium text-gray-400 normal-case tracking-normal hover:text-sidebar-foreground/80 transition-colors cursor-pointer"
+                            className="hover:text-[#5A5A56] transition-colors text-[inherit] uppercase tracking-[inherit] font-[inherit]"
                         >
-                            My Workspaces
+                            Workspaces
                         </button>
                     </SidebarGroupLabel>
                     <SidebarGroupContent>
@@ -945,9 +979,9 @@ export function AppSidebar() {
 
                                     {sharedWorkspaces.length > 0 && (
                                         <>
-                                            <li className="mt-1.5 mb-1 px-1 list-none">
-                                                <span className="text-xs font-medium text-gray-400">
-                                                    Shared Workspaces
+                                            <li className="mt-3.5 mb-1 px-2.5 list-none">
+                                                <span className="text-[11px] font-normal text-[#9C9C95] uppercase tracking-[0.06em]">
+                                                    Shared
                                                 </span>
                                             </li>
                                             {sharedWorkspaces.map(
@@ -992,16 +1026,14 @@ export function AppSidebar() {
                 </SidebarGroup>
 
                 {/* ── Conversations ── */}
-                <SidebarGroup className="group-data-[collapsible=icon]:hidden flex-1 px-2 mt-5">
-                    <SidebarGroupLabel className="h-auto py-1.5 px-1">
+                <SidebarGroup className="group-data-[collapsible=icon]:hidden flex-1 px-3 mt-2">
+                    <SidebarGroupLabel>
                         <div className="flex items-center justify-between w-full">
-                            <span className="text-xs font-medium text-gray-400 normal-case tracking-normal">
-                                Conversations
-                            </span>
+                            <span>Conversations</span>
                             <button
                                 onClick={handleNewChat}
                                 title="New chat"
-                                className="h-5 w-5 flex items-center justify-center rounded-sm hover:bg-sidebar-accent/60 text-sidebar-foreground/30 hover:text-sidebar-foreground transition-colors cursor-pointer"
+                                className="h-5 w-5 flex items-center justify-center rounded-sm hover:bg-black/[0.035] text-[#9C9C95] hover:text-[#5A5A56] transition-colors"
                             >
                                 <Plus className="h-3 w-3" />
                             </button>
@@ -1019,7 +1051,7 @@ export function AppSidebar() {
                                 ))}
                             </SidebarMenu>
                         ) : conversations.length === 0 ? (
-                            <div className="px-2 py-1.5 text-[11.5px] text-sidebar-foreground/35 italic">
+                            <div className="px-2.5 py-1.5 text-[11px] text-[#9C9C95] italic">
                                 No conversations yet
                             </div>
                         ) : (
@@ -1040,10 +1072,11 @@ export function AppSidebar() {
                                                         conv.id
                                                 }
                                                 tooltip={label.slice(0, 60)}
-                                                className="text-[12.5px] font-normal cursor-pointer rounded-sm h-7 group/conv"
+                                                size="sm"
+                                                className="group/conv"
                                             >
-                                                <MessageSquare className="h-3.5 w-3.5 shrink-0 text-sidebar-foreground/30" />
-                                                <span className="truncate tracking-tight">
+                                                <MessageSquare />
+                                                <span className="truncate">
                                                     {label.length > 32
                                                         ? label.slice(0, 32) +
                                                           '…'
@@ -1098,9 +1131,9 @@ export function AppSidebar() {
                 </SidebarGroup>
 
                 {/* ── Workspace settings section ── */}
-                <SidebarGroup className="px-3 mt-auto group-data-[collapsible=icon]:px-1">
-                    <SidebarGroupLabel className="px-2 text-[11px] font-medium text-sidebar-foreground/40 uppercase tracking-wider group-data-[collapsible=icon]:hidden">
-                        Workspace
+                <SidebarGroup className="px-3 mt-auto group-data-[collapsible=icon]:px-0.5">
+                    <SidebarGroupLabel className="group-data-[collapsible=icon]:hidden">
+                        Admin
                     </SidebarGroupLabel>
                     <SidebarGroupContent>
                         <SidebarMenu>
@@ -1116,12 +1149,10 @@ export function AppSidebar() {
                                         )
                                     }
                                     tooltip="Settings"
-                                    className="h-9 text-[13px] font-normal cursor-pointer rounded-lg data-[active=true]:font-medium data-[active=true]:bg-sidebar-accent group-data-[collapsible=icon]:mx-auto"
+                                    className="group-data-[collapsible=icon]:mx-auto"
                                 >
-                                    <Settings className="h-[18px] w-[18px] shrink-0" />
-                                    <span className="tracking-tight">
-                                        Settings
-                                    </span>
+                                    <Settings />
+                                    <span>Settings</span>
                                 </SidebarMenuButton>
                             </SidebarMenuItem>
                         </SidebarMenu>
@@ -1130,7 +1161,7 @@ export function AppSidebar() {
             </SidebarContent>
 
             {/* ── Footer: user profile ── */}
-            <SidebarFooter className="border-t border-sidebar-border px-3 py-3 group-data-[collapsible=icon]:px-1">
+            <SidebarFooter className="border-t border-sidebar-border px-3 py-3 group-data-[collapsible=icon]:px-0.5">
                 <div className="flex items-center gap-2.5 group-data-[collapsible=icon]:justify-center">
                     <Avatar className="h-8 w-8 rounded-full shrink-0">
                         <AvatarFallback className="rounded-full bg-gray-900 text-[11px] font-semibold text-white">
@@ -1138,18 +1169,18 @@ export function AppSidebar() {
                         </AvatarFallback>
                     </Avatar>
                     <div className="flex flex-col min-w-0 flex-1 group-data-[collapsible=icon]:hidden">
-                        <span className="text-sm font-medium text-sidebar-foreground truncate leading-tight">
+                        <span className="text-sm font-medium text-[#1A1A18] truncate leading-tight">
                             {userDisplayName}
                         </span>
                         {roleLabel && (
-                            <span className="text-[11px] text-sidebar-foreground/50 truncate leading-tight">
+                            <span className="text-[11px] text-[#9C9C95] truncate leading-tight">
                                 {roleLabel}
                             </span>
                         )}
                     </div>
                     <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                            <button className="h-7 w-7 flex items-center justify-center rounded-md hover:bg-sidebar-accent/60 text-sidebar-foreground/40 hover:text-sidebar-foreground transition-colors cursor-pointer shrink-0 group-data-[collapsible=icon]:hidden">
+                            <button className="h-7 w-7 flex items-center justify-center rounded-md hover:bg-black/[0.035] text-[#9C9C95] hover:text-[#1A1A18] transition-colors shrink-0 group-data-[collapsible=icon]:hidden">
                                 <MoreVertical className="h-4 w-4" />
                             </button>
                         </DropdownMenuTrigger>

@@ -7,21 +7,17 @@ import { ArrowLeft, Loader2, Users, UserPlus, Settings2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { projectApi, type Project } from '@/lib/api';
 import { toast } from 'sonner';
-import { useUser as useDbUser } from '@/contexts/UserContext';
 import { ProjectMembersTab } from '@/components/projects/ProjectMembersTab';
 import { ProjectGuestsTab } from '@/components/projects/ProjectGuestsTab';
+import { resolveProjectId } from '@/lib/projectUtils';
 
 type SettingsTab = 'members' | 'guests' | 'general';
-
-const CUID_REGEX = /^c[a-z0-9]{20,}$/;
 
 export default function ProjectSettingsPage() {
     const params = useParams();
     const router = useRouter();
     const { getToken } = useAuth();
-    const { user: _dbUser } = useDbUser();
     const projectSlug = params.projectSlug as string;
-    const _workspaceSlug = params.workspaceSlug as string;
 
     const [project, setProject] = useState<Project | null>(null);
     const [isLoading, setIsLoading] = useState(true);
@@ -46,24 +42,15 @@ export default function ProjectSettingsPage() {
                 const token = await getToken();
                 if (!token) return;
 
-                let resolvedProjectId = projectSlug;
-                if (!CUID_REGEX.test(projectSlug)) {
-                    // Search all projects to find the matching one by slug
-                    const allProjectsRes =
-                        await projectApi.getAllProjects(token);
-                    const matchedProject = (allProjectsRes.data || []).find(
-                        (p) => p.id === projectSlug || p.slug === projectSlug,
-                    );
-                    if (!matchedProject) {
-                        notFound();
-                        return;
-                    }
-                    resolvedProjectId = matchedProject.id;
+                const resolvedId = await resolveProjectId(token, projectSlug);
+                if (!resolvedId) {
+                    notFound();
+                    return;
                 }
 
                 const projectResponse = await projectApi.getProject(
                     token,
-                    resolvedProjectId,
+                    resolvedId,
                 );
                 if (!projectResponse.data) {
                     notFound();

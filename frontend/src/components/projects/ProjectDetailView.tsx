@@ -1,13 +1,6 @@
 'use client';
 
-import {
-    useState,
-    useEffect,
-    useRef,
-    useLayoutEffect,
-    useCallback,
-    useMemo,
-} from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -21,7 +14,6 @@ import {
     Trash2,
     X,
     Copy,
-    Pencil,
     Layers,
     Download,
     Upload,
@@ -55,6 +47,7 @@ import { Button } from '@/components/ui/button';
 import { ProjectCalendarView } from '@/components/projects/ProjectCalendarView';
 import { TaskDetailView } from '@/components/tasks/TaskDetailView';
 import { TaskList, type TaskListRef } from './TaskList';
+import { EditableContent } from './EditableContent';
 import { EditTaskDialog } from '@/components/dialogs/EditTaskDialog';
 import { useProjectViewPrefs } from '@/hooks/useProjectViewPrefs';
 import { ApprovalWorkflowDialog } from './ApprovalWorkflowDialog';
@@ -96,7 +89,6 @@ interface ProjectDetailViewProps {
     project: Project;
     tasks: Task[];
     onRefresh: () => void;
-    onCreateTask: () => void;
     onTaskAdded: (task: Task) => void;
     onTaskRemoved?: (taskId: string) => void;
     onTasksRemoved?: (taskIds: string[]) => void;
@@ -104,190 +96,6 @@ interface ProjectDetailViewProps {
 
 type ViewMode = 'list' | 'calendar';
 type StatusFilter = 'ALL' | 'IN_PREPARATION' | 'IN_REVIEW' | 'COMPLETED';
-
-interface EditableContentProps {
-    value: string;
-    onSave: (value: string) => void;
-    placeholder?: string;
-    className?: string;
-    inputClassName?: string;
-    isTextarea?: boolean;
-    textStyle?: string;
-    readOnly?: boolean;
-}
-
-/** Notion-style inline editable: single contentEditable div, no visible box. */
-const EditableContent = ({
-    value,
-    onSave,
-    placeholder = 'Click to edit',
-    className = '',
-    inputClassName = '',
-    isTextarea = false,
-    textStyle = '',
-    readOnly = false,
-}: EditableContentProps) => {
-    const [isEditing, setIsEditing] = useState(false);
-    const [displayValue, setDisplayValue] = useState(value);
-    const [prevValue, setPrevValue] = useState(value);
-    // Derived state pattern
-    if (value !== prevValue && !isEditing) {
-        setPrevValue(value);
-        setDisplayValue(value);
-    }
-
-    const [editEmpty, setEditEmpty] = useState(false);
-    const ref = useRef<HTMLDivElement>(null);
-    const discardOnBlurRef = useRef(false);
-
-    useLayoutEffect(() => {
-        if (!isEditing || !ref.current) return;
-        const el = ref.current;
-        el.focus();
-        // Clear first to avoid appending to any residual content (e.g. <br> from browser)
-        el.textContent = '';
-        el.textContent = displayValue;
-        placeCaretAtEnd(el);
-    }, [isEditing, displayValue]);
-
-    const handleBlur = () => {
-        if (discardOnBlurRef.current) {
-            discardOnBlurRef.current = false;
-            setDisplayValue(value);
-            setIsEditing(false);
-            return;
-        }
-        const el = ref.current;
-        const raw = el?.textContent ?? '';
-        const trimmed = raw.trim();
-        if (trimmed !== value) onSave(trimmed);
-        setDisplayValue(trimmed || value);
-        setIsEditing(false);
-    };
-
-    const handleInput = () => {
-        const raw = ref.current?.textContent ?? '';
-        setEditEmpty(!raw.trim());
-    };
-
-    const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-        if (e.key === 'Enter' && !isTextarea) {
-            e.preventDefault();
-            (e.target as HTMLDivElement).blur();
-        }
-        if (e.key === 'Escape') {
-            discardOnBlurRef.current = true;
-            if (ref.current) ref.current.textContent = displayValue;
-            (e.target as HTMLDivElement).blur();
-        }
-    };
-
-    const handlePaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
-        e.preventDefault();
-        const text = e.clipboardData.getData('text/plain');
-        const selection = window.getSelection();
-        if (selection && selection.rangeCount > 0) {
-            const range = selection.getRangeAt(0);
-            range.deleteContents();
-            range.insertNode(document.createTextNode(text));
-            range.collapse(false);
-        }
-        queueMicrotask(handleInput);
-    };
-
-    const handleClick = () => {
-        if (!isEditing && !readOnly) {
-            setIsEditing(true);
-            setEditEmpty(!displayValue.trim());
-        }
-    };
-
-    if (isEditing) {
-        return (
-            <div className={cn('relative', className)}>
-                <div
-                    ref={ref}
-                    contentEditable
-                    suppressContentEditableWarning
-                    onBlur={handleBlur}
-                    onInput={handleInput}
-                    onKeyDown={handleKeyDown}
-                    onPaste={handlePaste}
-                    className={cn(
-                        'outline-none cursor-text rounded px-1 -mx-1 py-0.5 -my-0.5 wrap-break-word',
-                        'bg-gray-50/50 focus:bg-gray-50 transition-colors duration-150',
-                        'min-h-[1.5em]',
-                        isTextarea && 'min-h-[80px] whitespace-pre-wrap',
-                        textStyle,
-                        inputClassName,
-                    )}
-                />
-                {/* Placeholder overlay when empty – avoid ::before on contentEditable (causes duplicate text) */}
-                {editEmpty && (
-                    <div
-                        className={cn(
-                            'pointer-events-none absolute left-0 top-0 px-1 py-0.5 text-gray-500/50 italic',
-                            'min-h-[1.5em]',
-                            textStyle,
-                            isTextarea && 'min-h-[80px]',
-                        )}
-                        aria-hidden
-                    >
-                        {placeholder}
-                    </div>
-                )}
-            </div>
-        );
-    }
-
-    return (
-        <div
-            role="button"
-            tabIndex={0}
-            onClick={handleClick}
-            onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    handleClick();
-                }
-            }}
-            className={cn(
-                'group rounded -ml-1 pl-1 pr-1 border border-transparent',
-                !readOnly &&
-                    'cursor-pointer hover:bg-gray-50/50 active:bg-gray-50 transition-colors duration-150',
-                'flex items-start gap-2',
-                className,
-            )}
-            title={readOnly ? undefined : 'Click to edit'}
-        >
-            <div
-                className={cn(
-                    'flex-1 wrap-break-word min-h-[1.5em]',
-                    textStyle,
-                )}
-            >
-                {displayValue || (
-                    <span className="text-gray-500/50 italic">
-                        {placeholder}
-                    </span>
-                )}
-            </div>
-            {!readOnly && (
-                <Pencil className="h-3.5 w-3.5 mt-1.5 text-muted-foreground/40 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
-            )}
-        </div>
-    );
-};
-
-function placeCaretAtEnd(el: HTMLElement) {
-    el.focus();
-    const range = document.createRange();
-    range.selectNodeContents(el);
-    range.collapse(false);
-    const sel = window.getSelection();
-    sel?.removeAllRanges();
-    sel?.addRange(range);
-}
 
 export function ProjectDetailView({
     project,

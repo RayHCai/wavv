@@ -6,10 +6,11 @@ import {
     ExternalLink,
     FileText,
     Loader2,
-    Maximize2,
-    Minimize2,
+    ZoomIn,
+    ZoomOut,
+    RotateCcw,
 } from 'lucide-react';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import {
     useDocumentViewer,
     type CitationLocation,
@@ -86,6 +87,10 @@ const SOURCE_LABELS: Record<DocumentSource, string> = {
     SHAREPOINT: 'SharePoint',
     WAVV: 'Wavv',
 };
+
+const MIN_ZOOM = 0.25;
+const MAX_ZOOM = 5;
+const ZOOM_STEPS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 5];
 
 function SourceBadge({
     source,
@@ -225,7 +230,9 @@ export function DocumentViewerPanel() {
         mimeType,
         closeDocument,
     } = useDocumentViewer();
-    const [isFullscreen, setIsFullscreen] = useState(false);
+    const [zoom, setZoom] = useState(1);
+    const zoomRef = useRef(1);
+    const contentRef = useRef<HTMLDivElement>(null);
 
     const category = getFileCategory(documentName, mimeType);
 
@@ -239,7 +246,77 @@ export function DocumentViewerPanel() {
         resolvedMime,
     );
 
+    // Reset zoom when document changes
+    useEffect(() => {
+        setZoom(1);
+        zoomRef.current = 1;
+    }, [documentUrl]);
+
+    // Ctrl+wheel / trackpad pinch zoom
+    useEffect(() => {
+        const el = contentRef.current;
+        if (!el) return;
+        const handleWheel = (e: WheelEvent) => {
+            if (!e.ctrlKey && !e.metaKey) return;
+            e.preventDefault();
+
+            let dy = e.deltaY;
+            if (e.deltaMode === 1) dy *= 30;
+
+            const rect = el.getBoundingClientRect();
+            const cursorX = e.clientX - rect.left;
+            const cursorY = e.clientY - rect.top;
+
+            const oldZoom = zoomRef.current;
+            const delta = -dy * 0.003;
+            const cappedDelta =
+                Math.sign(delta) * Math.min(Math.abs(delta), 0.15);
+            let newZoom = Math.min(
+                MAX_ZOOM,
+                Math.max(MIN_ZOOM, oldZoom * (1 + cappedDelta)),
+            );
+            if (Math.abs(newZoom - 1) < 0.02) newZoom = 1;
+
+            zoomRef.current = newZoom;
+            setZoom(newZoom);
+
+            // Keep point under cursor stable
+            const contentX = (el.scrollLeft + cursorX) / oldZoom;
+            const contentY = (el.scrollTop + cursorY) / oldZoom;
+            requestAnimationFrame(() => {
+                el.scrollLeft = contentX * newZoom - cursorX;
+                el.scrollTop = contentY * newZoom - cursorY;
+            });
+        };
+        el.addEventListener('wheel', handleWheel, { passive: false });
+        return () => el.removeEventListener('wheel', handleWheel);
+    }, []);
+
+    const zoomIn = useCallback(() => {
+        setZoom((z) => {
+            const next = ZOOM_STEPS.find((s) => s > z + 0.001) ?? z;
+            zoomRef.current = next;
+            return next;
+        });
+    }, []);
+
+    const zoomOut = useCallback(() => {
+        setZoom((z) => {
+            const prev =
+                [...ZOOM_STEPS].reverse().find((s) => s < z - 0.001) ?? z;
+            zoomRef.current = prev;
+            return prev;
+        });
+    }, []);
+
+    const resetZoom = useCallback(() => {
+        setZoom(1);
+        zoomRef.current = 1;
+    }, []);
+
     if (!documentUrl) return null;
+
+    const zoomPercent = Math.round(zoom * 100);
 
     const handleDownload = () => {
         window.open(documentUrl, '_blank');
@@ -405,30 +482,6 @@ export function DocumentViewerPanel() {
                                         variant="ghost"
                                         size="icon"
                                         className="h-6 w-6 text-[#71717a] hover:text-[#27272a]"
-                                        onClick={() =>
-                                            setIsFullscreen((v) => !v)
-                                        }
-                                    >
-                                        {isFullscreen ? (
-                                            <Minimize2 className="h-3.5 w-3.5" />
-                                        ) : (
-                                            <Maximize2 className="h-3.5 w-3.5" />
-                                        )}
-                                    </Button>
-                                </TooltipTrigger>
-                                <TooltipContent side="bottom">
-                                    {isFullscreen
-                                        ? 'Exit fullscreen'
-                                        : 'Fullscreen'}
-                                </TooltipContent>
-                            </Tooltip>
-
-                            <Tooltip>
-                                <TooltipTrigger asChild>
-                                    <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        className="h-6 w-6 text-[#71717a] hover:text-[#27272a]"
                                         onClick={closeDocument}
                                     >
                                         <X className="h-3.5 w-3.5" />
@@ -449,8 +502,85 @@ export function DocumentViewerPanel() {
             </div>
 
             {/* Document content */}
-            <div className="flex-1 min-h-0 bg-[#525659] overflow-hidden overscroll-contain">
-                {renderContent()}
+            <div className="flex-1 min-h-0 bg-[#525659] flex flex-col">
+                {/* Zoom toolbar */}
+                <TooltipProvider delayDuration={300}>
+                    <div className="flex items-center justify-center gap-1 py-1.5 px-2 bg-[#3e4144] border-b border-white/10 shrink-0">
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-6 w-6 text-white/70 hover:text-white hover:bg-white/10 disabled:opacity-30"
+                                    onClick={zoomOut}
+                                    disabled={zoom <= MIN_ZOOM}
+                                >
+                                    <ZoomOut className="h-3.5 w-3.5" />
+                                </Button>
+                            </TooltipTrigger>
+                            <TooltipContent side="bottom">
+                                Zoom out
+                            </TooltipContent>
+                        </Tooltip>
+
+                        <button
+                            onClick={resetZoom}
+                            className="text-[11px] text-white/70 hover:text-white tabular-nums min-w-[3rem] text-center"
+                        >
+                            {zoomPercent}%
+                        </button>
+
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-6 w-6 text-white/70 hover:text-white hover:bg-white/10 disabled:opacity-30"
+                                    onClick={zoomIn}
+                                    disabled={zoom >= MAX_ZOOM}
+                                >
+                                    <ZoomIn className="h-3.5 w-3.5" />
+                                </Button>
+                            </TooltipTrigger>
+                            <TooltipContent side="bottom">
+                                Zoom in
+                            </TooltipContent>
+                        </Tooltip>
+
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className={`h-6 w-6 ml-1 ${zoom !== 1 ? 'text-white/70 hover:text-white hover:bg-white/10' : 'invisible'}`}
+                                    onClick={resetZoom}
+                                    disabled={zoom === 1}
+                                >
+                                    <RotateCcw className="h-3 w-3" />
+                                </Button>
+                            </TooltipTrigger>
+                            <TooltipContent side="bottom">
+                                Reset zoom
+                            </TooltipContent>
+                        </Tooltip>
+                    </div>
+                </TooltipProvider>
+
+                {/* Zoomable content */}
+                <div
+                    ref={contentRef}
+                    className="flex-1 min-h-0 overflow-auto overscroll-contain"
+                >
+                    <div
+                        style={{
+                            zoom,
+                            width: '100%',
+                            height: '100%',
+                        }}
+                    >
+                        {renderContent()}
+                    </div>
+                </div>
             </div>
         </div>
     );

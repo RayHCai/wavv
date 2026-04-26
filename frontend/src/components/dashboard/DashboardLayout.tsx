@@ -2,6 +2,7 @@
 
 import { useState, useRef, useCallback } from 'react';
 import { usePathname } from 'next/navigation';
+import dynamic from 'next/dynamic';
 import { GripVertical } from 'lucide-react';
 import { AppSidebar } from '@/components/assistant/AppSidebar';
 import {
@@ -17,10 +18,7 @@ import {
     DocumentViewerProvider,
     useDocumentViewer,
 } from '@/contexts/DocumentViewerContext';
-import {
-    GlobalChatFab,
-    GlobalChatPanel,
-} from '@/components/chat/GlobalChatPanel';
+import { GlobalChatFab } from '@/components/chat/GlobalChatPanel';
 import { TenantBrandingProvider } from '@/contexts/TenantBrandingContext';
 import {
     ImpersonationProvider,
@@ -28,7 +26,22 @@ import {
 } from '@/contexts/ImpersonationContext';
 import { ImpersonationBanner } from '@/components/admin/ImpersonationBanner';
 import { ThemeInjector } from '@/components/providers/ThemeInjector';
-import { DocumentViewerPanel } from '@/components/documents/DocumentViewerPanel';
+
+const GlobalChatPanel = dynamic(
+    () =>
+        import('@/components/chat/GlobalChatPanel').then((mod) => ({
+            default: mod.GlobalChatPanel,
+        })),
+    { ssr: false },
+);
+
+const DocumentViewerPanel = dynamic(
+    () =>
+        import('@/components/documents/DocumentViewerPanel').then((mod) => ({
+            default: mod.DocumentViewerPanel,
+        })),
+    { ssr: false },
+);
 
 interface DashboardLayoutProps {
     children: React.ReactNode;
@@ -128,7 +141,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
             {/* Desktop layout */}
             <div className="hidden md:flex flex-1 min-h-0 min-w-0 w-full overflow-hidden">
                 <div className="flex-1 min-w-0 h-full overflow-auto">
-                    {children}
+                    <div className="min-w-[600px] min-h-full">{children}</div>
                 </div>
 
                 {/* Chat panel (suppressed on expanded chat route) */}

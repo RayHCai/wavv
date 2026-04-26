@@ -439,9 +439,6 @@ export default function OnboardingPage() {
         return null;
     }
 
-    // Estimate remaining time based on current step
-    const estimatedMinutes = Math.max(1, 4 - currentStep);
-
     const renderStepContent = () => {
         switch (currentStep) {
             case 0:
@@ -945,27 +942,12 @@ export default function OnboardingPage() {
                                         Back
                                     </Button>
                                 )}
-                                {currentStep === 0 && (
-                                    <p className="text-[13px] text-gray-500">
-                                        <span className="font-semibold text-gray-900">
-                                            Step {currentStep + 1}
-                                        </span>{' '}
-                                        of {STEPS.length}
-                                        <span className="mx-1.5 text-gray-300">
-                                            ·
-                                        </span>
-                                        about {estimatedMinutes} minute
-                                        {estimatedMinutes !== 1 ? 's' : ''} left
-                                    </p>
-                                )}
-                                {currentStep > 0 && (
-                                    <p className="text-[13px] text-gray-500">
-                                        <span className="font-semibold text-gray-900">
-                                            Step {currentStep + 1}
-                                        </span>{' '}
-                                        of {STEPS.length}
-                                    </p>
-                                )}
+                                <p className="text-[13px] text-gray-500">
+                                    <span className="font-semibold text-gray-900">
+                                        Step {currentStep + 1}
+                                    </span>{' '}
+                                    of {STEPS.length}
+                                </p>
                             </div>
                             <div className="flex items-center gap-3">
                                 {canSkipStep && (

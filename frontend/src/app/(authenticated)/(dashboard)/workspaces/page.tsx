@@ -19,7 +19,6 @@ import {
     type Workspace,
 } from '@/lib/api';
 import { getCached, setCached, invalidateCached } from '@/lib/pageCache';
-import { useUser as useDbUser } from '@/contexts/UserContext';
 import { CreateWorkspaceDialog } from '@/components/dialogs/CreateWorkspaceDialog';
 import {
     DropdownMenu,
@@ -47,7 +46,6 @@ const EASING = [0.22, 0.8, 0.26, 1] as const;
 
 export default function WorkspacesPage() {
     const { getToken } = useAuth();
-    const { user: _dbUser } = useDbUser();
     const [workspaces, setWorkspaces] = useState<Workspace[]>(
         () => getCached<Workspace[]>(CACHE_KEY) ?? [],
     );

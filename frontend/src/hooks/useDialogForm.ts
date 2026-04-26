@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback } from 'react';
 import { toast } from 'sonner';
 
 /**
@@ -39,12 +39,6 @@ export interface UseDialogFormOptions<TFormData> {
      * @default true
      */
     resetOnSuccess?: boolean;
-
-    /**
-     * Optional callback when form is submitted and isSubmitting state changes.
-     * Useful for coordinating with dialog close state.
-     */
-    onOpenChange?: (open: boolean) => void;
 }
 
 /**
@@ -138,7 +132,6 @@ export function useDialogForm<TFormData extends Record<string, any>>({
     validate,
     onSubmit,
     resetOnSuccess = true,
-    onOpenChange,
 }: UseDialogFormOptions<TFormData>): UseDialogFormResult<TFormData> {
     const [values, setValues] = useState<TFormData>(initialValues);
     const [errors, setErrors] = useState<Record<string, string>>({});
@@ -229,14 +222,6 @@ export function useDialogForm<TFormData extends Record<string, any>>({
         },
         [isSubmitting, validate, values, onSubmit, resetOnSuccess, reset],
     );
-
-    // Reset form when dialog closes (optional coordination with parent)
-    useEffect(() => {
-        if (!isSubmitting && onOpenChange) {
-            // This allows the form to be reset when dialog closes
-            // The parent can trigger this by changing the open prop
-        }
-    }, [isSubmitting, onOpenChange]);
 
     return {
         values,

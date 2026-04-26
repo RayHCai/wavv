@@ -1,4 +1,4 @@
-import { useReducer, useCallback } from 'react';
+import { useReducer, useCallback, useMemo } from 'react';
 
 // ─── State ──────────────────────────────────────────────────────────────────────
 export interface DialogState {
@@ -12,30 +12,9 @@ export interface DialogState {
     agentPanelOpen: boolean;
 }
 
-// ─── Actions (discriminated union) ──────────────────────────────────────────────
 type DialogAction =
-    | { type: 'OPEN_UPLOAD' }
-    | { type: 'CLOSE_UPLOAD' }
-    | { type: 'OPEN_LINK_DOC' }
-    | { type: 'CLOSE_LINK_DOC' }
-    | { type: 'OPEN_EDIT' }
-    | { type: 'CLOSE_EDIT' }
-    | { type: 'SET_EDIT'; open: boolean }
-    | { type: 'OPEN_DELETE' }
-    | { type: 'CLOSE_DELETE' }
-    | { type: 'SET_DELETE'; open: boolean }
-    | { type: 'OPEN_REJECT' }
-    | { type: 'CLOSE_REJECT' }
-    | { type: 'SET_REJECT_NOTE'; note: string }
-    | { type: 'OPEN_ACTIVITY_LOG' }
-    | { type: 'CLOSE_ACTIVITY_LOG' }
-    | { type: 'SET_ACTIVITY_LOG'; open: boolean }
-    | { type: 'OPEN_AGENT_PANEL' }
-    | { type: 'CLOSE_AGENT_PANEL' }
-    | { type: 'SET_AGENT_PANEL'; open: boolean }
-    | { type: 'SET_UPLOAD'; open: boolean }
-    | { type: 'SET_LINK_DOC'; open: boolean }
-    | { type: 'SET_REJECT'; open: boolean };
+    | { type: 'SET'; key: keyof DialogState; value: boolean | string }
+    | { type: 'CLOSE_REJECT' };
 
 const initialState: DialogState = {
     uploadDialogOpen: false,
@@ -50,56 +29,25 @@ const initialState: DialogState = {
 
 function dialogReducer(state: DialogState, action: DialogAction): DialogState {
     switch (action.type) {
-        case 'OPEN_UPLOAD':
-            return { ...state, uploadDialogOpen: true };
-        case 'CLOSE_UPLOAD':
-            return { ...state, uploadDialogOpen: false };
-        case 'SET_UPLOAD':
-            return { ...state, uploadDialogOpen: action.open };
-        case 'OPEN_LINK_DOC':
-            return { ...state, linkDocOpen: true };
-        case 'CLOSE_LINK_DOC':
-            return { ...state, linkDocOpen: false };
-        case 'SET_LINK_DOC':
-            return { ...state, linkDocOpen: action.open };
-        case 'OPEN_EDIT':
-            return { ...state, editDialogOpen: true };
-        case 'CLOSE_EDIT':
-            return { ...state, editDialogOpen: false };
-        case 'SET_EDIT':
-            return { ...state, editDialogOpen: action.open };
-        case 'OPEN_DELETE':
-            return { ...state, deleteDialogOpen: true };
-        case 'CLOSE_DELETE':
-            return { ...state, deleteDialogOpen: false };
-        case 'SET_DELETE':
-            return { ...state, deleteDialogOpen: action.open };
-        case 'OPEN_REJECT':
-            return { ...state, rejectDialogOpen: true };
+        case 'SET':
+            return { ...state, [action.key]: action.value };
         case 'CLOSE_REJECT':
-            // Reset rejectNote when closing reject dialog
             return { ...state, rejectDialogOpen: false, rejectNote: '' };
-        case 'SET_REJECT':
-            return action.open
-                ? { ...state, rejectDialogOpen: true }
-                : { ...state, rejectDialogOpen: false, rejectNote: '' };
-        case 'SET_REJECT_NOTE':
-            return { ...state, rejectNote: action.note };
-        case 'OPEN_ACTIVITY_LOG':
-            return { ...state, activityLogOpen: true };
-        case 'CLOSE_ACTIVITY_LOG':
-            return { ...state, activityLogOpen: false };
-        case 'SET_ACTIVITY_LOG':
-            return { ...state, activityLogOpen: action.open };
-        case 'OPEN_AGENT_PANEL':
-            return { ...state, agentPanelOpen: true };
-        case 'CLOSE_AGENT_PANEL':
-            return { ...state, agentPanelOpen: false };
-        case 'SET_AGENT_PANEL':
-            return { ...state, agentPanelOpen: action.open };
         default:
             return state;
     }
+}
+
+// ─── Helper: builds open/close/set callbacks for a boolean dialog key ────────
+function makeDialogActions(
+    dispatch: React.Dispatch<DialogAction>,
+    key: keyof DialogState,
+) {
+    return {
+        open: () => dispatch({ type: 'SET', key, value: true }),
+        close: () => dispatch({ type: 'SET', key, value: false }),
+        set: (value: boolean) => dispatch({ type: 'SET', key, value }),
+    };
 }
 
 // ─── Return type ────────────────────────────────────────────────────────────────
@@ -132,109 +80,81 @@ export interface UseDialogStateReturn extends DialogState {
 export function useDialogState(): UseDialogStateReturn {
     const [state, dispatch] = useReducer(dialogReducer, initialState);
 
-    const openUpload = useCallback(() => dispatch({ type: 'OPEN_UPLOAD' }), []);
-    const closeUpload = useCallback(
-        () => dispatch({ type: 'CLOSE_UPLOAD' }),
-        [],
+    // dispatch from useReducer is referentially stable, so useMemo deps never change
+    const upload = useMemo(
+        () => makeDialogActions(dispatch, 'uploadDialogOpen'),
+        [dispatch],
     );
-    const setUploadOpen = useCallback(
-        (open: boolean) => dispatch({ type: 'SET_UPLOAD', open }),
-        [],
+    const linkDoc = useMemo(
+        () => makeDialogActions(dispatch, 'linkDocOpen'),
+        [dispatch],
     );
-
-    const openLinkDoc = useCallback(
-        () => dispatch({ type: 'OPEN_LINK_DOC' }),
-        [],
+    const edit = useMemo(
+        () => makeDialogActions(dispatch, 'editDialogOpen'),
+        [dispatch],
     );
-    const closeLinkDoc = useCallback(
-        () => dispatch({ type: 'CLOSE_LINK_DOC' }),
-        [],
+    const del = useMemo(
+        () => makeDialogActions(dispatch, 'deleteDialogOpen'),
+        [dispatch],
     );
-    const setLinkDocOpen = useCallback(
-        (open: boolean) => dispatch({ type: 'SET_LINK_DOC', open }),
-        [],
+    const activityLog = useMemo(
+        () => makeDialogActions(dispatch, 'activityLogOpen'),
+        [dispatch],
     );
-
-    const openEdit = useCallback(() => dispatch({ type: 'OPEN_EDIT' }), []);
-    const closeEdit = useCallback(() => dispatch({ type: 'CLOSE_EDIT' }), []);
-    const setEditOpen = useCallback(
-        (open: boolean) => dispatch({ type: 'SET_EDIT', open }),
-        [],
+    const agentPanel = useMemo(
+        () => makeDialogActions(dispatch, 'agentPanelOpen'),
+        [dispatch],
     );
 
-    const openDelete = useCallback(() => dispatch({ type: 'OPEN_DELETE' }), []);
-    const closeDelete = useCallback(
-        () => dispatch({ type: 'CLOSE_DELETE' }),
+    // Reject has special close behavior: resets rejectNote
+    const openReject = useCallback(
+        () => dispatch({ type: 'SET', key: 'rejectDialogOpen', value: true }),
         [],
     );
-    const setDeleteOpen = useCallback(
-        (open: boolean) => dispatch({ type: 'SET_DELETE', open }),
-        [],
-    );
-
-    const openReject = useCallback(() => dispatch({ type: 'OPEN_REJECT' }), []);
     const closeReject = useCallback(
         () => dispatch({ type: 'CLOSE_REJECT' }),
         [],
     );
     const setRejectOpen = useCallback(
-        (open: boolean) => dispatch({ type: 'SET_REJECT', open }),
+        (open: boolean) =>
+            open
+                ? dispatch({
+                      type: 'SET',
+                      key: 'rejectDialogOpen',
+                      value: true,
+                  })
+                : dispatch({ type: 'CLOSE_REJECT' }),
         [],
     );
     const setRejectNote = useCallback(
-        (note: string) => dispatch({ type: 'SET_REJECT_NOTE', note }),
-        [],
-    );
-
-    const openActivityLog = useCallback(
-        () => dispatch({ type: 'OPEN_ACTIVITY_LOG' }),
-        [],
-    );
-    const closeActivityLog = useCallback(
-        () => dispatch({ type: 'CLOSE_ACTIVITY_LOG' }),
-        [],
-    );
-    const setActivityLogOpen = useCallback(
-        (open: boolean) => dispatch({ type: 'SET_ACTIVITY_LOG', open }),
-        [],
-    );
-
-    const openAgentPanel = useCallback(
-        () => dispatch({ type: 'OPEN_AGENT_PANEL' }),
-        [],
-    );
-    const closeAgentPanel = useCallback(
-        () => dispatch({ type: 'CLOSE_AGENT_PANEL' }),
-        [],
-    );
-    const setAgentPanelOpen = useCallback(
-        (open: boolean) => dispatch({ type: 'SET_AGENT_PANEL', open }),
+        (note: string) =>
+            dispatch({ type: 'SET', key: 'rejectNote', value: note }),
         [],
     );
 
     return {
         ...state,
-        openUpload,
-        closeUpload,
-        setUploadOpen,
-        openLinkDoc,
-        closeLinkDoc,
-        setLinkDocOpen,
-        openEdit,
-        closeEdit,
-        setEditOpen,
-        openDelete,
-        closeDelete,
-        setDeleteOpen,
+        openUpload: upload.open,
+        closeUpload: upload.close,
+        setUploadOpen: upload.set,
+        openLinkDoc: linkDoc.open,
+        closeLinkDoc: linkDoc.close,
+        setLinkDocOpen: linkDoc.set,
+        openEdit: edit.open,
+        closeEdit: edit.close,
+        setEditOpen: edit.set,
+        openDelete: del.open,
+        closeDelete: del.close,
+        setDeleteOpen: del.set,
         openReject,
         closeReject,
         setRejectOpen,
         setRejectNote,
-        openActivityLog,
-        closeActivityLog,
-        setActivityLogOpen,
-        openAgentPanel,
-        closeAgentPanel,
-        setAgentPanelOpen,
+        openActivityLog: activityLog.open,
+        closeActivityLog: activityLog.close,
+        setActivityLogOpen: activityLog.set,
+        openAgentPanel: agentPanel.open,
+        closeAgentPanel: agentPanel.close,
+        setAgentPanelOpen: agentPanel.set,
     };
 }

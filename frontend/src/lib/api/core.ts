@@ -347,6 +347,13 @@ export interface AccessLinkListItem {
     } | null;
 }
 
+export interface PaginationMeta {
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+}
+
 export interface ApiResponse<T = unknown> {
     success: boolean;
     data?: T;
@@ -359,7 +366,7 @@ export interface ApiResponse<T = unknown> {
         timestamp: string;
         path: string;
         method: string;
-    };
+    } & Partial<PaginationMeta>;
 }
 
 export async function apiRequest<T = unknown>(
@@ -385,6 +392,11 @@ export async function apiRequest<T = unknown>(
     // Check if response is JSON before parsing
     const contentType = response.headers.get('content-type');
     if (!contentType || !contentType.includes('application/json')) {
+        if (response.status === 429) {
+            throw new Error(
+                'Too many requests. Please wait a moment and try again.',
+            );
+        }
         throw new Error(
             `Expected JSON response but got ${
                 contentType || 'unknown'

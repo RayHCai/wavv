@@ -234,6 +234,11 @@
         stroke-width: 1.75;
     }
 
+    /* Sidebar icons: refined 1.4 stroke for less-cartoony feel */
+    [data-sidebar] svg.lucide {
+        stroke-width: 1.4;
+    }
+
     /* Ensure all clickable elements show pointer cursor */
     button,
     a,

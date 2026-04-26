@@ -60,11 +60,6 @@ export interface UseCustomFieldTemplatesResult {
         description: string | undefined,
         customFieldValues: CustomFieldValue[],
     ) => void;
-    deleteTemplate: (id: string) => void;
-    updateTemplate: (
-        id: string,
-        patch: { name?: string; description?: string },
-    ) => void;
     /** Returns a fieldId→value map of values that match the project's fields. */
     matchTemplate: (
         template: CustomFieldTemplate,
@@ -152,30 +147,6 @@ export function useCustomFieldTemplates(
         [workspaceId],
     );
 
-    const deleteTemplate = useCallback(
-        (id: string) => {
-            setTemplates((prev) => {
-                const updated = prev.filter((t) => t.id !== id);
-                persistTemplates(workspaceId, updated);
-                return updated;
-            });
-        },
-        [workspaceId],
-    );
-
-    const updateTemplate = useCallback(
-        (id: string, patch: { name?: string; description?: string }) => {
-            setTemplates((prev) => {
-                const updated = prev.map((t) =>
-                    t.id === id ? { ...t, ...patch } : t,
-                );
-                persistTemplates(workspaceId, updated);
-                return updated;
-            });
-        },
-        [workspaceId],
-    );
-
     const matchTemplate = useCallback(
         (
             template: CustomFieldTemplate,
@@ -198,8 +169,6 @@ export function useCustomFieldTemplates(
         templates,
         saveTemplate: save,
         saveTemplateFromTask: saveFromTask,
-        deleteTemplate,
-        updateTemplate,
         matchTemplate,
     };
 }
