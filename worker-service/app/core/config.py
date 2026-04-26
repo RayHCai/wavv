@@ -5,7 +5,7 @@ Core configuration settings for the orchestrator service.
 import json
 
 from dotenv import dotenv_values
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -79,9 +79,15 @@ class Settings(BaseSettings):
     # Batch PDF Processing
     PDF_BATCH_SIZE: int = 100  # Pages per batch
     PDF_LARGE_THRESHOLD: int = 100  # Trigger batching above this page count
+    PDF_REPAIR_TIMEOUT_MIN: int = 120  # Minimum repair timeout in seconds
+    PDF_REPAIR_TIMEOUT_PER_PAGE: float = 0.15  # Seconds per page for repair timeout
 
     # Monitoring
     ENABLE_METRICS: bool = True
+
+    # Distributed Lock
+    PROCESSING_LOCK_TTL: int = 7200  # 2 hours
+    IDEMPOTENCY_TOKEN_TTL: int = 86400  # 24 hours
 
     # Security
     SECRET_SERVICE_KEY: str | None = None
@@ -263,12 +269,14 @@ class Settings(BaseSettings):
         env_file='.env', env_file_encoding='utf-8', case_sensitive=True, extra='ignore'
     )
 
-    def model_post_init(self, __context) -> None:
+    @model_validator(mode='after')
+    def _resolve_dev_core_api_url(self) -> 'Settings':
         """Override CORE_API_BASE_URL if USE_DEV_CORE_API is enabled."""
         if self.USE_DEV_CORE_API:
             dev_url = get_dev_core_api_url()
             if dev_url:
                 object.__setattr__(self, 'CORE_API_BASE_URL', dev_url)
+        return self
 
 
 # Global settings instance

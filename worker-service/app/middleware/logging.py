@@ -44,38 +44,37 @@ class LoggingMiddleware(BaseHTTPMiddleware):
         )
 
         # Process request
+        response = None
+        exc_to_raise = None
         try:
             response = await call_next(request)
         except Exception as exc:
-            # Calculate duration
-            duration = time.time() - start_time
+            exc_to_raise = exc
+        finally:
+            duration = round(time.time() - start_time, 4)
 
-            # Log error
+        if exc_to_raise is not None:
             logger.exception(
                 'request_failed',
                 request_id=request_id,
                 method=request.method,
                 path=request.url.path,
-                duration_seconds=round(duration, 4),
-                error=str(exc),
+                duration_seconds=duration,
+                error=str(exc_to_raise),
             )
+            raise exc_to_raise
 
-            raise
-        else:
-            # Calculate duration
-            duration = time.time() - start_time
+        # Log response
+        logger.info(
+            'request_completed',
+            request_id=request_id,
+            method=request.method,
+            path=request.url.path,
+            status_code=response.status_code,
+            duration_seconds=duration,
+        )
 
-            # Log response
-            logger.info(
-                'request_completed',
-                request_id=request_id,
-                method=request.method,
-                path=request.url.path,
-                status_code=response.status_code,
-                duration_seconds=round(duration, 4),
-            )
+        # Add request ID to response headers
+        response.headers['X-Request-ID'] = request_id
 
-            # Add request ID to response headers
-            response.headers['X-Request-ID'] = request_id
-
-            return response
+        return response

@@ -275,7 +275,7 @@ async def _store_idempotency_token(
                 'operationType': operation_type,
                 'resourceId': resource_id,
                 'result': result,
-                'ttlSeconds': 86400,  # 24 hours
+                'ttlSeconds': settings.IDEMPOTENCY_TOKEN_TTL,
             },
         )
         logger.info('idempotency_token_stored', token=token)
@@ -288,7 +288,7 @@ async def _store_idempotency_token(
 def _acquire_processing_lock(
     child_job_id: str | None,
     task_id: str,
-    lock_ttl: int = 7200,
+    lock_ttl: int | None = None,
 ) -> bool:
     """Acquire a distributed lock to prevent duplicate processing of the same job.
 
@@ -307,6 +307,7 @@ def _acquire_processing_lock(
     if not child_job_id:
         return True
 
+    lock_ttl = lock_ttl or settings.PROCESSING_LOCK_TTL
     lock_key = f'processing_lock:{child_job_id}'
     try:
         r = get_sync_redis()
@@ -779,187 +780,306 @@ def _record_task_failure(
     )
 
 
-def _handle_http_error(
-    e: httpx.HTTPStatusError,
-    document_key: str,
-    document_id: str | None,
-    task_request_id: str,
-    child_job_id: str | None,
-) -> dict[str, Any] | None:
-    """Handle HTTP errors during document processing.
+# ---------------------------------------------------------------------------
+# Error categorization rules — maps error patterns to failure metadata.
+# Each rule: (keywords, failure_reason, failure_message, failure_status, is_permanent)
+# First matching rule wins.
+# ---------------------------------------------------------------------------
 
-    Returns error dict if permanent failure (don't retry), None if should retry.
-    """
-    status_code = e.response.status_code
-    error_str = str(e)
+_RUNTIME_ERROR_RULES: list[tuple[list[str], str, str, str, bool]] = [
+    (
+        ['pdf', 'corrupt'],
+        'PDF_CORRUPTED',
+        'PDF file is corrupted and could not be repaired',
+        'FAILED_CORRUPTED',
+        True,
+    ),
+    (
+        ['pdf', 'invalid'],
+        'PDF_CORRUPTED',
+        'PDF file is corrupted and could not be repaired',
+        'FAILED_CORRUPTED',
+        True,
+    ),
+    (
+        ['pdf', 'validation failed'],
+        'PDF_CORRUPTED',
+        'PDF file is corrupted and could not be repaired',
+        'FAILED_CORRUPTED',
+        True,
+    ),
+    (
+        ['unsupported'],
+        'UNSUPPORTED_FORMAT',
+        'File format is not supported',
+        'FAILED_UNSUPPORTED',
+        True,
+    ),
+    (
+        ['not supported'],
+        'UNSUPPORTED_FORMAT',
+        'File format is not supported',
+        'FAILED_UNSUPPORTED',
+        True,
+    ),
+    (
+        ['too large'],
+        'FILE_TOO_LARGE',
+        'File is too large to process',
+        'FAILED_TOO_LARGE',
+        True,
+    ),
+    (
+        ['size'],
+        'FILE_TOO_LARGE',
+        'File is too large to process',
+        'FAILED_TOO_LARGE',
+        True,
+    ),
+    (
+        ['timeout'],
+        'FILE_TOO_LARGE',
+        'File is too large to process',
+        'FAILED_TOO_LARGE',
+        True,
+    ),
+]
 
-    # Categorize by status code
-    if status_code == HTTPStatus.NOT_FOUND:
-        failure_reason = 'DOCUMENT_NOT_FOUND'
-        failure_message = 'Document not found or URL expired (404)'
-        failure_status = 'FAILED_UNSUPPORTED'
-    elif status_code == HTTPStatus.FORBIDDEN:
-        failure_reason = 'ACCESS_DENIED'
-        failure_message = 'Access denied to document (403) — check S3/IAM permissions'
-        failure_status = 'FAILED_UNSUPPORTED'
-    else:
-        failure_reason = 'HTTP_ERROR'
-        failure_message = f'HTTP error {status_code} during document download'
-        failure_status = 'FAILED_PROCESSING'
-
-    failure_details = {
-        'status_code': status_code,
-        'error': error_str,
-        'document_key': document_key,
-    }
-
-    _record_task_failure(
-        document_key=document_key,
-        document_id=document_id,
-        task_request_id=task_request_id,
-        child_job_id=child_job_id,
-        failure_reason=failure_reason,
-        failure_message=failure_message,
-        failure_status=failure_status,
-        failure_details=failure_details,
-        log_event=f'document_{failure_reason.lower()}_failure',
-    )
-
-    # 404 and 403 are permanent failures
-    if status_code in (HTTPStatus.NOT_FOUND, HTTPStatus.FORBIDDEN):
-        return {
-            'success': False,
-            'document_key': document_key,
-            'error': failure_message,
-            'permanent_failure': True,
-        }
-
-    # Other HTTP errors — check retry eligibility
-    return _check_retry_or_permanent_fail(
-        document_id,
-        document_key,
-        error_str,
-        'document_processing_max_retries_exceeded',
-    )
-
-
-def _handle_runtime_error(
-    e: RuntimeError,
-    document_key: str,
-    document_id: str | None,
-    task_request_id: str,
-    child_job_id: str | None,
-) -> dict[str, Any] | None:
-    """Handle runtime errors during document processing.
-
-    Returns error dict if permanent failure (don't retry), None if should retry.
-    """
-    error_lower = str(e).lower()
-    error_raw = str(e)
-
-    # Categorize the failure (single pass)
-    if 'pdf' in error_lower and (
-        'corrupt' in error_lower
-        or 'invalid' in error_lower
-        or 'validation failed' in error_lower
-    ):
-        failure_reason = 'PDF_CORRUPTED'
-        failure_message = 'PDF file is corrupted and could not be repaired'
-        failure_status = 'FAILED_CORRUPTED'
-        is_permanent = True
-    elif 'unsupported' in error_lower or 'not supported' in error_lower:
-        failure_reason = 'UNSUPPORTED_FORMAT'
-        failure_message = 'File format is not supported'
-        failure_status = 'FAILED_UNSUPPORTED'
-        is_permanent = True
-    elif (
-        'too large' in error_lower or 'size' in error_lower or 'timeout' in error_lower
-    ):
-        failure_reason = 'FILE_TOO_LARGE'
-        failure_message = 'File is too large to process'
-        failure_status = 'FAILED_TOO_LARGE'
-        is_permanent = True
-    else:
-        failure_reason = 'PROCESSING_ERROR'
-        failure_message = 'Document processing failed'
-        failure_status = 'FAILED_PROCESSING'
-        is_permanent = False
-
-    failure_details = {'error': error_raw, 'document_key': document_key}
-    log_event = f'{failure_reason.lower()}_failure'
-
-    _record_task_failure(
-        document_key=document_key,
-        document_id=document_id,
-        task_request_id=task_request_id,
-        child_job_id=child_job_id,
-        failure_reason=failure_reason,
-        failure_message=failure_message,
-        failure_status=failure_status,
-        failure_details=failure_details,
-        log_event=log_event,
-    )
-
-    if is_permanent:
-        return {
-            'success': False,
-            'document_key': document_key,
-            'error': failure_message,
-            'permanent_failure': True,
-        }
-
-    return _check_retry_or_permanent_fail(
-        document_id,
-        document_key,
-        error_raw,
-        log_event,
-    )
+_EMBEDDING_GENERIC_ERROR_RULES: list[tuple[list[str], str, str]] = [
+    (['weaviate'], 'VECTOR_DB_ERROR', 'Failed to store embeddings in vector database'),
+    (['vector'], 'VECTOR_DB_ERROR', 'Failed to store embeddings in vector database'),
+    (['db'], 'VECTOR_DB_ERROR', 'Failed to store embeddings in vector database'),
+    (
+        ['voyage'],
+        'EMBEDDING_SERVICE_ERROR',
+        'Embedding service failed to generate embeddings',
+    ),
+    (
+        ['embedding'],
+        'EMBEDDING_SERVICE_ERROR',
+        'Embedding service failed to generate embeddings',
+    ),
+]
 
 
-def _handle_core_api_error(
-    e: CoreAPIError,
-    document_key: str,
-    document_id: str | None,
-    task_request_id: str,
-    child_job_id: str | None,
-) -> dict[str, Any] | None:
-    """Handle Core API errors during document processing.
-
-    Returns error dict if max retries exceeded, None if should retry.
-    """
-    error_str = str(e)
-    failure_details = {'error': error_str, 'document_key': document_key}
-
-    _record_task_failure(
-        document_key=document_key,
-        document_id=document_id,
-        task_request_id=task_request_id,
-        child_job_id=child_job_id,
-        failure_reason='CORE_API_ERROR',
-        failure_message='Core API error during processing',
-        failure_status='FAILED_PROCESSING',
-        failure_details=failure_details,
-        log_event='document_processing_failed',
-    )
-
-    return _check_retry_or_permanent_fail(
-        document_id,
-        document_key,
-        error_str,
-        'core_api_error_max_retries_exceeded',
-    )
+def _match_error_rules(
+    error_lower: str,
+    rules: list[tuple[list[str], str, str, str, bool]],
+) -> tuple[str, str, str, bool] | None:
+    """Match error text against categorization rules. Returns first match."""
+    for keywords, reason, message, status, permanent in rules:
+        if all(kw in error_lower for kw in keywords):
+            return reason, message, status, permanent
+    return None
 
 
-def _handle_generic_processing_error(
+def _handle_task_error(
     e: Exception,
     document_key: str,
     document_id: str | None,
     task_request_id: str,
     child_job_id: str | None,
-) -> None:
-    """Handle generic errors during document processing (callers always re-raise)."""
-    error_str = str(e)
+    parent_job_id: str | None = None,
+) -> dict[str, Any] | None:
+    """Unified error handler for document processing and embedding tasks.
 
+    Categorizes the error, records the failure, and returns:
+    - A permanent failure dict (don't retry)
+    - None (caller should retry or re-raise)
+
+    For generic processing errors (unrecognized Exception outside embedding),
+    always returns None — callers re-raise after this.
+    """
+    error_str = str(e)
+    error_lower = error_str.lower()
+    is_embedding = parent_job_id is not None
+
+    # --- HTTP errors (processing) ---
+    if isinstance(e, httpx.HTTPStatusError):
+        status_code = e.response.status_code
+        if status_code == HTTPStatus.NOT_FOUND:
+            reason, msg, fstatus = (
+                'DOCUMENT_NOT_FOUND',
+                'Document not found or URL expired (404)',
+                'FAILED_UNSUPPORTED',
+            )
+        elif status_code == HTTPStatus.FORBIDDEN:
+            reason, msg, fstatus = (
+                'ACCESS_DENIED',
+                'Access denied to document (403) — check S3/IAM permissions',
+                'FAILED_UNSUPPORTED',
+            )
+        else:
+            reason, msg, fstatus = (
+                'HTTP_ERROR',
+                f'HTTP error {status_code} during document download',
+                'FAILED_PROCESSING',
+            )
+
+        _record_task_failure(
+            document_key=document_key,
+            document_id=document_id,
+            task_request_id=task_request_id,
+            child_job_id=child_job_id,
+            failure_reason=reason,
+            failure_message=msg,
+            failure_status=fstatus,
+            failure_details={
+                'status_code': status_code,
+                'error': error_str,
+                'document_key': document_key,
+            },
+            log_event=f'document_{reason.lower()}_failure',
+        )
+        if status_code in (HTTPStatus.NOT_FOUND, HTTPStatus.FORBIDDEN):
+            return {
+                'success': False,
+                'document_key': document_key,
+                'error': msg,
+                'permanent_failure': True,
+            }
+        return _check_retry_or_permanent_fail(
+            document_id,
+            document_key,
+            error_str,
+            'document_processing_max_retries_exceeded',
+        )
+
+    # --- RuntimeError (processing) ---
+    if isinstance(e, RuntimeError) and not is_embedding:
+        match = _match_error_rules(error_lower, _RUNTIME_ERROR_RULES)
+        if match:
+            reason, msg, fstatus, permanent = match
+        else:
+            reason, msg, fstatus, permanent = (
+                'PROCESSING_ERROR',
+                'Document processing failed',
+                'FAILED_PROCESSING',
+                False,
+            )
+
+        log_event = f'{reason.lower()}_failure'
+        _record_task_failure(
+            document_key=document_key,
+            document_id=document_id,
+            task_request_id=task_request_id,
+            child_job_id=child_job_id,
+            failure_reason=reason,
+            failure_message=msg,
+            failure_status=fstatus,
+            failure_details={'error': error_str, 'document_key': document_key},
+            log_event=log_event,
+        )
+        if permanent:
+            return {
+                'success': False,
+                'document_key': document_key,
+                'error': msg,
+                'permanent_failure': True,
+            }
+        return _check_retry_or_permanent_fail(
+            document_id, document_key, error_str, log_event
+        )
+
+    # --- CoreAPIError (processing) ---
+    if isinstance(e, CoreAPIError) and not is_embedding:
+        _record_task_failure(
+            document_key=document_key,
+            document_id=document_id,
+            task_request_id=task_request_id,
+            child_job_id=child_job_id,
+            failure_reason='CORE_API_ERROR',
+            failure_message='Core API error during processing',
+            failure_status='FAILED_PROCESSING',
+            failure_details={'error': error_str, 'document_key': document_key},
+            log_event='document_processing_failed',
+        )
+        return _check_retry_or_permanent_fail(
+            document_id, document_key, error_str, 'core_api_error_max_retries_exceeded'
+        )
+
+    # --- ValueError (embedding) ---
+    if isinstance(e, ValueError) and is_embedding:
+        if 'api key' in error_lower:
+            _record_task_failure(
+                document_key=document_key,
+                document_id=None,
+                task_request_id=task_request_id,
+                child_job_id=child_job_id,
+                parent_job_id=parent_job_id,
+                failure_reason='CONFIGURATION_ERROR',
+                failure_message='Embedding API key configuration error',
+                failure_status='FAILED_PROCESSING',
+                failure_details={'error': error_str, 'document_key': document_key},
+                log_event='embedding_configuration_error',
+            )
+            return None
+        if 'empty content' in error_lower:
+            _record_task_failure(
+                document_key=document_key,
+                document_id=document_id,
+                task_request_id=task_request_id,
+                child_job_id=child_job_id,
+                parent_job_id=parent_job_id,
+                failure_reason='EMPTY_CONTENT',
+                failure_message='Document has no extractable content for embedding',
+                failure_status='FAILED_PROCESSING',
+                failure_details={'error': error_str, 'document_key': document_key},
+                log_event='document_empty_content_permanent_failure',
+            )
+            return {
+                'success': False,
+                'document_key': document_key,
+                'error': 'Document has no content',
+                'permanent_failure': True,
+            }
+        _record_task_failure(
+            document_key=document_key,
+            document_id=document_id,
+            task_request_id=task_request_id,
+            child_job_id=child_job_id,
+            parent_job_id=parent_job_id,
+            failure_reason='VALIDATION_ERROR',
+            failure_message='Embedding validation error',
+            failure_status='FAILED_EMBEDDING',
+            failure_details={'error': error_str, 'document_key': document_key},
+            log_event='embedding_validation_error',
+        )
+        return None
+
+    # --- Generic embedding error ---
+    if is_embedding:
+        matched = None
+        for keywords, reason, msg in _EMBEDDING_GENERIC_ERROR_RULES:
+            if all(kw in error_lower for kw in keywords):
+                matched = (reason, msg)
+                break
+        if not matched:
+            reason, msg = 'UNKNOWN_ERROR', 'Unexpected error during document embedding'
+        else:
+            reason, msg = matched
+
+        _record_task_failure(
+            document_key=document_key,
+            document_id=document_id,
+            task_request_id=task_request_id,
+            child_job_id=child_job_id,
+            parent_job_id=parent_job_id,
+            failure_reason=reason,
+            failure_message=msg,
+            failure_status='FAILED_EMBEDDING',
+            failure_details={
+                'error': error_str,
+                'error_type': type(e).__name__,
+                'document_key': document_key,
+            },
+            log_event='document_embedding_error',
+        )
+        return _check_retry_or_permanent_fail(
+            document_id, document_key, error_str, 'embedding_max_retries_exceeded'
+        )
+
+    # --- Generic processing error (caller always re-raises) ---
     _record_task_failure(
         document_key=document_key,
         document_id=document_id,
@@ -975,126 +1095,7 @@ def _handle_generic_processing_error(
         },
         log_event='document_processing_error',
     )
-
-
-def _handle_embedding_value_error(
-    e: ValueError,
-    document_key: str,
-    document_id: str | None,
-    task_request_id: str,
-    child_job_id: str | None,
-    parent_job_id: str | None = None,
-) -> dict[str, Any] | None:
-    """Handle ValueError during document embedding.
-
-    Returns error dict if permanent failure, None if should raise/retry.
-    """
-    error_lower = str(e).lower()
-    error_raw = str(e)
-    failure_details = {'error': error_raw, 'document_key': document_key}
-
-    # Configuration error — don't mark document as failed
-    if 'api key' in error_lower:
-        _record_task_failure(
-            document_key=document_key,
-            document_id=None,  # don't mark doc failed for config errors
-            task_request_id=task_request_id,
-            child_job_id=child_job_id,
-            parent_job_id=parent_job_id,
-            failure_reason='CONFIGURATION_ERROR',
-            failure_message='Embedding API key configuration error',
-            failure_status='FAILED_PROCESSING',
-            failure_details=failure_details,
-            log_event='embedding_configuration_error',
-        )
-        return None
-
-    # Empty content error
-    if 'empty content' in error_lower:
-        _record_task_failure(
-            document_key=document_key,
-            document_id=document_id,
-            task_request_id=task_request_id,
-            child_job_id=child_job_id,
-            parent_job_id=parent_job_id,
-            failure_reason='EMPTY_CONTENT',
-            failure_message='Document has no extractable content for embedding',
-            failure_status='FAILED_PROCESSING',
-            failure_details=failure_details,
-            log_event='document_empty_content_permanent_failure',
-        )
-        return {
-            'success': False,
-            'document_key': document_key,
-            'error': 'Document has no content',
-            'permanent_failure': True,
-        }
-
-    # Other ValueError — mark as embedding failure
-    _record_task_failure(
-        document_key=document_key,
-        document_id=document_id,
-        task_request_id=task_request_id,
-        child_job_id=child_job_id,
-        parent_job_id=parent_job_id,
-        failure_reason='VALIDATION_ERROR',
-        failure_message='Embedding validation error',
-        failure_status='FAILED_EMBEDDING',
-        failure_details=failure_details,
-        log_event='embedding_validation_error',
-    )
     return None
-
-
-def _handle_embedding_generic_error(
-    e: Exception,
-    document_key: str,
-    document_id: str | None,
-    task_request_id: str,
-    child_job_id: str | None,
-    parent_job_id: str | None = None,
-) -> dict[str, Any] | None:
-    """Handle generic errors during document embedding.
-
-    Returns error dict if max retries exceeded, None if should retry.
-    """
-    error_lower = str(e).lower()
-    error_raw = str(e)
-
-    # Categorize the error
-    if 'weaviate' in error_lower or 'vector' in error_lower or 'db' in error_lower:
-        failure_reason = 'VECTOR_DB_ERROR'
-        failure_message = 'Failed to store embeddings in vector database'
-    elif 'voyage' in error_lower or 'embedding' in error_lower:
-        failure_reason = 'EMBEDDING_SERVICE_ERROR'
-        failure_message = 'Embedding service failed to generate embeddings'
-    else:
-        failure_reason = 'UNKNOWN_ERROR'
-        failure_message = 'Unexpected error during document embedding'
-
-    _record_task_failure(
-        document_key=document_key,
-        document_id=document_id,
-        task_request_id=task_request_id,
-        child_job_id=child_job_id,
-        parent_job_id=parent_job_id,
-        failure_reason=failure_reason,
-        failure_message=failure_message,
-        failure_status='FAILED_EMBEDDING',
-        failure_details={
-            'error': error_raw,
-            'error_type': type(e).__name__,
-            'document_key': document_key,
-        },
-        log_event='document_embedding_error',
-    )
-
-    return _check_retry_or_permanent_fail(
-        document_id,
-        document_key,
-        error_raw,
-        'embedding_max_retries_exceeded',
-    )
 
 
 def _check_large_pdf_for_chord(
@@ -1268,37 +1269,21 @@ def process_document_task(
                 'gpu_task_id': gpu_result.id,
             }
 
-        except httpx.HTTPStatusError as e:
-            error_response = _handle_http_error(
+        except (httpx.HTTPStatusError, RuntimeError, CoreAPIError) as e:
+            error_response = _handle_task_error(
                 e, document_key, document_id, self.request.id, child_job_id
             )
             if error_response:
-                return error_response
-            _release_processing_lock(child_job_id, self.request.id)
-            raise self.retry(exc=e) from e
-
-        except RuntimeError as e:
-            error_response = _handle_runtime_error(
-                e, document_key, document_id, self.request.id, child_job_id
-            )
-            if error_response:
-                return error_response
-            _release_processing_lock(child_job_id, self.request.id)
-            raise self.retry(exc=e) from e
-
-        except CoreAPIError as e:
-            error_response = _handle_core_api_error(
-                e, document_key, document_id, self.request.id, child_job_id
-            )
-            if error_response:
+                _release_processing_lock(child_job_id, self.request.id)
                 return error_response
             _release_processing_lock(child_job_id, self.request.id)
             raise self.retry(exc=e) from e
 
         except Exception as e:
-            _handle_generic_processing_error(
+            _handle_task_error(
                 e, document_key, document_id, self.request.id, child_job_id
             )
+            _release_processing_lock(child_job_id, self.request.id)
             raise
 
         finally:
@@ -1385,45 +1370,15 @@ def process_document_gpu_task(
             )
             validate_result(result)
 
-        except httpx.HTTPStatusError as e:
-            error_response = _handle_http_error(
+        except (httpx.HTTPStatusError, RuntimeError, CoreAPIError) as e:
+            error_response = _handle_task_error(
                 e, document_key, document_id, self.request.id, child_job_id
             )
             if error_response:
                 _safe_update_job_status(
                     parent_job_id,
                     'FAILED',
-                    context='gpu_http_error',
-                    raise_on_error=False,
-                    document_key=document_key,
-                )
-                return error_response
-            raise self.retry(exc=e) from e
-
-        except RuntimeError as e:
-            error_response = _handle_runtime_error(
-                e, document_key, document_id, self.request.id, child_job_id
-            )
-            if error_response:
-                _safe_update_job_status(
-                    parent_job_id,
-                    'FAILED',
-                    context='gpu_runtime_error',
-                    raise_on_error=False,
-                    document_key=document_key,
-                )
-                return error_response
-            raise self.retry(exc=e) from e
-
-        except CoreAPIError as e:
-            error_response = _handle_core_api_error(
-                e, document_key, document_id, self.request.id, child_job_id
-            )
-            if error_response:
-                _safe_update_job_status(
-                    parent_job_id,
-                    'FAILED',
-                    context='gpu_core_api_error',
+                    context='gpu_error',
                     raise_on_error=False,
                     document_key=document_key,
                 )
@@ -1431,7 +1386,7 @@ def process_document_gpu_task(
             raise self.retry(exc=e) from e
 
         except Exception as e:
-            _handle_generic_processing_error(
+            _handle_task_error(
                 e, document_key, document_id, self.request.id, child_job_id
             )
             _safe_update_job_status(
@@ -1652,7 +1607,7 @@ def embed_document_task(
     embedding_options: dict[str, Any] | None = None,
     parent_job_id: str | None = None,
     child_job_id: str | None = None,
-    sharepoint_site_id: str | None = None,  # noqa: ARG001
+    sharepoint_site_id: str | None = None,  # noqa: ARG001 — kept for Celery kwargs contract
     filename: str | None = None,
     original_filename: str | None = None,
     resume: bool = False,
@@ -1901,22 +1856,8 @@ def embed_document_task(
                 # Clean up the temporary file
                 cleanup_temp_file(file_path, 'docling_json')
 
-        except ValueError as e:
-            error_response = _handle_embedding_value_error(
-                e,
-                document_key,
-                document_id,
-                self.request.id,
-                child_job_id,
-                parent_job_id,
-            )
-            _release_processing_lock(child_job_id, self.request.id)
-            if error_response:
-                return error_response
-            raise
-
         except Exception as e:
-            error_response = _handle_embedding_generic_error(
+            error_response = _handle_task_error(
                 e,
                 document_key,
                 document_id,
@@ -2037,6 +1978,92 @@ def embed_chunk_batch_task(
             langfuse_flush()
 
 
+def _handle_callback_failure(
+    *,
+    document_id: str | None,
+    document_key: str,
+    child_job_id: str | None,
+    parent_job_id: str | None,
+    failure_status: str,
+    failure_reason: str,
+    failure_message: str,
+    failure_details: dict[str, Any],
+    context: str,
+) -> dict[str, Any]:
+    """Common failure handling for chord callbacks and error handlers.
+
+    Marks the document as failed, updates both jobs to FAILED, and releases
+    the processing lock. Returns a standard failure response dict.
+    """
+    if document_id:
+        run_async(
+            _mark_document_failed(
+                document_id=document_id,
+                failure_status=failure_status,
+                failure_reason=failure_reason,
+                failure_message=failure_message,
+                failure_details=failure_details,
+            )
+        )
+
+    _safe_update_job_status(
+        child_job_id,
+        'FAILED',
+        context=context,
+        log_level='critical',
+        raise_on_error=False,
+        failure_reason=failure_reason,
+        failure_message=failure_message,
+        failure_details=failure_details,
+        document_key=document_key,
+    )
+    _safe_update_job_status(
+        parent_job_id,
+        'FAILED',
+        context=context,
+        log_level='critical',
+        raise_on_error=False,
+        document_key=document_key,
+    )
+    _force_release_processing_lock(child_job_id)
+
+    return {
+        'success': False,
+        'document_key': document_key,
+        'document_id': document_id,
+        'message': failure_message,
+    }
+
+
+def _handle_callback_success(
+    *,
+    child_job_id: str | None,
+    parent_job_id: str | None,
+    context: str,
+    document_key: str,
+    **extra_log_context,
+) -> None:
+    """Common success handling for chord callbacks: mark both jobs COMPLETED and release lock."""
+    _safe_update_job_status(
+        child_job_id,
+        'COMPLETED',
+        context=context,
+        log_level='critical',
+        raise_on_error=True,
+        document_key=document_key,
+        **extra_log_context,
+    )
+    _safe_update_job_status(
+        parent_job_id,
+        'COMPLETED',
+        context=context,
+        log_level='critical',
+        raise_on_error=False,
+        document_key=document_key,
+    )
+    _force_release_processing_lock(child_job_id)
+
+
 @celery_app.task(
     bind=True,
     name='tasks.embedding_complete_callback',
@@ -2096,28 +2123,14 @@ def embedding_complete_callback(
             total_inserted=total_inserted,
         )
 
-        _safe_update_job_status(
-            child_job_id,
-            'COMPLETED',
+        _handle_callback_success(
+            child_job_id=child_job_id,
+            parent_job_id=parent_job_id,
             context='after_successful_embedding',
-            log_level='critical',
-            raise_on_error=True,
-            document_id=document_id,
             document_key=document_key,
+            document_id=document_id,
             total_embedded=total_embedded,
         )
-
-        # Update parent job to COMPLETED
-        _safe_update_job_status(
-            parent_job_id,
-            'COMPLETED',
-            context='after_successful_embedding',
-            log_level='critical',
-            raise_on_error=False,
-            document_key=document_key,
-        )
-
-        _force_release_processing_lock(child_job_id)
 
         return {
             'success': True,
@@ -2139,59 +2152,21 @@ def embedding_complete_callback(
         failed_errors=[r.get('error', 'unknown') for r in failed_batches],
     )
 
-    # Mark document as failed
-    run_async(
-        _mark_document_failed(
-            document_id=document_id,
-            failure_status='FAILED_EMBEDDING',
-            failure_reason='BATCH_EMBEDDING_PARTIAL_FAILURE',
-            failure_message=f'{len(failed_batches)}/{len(batch_results)} batches failed',
-            failure_details={
-                'failed_batches': failed_batches,
-                'document_key': document_key,
-            },
-        )
-    )
-
-    _safe_update_job_status(
-        child_job_id,
-        'FAILED',
-        context='after_partial_batch_failure',
-        log_level='critical',
-        raise_on_error=True,
-        failure_reason='BATCH_EMBEDDING_PARTIAL_FAILURE',
-        failure_message=f'{len(failed_batches)}/{len(batch_results)} batches failed',
-        failure_details={
-            'failed_batches': failed_batches,
-            'document_key': document_key,
-        },
+    failure_msg = f'{len(failed_batches)}/{len(batch_results)} batches failed'
+    return _handle_callback_failure(
         document_id=document_id,
-    )
-
-    # Update parent job to FAILED
-    _safe_update_job_status(
-        parent_job_id,
-        'FAILED',
-        context='after_partial_batch_failure',
-        log_level='critical',
-        raise_on_error=False,
+        document_key=document_key,
+        child_job_id=child_job_id,
+        parent_job_id=parent_job_id,
+        failure_status='FAILED_EMBEDDING',
         failure_reason='BATCH_EMBEDDING_PARTIAL_FAILURE',
-        failure_message=f'{len(failed_batches)}/{len(batch_results)} batches failed',
+        failure_message=failure_msg,
         failure_details={
             'failed_batches': failed_batches,
             'document_key': document_key,
         },
+        context='after_partial_batch_failure',
     )
-
-    _force_release_processing_lock(child_job_id)
-
-    return {
-        'success': False,
-        'document_id': document_id,
-        'document_key': document_key,
-        'message': f'{len(failed_batches)}/{len(batch_results)} batches failed',
-        'failed_batches': failed_batches,
-    }
 
 
 @celery_app.task(
@@ -2242,60 +2217,17 @@ def embedding_chord_error_handler(
         task_id=self.request.id,
     )
 
-    # Mark document as failed
-    if document_id:
-        run_async(
-            _mark_document_failed(
-                document_id=document_id,
-                failure_status='FAILED_EMBEDDING',
-                failure_reason='CHORD_CRASH',
-                failure_message='Embedding chord task crashed',
-                failure_details={
-                    'error': str(exc),
-                    'document_key': document_key,
-                },
-            )
-        )
-
-    _safe_update_job_status(
-        child_job_id,
-        'FAILED',
-        context='chord_error_handler',
-        log_level='critical',
-        raise_on_error=False,
+    return _handle_callback_failure(
+        document_id=document_id or None,
+        document_key=document_key,
+        child_job_id=child_job_id,
+        parent_job_id=parent_job_id,
+        failure_status='FAILED_EMBEDDING',
         failure_reason='CHORD_CRASH',
         failure_message='Embedding chord task crashed',
-        failure_details={
-            'error': str(exc),
-            'document_key': document_key,
-        },
-        document_id=document_id,
-    )
-
-    # Update parent job to FAILED
-    _safe_update_job_status(
-        parent_job_id,
-        'FAILED',
+        failure_details={'error': str(exc), 'document_key': document_key},
         context='chord_error_handler',
-        log_level='critical',
-        raise_on_error=False,
-        failure_reason='CHORD_CRASH',
-        failure_message='Embedding chord task crashed',
-        failure_details={
-            'error': str(exc),
-            'document_key': document_key,
-        },
     )
-
-    _force_release_processing_lock(child_job_id)
-
-    return {
-        'success': False,
-        'document_id': document_id,
-        'document_key': document_key,
-        'error': str(exc),
-        'message': 'Embedding chord crashed',
-    }
 
 
 # ---------------------------------------------------------------------------
@@ -2344,7 +2276,10 @@ def _dispatch_large_pdf_chord(
 
     # Repair PDF upfront (skip validation — repair implicitly validates,
     # and qpdf --check times out on very large PDFs).
-    repair_timeout = max(120, int(page_count * 0.15))
+    repair_timeout = max(
+        settings.PDF_REPAIR_TIMEOUT_MIN,
+        int(page_count * settings.PDF_REPAIR_TIMEOUT_PER_PAGE),
+    )
     repaired_pdf_path = repair_pdf(temp_file_path, timeout=repair_timeout)
     processing_path = repaired_pdf_path
 
@@ -2610,58 +2545,24 @@ def process_document_complete_callback(
                 failed_errors=[r.get('error', 'unknown') for r in failed_batches],
             )
 
-            if document_id:
-                run_async(
-                    _mark_document_failed(
-                        document_id=document_id,
-                        failure_status='FAILED_PROCESSING',
-                        failure_reason='BATCH_PROCESSING_PARTIAL_FAILURE',
-                        failure_message=(
-                            f'{len(failed_batches)}/{len(batch_results)} '
-                            f'document processing batches failed'
-                        ),
-                        failure_details={
-                            'failed_batches': failed_batches,
-                            'document_key': document_key,
-                        },
-                    )
-                )
-
-            _safe_update_job_status(
-                child_job_id,
-                'FAILED',
-                context='after_batch_processing_failure',
-                log_level='critical',
-                raise_on_error=False,
+            failure_msg = (
+                f'{len(failed_batches)}/{len(batch_results)} '
+                f'document processing batches failed'
+            )
+            return _handle_callback_failure(
+                document_id=document_id,
+                document_key=document_key,
+                child_job_id=child_job_id,
+                parent_job_id=parent_job_id,
+                failure_status='FAILED_PROCESSING',
                 failure_reason='BATCH_PROCESSING_PARTIAL_FAILURE',
-                failure_message=(
-                    f'{len(failed_batches)}/{len(batch_results)} '
-                    f'document processing batches failed'
-                ),
+                failure_message=failure_msg,
                 failure_details={
                     'failed_batches': failed_batches,
                     'document_key': document_key,
                 },
-                document_key=document_key,
-            )
-
-            _safe_update_job_status(
-                parent_job_id,
-                'FAILED',
                 context='after_batch_processing_failure',
-                log_level='critical',
-                raise_on_error=False,
-                document_key=document_key,
             )
-
-            return {
-                'success': False,
-                'document_key': document_key,
-                'message': (
-                    f'{len(failed_batches)}/{len(batch_results)} batches failed'
-                ),
-                'failed_batches': failed_batches,
-            }
 
         # All batches succeeded - merge Docling outputs
         batch_outputs = [r['batch_output'] for r in batch_results]
@@ -2700,27 +2601,12 @@ def process_document_complete_callback(
                 task_id=self.request.id,
             )
 
-            if document_id:
-                run_async(
-                    _mark_document_failed(
-                        document_id=document_id,
-                        failure_status='FAILED_PROCESSING',
-                        failure_reason='UPLOAD_FAILED',
-                        failure_message='Failed to upload merged document after batch processing',
-                        failure_details={
-                            'error': str(upload_exc),
-                            'document_key': document_key,
-                            'total_pages': total_pages,
-                        },
-                    )
-                )
-
-            _safe_update_job_status(
-                child_job_id,
-                'FAILED',
-                context='after_upload_failure',
-                log_level='critical',
-                raise_on_error=False,
+            return _handle_callback_failure(
+                document_id=document_id,
+                document_key=document_key,
+                child_job_id=child_job_id,
+                parent_job_id=parent_job_id,
+                failure_status='FAILED_PROCESSING',
                 failure_reason='UPLOAD_FAILED',
                 failure_message='Failed to upload merged document after batch processing',
                 failure_details={
@@ -2728,41 +2614,13 @@ def process_document_complete_callback(
                     'document_key': document_key,
                     'total_pages': total_pages,
                 },
-                document_key=document_key,
-            )
-
-            _safe_update_job_status(
-                parent_job_id,
-                'FAILED',
                 context='after_upload_failure',
-                log_level='critical',
-                raise_on_error=False,
-                document_key=document_key,
             )
 
-            return {
-                'success': False,
-                'document_key': document_key,
-                'message': f'Upload failed after batch processing: {upload_exc}',
-            }
-
-        # Update child job to COMPLETED
-        _safe_update_job_status(
-            child_job_id,
-            'COMPLETED',
+        _handle_callback_success(
+            child_job_id=child_job_id,
+            parent_job_id=parent_job_id,
             context='after_successful_batch_processing',
-            log_level='critical',
-            raise_on_error=True,
-            document_key=document_key,
-        )
-
-        # Update parent job to COMPLETED
-        _safe_update_job_status(
-            parent_job_id,
-            'COMPLETED',
-            context='after_successful_batch_processing',
-            log_level='critical',
-            raise_on_error=False,
             document_key=document_key,
         )
 
@@ -2843,55 +2701,23 @@ def process_document_chord_error_handler(
         task_id=self.request.id,
     )
 
-    # Mark document as failed
-    if document_id:
-        run_async(
-            _mark_document_failed(
-                document_id=document_id,
-                failure_status='FAILED_PROCESSING',
-                failure_reason='CHORD_CRASH',
-                failure_message='Document processing chord task crashed',
-                failure_details={
-                    'error': str(exc),
-                    'document_key': document_key,
-                },
-            )
-        )
-
-    _safe_update_job_status(
-        child_job_id,
-        'FAILED',
-        context='document_chord_error_handler',
-        log_level='critical',
-        raise_on_error=False,
+    result = _handle_callback_failure(
+        document_id=document_id,
+        document_key=document_key,
+        child_job_id=child_job_id,
+        parent_job_id=parent_job_id,
+        failure_status='FAILED_PROCESSING',
         failure_reason='CHORD_CRASH',
         failure_message='Document processing chord task crashed',
-        failure_details={
-            'error': str(exc),
-            'document_key': document_key,
-        },
-        document_key=document_key,
-    )
-
-    _safe_update_job_status(
-        parent_job_id,
-        'FAILED',
+        failure_details={'error': str(exc), 'document_key': document_key},
         context='document_chord_error_handler',
-        log_level='critical',
-        raise_on_error=False,
-        document_key=document_key,
     )
 
     # Clean up temporary batch files from S3
     if batch_s3_keys:
         run_async(_delete_s3_batch_keys(batch_s3_keys))
 
-    return {
-        'success': False,
-        'document_key': document_key,
-        'error': str(exc),
-        'message': 'Document processing chord crashed',
-    }
+    return result
 
 
 @celery_app.task(
@@ -2904,12 +2730,12 @@ def document_metadata_task(
     self,
     document_id: str,
     document_key: str,
-    document_url: str,  # noqa: ARG001 — kept for API compatibility
+    document_url: str,  # noqa: ARG001 — kept for Celery kwargs contract
     organization_id: str,
-    parent_job_id: str | None = None,  # noqa: ARG001
-    child_job_id: str | None = None,  # noqa: ARG001
+    parent_job_id: str | None = None,  # noqa: ARG001 — kept for Celery kwargs contract
+    child_job_id: str | None = None,  # noqa: ARG001 — kept for Celery kwargs contract
     filename: str | None = None,
-    original_filename: str | None = None,  # noqa: ARG001
+    original_filename: str | None = None,  # noqa: ARG001 — kept for Celery kwargs contract
     source: str | None = None,
 ) -> dict[str, Any]:
     """Extract metadata from a document via three-stage pipeline.

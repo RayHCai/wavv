@@ -27,6 +27,7 @@ from app.services.celery_app import celery_app
 from app.services.tasks import (
     document_metadata_task,
     embed_document_task,
+    pm_delete_task,
     pm_embed_task,
     process_document_task,
 )
@@ -336,8 +337,6 @@ async def submit_pm_delete_task(
     request: PmDeleteRequest,
 ) -> TaskSubmissionResponse:
     """Submit a PM entity for deletion from the ProjectManagement collection."""
-    from app.services.tasks import pm_delete_task
-
     logger.info(
         'submitting_pm_delete',
         entity_id=request.entity_id,
