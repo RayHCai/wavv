@@ -273,7 +273,15 @@ async def _analyze_query_llm(query: str) -> SearchParameters:
         metadata={'query': query[:200]},
     )
 
-    parsed = parse_json_response(response_text)
+    try:
+        parsed = parse_json_response(response_text)
+    except (json.JSONDecodeError, ValueError):
+        logger.warning(
+            'query_analysis_json_parse_failed',
+            query=query[:200],
+            response_preview=response_text[:200],
+        )
+        parsed = {}
     if not isinstance(parsed, dict):
         parsed = {}
     filters = _build_filters_from_llm(parsed)
