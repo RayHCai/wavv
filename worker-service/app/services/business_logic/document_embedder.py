@@ -82,6 +82,7 @@ class DocumentChunk:
     entity_name: str = ''
     entity_id: str = ''
     resolved_entity_id: str = ''
+    referenced_entity_ids: list[str] = field(default_factory=list)
     jurisdiction: str = ''
     doc_description: str = ''
     chunk_description: str = ''
@@ -149,6 +150,7 @@ def deserialize_chunk(data: dict[str, Any]) -> DocumentChunk:
         entity_name=data.get('entity_name', ''),
         entity_id=data.get('entity_id', ''),
         resolved_entity_id=data.get('resolved_entity_id', ''),
+        referenced_entity_ids=data.get('referenced_entity_ids', []),
         jurisdiction=data.get('jurisdiction', ''),
         doc_description=data.get('doc_description', ''),
         chunk_description=data.get('chunk_description', ''),
@@ -219,6 +221,7 @@ def chunk_to_properties(
         _ws.PROP_ENTITY_NAME: chunk.entity_name or '',
         _ws.PROP_ENTITY_ID: chunk.entity_id or '',
         _ws.PROP_RESOLVED_ENTITY_ID: chunk.resolved_entity_id or '',
+        _ws.PROP_REFERENCED_ENTITY_IDS: chunk.referenced_entity_ids or [],
         _ws.PROP_FILER_CODE: chunk.filer_code or '',
         _ws.PROP_BINDER_CODE: chunk.binder_code or '',
         # Jurisdiction
@@ -1372,6 +1375,7 @@ def _propagate_metadata(
         chunk.entity_name = metadata.entity_name
         chunk.entity_id = getattr(metadata, 'resolved_entity_id', '')
         chunk.resolved_entity_id = getattr(metadata, 'resolved_entity_id', '')
+        chunk.referenced_entity_ids = getattr(metadata, 'referenced_entity_ids', [])
         chunk.jurisdiction = metadata.jurisdiction
         chunk.doc_description = metadata.doc_description
         chunk.original_filename = metadata.original_filename

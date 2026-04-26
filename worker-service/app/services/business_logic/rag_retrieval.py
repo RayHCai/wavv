@@ -48,6 +48,7 @@ _ENTITY_TEXT_FILTER_KEYS = frozenset({_ws.PROP_ENTITY_NAME, _ws.PROP_FILER_CODE}
 _NON_TEXT_PROPERTIES = frozenset(
     {
         _ws.PROP_JURISDICTIONS,  # TEXT_ARRAY
+        _ws.PROP_REFERENCED_ENTITY_IDS,  # TEXT_ARRAY (Fix 2.5)
         _ws.PROP_CHUNK_LEVEL,  # INT
         _ws.PROP_PAGE_NUMBER,  # INT
         _ws.PROP_TAX_YEAR,  # INT
@@ -319,12 +320,17 @@ async def _analyze_query_llm(query: str) -> SearchParameters:
 
     # LLM-extracted canonical document_category — the prompt now asks for
     # the enum value directly, replacing the old _CATEGORY_FILTER_MAP lookup.
+    # Default confidence is 'optional' so that inferred categories (e.g.
+    # "tax question → tax_workpaper") participate in relaxation and don't
+    # permanently exclude cross-category documents like correspondence.
+    # The LLM's filter_confidence can still mark it 'required' when the user
+    # explicitly asks for a specific category (e.g. "show me correspondence").
     if settings.ENABLE_DOC_TYPE_CATEGORY_FILTER:
         raw_doc_cat = parsed.get('document_category')
         if isinstance(raw_doc_cat, str) and raw_doc_cat in _VALID_DOCUMENT_CATEGORIES:
             filters['document_category'] = raw_doc_cat
             filter_confidence['document_category'] = filter_confidence.get(
-                'document_category', 'required'
+                'document_category', 'optional'
             )
 
     # Intent-aware doc_type dropping: when document_category and doc_type
@@ -625,11 +631,19 @@ async def _resolve_query_entity(
 ) -> str | None:
     """Resolve a query-time entity name or filer code to a resolved_entity_id.
 
-    Calls Core API exact-match alias lookup for filer_code and entity_name
-    (trying full_name then abbreviation). Falls back to normalized name
-    variants (stripped legal suffixes) if exact matches fail.
-    Results are cached in Redis.
+    Fix 2.3: Uses a deterministic resolution strategy that always produces the
+    same result for the same input, regardless of how the LLM labeled the fields.
 
+    Resolution order:
+    0. Deterministic sweep: try each raw token against ALL alias types
+       (filer_code, abbreviation, full_name) so that token-exact aliases like
+       'ZHRABENELX' resolve deterministically regardless of which LLM field
+       they were extracted into.
+    1. filer_code exact match (if different from entity_name)
+    2. entity_name as full_name, then abbreviation
+    3. Normalized entity_name (stripped legal suffixes, punctuation)
+
+    Results are cached in Redis.
     Returns the resolved entity_id, or None if no match is found.
     """
     if not settings.CORE_API_BASE_URL or not settings.ENABLE_QUERY_ENTITY_RESOLUTION:
@@ -654,22 +668,33 @@ async def _resolve_query_entity(
     resolved_id: str | None = None
     client = get_core_api_client()
 
-    # 1. Try filer_code exact match
-    if filer_code:
-        resolved_id = await _try_alias_lookup(
-            client, filer_code, organization_id, 'filer_code'
-        )
-
-    # 2. Try entity_name as full_name, then abbreviation
-    if entity_name and not resolved_id:
-        for alias_type in ('full_name', 'abbreviation'):
+    # Step 0 (Fix 2.3): Deterministic alias table sweep.
+    # Try each unique raw token against ALL alias types so that token-exact
+    # matches are always found regardless of which LLM field they ended up in.
+    # This eliminates the non-determinism where 'ZHRABENELX' resolves only when
+    # the LLM happens to label it as entity_name vs filer_code.
+    _all_alias_types = ('filer_code', 'abbreviation', 'full_name')
+    seen_tokens: set[str] = set()
+    for raw_token in (filer_code, entity_name):
+        if not raw_token or raw_token in seen_tokens:
+            continue
+        seen_tokens.add(raw_token)
+        for alias_type in _all_alias_types:
             resolved_id = await _try_alias_lookup(
-                client, entity_name, organization_id, alias_type
+                client, raw_token, organization_id, alias_type
             )
             if resolved_id:
+                logger.info(
+                    'entity_resolved_deterministic_sweep',
+                    raw_token=raw_token,
+                    matched_alias_type=alias_type,
+                    resolved_entity_id=resolved_id,
+                )
                 break
+        if resolved_id:
+            break
 
-    # 3. Try normalized entity_name (stripped legal suffixes, punctuation)
+    # Step 3: Try normalized entity_name (stripped legal suffixes, punctuation)
     if entity_name and not resolved_id:
         normalized = _normalize_entity_name_for_lookup(entity_name)
         if normalized and normalized.lower() != entity_name.lower():
@@ -808,23 +833,48 @@ def _build_search_filters(
 
         filters_list.append(jurisdiction_filter)
 
-    # Entity filtering: when entity_id was resolved via Core API, use exact
-    # entity_id match only. Otherwise, fall back to OR of entity_id +
-    # entity_name + filer_code text matching for backward compatibility.
+    # Entity filtering: when entity_id was resolved via Core API, match against
+    # BOTH entity_id AND resolved_entity_id (Fix 2.4).  The ingest-time primary
+    # entity extractor and the query-time alias resolver may disagree about
+    # which legal entity an alias maps to — e.g. the alias table maps
+    # 'ZHRABENELX' to entity a66e4420 but the document was ingested under
+    # entity 50149518.  Matching both fields catches documents regardless of
+    # which side is authoritative.
+    # Also matches referenced_entity_ids (Fix 2.5) for multi-entity documents.
     if entity_resolved and _ws.PROP_ENTITY_ID in search_params.filters:
-        filters_list.append(
-            weaviate.classes.query.Filter.by_property(_ws.PROP_ENTITY_ID).equal(
-                search_params.filters[_ws.PROP_ENTITY_ID]
+        eid = search_params.filters[_ws.PROP_ENTITY_ID]
+        entity_or_filters = [
+            weaviate.classes.query.Filter.by_property(_ws.PROP_ENTITY_ID).equal(eid),
+            weaviate.classes.query.Filter.by_property(
+                _ws.PROP_RESOLVED_ENTITY_ID
+            ).equal(eid),
+        ]
+        # Also check the new referenced_entity_ids multi-value field (Fix 2.5)
+        if hasattr(_ws, 'PROP_REFERENCED_ENTITY_IDS'):
+            entity_or_filters.append(
+                weaviate.classes.query.Filter.by_property(
+                    _ws.PROP_REFERENCED_ENTITY_IDS
+                ).contains_any([eid])
             )
-        )
+        filters_list.append(reduce(or_, entity_or_filters))
     else:
         entity_sub_filters = []
         if _ws.PROP_ENTITY_ID in search_params.filters:
+            eid = search_params.filters[_ws.PROP_ENTITY_ID]
             entity_sub_filters.append(
-                weaviate.classes.query.Filter.by_property(_ws.PROP_ENTITY_ID).equal(
-                    search_params.filters[_ws.PROP_ENTITY_ID]
-                )
+                weaviate.classes.query.Filter.by_property(_ws.PROP_ENTITY_ID).equal(eid)
             )
+            entity_sub_filters.append(
+                weaviate.classes.query.Filter.by_property(
+                    _ws.PROP_RESOLVED_ENTITY_ID
+                ).equal(eid)
+            )
+            if hasattr(_ws, 'PROP_REFERENCED_ENTITY_IDS'):
+                entity_sub_filters.append(
+                    weaviate.classes.query.Filter.by_property(
+                        _ws.PROP_REFERENCED_ENTITY_IDS
+                    ).contains_any([eid])
+                )
         for _ekey in (_ws.PROP_ENTITY_NAME, _ws.PROP_FILER_CODE):
             if _ekey in search_params.filters:
                 entity_sub_filters.append(
@@ -1893,22 +1943,18 @@ def _build_filter_relaxation_levels(
         if scope_only and scope_only != last_filters:
             levels.append((scope_only, original_alpha))
 
-    # L2: Drop all scope/entity filters, but preserve document_category when required.
-    # document_category encodes the semantic query intent (e.g. "find correspondence")
-    # and must not be relaxed away — dropping it causes category cross-contamination
-    # (e.g. returning tax returns when the user asked for correspondence).
+    # L2: Drop all scope/entity/category filters — cast the widest structured net.
+    # document_category is no longer preserved here because inferred categories
+    # (e.g. "tax question → tax_workpaper") silently exclude the highest-signal
+    # cross-category artifacts (correspondence, memos, notices).  The reranker
+    # handles category relevance via content scoring instead.
     l2_filters: dict[str, Any] = {}
-    if (
-        _ws.PROP_DOCUMENT_CATEGORY in filters
-        and confidence.get(_ws.PROP_DOCUMENT_CATEGORY) == 'required'
-    ):
-        l2_filters = {_ws.PROP_DOCUMENT_CATEGORY: filters[_ws.PROP_DOCUMENT_CATEGORY]}
     if l2_filters != levels[-1][0]:
         levels.append((l2_filters, settings.RELAXATION_MID_ALPHA))
 
-    # L3: Pure BM25 last resort — preserves document_category for same reason.
+    # L3: Pure BM25 last resort — no filters at all.
     if settings.ENABLE_KEYWORD_FALLBACK:
-        levels.append((l2_filters, settings.RELAXATION_FALLBACK_ALPHA))
+        levels.append(({}, settings.RELAXATION_FALLBACK_ALPHA))
 
     return levels
 
@@ -1985,6 +2031,26 @@ async def retrieve_chunks(
         intent.filter_confidence.pop('entity_name', None)
         intent.filter_confidence.pop('filer_code', None)
         intent.filter_confidence['entity_id'] = 'required'
+    else:
+        # Fix 2.2: When entity resolution fails, drop entity_name and filer_code
+        # from the hard filter set entirely. Keeping unresolved values (especially
+        # abbreviations like 'ZHRABENELX' substituted into filer_code) as text-match
+        # filters is worse than no entity filter — it silently excludes documents
+        # that use a different spelling or alias for the same entity.  The entity
+        # terms remain in the query text and will be scored by BM25/vector search.
+        had_entity_filters = bool(
+            intent.filters.get('entity_name') or intent.filters.get('filer_code')
+        )
+        if had_entity_filters:
+            dropped_entity = intent.filters.pop('entity_name', None)
+            dropped_filer = intent.filters.pop('filer_code', None)
+            intent.filter_confidence.pop('entity_name', None)
+            intent.filter_confidence.pop('filer_code', None)
+            logger.info(
+                'entity_filters_dropped_resolution_failed',
+                dropped_entity_name=dropped_entity,
+                dropped_filer_code=dropped_filer,
+            )
 
     search_params = intent.to_search_params()
     search_params.entity_resolved = entity_was_resolved

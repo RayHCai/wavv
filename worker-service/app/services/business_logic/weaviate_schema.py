@@ -80,6 +80,10 @@ PROP_ENTITY_ID = 'entity_id'
 PROP_RESOLVED_ENTITY_ID = 'resolved_entity_id'
 PROP_FILER_CODE = 'filer_code'
 PROP_BINDER_CODE = 'binder_code'
+# Fix 2.5: Indexed multi-value field for all entity IDs referenced in the document
+# (primary + secondary entities), enabling filter queries like
+# entity_id == X OR X IN referenced_entity_ids.
+PROP_REFERENCED_ENTITY_IDS = 'referenced_entity_ids'
 
 # ---------------------------------------------------------------------------
 # Jurisdiction fields
@@ -159,6 +163,7 @@ _PROPERTY_DEFAULTS: dict[str, Any] = {
     PROP_RESOLVED_ENTITY_ID: '',
     PROP_FILER_CODE: '',
     PROP_BINDER_CODE: '',
+    PROP_REFERENCED_ENTITY_IDS: (),  # immutable default; callers treat as sequence
     # Jurisdiction
     PROP_JURISDICTION: '',
     PROP_JURISDICTIONS: (),  # immutable default; callers should treat as sequence

@@ -155,6 +155,8 @@ class DocumentMetadata:
     binder_code: str = ''
     entity_references: list[EntityReference] = field(default_factory=list)
     resolved_entity_id: str = ''
+    # Fix 2.5: All resolved entity IDs (primary + secondary) for indexed querying
+    referenced_entity_ids: list[str] = field(default_factory=list)
     retrieval_description: str = ''
     is_amended: bool = False
     document_category: str = (

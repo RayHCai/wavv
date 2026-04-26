@@ -57,6 +57,10 @@ def _desired_properties() -> list[Property]:
         Property(name='entity_name', data_type=DataType.TEXT),
         Property(name='entity_id', data_type=DataType.TEXT, tokenization=Tokenization.FIELD),
         Property(name='resolved_entity_id', data_type=DataType.TEXT, tokenization=Tokenization.FIELD),
+        # Fix 2.5: Indexed multi-value field for all entity IDs referenced in a document.
+        # Enables filter queries like: entity_id == X OR X IN referenced_entity_ids.
+        # index_searchable=False: only used for containment filters, not BM25.
+        Property(name='referenced_entity_ids', data_type=DataType.TEXT_ARRAY, index_searchable=False),
         Property(name='jurisdiction', data_type=DataType.TEXT),
         Property(name='filing_period_start', data_type=DataType.TEXT),
         Property(name='filing_period_end', data_type=DataType.TEXT),

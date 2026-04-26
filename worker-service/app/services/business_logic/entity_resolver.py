@@ -412,3 +412,17 @@ async def resolve_entity_references(
             'no_entity_references_resolved',
             total_refs=len(metadata.entity_references),
         )
+
+    # Fix 2.5: Populate referenced_entity_ids with ALL unique resolved entity IDs.
+    # This enables retrieval filters to match documents where the queried entity
+    # appears as a secondary/referenced entity, not just the primary one.
+    # Tax correspondence almost always references multiple entities; this field
+    # ensures those multi-entity documents are discoverable.
+    unique_ids = sorted(set(resolved_ids.values()))
+    metadata.referenced_entity_ids = unique_ids
+    if unique_ids:
+        logger.info(
+            'referenced_entity_ids_populated',
+            count=len(unique_ids),
+            entity_ids=unique_ids,
+        )
