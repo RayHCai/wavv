@@ -5,11 +5,9 @@ from contextlib import contextmanager
 
 import structlog
 import weaviate
-from weaviate.classes.query import Filter
 from weaviate.classes.tenants import Tenant, TenantActivityStatus
 
 from app.core.config import settings
-from app.services.business_logic import weaviate_schema as _ws
 
 logger = structlog.get_logger()
 
@@ -245,9 +243,7 @@ def _probe_shard(
 ) -> bool:
     """Probe a tenant shard with linear back-off until it responds.
 
-    Issues a lightweight filtered query (``chunk_level >= 0``) to confirm
-    the shard's inverted indices are ready for the filtered lookups that
-    follow.
+    Issues a lightweight query to confirm the shard is ready.
 
     Args:
         auto_repair: When ``True``, bucket-corruption errors trigger an
@@ -257,11 +253,9 @@ def _probe_shard(
     Returns ``True`` if the shard became ready, ``False`` otherwise.
     """
     tenant_coll = collection.with_tenant(tenant_id)
-    _filter_probe = Filter.by_property(_ws.PROP_CHUNK_LEVEL).greater_or_equal(0)
     for attempt in range(max_attempts):
         try:
             tenant_coll.query.fetch_objects(
-                filters=_filter_probe,
                 limit=1,
             )
         except Exception as exc:
