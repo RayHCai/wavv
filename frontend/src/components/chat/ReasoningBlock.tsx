@@ -331,7 +331,7 @@ export function ReasoningBlock({
             : 'Thinking...';
 
     return (
-        <motion.div {...entrance}>
+        <motion.div {...entrance} className="min-w-0 w-full">
             <button
                 type="button"
                 onClick={() => setExpanded((v) => !v)}
@@ -368,7 +368,7 @@ export function ReasoningBlock({
                     >
                         <div
                             className={cn(
-                                'pl-3 ml-1 border-l-2 border-gray-300 max-h-48 overflow-y-auto mt-1.5 space-y-2',
+                                'pl-3 ml-1 border-l-2 border-gray-300 max-h-48 overflow-y-auto mt-1.5 space-y-2 min-w-0',
                                 !isComplete && 'reasoning-shimmer',
                             )}
                         >
@@ -378,7 +378,7 @@ export function ReasoningBlock({
                                         return (
                                             <p
                                                 key={i}
-                                                className="whitespace-pre-wrap break-words font-sans text-[10px] leading-normal text-gray-600"
+                                                className="whitespace-pre-wrap break-words [word-break:break-word] font-sans text-[10px] leading-normal text-gray-600"
                                             >
                                                 {seg.content}
                                             </p>

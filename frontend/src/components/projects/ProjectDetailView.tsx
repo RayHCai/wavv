@@ -956,62 +956,64 @@ export function ProjectDetailView({
         <div className="flex flex-col h-full bg-background animate-in fade-in duration-500">
             {/* Archived banner */}
             {isArchived && (
-                <div className="flex items-center gap-2 px-6 py-1.5 bg-amber-50 border-b border-amber-200 text-amber-700 text-xs font-medium shrink-0">
+                <div className="flex items-center gap-2 px-3 sm:px-6 py-1.5 bg-amber-50 border-b border-amber-200 text-amber-700 text-xs font-medium shrink-0">
                     <Archive className="h-3.5 w-3.5 shrink-0" />
                     This project is archived and is read-only. It will be
                     retained for 7 years per data retention policy.
                 </div>
             )}
             {/* Sticky Header */}
-            <div className="sticky top-0 z-10 bg-background border-b border-gray-200 px-5 py-2.5 flex items-center justify-between shrink-0">
-                <div className="flex items-center gap-2">
+            <div className="sticky top-0 z-20 bg-background border-b border-gray-200 px-3 sm:px-5 py-2.5 flex items-center justify-between shrink-0 gap-2">
+                <div className="flex items-center gap-2 min-w-0">
                     <Link
                         href="/all-projects"
-                        className="flex items-center gap-2 text-gray-500 hover:text-gray-900 transition-colors cursor-pointer"
+                        className="flex items-center gap-2 text-gray-500 hover:text-gray-900 transition-colors cursor-pointer shrink-0"
                     >
                         <ArrowLeft className="h-3.5 w-3.5" />
-                        <span className="text-[10px] font-medium">
+                        <span className="text-[10px] font-medium hidden sm:inline">
                             Projects
                         </span>
                     </Link>
-                    <span className="text-gray-200 text-[10px]">/</span>
+                    <span className="text-gray-200 text-[10px] hidden sm:inline">
+                        /
+                    </span>
                     <EditableContent
                         value={localProject.name}
                         onSave={(val) =>
                             handleUpdateProjectField({ name: val })
                         }
-                        className="w-fit"
-                        textStyle="text-[11px] font-semibold text-gray-900"
+                        className="w-fit min-w-0"
+                        textStyle="text-[11px] font-semibold text-gray-900 truncate"
                         inputClassName="text-[11px] font-semibold h-auto py-0.5 px-1"
                         placeholder="Project Name"
                         readOnly={isArchived || isLocked}
                     />
                 </div>
-                <div className="flex items-center gap-1.5">
-                    <div className="flex items-center bg-gray-50 rounded-md p-0.5 mr-2">
+                <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center bg-gray-50 rounded-md p-0.5 mr-1 sm:mr-2">
                         <button
                             onClick={() => setView('list')}
                             className={cn(
-                                'flex items-center gap-1.5 px-2.5 py-1 text-[12px] font-medium transition-all cursor-pointer rounded-[5px]',
+                                'flex items-center gap-1.5 px-2 sm:px-2.5 py-1 text-[12px] font-medium transition-all cursor-pointer rounded-[5px]',
                                 view === 'list'
                                     ? 'text-gray-900 bg-card shadow-sm'
                                     : 'text-gray-500 hover:text-gray-900',
                             )}
                         >
                             <ListIcon className="h-3.5 w-3.5" />
-                            List
+                            <span className="hidden sm:inline">List</span>
                         </button>
                         <button
                             onClick={() => setView('calendar')}
                             className={cn(
-                                'flex items-center gap-1.5 px-2.5 py-1 text-[12px] font-medium transition-all cursor-pointer rounded-[5px]',
+                                'flex items-center gap-1.5 px-2 sm:px-2.5 py-1 text-[12px] font-medium transition-all cursor-pointer rounded-[5px]',
                                 view === 'calendar'
                                     ? 'text-gray-900 bg-card shadow-sm'
                                     : 'text-gray-500 hover:text-gray-900',
                             )}
                         >
                             <CalendarIcon className="h-3.5 w-3.5" />
-                            Calendar
+                            <span className="hidden sm:inline">Calendar</span>
                         </button>
                     </div>
 

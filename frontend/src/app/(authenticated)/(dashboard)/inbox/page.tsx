@@ -83,7 +83,7 @@ export default function InboxPage() {
         <div className="flex flex-col h-full">
             {/* Header */}
             <motion.div
-                className="border-b border-gray-200 px-4 py-3"
+                className="border-b border-gray-200 px-3 sm:px-4 py-3 shrink-0"
                 initial={{ opacity: 0, y: -6 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.4, ease: EASING, delay: 0.15 }}
@@ -107,7 +107,7 @@ export default function InboxPage() {
             </motion.div>
 
             {/* Content */}
-            <div className="flex-1 overflow-auto px-4 py-3">
+            <div className="flex-1 overflow-auto px-3 sm:px-4 py-3">
                 {loading ? (
                     <div className="space-y-1.5">
                         {[1, 2, 3, 4].map((i) => (
@@ -168,37 +168,39 @@ export default function InboxPage() {
                                             },
                                         },
                                     }}
-                                    className={`flex items-start gap-2 p-3 rounded-md border transition-colors ${
+                                    className={`flex flex-col sm:flex-row sm:items-start gap-2 sm:gap-3 p-3 rounded-md border transition-colors ${
                                         isUnread
                                             ? 'border-primary/20 bg-primary/5'
                                             : 'border-gray-200'
                                     }`}
                                 >
-                                    {/* Actor avatar placeholder */}
-                                    <div className="flex-shrink-0 h-8 w-8 rounded-full bg-gray-50 flex items-center justify-center">
-                                        <User className="h-4 w-4 text-gray-500" />
-                                    </div>
+                                    <div className="flex items-start gap-2 flex-1 min-w-0">
+                                        {/* Actor avatar placeholder */}
+                                        <div className="flex-shrink-0 h-8 w-8 rounded-full bg-gray-50 flex items-center justify-center">
+                                            <User className="h-4 w-4 text-gray-500" />
+                                        </div>
 
-                                    {/* Content */}
-                                    <div className="flex-1 min-w-0">
-                                        <p className="text-[14px] text-gray-900">
-                                            <span className="font-medium">
-                                                {actorName}
-                                            </span>{' '}
-                                            assigned you to{' '}
-                                            <span className="font-medium">
-                                                {projectName}
-                                            </span>
-                                        </p>
-                                        <p className="text-[12px] text-gray-500 mt-0.5 tabular-nums">
-                                            {formatRelativeTime(
-                                                new Date(item.inserted_at),
-                                            )}
-                                        </p>
+                                        {/* Content */}
+                                        <div className="flex-1 min-w-0">
+                                            <p className="text-[14px] text-gray-900">
+                                                <span className="font-medium">
+                                                    {actorName}
+                                                </span>{' '}
+                                                assigned you to{' '}
+                                                <span className="font-medium">
+                                                    {projectName}
+                                                </span>
+                                            </p>
+                                            <p className="text-[12px] text-gray-500 mt-0.5 tabular-nums">
+                                                {formatRelativeTime(
+                                                    new Date(item.inserted_at),
+                                                )}
+                                            </p>
+                                        </div>
                                     </div>
 
                                     {/* Actions */}
-                                    <div className="flex items-center gap-2 shrink-0">
+                                    <div className="flex items-center gap-2 shrink-0 pl-10 sm:pl-0">
                                         <Button
                                             variant="outline"
                                             size="sm"
@@ -214,7 +216,12 @@ export default function InboxPage() {
                                                 }
                                             >
                                                 <FolderOpen className="h-3.5 w-3.5 mr-1.5" />
-                                                Add to workspace
+                                                <span className="hidden sm:inline">
+                                                    Add to workspace
+                                                </span>
+                                                <span className="sm:hidden">
+                                                    Add
+                                                </span>
                                             </Button>
                                         )}
                                     </div>

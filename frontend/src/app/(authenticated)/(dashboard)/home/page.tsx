@@ -2,21 +2,81 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { motion } from 'framer-motion';
 import { useAuth, useUser } from '@clerk/nextjs';
 import { dashboardApi, type DashboardTask } from '@/lib/api';
-import { DashboardHeader } from '@/components/dashboard/DashboardHeader';
-import { NewsCard } from '@/components/dashboard/cards/NewsCard';
-import { MyAgendaCard } from '@/components/dashboard/cards/MyAgendaCard';
-import { MyTasksDueSoonCard } from '@/components/dashboard/cards/MyTasksDueSoonCard';
 import { getCached, setCached } from '@/lib/pageCache';
-import { EASING } from '@/lib/animation';
+import { DashboardHeader } from '@/components/dashboard/DashboardHeader';
+import {
+    BriefHeader,
+    OnThisPageNav,
+    UpNextSection,
+    DayAheadSection,
+    YourTasksSection,
+    WorthKnowingSection,
+    type UpNextMeeting,
+    type AgendaItem,
+    type NewsItem,
+} from '@/components/dashboard/brief';
 
 type DashboardData = {
     tasks: DashboardTask[];
 };
 
 const CACHE_KEY = 'dashboard';
+
+// ── Mock data (to be replaced with real calendar/news APIs) ──────────────────
+
+const MOCK_NEXT_MEETING: UpNextMeeting = {
+    id: '1',
+    title: 'Drive Capital \u00B7 pre-seed conversation',
+    time: '6:00',
+    duration: '30 minutes',
+    minutesUntil: 18,
+    attendees: 'with Andy Jenks',
+    platform: 'Zoom',
+    linkedDocument: 'Wavv pitch deck v3',
+    joinUrl: '#',
+    deckUrl: '#',
+};
+
+const MOCK_AGENDA: AgendaItem[] = [
+    {
+        id: '1',
+        time: '10:00',
+        title: 'Team standup',
+        attendees: 'Krish, Frank',
+        endTime: '10:30',
+        duration: '30m',
+        isPast: true,
+    },
+];
+
+const MOCK_NEWS: NewsItem[] = [
+    {
+        id: '1',
+        source: 'IRS Newsroom',
+        timeAgo: '2 hours ago',
+        title: 'Notice 2026-18 issued on \u00A7174 capitalization transition rules',
+        summary:
+            "Three of your entities are subject to the new transition timing. Wavv has prepared a run-ready analysis you can review before tomorrow's filings.",
+        affectsYou: true,
+        url: 'https://www.irs.gov/newsroom',
+    },
+    {
+        id: '2',
+        source: 'CT DRS',
+        timeAgo: '5h ago',
+        title: 'Connecticut updates P.L. 86-272 guidance for digital services',
+        url: '#',
+    },
+    {
+        id: '3',
+        source: 'Journal of Accountancy',
+        timeAgo: 'yesterday',
+        title: 'Big Four firms deepen agentic AI investments across advisory practices',
+        url: 'https://www.journalofaccountancy.com/news.html',
+    },
+];
 
 export default function HomePage() {
     const router = useRouter();
@@ -61,44 +121,48 @@ export default function HomePage() {
         );
     };
 
+    const userName = user?.firstName || 'User';
+    const meetingCount = MOCK_AGENDA.length + 1;
+
     return (
         <div className="flex flex-col h-full">
-            <DashboardHeader userName={user?.firstName || 'User'} />
+            <DashboardHeader />
 
-            <div className="flex-1 overflow-y-auto p-4">
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 max-w-350 mx-auto">
-                    {/* Left column */}
-                    <motion.div
-                        className="flex flex-col gap-4"
-                        initial={{ opacity: 0, y: 12 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{
-                            duration: 0.45,
-                            ease: EASING,
-                            delay: 0.27,
-                        }}
-                    >
-                        <NewsCard />
-                        <MyTasksDueSoonCard
-                            tasks={data.tasks}
-                            onTaskClick={handleTaskClick}
-                            isLoading={isLoading}
-                        />
-                    </motion.div>
+            <div className="flex-1 overflow-y-auto">
+                <div className="flex max-w-[960px] mx-auto px-4 sm:px-6 md:px-8 pt-6 sm:pt-8 md:pt-10 pb-12 md:pb-16 gap-8 lg:gap-16">
+                    {/* Main editorial column */}
+                    <div className="flex-1 min-w-0 max-w-[680px]">
+                        <BriefHeader userName={userName} />
 
-                    {/* Right column — MyAgenda spans full height */}
-                    <motion.div
-                        className="flex flex-col"
-                        initial={{ opacity: 0, y: 12 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{
-                            duration: 0.45,
-                            ease: EASING,
-                            delay: 0.33,
-                        }}
-                    >
-                        <MyAgendaCard className="flex-1" />
-                    </motion.div>
+                        <div className="space-y-8 md:space-y-10 mt-8 md:mt-10">
+                            <UpNextSection meeting={MOCK_NEXT_MEETING} />
+
+                            <YourTasksSection
+                                tasks={data.tasks}
+                                onTaskClick={handleTaskClick}
+                                isLoading={isLoading}
+                            />
+
+                            <DayAheadSection
+                                meetings={MOCK_AGENDA}
+                                totalMeetings={meetingCount}
+                                totalHours={3.5}
+                            />
+
+                            <WorthKnowingSection
+                                items={MOCK_NEWS}
+                                totalUpdates={3}
+                                affectsYouCount={1}
+                            />
+                        </div>
+                    </div>
+
+                    {/* Sticky right nav */}
+                    <div className="w-[140px] lg:w-[160px] shrink-0 hidden lg:block">
+                        <div className="sticky top-10">
+                            <OnThisPageNav />
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>

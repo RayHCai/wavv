@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useRef, useCallback } from 'react';
+import { usePathname } from 'next/navigation';
 import { GripVertical } from 'lucide-react';
 import { AppSidebar } from '@/components/assistant/AppSidebar';
 import {
@@ -100,6 +101,8 @@ function useResizable(
 }
 
 function DashboardShell({ children }: { children: React.ReactNode }) {
+    const pathname = usePathname();
+    const isExpandedChat = pathname.startsWith('/chats/');
     const { isOpen: chatOpen } = useChatPanel();
     const { isOpen: docOpen } = useDocumentViewer();
     const { isImpersonating } = useImpersonation();
@@ -113,12 +116,12 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
 
     return (
         <SidebarInset
-            className={`min-w-0 overflow-hidden bg-background h-svh flex flex-col ${isImpersonating ? 'pt-8' : ''}`}
+            className={`min-w-0 overflow-hidden bg-background h-dvh flex flex-col ${isImpersonating ? 'pt-8' : ''}`}
         >
             <ImpersonationBanner />
             {/* Mobile sidebar trigger */}
-            <div className="md:hidden fixed left-3 top-3 z-40">
-                <SidebarTrigger className="h-8 w-8 text-gray-800 hover:bg-gray-100 rounded-lg" />
+            <div className="md:hidden fixed left-3 top-3 z-30">
+                <SidebarTrigger className="h-8 w-8 text-gray-800 hover:bg-gray-100 rounded-lg backdrop-blur-sm bg-background/80" />
             </div>
             <UniversalSearch />
 
@@ -128,12 +131,12 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                     {children}
                 </div>
 
-                {/* Chat panel */}
-                {chatOpen && (
+                {/* Chat panel (suppressed on expanded chat route) */}
+                {chatOpen && !isExpandedChat && (
                     <>
                         <ResizeHandle onMouseDown={chat.onResizeStart} />
                         <div
-                            className="shrink-0 h-full"
+                            className="shrink-0 h-full overflow-hidden"
                             style={{ width: chat.width }}
                         >
                             <GlobalChatPanel />
@@ -146,7 +149,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                     <>
                         <ResizeHandle onMouseDown={doc.onResizeStart} />
                         <div
-                            className="shrink-0 h-full"
+                            className="shrink-0 h-full overflow-hidden"
                             style={{ width: doc.width }}
                         >
                             <DocumentViewerPanel />
@@ -162,19 +165,26 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
 
             {/* Mobile: full-screen overlay when document viewer is open */}
             {docOpen && (
-                <div className="md:hidden fixed inset-0 z-50">
+                <div className="md:hidden fixed inset-0 z-50 bg-background">
                     <DocumentViewerPanel />
                 </div>
             )}
 
-            {/* Mobile: full-screen overlay when chat is open */}
-            {chatOpen && (
-                <div className="md:hidden fixed inset-0 z-50">
+            {/* Mobile: full-screen overlay when chat is open (higher z than doc) */}
+            {chatOpen && !isExpandedChat && (
+                <div className="md:hidden fixed inset-0 z-[51] bg-background">
                     <GlobalChatPanel />
                 </div>
             )}
         </SidebarInset>
     );
+}
+
+/** Hides the chat FAB when on the expanded chat page. */
+function ChatFabGuard() {
+    const pathname = usePathname();
+    if (pathname.startsWith('/chats/')) return null;
+    return <GlobalChatFab />;
 }
 
 export function DashboardLayout({ children }: DashboardLayoutProps) {
@@ -189,7 +199,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
                                 <SidebarRefreshProvider>
                                     <AppSidebar />
                                     <DashboardShell>{children}</DashboardShell>
-                                    <GlobalChatFab />
+                                    <ChatFabGuard />
                                 </SidebarRefreshProvider>
                             </SidebarProvider>
                         </DocumentViewerProvider>

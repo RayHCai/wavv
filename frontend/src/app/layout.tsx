@@ -1,15 +1,20 @@
 import { type Metadata } from 'next';
 import { ClerkProvider } from '@clerk/nextjs';
-import { Inter } from 'next/font/google';
+import { Fraunces } from 'next/font/google';
+import { GeistSans } from 'geist/font/sans';
+import { GeistMono } from 'geist/font/mono';
 import { Analytics } from '@vercel/analytics/next';
 import { Toaster } from '@/components/ui/sonner';
 import './globals.css';
 
 // ─── GLOBAL FONT CONFIG ───────────────────────────────────────────────────────
-// Linear uses Inter as its primary font. Update --font-sans in globals.css to match.
+// Three families, three jobs:
+//   Serif  (Fraunces)    — editorial headlines, greetings, display
+//   Sans   (Geist Sans)  — body, UI, navigation, labels
+//   Mono   (Geist Mono)  — times, durations, data, codes
 
-const inter = Inter({
-    variable: '--font-inter',
+const fraunces = Fraunces({
+    variable: '--font-fraunces',
     subsets: ['latin'],
     weight: ['300', '400', '500', '600', '700'],
 });
@@ -60,7 +65,9 @@ export default function RootLayout({
     return (
         <ClerkProvider>
             <html lang="en">
-                <body className={`${inter.variable} antialiased`}>
+                <body
+                    className={`${GeistSans.variable} ${GeistMono.variable} ${fraunces.variable} antialiased`}
+                >
                     {children}
                     <Toaster />
                     <Analytics />

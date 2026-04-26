@@ -7,6 +7,7 @@ import {
     useCallback,
     type ReactNode,
 } from 'react';
+import { useRouter } from 'next/navigation';
 
 export type ChatContextType =
     | 'general'
@@ -44,11 +45,14 @@ interface ChatPanelState {
     toggleChat: () => void;
     /** Set the page context (called by each page on mount). */
     setPageContext: (ctx: PageChatContext) => void;
+    /** Navigate to the full-page expanded chat view for a conversation. */
+    navigateToExpanded: (conversationId: string) => void;
 }
 
 const ChatPanelCtx = createContext<ChatPanelState | null>(null);
 
 export function ChatPanelProvider({ children }: { children: ReactNode }) {
+    const router = useRouter();
     const [isOpen, setIsOpen] = useState(false);
     const [pageContext, setPageContextState] = useState<PageChatContext>({
         type: 'general',
@@ -73,6 +77,15 @@ export function ChatPanelProvider({ children }: { children: ReactNode }) {
         [],
     );
 
+    const navigateToExpanded = useCallback(
+        (conversationId: string) => {
+            setActiveConversationId(conversationId);
+            setIsOpen(false);
+            router.push(`/chats/${conversationId}`);
+        },
+        [router],
+    );
+
     return (
         <ChatPanelCtx.Provider
             value={{
@@ -83,6 +96,7 @@ export function ChatPanelProvider({ children }: { children: ReactNode }) {
                 closeChat,
                 toggleChat,
                 setPageContext,
+                navigateToExpanded,
             }}
         >
             {children}

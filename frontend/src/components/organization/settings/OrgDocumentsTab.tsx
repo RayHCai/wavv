@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -9,55 +9,43 @@ import {
     FileText,
     RotateCcw,
     Search,
-    Filter,
     Database,
     Table,
-    ArrowLeft,
     Clock,
     ChevronDown,
     ChevronRight,
     ChevronUp,
+    ChevronLeft,
     Briefcase,
-    CheckCircle,
     XCircle,
     AlertCircle,
     PlayCircle,
+    SlidersHorizontal,
 } from 'lucide-react';
 import {
     documentsApi,
     OrganizationDocument,
+    PaginatedDocumentsResponse,
     ServiceJob,
     DocumentDetail,
     jobsApi,
 } from '@/lib/api';
 import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from '@/components/ui/select';
+    Popover,
+    PopoverContent,
+    PopoverTrigger,
+} from '@/components/ui/popover';
 import { toast } from 'sonner';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
 export interface DocumentsTabProps {
-    documents: OrganizationDocument[];
-    isLoadingDocuments: boolean;
     organizationId?: string;
-    documentSearch: string;
-    setDocumentSearch: (value: string) => void;
-    statusFilter: string;
-    setStatusFilter: (value: string) => void;
     retryingDocumentId: string | null;
     handleRetryDocument: (documentId: string) => void;
     handleReembedDocument: (documentId: string, resume?: boolean) => void;
-    loadDocuments: () => void;
-    getStatusBadge: (
-        status: OrganizationDocument['status'],
-    ) => React.ReactElement;
-    formatFileSize: (bytes: number) => string;
-    onDocumentClick: (documentId: string) => void;
+    onDocumentClick: (documentId: string, documentName?: string) => void;
+    getToken: () => Promise<string | null>;
 }
 
 export interface DocumentDetailViewProps {
@@ -75,406 +63,651 @@ export interface DocumentDetailViewProps {
 
 // ─── DocumentsTab ────────────────────────────────────────────────────────────
 
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+
+const FILE_TYPE_CONFIG: Record<
+    string,
+    { icon: typeof FileText; color: string; bg: string }
+> = {
+    pdf: { icon: FileText, color: '#dc4a3d', bg: '#fef2f2' },
+    doc: { icon: FileText, color: '#4a90d9', bg: '#eff6ff' },
+    docx: { icon: FileText, color: '#4a90d9', bg: '#eff6ff' },
+    xls: { icon: Table, color: '#22863a', bg: '#f0fdf4' },
+    xlsx: { icon: Table, color: '#22863a', bg: '#f0fdf4' },
+    csv: { icon: Table, color: '#22863a', bg: '#f0fdf4' },
+};
+
+function getFileIcon(fileName: string) {
+    const ext = fileName.split('.').pop()?.toLowerCase() || '';
+    return (
+        FILE_TYPE_CONFIG[ext] ?? {
+            icon: FileText,
+            color: '#6b7280',
+            bg: '#f9fafb',
+        }
+    );
+}
+
+function getFileTypeLabel(fileName: string) {
+    const ext = fileName.split('.').pop()?.toLowerCase() || '';
+    return ext.toUpperCase();
+}
+
+function getSourceLabel(source?: string, sharepointSiteName?: string) {
+    if (sharepointSiteName) return sharepointSiteName;
+    switch (source) {
+        case 'TAX_LIBRARY':
+            return 'Tax Library';
+        case 'USER_UPLOAD':
+            return 'Upload';
+        case 'SHAREPOINT':
+            return 'SharePoint';
+        case 'WAVV':
+            return 'Wavv';
+        default:
+            return 'Upload';
+    }
+}
+
+function formatFileSize(bytes: number) {
+    if (bytes === 0) return '0 Bytes';
+    const k = 1024;
+    const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+}
+
+function getStatusDisplay(status: OrganizationDocument['status']) {
+    if (status === 'READY') {
+        return { label: 'Ready', dotColor: '#22c55e' };
+    }
+    if (['UPLOADING', 'PROCESSING', 'EMBEDDING'].includes(status)) {
+        return { label: 'Processing', dotColor: '#eab308', pulse: true };
+    }
+    if (status.startsWith('FAILED')) {
+        return { label: 'Failed', dotColor: '#ef4444' };
+    }
+    if (status === 'DELETING')
+        return { label: 'Deleting', dotColor: '#9ca3af' };
+    if (status === 'DELETED') return { label: 'Deleted', dotColor: '#9ca3af' };
+    return { label: status, dotColor: '#9ca3af' };
+}
+
+const ITEMS_PER_PAGE = 50;
+
+// ─── DocumentsTab ────────────────────────────────────────────────────────────
+
 export function DocumentsTab({
-    documents,
-    isLoadingDocuments,
     organizationId,
-    documentSearch,
-    setDocumentSearch,
-    statusFilter,
-    setStatusFilter,
     retryingDocumentId,
     handleRetryDocument,
     handleReembedDocument,
-    loadDocuments,
-    getStatusBadge,
-    formatFileSize,
     onDocumentClick,
+    getToken,
 }: DocumentsTabProps) {
-    // Helper to get file icon and colors based on file type
-    const getFileIcon = (fileName: string) => {
-        const ext = fileName.split('.').pop()?.toLowerCase() || '';
-        if (['xls', 'xlsx', 'csv'].includes(ext)) {
-            return {
-                icon: Table,
-                color: 'var(--gray-800)',
-                bg: 'var(--gray-50)',
-            };
+    const [documents, setDocuments] = useState<OrganizationDocument[]>([]);
+    const [isLoading, setIsLoading] = useState(false);
+    const [page, setPage] = useState(1);
+    const [totalPages, setTotalPages] = useState(1);
+    const [total, setTotal] = useState(0);
+    const [statusCounts, setStatusCounts] = useState({
+        all: 0,
+        ready: 0,
+        processing: 0,
+        failed: 0,
+    });
+    const [statusFilter, setStatusFilter] = useState('all');
+    const [searchInput, setSearchInput] = useState('');
+    const [search, setSearch] = useState('');
+    const [sourceFilter, setSourceFilter] = useState<string | undefined>();
+    const [typeFilter, setTypeFilter] = useState<string | undefined>();
+    const [sortField, setSortField] = useState<string>('createdAt');
+    const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
+    const searchTimerRef = useRef<ReturnType<typeof setTimeout>>(null);
+
+    const loadDocuments = useCallback(async () => {
+        if (!organizationId) return;
+        setIsLoading(true);
+        try {
+            const token = await getToken();
+            if (!token) return;
+            const response =
+                await documentsApi.getOrganizationDocumentsPaginated(
+                    token,
+                    organizationId,
+                    {
+                        page,
+                        limit: ITEMS_PER_PAGE,
+                        status:
+                            statusFilter !== 'all' ? statusFilter : undefined,
+                        search: search || undefined,
+                        source: sourceFilter,
+                        type: typeFilter,
+                        sortBy: sortField,
+                        sortOrder,
+                    },
+                );
+            if (response.data) {
+                const data = response.data as PaginatedDocumentsResponse;
+                setDocuments(data.documents);
+                setTotal(data.total);
+                setTotalPages(data.totalPages);
+                setStatusCounts(data.statusCounts);
+            }
+        } catch (err) {
+            console.error('Error loading documents:', err);
+            toast.error(
+                err instanceof Error ? err.message : 'Failed to load documents',
+            );
+        } finally {
+            setIsLoading(false);
         }
-        return {
-            icon: FileText,
-            color: 'var(--gray-500)',
-            bg: 'var(--gray-50)',
-        };
+    }, [
+        organizationId,
+        getToken,
+        page,
+        statusFilter,
+        search,
+        sourceFilter,
+        typeFilter,
+        sortField,
+        sortOrder,
+    ]);
+
+    useEffect(() => {
+        loadDocuments();
+    }, [loadDocuments]);
+
+    // Debounce search input
+    const handleSearchChange = (value: string) => {
+        setSearchInput(value);
+        if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+        searchTimerRef.current = setTimeout(() => {
+            setSearch(value);
+            setPage(1);
+        }, 300);
     };
 
-    // Helper to get file type label
-    const getFileType = (fileName: string) => {
-        const ext = fileName.split('.').pop()?.toLowerCase() || '';
-        return ext.toUpperCase();
+    const handleStatusFilterChange = (newStatus: string) => {
+        setStatusFilter(newStatus);
+        setPage(1);
     };
 
-    const getSourceLabel = (source?: string) => {
-        switch (source) {
-            case 'TAX_LIBRARY':
-                return 'Tax Library';
-            case 'USER_UPLOAD':
-                return 'Upload';
-            case 'SHAREPOINT':
-                return 'SharePoint';
-            case 'WAVV':
-                return 'Wavv';
-            default:
-                return 'Upload';
+    const handleSortToggle = (field: string) => {
+        if (sortField === field) {
+            setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+        } else {
+            setSortField(field);
+            setSortOrder('desc');
         }
+        setPage(1);
     };
+
+    const statusTabs = [
+        { key: 'all', label: 'All', count: statusCounts.all },
+        {
+            key: 'ready',
+            label: 'Ready',
+            count: statusCounts.ready,
+            dotColor: '#22c55e',
+        },
+        {
+            key: 'processing',
+            label: 'Processing',
+            count: statusCounts.processing,
+            dotColor: '#eab308',
+        },
+        {
+            key: 'failed',
+            label: 'Failed',
+            count: statusCounts.failed,
+            dotColor: '#ef4444',
+        },
+    ];
 
     return (
         <>
-            {/* Section Header */}
-            <div className="mb-4">
-                <h2 className="font-semibold tracking-[-0.02em] text-[20px] text-gray-900 mb-1">
-                    Document Management
-                </h2>
-                <p className="text-[13px] text-gray-500">
-                    View and manage documents uploaded to your organization
+            {/* Header */}
+            <div className="mb-6">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-gray-400 mb-1">
+                    Admin
                 </p>
+                <h2 className="font-serif font-normal tracking-[-0.02em] text-[28px] sm:text-[32px] text-gray-900">
+                    Document management
+                </h2>
             </div>
 
-            {/* Documents List Card */}
-            <div className="bg-card rounded-md border border-gray-200 shadow-sm overflow-hidden">
-                {/* Card Header */}
-                <div className="px-4 py-3 border-b border-[color:var(--gray-100)]">
-                    {/* Search and Filter */}
-                    <div className="flex items-center gap-2">
-                        <div className="relative flex-1">
-                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-500" />
-                            <Input
-                                placeholder="Search documents..."
-                                value={documentSearch}
-                                onChange={(e) =>
-                                    setDocumentSearch(e.target.value)
-                                }
-                                className="pl-9 h-8 rounded-md border border-gray-200 text-[11px] focus:border-primary focus:ring-1 focus:ring-[rgba(0,0,0,0.1)] bg-card"
+            {/* Status Filter Tabs */}
+            <div className="flex items-center gap-1.5 mb-5">
+                {statusTabs.map((tab) => (
+                    <button
+                        key={tab.key}
+                        onClick={() => handleStatusFilterChange(tab.key)}
+                        className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors cursor-pointer ${
+                            statusFilter === tab.key
+                                ? 'bg-gray-900 text-white'
+                                : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                        }`}
+                    >
+                        {tab.dotColor && (
+                            <span
+                                className="w-2 h-2 rounded-full shrink-0"
+                                style={{
+                                    backgroundColor:
+                                        statusFilter === tab.key
+                                            ? '#fff'
+                                            : tab.dotColor,
+                                }}
                             />
-                        </div>
-                        <Select
-                            value={statusFilter}
-                            onValueChange={setStatusFilter}
+                        )}
+                        {tab.label}
+                        <span
+                            className={`text-[12px] ${
+                                statusFilter === tab.key
+                                    ? 'text-gray-300'
+                                    : 'text-gray-400'
+                            }`}
                         >
-                            <SelectTrigger className="w-[120px] h-8 rounded-md border border-gray-200 text-[11px] bg-card">
-                                <div className="flex items-center gap-1">
-                                    <Filter className="h-3 w-3" />
-                                    <SelectValue />
-                                </div>
-                            </SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="all">All</SelectItem>
-                                <SelectItem value="ready">Ready</SelectItem>
-                                <SelectItem value="in-progress">
-                                    In Progress
-                                </SelectItem>
-                                <SelectItem value="failed">Failed</SelectItem>
-                            </SelectContent>
-                        </Select>
+                            {tab.count}
+                        </span>
+                    </button>
+                ))}
+            </div>
+
+            {/* Search + Filter Bar */}
+            <div className="flex items-center gap-2.5 mb-4">
+                <div className="relative flex-1">
+                    <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+                    <Input
+                        placeholder="Search by name, source, or content..."
+                        value={searchInput}
+                        onChange={(e) => handleSearchChange(e.target.value)}
+                        className="pl-10 h-10 rounded-lg border border-gray-200 text-[13px] focus:border-gray-300 focus:ring-1 focus:ring-gray-200 bg-white"
+                    />
+                </div>
+
+                {/* Source Filter */}
+                <Popover>
+                    <PopoverTrigger asChild>
                         <Button
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => loadDocuments()}
-                            disabled={isLoadingDocuments || !organizationId}
-                            className="rounded-md h-8"
+                            variant="outline"
+                            className={`h-10 rounded-lg border-gray-200 text-[13px] font-medium gap-1.5 ${sourceFilter ? 'bg-gray-100' : ''}`}
                         >
-                            <RefreshCw
-                                className={`h-3 w-3 mr-2 ${isLoadingDocuments ? 'animate-spin' : ''}`}
+                            <SlidersHorizontal className="h-3.5 w-3.5" />
+                            Source
+                            {sourceFilter && (
+                                <span className="w-1.5 h-1.5 rounded-full bg-gray-900" />
+                            )}
+                            <ChevronDown className="h-3 w-3 text-gray-400" />
+                        </Button>
+                    </PopoverTrigger>
+                    <PopoverContent align="start" className="w-44 p-1">
+                        {[
+                            { value: undefined, label: 'All sources' },
+                            { value: 'SHAREPOINT', label: 'SharePoint' },
+                            { value: 'TAX_LIBRARY', label: 'Tax Library' },
+                            { value: 'USER_UPLOAD', label: 'Upload' },
+                            { value: 'WAVV', label: 'Wavv' },
+                        ].map((opt) => (
+                            <button
+                                key={opt.label}
+                                onClick={() => {
+                                    setSourceFilter(opt.value);
+                                    setPage(1);
+                                }}
+                                className={`w-full text-left px-3 py-2 text-[13px] rounded-md transition-colors cursor-pointer ${
+                                    sourceFilter === opt.value
+                                        ? 'bg-gray-100 font-medium'
+                                        : 'hover:bg-gray-50'
+                                }`}
+                            >
+                                {opt.label}
+                            </button>
+                        ))}
+                    </PopoverContent>
+                </Popover>
+
+                {/* Type Filter */}
+                <Popover>
+                    <PopoverTrigger asChild>
+                        <Button
+                            variant="outline"
+                            className={`h-10 rounded-lg border-gray-200 text-[13px] font-medium gap-1.5 ${typeFilter ? 'bg-gray-100' : ''}`}
+                        >
+                            <FileText className="h-3.5 w-3.5" />
+                            Type
+                            {typeFilter && (
+                                <span className="w-1.5 h-1.5 rounded-full bg-gray-900" />
+                            )}
+                            <ChevronDown className="h-3 w-3 text-gray-400" />
+                        </Button>
+                    </PopoverTrigger>
+                    <PopoverContent align="start" className="w-36 p-1">
+                        {[
+                            { value: undefined, label: 'All types' },
+                            { value: 'pdf', label: 'PDF' },
+                            { value: 'docx', label: 'DOCX' },
+                            { value: 'xlsx', label: 'XLSX' },
+                            { value: 'csv', label: 'CSV' },
+                        ].map((opt) => (
+                            <button
+                                key={opt.label}
+                                onClick={() => {
+                                    setTypeFilter(opt.value);
+                                    setPage(1);
+                                }}
+                                className={`w-full text-left px-3 py-2 text-[13px] rounded-md transition-colors cursor-pointer ${
+                                    typeFilter === opt.value
+                                        ? 'bg-gray-100 font-medium'
+                                        : 'hover:bg-gray-50'
+                                }`}
+                            >
+                                {opt.label}
+                            </button>
+                        ))}
+                    </PopoverContent>
+                </Popover>
+
+                {/* Refresh */}
+                <Button
+                    variant="outline"
+                    className="h-10 rounded-lg border-gray-200 text-[13px] font-medium gap-1.5"
+                    onClick={() => loadDocuments()}
+                    disabled={isLoading || !organizationId}
+                >
+                    <RefreshCw
+                        className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`}
+                    />
+                    Refresh
+                </Button>
+            </div>
+
+            {/* Table */}
+            <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
+                {/* Table Header */}
+                <div className="grid grid-cols-[1fr_140px_100px_100px_auto] gap-3 px-5 py-3 border-b border-gray-100">
+                    <button
+                        onClick={() => handleSortToggle('originalName')}
+                        className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-[0.1em] text-gray-500 hover:text-gray-700 transition-colors cursor-pointer"
+                    >
+                        Name
+                        {sortField === 'originalName' && (
+                            <ChevronDown
+                                className={`h-3 w-3 transition-transform ${sortOrder === 'asc' ? 'rotate-180' : ''}`}
                             />
-                            Refresh
+                        )}
+                    </button>
+                    <div className="text-[11px] font-semibold uppercase tracking-[0.1em] text-gray-500">
+                        Source
+                    </div>
+                    <button
+                        onClick={() => handleSortToggle('filesize')}
+                        className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-[0.1em] text-gray-500 hover:text-gray-700 transition-colors cursor-pointer"
+                    >
+                        Size
+                        {sortField === 'filesize' && (
+                            <ChevronDown
+                                className={`h-3 w-3 transition-transform ${sortOrder === 'asc' ? 'rotate-180' : ''}`}
+                            />
+                        )}
+                    </button>
+                    <div className="text-[11px] font-semibold uppercase tracking-[0.1em] text-gray-500">
+                        Status
+                    </div>
+                    <div className="w-[120px]" />
+                </div>
+
+                {/* Table Body */}
+                {!organizationId ? (
+                    <div className="text-center py-16 text-gray-500 text-[13px]">
+                        Unable to load organization information.
+                    </div>
+                ) : isLoading ? (
+                    <div className="flex items-center justify-center py-16">
+                        <Loader2 className="h-5 w-5 animate-spin text-gray-400" />
+                    </div>
+                ) : documents.length === 0 ? (
+                    <div className="text-center py-16 text-gray-500">
+                        <FileText className="h-10 w-10 mx-auto mb-3 opacity-30" />
+                        <p className="text-[13px]">
+                            {search || statusFilter !== 'all'
+                                ? 'No documents match your search or filter.'
+                                : 'No documents found.'}
+                        </p>
+                    </div>
+                ) : (
+                    <div>
+                        {documents.map((doc) => {
+                            const fileIcon = getFileIcon(doc.originalName);
+                            const FileIconComponent = fileIcon.icon;
+                            const statusInfo = getStatusDisplay(doc.status);
+                            const sourceLabel = getSourceLabel(
+                                doc.source,
+                                doc.sharepointSite?.siteName,
+                            );
+                            const showRetry = [
+                                'FAILED_PROCESSING',
+                                'PROCESSING',
+                                'FAILED',
+                                'FAILED_EMBEDDING',
+                                'READY',
+                                'EMBEDDING',
+                            ].includes(doc.status);
+                            const showReembed = [
+                                'FAILED',
+                                'FAILED_EMBEDDING',
+                                'READY',
+                                'EMBEDDING',
+                            ].includes(doc.status);
+
+                            return (
+                                <div
+                                    key={doc.id}
+                                    onClick={() =>
+                                        onDocumentClick(
+                                            doc.id,
+                                            doc.originalName,
+                                        )
+                                    }
+                                    className="grid grid-cols-[1fr_140px_100px_100px_auto] gap-3 items-center px-5 py-4 border-b border-gray-50 hover:bg-gray-50/60 transition-colors cursor-pointer"
+                                >
+                                    {/* Name */}
+                                    <div className="flex items-center gap-3.5 min-w-0">
+                                        <div
+                                            className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
+                                            style={{
+                                                background: fileIcon.bg,
+                                                color: fileIcon.color,
+                                            }}
+                                        >
+                                            <FileIconComponent size={18} />
+                                        </div>
+                                        <div className="min-w-0">
+                                            <div
+                                                className="text-[13px] font-semibold text-gray-900 truncate"
+                                                title={doc.originalName}
+                                            >
+                                                {doc.originalName}
+                                            </div>
+                                            <div className="text-[11px] text-gray-400 mt-0.5">
+                                                {getFileTypeLabel(
+                                                    doc.originalName,
+                                                )}
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    {/* Source */}
+                                    <div>
+                                        <span
+                                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-gray-50 border border-gray-100 text-[11px] font-medium text-gray-600 max-w-full truncate"
+                                            title={sourceLabel}
+                                        >
+                                            <Database
+                                                size={10}
+                                                className="shrink-0 text-gray-400"
+                                            />
+                                            {sourceLabel}
+                                        </span>
+                                    </div>
+
+                                    {/* Size */}
+                                    <div className="text-[13px] text-gray-500 font-medium tabular-nums">
+                                        {formatFileSize(doc.filesize)}
+                                    </div>
+
+                                    {/* Status */}
+                                    <div className="flex items-center gap-2">
+                                        <span
+                                            className={`w-2 h-2 rounded-full shrink-0 ${statusInfo.pulse ? 'animate-pulse' : ''}`}
+                                            style={{
+                                                backgroundColor:
+                                                    statusInfo.dotColor,
+                                            }}
+                                        />
+                                        <span className="text-[13px] font-medium text-gray-700">
+                                            {statusInfo.label}
+                                        </span>
+                                    </div>
+
+                                    {/* Actions (visible on hover) */}
+                                    <div className="w-[120px] flex items-center justify-end gap-1">
+                                        {showRetry && (
+                                            <Button
+                                                variant="ghost"
+                                                size="sm"
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    handleRetryDocument(doc.id);
+                                                }}
+                                                disabled={
+                                                    retryingDocumentId ===
+                                                    doc.id
+                                                }
+                                                className="h-7 px-2 text-[11px] text-gray-500 hover:text-gray-900 cursor-pointer"
+                                            >
+                                                {retryingDocumentId ===
+                                                doc.id ? (
+                                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                                ) : (
+                                                    <RotateCcw size={12} />
+                                                )}
+                                                Retry
+                                            </Button>
+                                        )}
+                                        {showReembed && (
+                                            <Button
+                                                variant="ghost"
+                                                size="sm"
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    handleReembedDocument(
+                                                        doc.id,
+                                                        false,
+                                                    );
+                                                }}
+                                                disabled={
+                                                    retryingDocumentId ===
+                                                    doc.id
+                                                }
+                                                className="h-7 px-2 text-[11px] text-gray-500 hover:text-gray-900 cursor-pointer"
+                                            >
+                                                {retryingDocumentId ===
+                                                doc.id ? (
+                                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                                ) : (
+                                                    <RefreshCw size={12} />
+                                                )}
+                                                Re-embed
+                                            </Button>
+                                        )}
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+                )}
+            </div>
+
+            {/* Pagination */}
+            {totalPages > 1 && (
+                <div className="flex items-center justify-between mt-4">
+                    <p className="text-[12px] text-gray-500">
+                        Showing{' '}
+                        {Math.min((page - 1) * ITEMS_PER_PAGE + 1, total)}
+                        {' - '}
+                        {Math.min(page * ITEMS_PER_PAGE, total)} of {total}{' '}
+                        documents
+                    </p>
+                    <div className="flex items-center gap-1">
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setPage(1)}
+                            disabled={page === 1 || isLoading}
+                            className="h-8 w-8 p-0 rounded-md border-gray-200"
+                        >
+                            <ChevronLeft className="h-3.5 w-3.5" />
+                            <ChevronLeft className="h-3.5 w-3.5 -ml-2" />
+                        </Button>
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setPage((p) => Math.max(1, p - 1))}
+                            disabled={page === 1 || isLoading}
+                            className="h-8 w-8 p-0 rounded-md border-gray-200"
+                        >
+                            <ChevronLeft className="h-3.5 w-3.5" />
+                        </Button>
+
+                        {/* Page numbers */}
+                        {(() => {
+                            const pages: number[] = [];
+                            const start = Math.max(1, page - 2);
+                            const end = Math.min(totalPages, page + 2);
+                            for (let i = start; i <= end; i++) pages.push(i);
+                            return pages.map((p) => (
+                                <Button
+                                    key={p}
+                                    variant={p === page ? 'default' : 'outline'}
+                                    size="sm"
+                                    onClick={() => setPage(p)}
+                                    disabled={isLoading}
+                                    className={`h-8 w-8 p-0 rounded-md text-[12px] font-medium ${
+                                        p === page
+                                            ? 'bg-gray-900 text-white border-gray-900'
+                                            : 'border-gray-200'
+                                    }`}
+                                >
+                                    {p}
+                                </Button>
+                            ));
+                        })()}
+
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                                setPage((p) => Math.min(totalPages, p + 1))
+                            }
+                            disabled={page === totalPages || isLoading}
+                            className="h-8 w-8 p-0 rounded-md border-gray-200"
+                        >
+                            <ChevronRight className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setPage(totalPages)}
+                            disabled={page === totalPages || isLoading}
+                            className="h-8 w-8 p-0 rounded-md border-gray-200"
+                        >
+                            <ChevronRight className="h-3.5 w-3.5" />
+                            <ChevronRight className="h-3.5 w-3.5 -ml-2" />
                         </Button>
                     </div>
                 </div>
-
-                {/* Card Content */}
-                <div className="p-1">
-                    {!organizationId ? (
-                        <div className="text-center py-12 text-gray-500 text-[11px]">
-                            <p>Unable to load organization information.</p>
-                        </div>
-                    ) : isLoadingDocuments ? null : documents.length === 0 ? (
-                        <div className="text-center py-12 text-gray-500">
-                            <FileText className="h-10 w-10 mx-auto mb-2.5 opacity-40" />
-                            <p className="text-[11px]">
-                                No documents found in your organization.
-                            </p>
-                        </div>
-                    ) : (
-                        (() => {
-                            const filteredDocuments = documents.filter(
-                                (doc) => {
-                                    const matchesSearch =
-                                        documentSearch === '' ||
-                                        doc.originalName
-                                            .toLowerCase()
-                                            .includes(
-                                                documentSearch.toLowerCase(),
-                                            );
-
-                                    // Map filter categories to actual statuses
-                                    let matchesStatus = true;
-                                    if (statusFilter === 'ready') {
-                                        matchesStatus = doc.status === 'READY';
-                                    } else if (statusFilter === 'in-progress') {
-                                        matchesStatus = [
-                                            'UPLOADING',
-                                            'PROCESSING',
-                                            'EMBEDDING',
-                                        ].includes(doc.status);
-                                    } else if (statusFilter === 'failed') {
-                                        matchesStatus = [
-                                            'FAILED',
-                                            'FAILED_CORRUPTED',
-                                            'FAILED_UNSUPPORTED',
-                                            'FAILED_TOO_LARGE',
-                                            'FAILED_PROCESSING',
-                                            'FAILED_EMBEDDING',
-                                        ].includes(doc.status);
-                                    }
-                                    // 'all' filter shows everything
-
-                                    return matchesSearch && matchesStatus;
-                                },
-                            );
-
-                            if (filteredDocuments.length === 0) {
-                                return (
-                                    <div className="text-center py-12 text-gray-500">
-                                        <Search className="h-10 w-10 mx-auto mb-2.5 opacity-40" />
-                                        <p className="text-[11px]">
-                                            No documents match your search or
-                                            filter criteria.
-                                        </p>
-                                    </div>
-                                );
-                            }
-
-                            return (
-                                <div className="overflow-hidden">
-                                    {/* Table Header */}
-                                    <div className="grid grid-cols-[240px_140px_80px_1fr] gap-3 px-5 py-2.5 border-b border-[color:var(--gray-100)]">
-                                        <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
-                                            Name
-                                        </div>
-                                        <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
-                                            Source
-                                        </div>
-                                        <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
-                                            Size
-                                        </div>
-                                        <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
-                                            Status
-                                        </div>
-                                    </div>
-
-                                    {/* Table Body */}
-                                    <div className="max-h-[400px] overflow-y-auto">
-                                        {filteredDocuments.map((doc) => {
-                                            const fileIcon = getFileIcon(
-                                                doc.originalName,
-                                            );
-                                            const FileIconComponent =
-                                                fileIcon.icon;
-
-                                            return (
-                                                <div
-                                                    key={doc.id}
-                                                    onClick={() =>
-                                                        onDocumentClick(doc.id)
-                                                    }
-                                                    className="grid grid-cols-[240px_140px_80px_1fr] gap-3 items-center px-5 py-3.5 border-b border-[color:var(--gray-100)]/40 hover:bg-gray-50 transition-colors cursor-pointer"
-                                                >
-                                                    {/* File Name */}
-                                                    <div className="flex items-center gap-3 min-w-0">
-                                                        <div
-                                                            className="w-7 h-7 rounded-md flex items-center justify-center shrink-0 transition-transform hover:scale-105"
-                                                            style={{
-                                                                background:
-                                                                    fileIcon.bg,
-                                                                color: fileIcon.color,
-                                                            }}
-                                                        >
-                                                            <FileIconComponent
-                                                                size={14}
-                                                            />
-                                                        </div>
-                                                        <div className="min-w-0">
-                                                            <div
-                                                                className="text-[11px] font-semibold text-gray-900 truncate"
-                                                                title={
-                                                                    doc.originalName
-                                                                }
-                                                            >
-                                                                {
-                                                                    doc.originalName
-                                                                }
-                                                            </div>
-                                                            <div className="text-[9px] text-gray-500 mt-0.5">
-                                                                {getFileType(
-                                                                    doc.originalName,
-                                                                )}
-                                                            </div>
-                                                        </div>
-                                                    </div>
-
-                                                    {/* Source */}
-                                                    <div className="flex items-center gap-1 min-w-0">
-                                                        <span className="text-gray-500 shrink-0">
-                                                            <Database
-                                                                size={11}
-                                                            />
-                                                        </span>
-                                                        <span
-                                                            className="text-[10px] font-medium text-gray-500 truncate"
-                                                            title={
-                                                                doc
-                                                                    .sharepointSite
-                                                                    ?.siteName ||
-                                                                getSourceLabel(
-                                                                    doc.source,
-                                                                )
-                                                            }
-                                                        >
-                                                            {doc.sharepointSite
-                                                                ?.siteName ||
-                                                                getSourceLabel(
-                                                                    doc.source,
-                                                                )}
-                                                        </span>
-                                                    </div>
-
-                                                    {/* Size */}
-                                                    <div className="text-[10px] text-gray-500 font-medium tabular-nums">
-                                                        {formatFileSize(
-                                                            doc.filesize,
-                                                        )}
-                                                    </div>
-
-                                                    {/* Status with Action Buttons */}
-                                                    <div className="flex items-center gap-2">
-                                                        {getStatusBadge(
-                                                            doc.status,
-                                                        )}
-                                                        {(doc.status ===
-                                                            'FAILED_PROCESSING' ||
-                                                            doc.status ===
-                                                                'PROCESSING' ||
-                                                            doc.status ===
-                                                                'FAILED' ||
-                                                            doc.status ===
-                                                                'FAILED_EMBEDDING' ||
-                                                            doc.status ===
-                                                                'READY' ||
-                                                            doc.status ===
-                                                                'EMBEDDING') && (
-                                                            <div className="flex items-center gap-1">
-                                                                <Button
-                                                                    variant="ghost"
-                                                                    size="sm"
-                                                                    onClick={(
-                                                                        e,
-                                                                    ) => {
-                                                                        e.stopPropagation();
-                                                                        handleRetryDocument(
-                                                                            doc.id,
-                                                                        );
-                                                                    }}
-                                                                    disabled={
-                                                                        retryingDocumentId ===
-                                                                        doc.id
-                                                                    }
-                                                                    className="rounded-md h-7 px-2.5 hover:bg-gray-50 cursor-pointer text-[10px]"
-                                                                >
-                                                                    {retryingDocumentId ===
-                                                                    doc.id ? (
-                                                                        <>
-                                                                            <Loader2 className="h-3 w-3 animate-spin mr-1.5" />
-                                                                            <span>
-                                                                                Processing...
-                                                                            </span>
-                                                                        </>
-                                                                    ) : (
-                                                                        <>
-                                                                            <RotateCcw
-                                                                                size={
-                                                                                    12
-                                                                                }
-                                                                                className="mr-1.5"
-                                                                            />
-                                                                            <span>
-                                                                                Retry
-                                                                            </span>
-                                                                        </>
-                                                                    )}
-                                                                </Button>
-                                                                {(doc.status ===
-                                                                    'FAILED' ||
-                                                                    doc.status ===
-                                                                        'FAILED_EMBEDDING' ||
-                                                                    doc.status ===
-                                                                        'READY' ||
-                                                                    doc.status ===
-                                                                        'EMBEDDING') && (
-                                                                    <Button
-                                                                        variant="ghost"
-                                                                        size="sm"
-                                                                        onClick={(
-                                                                            e,
-                                                                        ) => {
-                                                                            e.stopPropagation();
-                                                                            handleReembedDocument(
-                                                                                doc.id,
-                                                                                false,
-                                                                            );
-                                                                        }}
-                                                                        disabled={
-                                                                            retryingDocumentId ===
-                                                                            doc.id
-                                                                        }
-                                                                        className="rounded-md h-7 px-2.5 hover:bg-gray-50 cursor-pointer text-[10px]"
-                                                                    >
-                                                                        {retryingDocumentId ===
-                                                                        doc.id ? (
-                                                                            <>
-                                                                                <Loader2 className="h-3 w-3 animate-spin mr-1.5" />
-                                                                                <span>
-                                                                                    Embedding...
-                                                                                </span>
-                                                                            </>
-                                                                        ) : (
-                                                                            <>
-                                                                                <RefreshCw
-                                                                                    size={
-                                                                                        12
-                                                                                    }
-                                                                                    className="mr-1.5"
-                                                                                />
-                                                                                <span>
-                                                                                    Re-embed
-                                                                                </span>
-                                                                            </>
-                                                                        )}
-                                                                    </Button>
-                                                                )}
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                </div>
-                            );
-                        })()
-                    )}
-                </div>
-            </div>
+            )}
         </>
     );
 }
@@ -483,7 +716,7 @@ export function DocumentsTab({
 
 export function DocumentDetailView({
     documentId,
-    onBack,
+    onBack: _onBack,
     handleRetryDocument,
     handleReembedDocument,
     retryingDocumentId,
@@ -562,35 +795,35 @@ export function DocumentDetailView({
         switch (status) {
             case 'COMPLETED':
                 return (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-semibold bg-gray-50 text-[color:var(--accent-teal)]">
-                        <CheckCircle size={10} />
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold text-green-700">
+                        <span className="w-1.5 h-1.5 rounded-full bg-green-500" />
                         Completed
                     </span>
                 );
             case 'IN_PROGRESS':
                 return (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-semibold bg-gray-50 text-gray-500">
-                        <span className="w-1.5 h-1.5 rounded-full bg-gray-500 animate-pulse" />
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold text-gray-500">
+                        <span className="w-1.5 h-1.5 rounded-full bg-gray-400 animate-pulse" />
                         In Progress
                     </span>
                 );
             case 'PENDING':
                 return (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-semibold bg-gray-50 text-gray-500">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold text-gray-500">
                         <Clock size={10} />
                         Pending
                     </span>
                 );
             case 'FAILED':
                 return (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-semibold bg-[rgba(185,28,28,0.08)] text-[color:var(--destructive)]">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold text-[color:var(--destructive)]">
                         <XCircle size={10} />
                         Failed
                     </span>
                 );
             default:
                 return (
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-semibold bg-gray-50 text-gray-800">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold text-gray-800">
                         {status}
                     </span>
                 );
@@ -600,15 +833,23 @@ export function DocumentDetailView({
     const getPhaseBadge = (phase: ServiceJob['documentStatusPhase']) => {
         if (!phase) return null;
         const colors: Record<string, string> = {
-            UPLOADING:
-                'bg-[rgba(2,132,199,0.08)] text-[color:var(--accent-sky)]',
+            UPLOADING: 'bg-blue-50 text-blue-700',
             PROCESSING: 'bg-amber-50 text-amber-700',
             EMBEDDING: 'bg-violet-50 text-violet-700',
         };
         return (
             <span
-                className={`inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-semibold ${colors[phase] || 'bg-gray-50 text-gray-800'}`}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-semibold ${colors[phase] || 'bg-gray-50 text-gray-800'}`}
             >
+                <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                        phase === 'UPLOADING'
+                            ? 'bg-blue-500'
+                            : phase === 'PROCESSING'
+                              ? 'bg-amber-500'
+                              : 'bg-violet-500'
+                    }`}
+                />
                 {phase.charAt(0) + phase.slice(1).toLowerCase()}
             </span>
         );
@@ -630,18 +871,45 @@ export function DocumentDetailView({
         };
     };
 
-    const getFileType = (fileName: string) => {
-        return (fileName.split('.').pop()?.toLowerCase() || '').toUpperCase();
+    const formatDate = (dateString: string) => {
+        const date = new Date(dateString);
+        return `${date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} \u00b7 ${date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })}`;
     };
 
-    const formatDate = (dateString: string) => {
-        return new Date(dateString).toLocaleDateString('en-US', {
-            month: 'short',
-            day: 'numeric',
-            year: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit',
-        });
+    const formatDateFull = (dateString: string) => {
+        const date = new Date(dateString);
+        return `${date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} \u00b7 ${date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })}`;
+    };
+
+    // Compute job stats
+    const completedJobs = jobs.filter((j) => j.status === 'COMPLETED').length;
+    const failedJobs = jobs.filter((j) => j.status === 'FAILED').length;
+    const totalJobs = jobs.length;
+    const successRate =
+        totalJobs > 0 ? Math.round((completedJobs / totalJobs) * 100) : 0;
+    const lastActivity =
+        jobs.length > 0
+            ? [...jobs].sort(
+                  (a, b) =>
+                      new Date(b.createdAt).getTime() -
+                      new Date(a.createdAt).getTime(),
+              )[0].createdAt
+            : null;
+
+    // Compute elapsed time for total jobs
+    const getElapsedTime = () => {
+        if (jobs.length === 0) return '';
+        const sorted = [...jobs].sort(
+            (a, b) =>
+                new Date(a.createdAt).getTime() -
+                new Date(b.createdAt).getTime(),
+        );
+        const earliest = new Date(sorted[0].createdAt).getTime();
+        const latest = new Date(sorted[sorted.length - 1].createdAt).getTime();
+        const diffMs = latest - earliest;
+        const mins = Math.round(diffMs / 60000);
+        if (mins < 1) return 'under a minute';
+        return `over ${mins} minute${mins !== 1 ? 's' : ''}`;
     };
 
     if (isLoadingDocument) {
@@ -651,16 +919,9 @@ export function DocumentDetailView({
     if (!document) {
         return (
             <div className="space-y-5">
-                <button
-                    onClick={onBack}
-                    className="flex items-center gap-2 text-[11px] font-medium text-gray-500 hover:text-gray-900 transition-colors cursor-pointer"
-                >
-                    <ArrowLeft size={14} />
-                    Back to Documents
-                </button>
                 <div className="text-center py-12 text-gray-500">
                     <AlertCircle className="h-10 w-10 mx-auto mb-2.5 opacity-40" />
-                    <p className="text-[11px]">Document not found.</p>
+                    <p className="text-[12px]">Document not found.</p>
                 </div>
             </div>
         );
@@ -682,22 +943,13 @@ export function DocumentDetailView({
         document.status === 'EMBEDDING';
 
     return (
-        <div className="space-y-5">
-            {/* Back Button */}
-            <button
-                onClick={onBack}
-                className="flex items-center gap-2 text-[11px] font-medium text-gray-500 hover:text-gray-900 transition-colors cursor-pointer"
-            >
-                <ArrowLeft size={14} />
-                Back to Documents
-            </button>
-
+        <div className="space-y-6">
             {/* Document Info Card */}
-            <div className="bg-card rounded-md border border-gray-200 shadow-sm overflow-hidden">
-                <div className="px-5 py-5">
+            <div className="bg-card rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+                <div className="px-6 py-5">
                     <div className="flex items-start gap-4">
                         <div
-                            className="w-10 h-10 rounded-md flex items-center justify-center shrink-0"
+                            className="w-10 h-10 rounded-lg flex items-center justify-center shrink-0"
                             style={{
                                 background: fileIcon.bg,
                                 color: fileIcon.color,
@@ -706,28 +958,30 @@ export function DocumentDetailView({
                             <FileIconComponent size={20} />
                         </div>
                         <div className="flex-1 min-w-0">
-                            <h2 className="font-semibold tracking-[-0.02em] text-[14px] text-gray-900 truncate">
+                            <h2 className="font-semibold tracking-[-0.02em] text-[15px] text-gray-900 truncate">
                                 {document.originalName}
                             </h2>
-                            <div className="flex items-center gap-3 mt-1.5 flex-wrap">
-                                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold bg-gray-50 text-gray-500">
-                                    {getFileType(document.originalName)}
-                                </span>
+                            <div className="flex items-center gap-2.5 mt-1.5 flex-wrap">
                                 {getStatusBadge(document.status)}
-                                <span className="text-[10px] text-gray-500 tabular-nums">
+                                <span className="text-[11px] text-gray-400">
+                                    &middot;
+                                </span>
+                                <span className="text-[11px] text-gray-500 tabular-nums">
                                     {formatFileSize(document.filesize)}
                                 </span>
-                                <span className="text-[10px] text-gray-500 flex items-center gap-1 tabular-nums">
-                                    <Clock size={10} />
-                                    {formatDate(document.createdAt)}
+                                <span className="text-[11px] text-gray-400">
+                                    &middot;
+                                </span>
+                                <span className="text-[11px] text-gray-500 tabular-nums">
+                                    {formatDateFull(document.createdAt)}
                                 </span>
                             </div>
                         </div>
-                        {/* Retry / Re-embed Buttons */}
+                        {/* Action Buttons */}
                         {showRetryProcessing && (
-                            <div className="flex items-center gap-1 shrink-0">
+                            <div className="flex items-center gap-2 shrink-0">
                                 <Button
-                                    variant="ghost"
+                                    variant="outline"
                                     size="sm"
                                     onClick={() =>
                                         handleRetryDocument(document.id)
@@ -735,27 +989,19 @@ export function DocumentDetailView({
                                     disabled={
                                         retryingDocumentId === document.id
                                     }
-                                    className="rounded-md h-7 px-2.5 bg-gray-50 hover:bg-gray-50 cursor-pointer text-[10px]"
+                                    className="rounded-md h-8 px-3 cursor-pointer text-[11px] gap-1.5"
                                 >
                                     {retryingDocumentId === document.id ? (
-                                        <>
-                                            <Loader2 className="h-3 w-3 animate-spin mr-1.5" />
-                                            <span>Processing...</span>
-                                        </>
+                                        <Loader2 className="h-3 w-3 animate-spin" />
                                     ) : (
-                                        <>
-                                            <RotateCcw
-                                                size={12}
-                                                className="mr-1.5"
-                                            />
-                                            <span>Retry</span>
-                                        </>
+                                        <RotateCcw size={12} />
                                     )}
+                                    Retry
                                 </Button>
                                 {showReembed && (
                                     <>
                                         <Button
-                                            variant="ghost"
+                                            variant="outline"
                                             size="sm"
                                             onClick={() =>
                                                 handleReembedDocument(
@@ -767,26 +1013,18 @@ export function DocumentDetailView({
                                                 retryingDocumentId ===
                                                 document.id
                                             }
-                                            className="rounded-md h-7 px-2.5 bg-gray-50 hover:bg-gray-50 cursor-pointer text-[10px]"
+                                            className="rounded-md h-8 px-3 cursor-pointer text-[11px] gap-1.5"
                                         >
                                             {retryingDocumentId ===
                                             document.id ? (
-                                                <>
-                                                    <Loader2 className="h-3 w-3 animate-spin mr-1.5" />
-                                                    <span>Embedding...</span>
-                                                </>
+                                                <Loader2 className="h-3 w-3 animate-spin" />
                                             ) : (
-                                                <>
-                                                    <RefreshCw
-                                                        size={12}
-                                                        className="mr-1.5"
-                                                    />
-                                                    <span>Re-embed</span>
-                                                </>
+                                                <RefreshCw size={12} />
                                             )}
+                                            Re-embed
                                         </Button>
                                         <Button
-                                            variant="ghost"
+                                            variant="outline"
                                             size="sm"
                                             onClick={() =>
                                                 handleReembedDocument(
@@ -798,23 +1036,15 @@ export function DocumentDetailView({
                                                 retryingDocumentId ===
                                                 document.id
                                             }
-                                            className="rounded-md h-7 px-2.5 bg-gray-50 hover:bg-gray-50 cursor-pointer text-[10px]"
+                                            className="rounded-md h-8 px-3 cursor-pointer text-[11px] gap-1.5"
                                         >
                                             {retryingDocumentId ===
                                             document.id ? (
-                                                <>
-                                                    <Loader2 className="h-3 w-3 animate-spin mr-1.5" />
-                                                    <span>Retrying...</span>
-                                                </>
+                                                <Loader2 className="h-3 w-3 animate-spin" />
                                             ) : (
-                                                <>
-                                                    <PlayCircle
-                                                        size={12}
-                                                        className="mr-1.5"
-                                                    />
-                                                    <span>Retry chunks</span>
-                                                </>
+                                                <PlayCircle size={12} />
                                             )}
+                                            Retry chunks
                                         </Button>
                                     </>
                                 )}
@@ -824,221 +1054,280 @@ export function DocumentDetailView({
                 </div>
             </div>
 
-            {/* Jobs Section */}
+            {/* ACTIVITY Section Header */}
             <div>
-                <h3 className="font-semibold tracking-[-0.02em] text-[20px] text-gray-900 mb-1">
-                    Processing Jobs
-                </h3>
-                <p className="text-[13px] text-gray-500 mb-4">
-                    All jobs associated with this document
+                <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-gray-400 mb-1.5">
+                    Activity
+                </p>
+                <div className="flex items-center justify-between">
+                    <h3 className="font-semibold tracking-[-0.02em] text-[22px] text-gray-900">
+                        Processing jobs
+                    </h3>
+                    {!isLoadingJobs && jobs.length > 0 && (
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={loadJobs}
+                            disabled={isLoadingJobs}
+                            className="rounded-xl h-7 px-2.5 text-[11px] gap-1.5"
+                        >
+                            <RefreshCw
+                                className={`h-3 w-3 ${isLoadingJobs ? 'animate-spin' : ''}`}
+                            />
+                            Refresh
+                        </Button>
+                    )}
+                </div>
+                <p className="text-[13px] text-gray-500 mt-1">
+                    Every operation associated with this document, from initial
+                    upload through chunking, embedding, and re-processing.
                 </p>
             </div>
 
-            <div className="bg-card rounded-md border border-gray-200 shadow-sm overflow-hidden">
-                {/* Jobs Header */}
-                <div className="px-4 py-3 border-b border-[color:var(--gray-100)] flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                        <Briefcase size={14} className="text-gray-500" />
-                        <span className="text-[11px] font-semibold text-gray-900">
-                            Jobs
-                        </span>
-                        {!isLoadingJobs && (
-                            <span className="text-[10px] text-gray-500">
-                                ({jobs.length})
-                            </span>
+            {!isLoadingJobs && jobs.length > 0 && (
+                <div className="grid grid-cols-4 gap-px bg-gray-200 rounded-xl border border-gray-200 overflow-hidden">
+                    {/* Total Jobs */}
+                    <div className="bg-card px-5 py-4">
+                        <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-gray-400 mb-2">
+                            Total Jobs
+                        </p>
+                        <p className="text-[28px] font-bold text-gray-900 leading-none tabular-nums">
+                            {totalJobs}
+                        </p>
+                        <p className="text-[11px] text-gray-500 mt-1.5">
+                            {getElapsedTime()}
+                        </p>
+                    </div>
+                    {/* Completed */}
+                    <div className="bg-card px-5 py-4">
+                        <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-gray-400 mb-2">
+                            Completed
+                        </p>
+                        <p className="text-[28px] font-bold text-green-600 leading-none tabular-nums">
+                            {completedJobs}
+                        </p>
+                        <p className="text-[11px] text-gray-500 mt-1.5">
+                            {successRate}% success rate
+                        </p>
+                    </div>
+                    {/* Failed */}
+                    <div className="bg-card px-5 py-4">
+                        <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-gray-400 mb-2">
+                            Failed
+                        </p>
+                        <p
+                            className={`text-[28px] font-bold leading-none tabular-nums ${failedJobs > 0 ? 'text-red-600' : 'text-gray-900'}`}
+                        >
+                            {failedJobs}
+                        </p>
+                        <p className="text-[11px] text-gray-500 mt-1.5">
+                            {failedJobs > 0 ? 'resolved on retry' : 'none'}
+                        </p>
+                    </div>
+                    {/* Last Activity */}
+                    <div className="bg-card px-5 py-4">
+                        <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-gray-400 mb-2">
+                            Last Activity
+                        </p>
+                        {lastActivity ? (
+                            <>
+                                <p className="text-[28px] font-bold text-gray-900 leading-none tabular-nums">
+                                    {new Date(lastActivity).toLocaleTimeString(
+                                        'en-US',
+                                        {
+                                            hour: 'numeric',
+                                            minute: '2-digit',
+                                            hour12: true,
+                                        },
+                                    )}
+                                </p>
+                                <p className="text-[11px] text-gray-500 mt-1.5">
+                                    {new Date(lastActivity).toLocaleDateString(
+                                        'en-US',
+                                        {
+                                            month: 'short',
+                                            day: 'numeric',
+                                            year: 'numeric',
+                                        },
+                                    )}
+                                </p>
+                            </>
+                        ) : (
+                            <p className="text-[28px] font-bold text-gray-900 leading-none">
+                                --
+                            </p>
                         )}
                     </div>
-                    <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={loadJobs}
-                        disabled={isLoadingJobs}
-                        className="rounded-md h-8"
-                    >
-                        <RefreshCw
-                            className={`h-3 w-3 mr-2 ${isLoadingJobs ? 'animate-spin' : ''}`}
-                        />
-                        Refresh
-                    </Button>
+                </div>
+            )}
+
+            {/* Jobs Table */}
+            <div className="bg-card rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+                {/* Jobs Table Header */}
+                <div className="px-5 py-3 border-b border-gray-100">
+                    <div className="grid grid-cols-[1fr_120px_110px_140px] gap-3 items-center">
+                        <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-gray-400">
+                            Job
+                        </div>
+                        <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-gray-400">
+                            Phase
+                        </div>
+                        <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-gray-400">
+                            Status
+                        </div>
+                        <button
+                            onClick={() =>
+                                setJobSortOrder((prev) =>
+                                    prev === 'desc' ? 'asc' : 'desc',
+                                )
+                            }
+                            className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-gray-400 hover:text-gray-900 transition-colors cursor-pointer"
+                        >
+                            Date
+                            {jobSortOrder === 'desc' ? (
+                                <ChevronDown size={10} />
+                            ) : (
+                                <ChevronUp size={10} />
+                            )}
+                        </button>
+                    </div>
                 </div>
 
                 {/* Jobs Content */}
-                <div className="p-1">
+                <div>
                     {isLoadingJobs ? null : jobs.length === 0 ? (
                         <div className="text-center py-12 text-gray-500">
                             <Briefcase className="h-10 w-10 mx-auto mb-2.5 opacity-40" />
-                            <p className="text-[11px]">
+                            <p className="text-[12px]">
                                 No jobs found for this document.
                             </p>
                         </div>
                     ) : (
-                        <div className="overflow-hidden">
-                            {/* Table Header */}
-                            <div className="grid grid-cols-[1fr_140px_100px_120px] gap-3 px-5 py-2.5 border-b border-[color:var(--gray-100)]">
-                                <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
-                                    Job
-                                </div>
-                                <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
-                                    Phase
-                                </div>
-                                <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
-                                    Status
-                                </div>
-                                <button
-                                    onClick={() =>
-                                        setJobSortOrder((prev) =>
-                                            prev === 'desc' ? 'asc' : 'desc',
-                                        )
-                                    }
-                                    className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500 hover:text-gray-900 transition-colors cursor-pointer"
-                                >
-                                    Date
-                                    {jobSortOrder === 'desc' ? (
-                                        <ChevronDown size={10} />
-                                    ) : (
-                                        <ChevronUp size={10} />
-                                    )}
-                                </button>
-                            </div>
+                        <div className="max-h-[500px] overflow-y-auto">
+                            {[...jobs]
+                                .sort((a, b) => {
+                                    const diff =
+                                        new Date(a.createdAt).getTime() -
+                                        new Date(b.createdAt).getTime();
+                                    return jobSortOrder === 'asc'
+                                        ? diff
+                                        : -diff;
+                                })
+                                .map((job) => {
+                                    const hasChildren =
+                                        job.childJobs.length > 0;
+                                    const isChildJob = job.parentJob !== null;
+                                    const isExpanded = expandedJobIds.has(
+                                        job.id,
+                                    );
 
-                            {/* Table Body */}
-                            <div className="max-h-[500px] overflow-y-auto">
-                                {[...jobs]
-                                    .sort((a, b) => {
-                                        const diff =
-                                            new Date(a.createdAt).getTime() -
-                                            new Date(b.createdAt).getTime();
-                                        return jobSortOrder === 'asc'
-                                            ? diff
-                                            : -diff;
-                                    })
-                                    .map((job) => {
-                                        const hasChildren =
-                                            job.childJobs.length > 0;
-                                        const isChildJob =
-                                            job.parentJob !== null;
-                                        const isExpanded = expandedJobIds.has(
-                                            job.id,
-                                        );
-
-                                        return (
-                                            <div key={job.id}>
-                                                <div
-                                                    className={`grid grid-cols-[1fr_140px_100px_120px] gap-3 items-center px-5 py-3.5 border-b border-[color:var(--gray-100)]/40 hover:bg-gray-50 transition-colors ${hasChildren ? 'cursor-pointer' : ''}`}
-                                                    onClick={
-                                                        hasChildren
-                                                            ? () =>
-                                                                  toggleJobExpanded(
-                                                                      job.id,
-                                                                  )
-                                                            : undefined
-                                                    }
-                                                >
-                                                    {/* Task Name & Description */}
-                                                    <div className="flex items-center gap-2.5 min-w-0">
-                                                        {hasChildren && (
-                                                            <span className="shrink-0 text-gray-500">
-                                                                {isExpanded ? (
-                                                                    <ChevronDown
-                                                                        size={
-                                                                            12
-                                                                        }
-                                                                    />
-                                                                ) : (
-                                                                    <ChevronRight
-                                                                        size={
-                                                                            12
-                                                                        }
-                                                                    />
-                                                                )}
-                                                            </span>
-                                                        )}
-                                                        <div className="min-w-0">
-                                                            <div className="text-[11px] font-semibold text-gray-900 truncate">
-                                                                {job.jobName}
-                                                            </div>
-                                                            <div
-                                                                className="text-[9px] text-gray-500 mt-0.5 truncate"
-                                                                title={
-                                                                    job.description
-                                                                }
-                                                            >
-                                                                {isChildJob ? (
-                                                                    <>
-                                                                        <span className="text-gray-500">
-                                                                            Parent:{' '}
-                                                                        </span>
-                                                                        {
-                                                                            job
-                                                                                .parentJob!
-                                                                                .jobName
-                                                                        }
-                                                                    </>
-                                                                ) : (
-                                                                    job.description
-                                                                )}
-                                                            </div>
+                                    return (
+                                        <div key={job.id}>
+                                            <div
+                                                className={`grid grid-cols-[1fr_120px_110px_140px] gap-3 items-center px-5 py-3.5 border-b border-gray-100 hover:bg-gray-50/50 transition-colors ${hasChildren ? 'cursor-pointer' : ''}`}
+                                                onClick={
+                                                    hasChildren
+                                                        ? () =>
+                                                              toggleJobExpanded(
+                                                                  job.id,
+                                                              )
+                                                        : undefined
+                                                }
+                                            >
+                                                {/* Job Name & Parent */}
+                                                <div className="flex items-center gap-2.5 min-w-0">
+                                                    {hasChildren && (
+                                                        <span className="shrink-0 text-gray-400">
+                                                            {isExpanded ? (
+                                                                <ChevronDown
+                                                                    size={12}
+                                                                />
+                                                            ) : (
+                                                                <ChevronRight
+                                                                    size={12}
+                                                                />
+                                                            )}
+                                                        </span>
+                                                    )}
+                                                    <div className="min-w-0">
+                                                        <div className="text-[12px] font-medium text-gray-900 truncate font-mono">
+                                                            {job.jobName}
                                                         </div>
-                                                    </div>
-
-                                                    {/* Phase */}
-                                                    <div>
-                                                        {getPhaseBadge(
-                                                            job.documentStatusPhase,
-                                                        )}
-                                                    </div>
-
-                                                    {/* Status */}
-                                                    <div>
-                                                        {getJobStatusBadge(
-                                                            job.status,
-                                                        )}
-                                                    </div>
-
-                                                    {/* Date */}
-                                                    <div className="text-[10px] text-gray-500 font-medium tabular-nums">
-                                                        {formatDate(
-                                                            job.createdAt,
-                                                        )}
+                                                        <div
+                                                            className="text-[10px] text-gray-500 mt-0.5 truncate"
+                                                            title={
+                                                                job.description
+                                                            }
+                                                        >
+                                                            {isChildJob ? (
+                                                                <>
+                                                                    Parent:{' '}
+                                                                    {
+                                                                        job
+                                                                            .parentJob!
+                                                                            .jobName
+                                                                    }
+                                                                </>
+                                                            ) : (
+                                                                job.description
+                                                            )}
+                                                        </div>
                                                     </div>
                                                 </div>
 
-                                                {/* Expanded Child Jobs */}
-                                                {hasChildren && isExpanded && (
-                                                    <div className="bg-gray-50/60 border-b border-[color:var(--gray-100)]/40">
-                                                        {job.childJobs.map(
-                                                            (child) => (
-                                                                <div
-                                                                    key={
-                                                                        child.id
-                                                                    }
-                                                                    className="grid grid-cols-[1fr_140px_100px_120px] gap-3 items-center pl-12 pr-5 py-2.5 border-b border-[color:var(--gray-100)]/20 last:border-b-0"
-                                                                >
-                                                                    <div className="text-[10px] text-gray-500 truncate">
-                                                                        {
-                                                                            child.jobName
-                                                                        }
-                                                                    </div>
-                                                                    <div />
-                                                                    <div>
-                                                                        {getJobStatusBadge(
-                                                                            child.status,
-                                                                        )}
-                                                                    </div>
-                                                                    <div className="text-[10px] text-gray-500 font-medium tabular-nums">
-                                                                        {formatDate(
-                                                                            child.createdAt,
-                                                                        )}
-                                                                    </div>
-                                                                </div>
-                                                            ),
-                                                        )}
-                                                    </div>
-                                                )}
+                                                {/* Phase */}
+                                                <div>
+                                                    {getPhaseBadge(
+                                                        job.documentStatusPhase,
+                                                    )}
+                                                </div>
+
+                                                {/* Status */}
+                                                <div>
+                                                    {getJobStatusBadge(
+                                                        job.status,
+                                                    )}
+                                                </div>
+
+                                                {/* Date */}
+                                                <div className="text-[11px] text-gray-500 font-medium tabular-nums">
+                                                    {formatDate(job.createdAt)}
+                                                </div>
                                             </div>
-                                        );
-                                    })}
-                            </div>
+
+                                            {/* Expanded Child Jobs */}
+                                            {hasChildren && isExpanded && (
+                                                <div className="bg-gray-50/60 border-b border-gray-100">
+                                                    {job.childJobs.map(
+                                                        (child) => (
+                                                            <div
+                                                                key={child.id}
+                                                                className="grid grid-cols-[1fr_120px_110px_140px] gap-3 items-center pl-12 pr-5 py-2.5 border-b border-gray-50 last:border-b-0"
+                                                            >
+                                                                <div className="text-[11px] text-gray-600 truncate font-mono">
+                                                                    {
+                                                                        child.jobName
+                                                                    }
+                                                                </div>
+                                                                <div />
+                                                                <div>
+                                                                    {getJobStatusBadge(
+                                                                        child.status,
+                                                                    )}
+                                                                </div>
+                                                                <div className="text-[11px] text-gray-500 font-medium tabular-nums">
+                                                                    {formatDate(
+                                                                        child.createdAt,
+                                                                    )}
+                                                                </div>
+                                                            </div>
+                                                        ),
+                                                    )}
+                                                </div>
+                                            )}
+                                        </div>
+                                    );
+                                })}
                         </div>
                     )}
                 </div>

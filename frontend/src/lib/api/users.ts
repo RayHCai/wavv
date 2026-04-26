@@ -1,11 +1,13 @@
 import {
     apiRequest,
+    buildQs,
     type User,
     type MeResponse,
     type Organization,
     type OrganizationDetails,
     type OrganizationRole,
     type OrganizationMember,
+    type PaginatedMembersResponse,
     type AccessLink,
     type AccessLinkListItem,
 } from './core';
@@ -108,6 +110,28 @@ export const organizationApi = {
                 method: 'GET',
                 token,
             },
+        );
+    },
+
+    getMembersPaginated: async (
+        token: string,
+        organizationId: string,
+        params: {
+            page?: number;
+            limit?: number;
+            search?: string;
+            role?: string;
+        } = {},
+    ) => {
+        const qs = buildQs({
+            page: params.page ?? 1,
+            limit: params.limit,
+            search: params.search,
+            role: params.role,
+        });
+        return apiRequest<PaginatedMembersResponse>(
+            `/api/v1/organizations/${organizationId}/members${qs}`,
+            { method: 'GET', token },
         );
     },
 

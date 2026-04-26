@@ -38,6 +38,8 @@ interface AssistantResponseProps {
     onContinue: () => void;
     isSubmitting: boolean;
     reduceMotion?: boolean;
+    timestamp?: string;
+    responseDuration?: number;
 }
 
 /** Build a short summary string for the collapsed toolchain toggle. */
@@ -91,6 +93,8 @@ export function AssistantResponse({
     onContinue,
     isSubmitting,
     reduceMotion = false,
+    timestamp,
+    responseDuration,
 }: AssistantResponseProps) {
     const [toolchainExpanded, setToolchainExpanded] = useState(false);
 
@@ -124,13 +128,28 @@ export function AssistantResponse({
         return null;
     }
 
+    const durationLabel =
+        responseDuration && responseDuration > 0
+            ? `${responseDuration.toFixed(1)}s`
+            : null;
+
     return (
-        <div className="flex gap-2 items-start">
-            {/* Wavv assistant icon — appears once for the entire response */}
-            <div className="h-5 w-5 rounded-md bg-primary flex items-center justify-center shrink-0 mt-0.5">
-                <span className="text-white italic text-[8px] leading-none">
-                    w
-                </span>
+        <div className="space-y-3">
+            {/* WAVV label row */}
+            <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                    <div className="h-5 w-5 rounded-md bg-primary flex items-center justify-center shrink-0">
+                        <span className="text-white italic text-[8px] leading-none">
+                            w
+                        </span>
+                    </div>
+                    <span className="eyebrow text-gray-500">WAVV</span>
+                </div>
+                {(timestamp || durationLabel) && (
+                    <span className="text-meta text-gray-400">
+                        {[timestamp, durationLabel].filter(Boolean).join(' · ')}
+                    </span>
+                )}
             </div>
 
             {/* Timeline phases */}
@@ -142,7 +161,7 @@ export function AssistantResponse({
                             type="button"
                             onClick={() => setToolchainExpanded((v) => !v)}
                             className={cn(
-                                'group inline-flex items-center gap-1.5 py-1 px-2.5 rounded-md transition-colors duration-150 cursor-pointer',
+                                'group inline-flex items-center gap-1.5 py-1 px-2.5 rounded-md transition-colors duration-150 cursor-pointer max-w-full',
                                 'bg-gray-50 hover:bg-gray-100 border border-gray-200/80',
                             )}
                         >
@@ -150,7 +169,7 @@ export function AssistantResponse({
                                 {showReasoning && <Brain className="h-3 w-3" />}
                                 {showTools && <Wrench className="h-3 w-3" />}
                             </div>
-                            <span className="font-sans text-[10px] font-medium text-gray-500">
+                            <span className="font-sans text-[10px] font-medium text-gray-500 truncate">
                                 {toolchainSummary(
                                     reasoningText,
                                     toolUses,
@@ -184,7 +203,7 @@ export function AssistantResponse({
                                     transition={collapseTransition}
                                     style={{ overflow: 'hidden' }}
                                 >
-                                    <div className="mt-2 space-y-2 pl-1 border-l-2 border-gray-200 ml-1">
+                                    <div className="mt-2 space-y-2 pl-1 border-l-2 border-gray-200 ml-1 min-w-0">
                                         {showReasoning && (
                                             <ReasoningBlock
                                                 text={reasoningText}

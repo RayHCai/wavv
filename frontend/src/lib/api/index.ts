@@ -39,6 +39,7 @@ export type {
     TaskAttachment,
     Task,
     OrganizationMember,
+    PaginatedMembersResponse,
     ProjectMember,
     AccessLink,
     AccessLinkListItem,
@@ -76,6 +77,8 @@ export { documentsApi, documentApi, taxLibraryApi, jobsApi } from './documents';
 export type {
     OrganizationDocument,
     OrganizationDocumentsResponse,
+    PaginatedDocumentsResponse,
+    DocumentListParams,
     DocumentDetail,
     DocumentSearchResult,
     ChunkDetail,

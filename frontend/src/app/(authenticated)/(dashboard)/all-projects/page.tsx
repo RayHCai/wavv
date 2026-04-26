@@ -82,7 +82,7 @@ export default function AllProjectsPage() {
         <div className="flex flex-col h-full">
             {/* Header */}
             <motion.div
-                className="border-b border-gray-200 px-4 py-3"
+                className="border-b border-gray-200 px-3 sm:px-4 py-3 shrink-0"
                 initial={{ opacity: 0, y: -8 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.4, ease: EASING, delay: 0.15 }}
@@ -99,9 +99,9 @@ export default function AllProjectsPage() {
                     </div>
                 </div>
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
                     {/* Search */}
-                    <div className="relative max-w-xs">
+                    <div className="relative w-full sm:w-auto sm:max-w-xs">
                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-500" />
                         <Input
                             placeholder="Search projects..."
@@ -142,7 +142,7 @@ export default function AllProjectsPage() {
 
             {/* Content */}
             <motion.div
-                className="flex-1 overflow-auto px-4 py-3"
+                className="flex-1 overflow-auto px-3 sm:px-4 py-3"
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 transition={{ duration: 0.4, ease: EASING, delay: 0.21 }}

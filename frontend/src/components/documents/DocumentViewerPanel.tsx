@@ -8,7 +8,6 @@ import {
     Loader2,
     Maximize2,
     Minimize2,
-    MapPin,
 } from 'lucide-react';
 import { useState, useEffect, useRef } from 'react';
 import {
@@ -17,6 +16,7 @@ import {
 } from '@/contexts/DocumentViewerContext';
 import { type DocumentSource } from '@/lib/api';
 import { Button } from '@/components/ui/button';
+import { DocxViewer } from './DocxViewer';
 import { SpreadsheetViewer } from './SpreadsheetViewer';
 import {
     Tooltip,
@@ -28,7 +28,8 @@ import {
 type FileCategory = 'pdf' | 'image' | 'spreadsheet' | 'office' | 'other';
 
 const SPREADSHEET_EXTENSIONS = ['.xlsx', '.xls', '.csv'];
-const OTHER_OFFICE_EXTENSIONS = ['.docx', '.doc', '.pptx', '.ppt'];
+
+const OFFICE_EXTENSIONS = ['.docx', '.doc', '.pptx', '.ppt'];
 
 const MIME_TO_CATEGORY: Record<string, FileCategory> = {
     'application/pdf': 'pdf',
@@ -68,7 +69,7 @@ function getFileCategory(
             return 'image';
         if (SPREADSHEET_EXTENSIONS.some((ext) => lower.endsWith(ext)))
             return 'spreadsheet';
-        if (OTHER_OFFICE_EXTENSIONS.some((ext) => lower.endsWith(ext)))
+        if (OFFICE_EXTENSIONS.some((ext) => lower.endsWith(ext)))
             return 'office';
     }
     // Fall back to MIME type
@@ -85,14 +86,6 @@ const SOURCE_LABELS: Record<DocumentSource, string> = {
     SHAREPOINT: 'SharePoint',
     WAVV: 'Wavv',
 };
-
-/**
- * Build an embed URL for Microsoft Office Online viewer.
- * This renders xlsx/docx/pptx files inline via iframe.
- */
-function getOfficeEmbedUrl(fileUrl: string): string {
-    return `https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(fileUrl)}`;
-}
 
 function SourceBadge({
     source,
@@ -116,37 +109,6 @@ function SourceBadge({
                         p.{citationLocation.pageNumber}
                     </span>
                 )}
-        </div>
-    );
-}
-
-function CitationBanner({
-    citationLocation,
-    onClear,
-}: {
-    citationLocation: CitationLocation;
-    onClear: () => void;
-}) {
-    return (
-        <div className="mx-3 mt-2 px-2 py-1.5 bg-accent-500/5 border border-accent-500/20 rounded-md shrink-0">
-            <div className="flex items-center justify-between gap-1.5">
-                <div className="flex items-center gap-1.5 min-w-0">
-                    <MapPin className="h-3.5 w-3.5 text-accent-500 shrink-0" />
-                    <p className="text-[8px] font-medium text-gray-700">
-                        Showing citation
-                        {citationLocation.pageNumber !== null &&
-                            citationLocation.pageNumber !== undefined &&
-                            ` on page ${citationLocation.pageNumber}`}
-                    </p>
-                </div>
-                <button
-                    type="button"
-                    onClick={onClear}
-                    className="text-[10px] text-gray-500 hover:text-gray-700 font-medium shrink-0"
-                >
-                    Clear
-                </button>
-            </div>
         </div>
     );
 }
@@ -261,7 +223,6 @@ export function DocumentViewerPanel() {
         citationLocation,
         sharepointWebUrl,
         mimeType,
-        clearCitationHighlight,
         closeDocument,
     } = useDocumentViewer();
     const [isFullscreen, setIsFullscreen] = useState(false);
@@ -325,6 +286,13 @@ export function DocumentViewerPanel() {
                     </div>
                 );
             }
+            case 'office':
+                return (
+                    <DocxViewer
+                        url={documentUrl}
+                        fileName={documentName ?? 'Document'}
+                    />
+                );
             case 'spreadsheet':
                 return (
                     <SpreadsheetViewer
@@ -335,40 +303,14 @@ export function DocumentViewerPanel() {
                         sharepointWebUrl={sharepointWebUrl}
                     />
                 );
-            case 'office':
-                return (
-                    <div className="flex flex-col w-full h-full">
-                        <iframe
-                            src={getOfficeEmbedUrl(documentUrl)}
-                            className="w-full flex-1 border-0"
-                            title={documentName ?? 'Office document viewer'}
-                        />
-                        {sharepointWebUrl && (
-                            <div className="shrink-0 flex items-center justify-center gap-1.5 px-2 py-1.5 bg-gray-50 border-t border-gray-200 text-[8px] text-gray-500">
-                                <span>Document not loading?</span>
-                                <button
-                                    type="button"
-                                    onClick={() =>
-                                        window.open(
-                                            sharepointWebUrl,
-                                            '_blank',
-                                            'noopener,noreferrer',
-                                        )
-                                    }
-                                    className="text-[var(--accent-500)] hover:underline font-medium"
-                                >
-                                    Open in SharePoint
-                                </button>
-                            </div>
-                        )}
-                    </div>
-                );
             default:
                 return (
-                    <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-white/70">
+                    <div className="w-full h-full flex flex-col items-center justify-center gap-3 text-white/70">
                         <FileText className="h-12 w-12" />
-                        <p className="text-xs">
-                            Preview not available for this file type
+                        <p className="text-xs text-center px-4">
+                            {sharepointWebUrl
+                                ? 'Open this document in SharePoint to view it'
+                                : 'Preview not available for this file type'}
                         </p>
                         <div className="flex items-center gap-1.5">
                             {sharepointWebUrl && (
@@ -395,7 +337,7 @@ export function DocumentViewerPanel() {
                                 className="text-white border-white/30 hover:bg-white/10"
                             >
                                 <Download className="h-3.5 w-3.5 mr-1.5" />
-                                Download to view
+                                Download
                             </Button>
                         </div>
                     </div>
@@ -506,16 +448,10 @@ export function DocumentViewerPanel() {
                 />
             </div>
 
-            {/* Citation banner */}
-            {citationLocation && (
-                <CitationBanner
-                    citationLocation={citationLocation}
-                    onClear={clearCitationHighlight}
-                />
-            )}
-
             {/* Document content */}
-            <div className="flex-1 min-h-0 bg-[#525659]">{renderContent()}</div>
+            <div className="flex-1 min-h-0 bg-[#525659] overflow-hidden overscroll-contain">
+                {renderContent()}
+            </div>
         </div>
     );
 }

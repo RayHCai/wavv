@@ -285,6 +285,15 @@ export interface OrganizationMember {
     organizationRole: OrganizationRole;
     guestExpiresAt?: string | null;
     createdAt: string;
+    updatedAt?: string;
+}
+
+export interface PaginatedMembersResponse {
+    items: OrganizationMember[];
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
 }
 
 export interface ProjectMember {

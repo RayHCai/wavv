@@ -2282,7 +2282,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                                       {formatTaskId(
                                                                                           task.taskNumber,
                                                                                       ) && (
-                                                                                          <span className="text-[13px] font-mono text-[#9ca3af] shrink-0">
+                                                                                          <span className="text-[13px] font-mono text-[#b8b4a8] shrink-0">
                                                                                               {formatTaskId(
                                                                                                   task.taskNumber,
                                                                                               )}
@@ -2571,7 +2571,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                       {formatTaskId(
                                                                           task.taskNumber,
                                                                       ) && (
-                                                                          <span className="text-[13px] font-mono text-[#9ca3af] shrink-0">
+                                                                          <span className="text-[13px] font-mono text-[#b8b4a8] shrink-0">
                                                                               {formatTaskId(
                                                                                   task.taskNumber,
                                                                               )}

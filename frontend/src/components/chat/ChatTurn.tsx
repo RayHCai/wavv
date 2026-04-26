@@ -56,6 +56,19 @@ interface ChatTurnProps {
     onContinue: (taskId: string) => void;
     isSubmitting: boolean;
     reduceMotion?: boolean;
+    /** User's first-name initial for the avatar */
+    userInitial?: string;
+}
+
+function formatTime(iso: string): string {
+    try {
+        return new Date(iso).toLocaleTimeString([], {
+            hour: 'numeric',
+            minute: '2-digit',
+        });
+    } catch {
+        return '';
+    }
 }
 
 export function ChatTurn({
@@ -79,6 +92,7 @@ export function ChatTurn({
     onContinue,
     isSubmitting,
     reduceMotion = false,
+    userInitial = 'U',
 }: ChatTurnProps) {
     // Resolve live vs persisted data. When a turn transitions from active
     // to inactive (stream done), we fall back to SSE artifacts saved on
@@ -117,10 +131,17 @@ export function ChatTurn({
         showInterrupted ||
         turn.agentTaskId === null; // optimistic turn — show thinking
 
+    const timestamp = formatTime(turn.createdAt);
+
     return (
-        <motion.div className="space-y-3" {...entrance}>
+        <motion.div className="space-y-5" {...entrance}>
             {/* User message */}
-            <UserMessage text={turn.prompt} reduceMotion={reduceMotion} />
+            <UserMessage
+                text={turn.prompt}
+                userInitial={userInitial}
+                timestamp={timestamp}
+                reduceMotion={reduceMotion}
+            />
 
             {/* Assistant response timeline */}
             {showAssistant && (
@@ -145,6 +166,8 @@ export function ChatTurn({
                     }
                     isSubmitting={isSubmitting}
                     reduceMotion={reduceMotion}
+                    timestamp={timestamp}
+                    responseDuration={liveThinkingDuration}
                 />
             )}
         </motion.div>

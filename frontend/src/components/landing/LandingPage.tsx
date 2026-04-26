@@ -328,8 +328,8 @@ function DashboardPreview() {
         },
         pending: {
             bg: '#edeae5',
-            text: '#6b7280',
-            dot: '#6b7280',
+            text: '#8a8578',
+            dot: '#8a8578',
         },
     };
 

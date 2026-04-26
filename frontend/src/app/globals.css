@@ -5,8 +5,12 @@
 @theme inline {
     --color-background: var(--background);
     --color-foreground: var(--foreground);
-    /* ── Font: Inter (sans) only ── */
-    --font-sans: var(--font-inter);
+
+    /* ── Fonts: three families, three jobs ── */
+    --font-sans: var(--font-geist-sans);
+    --font-serif: var(--font-fraunces);
+    --font-mono: var(--font-geist-mono);
+
     --color-chart-5: var(--chart-5);
     --color-chart-4: var(--chart-4);
     --color-chart-3: var(--chart-3);
@@ -42,7 +46,7 @@
     --color-sidebar-foreground: var(--sidebar-foreground);
     --color-sidebar: var(--sidebar);
 
-    /* ── Gray scale ── */
+    /* ── Warm gray scale ── */
     --color-gray-0: var(--gray-0);
     --color-gray-50: var(--gray-50);
     --color-gray-100: var(--gray-100);
@@ -82,47 +86,47 @@
     --color-thinking-accent-subtle: var(--thinking-accent-subtle);
     --color-thinking-accent-border: var(--thinking-accent-border);
 
-    /* ── Type scale overrides ── */
-    --font-size-2xl: 18px;
-    --font-size-xl: 15px;
-    --font-size-lg: 12px;
-    --font-size-base: 11px;
-    --font-size-sm: 10px;
-    --font-size-xs: 9px;
+    /* ── Type scale ── */
+    --font-size-2xl: 28px;
+    --font-size-xl: 20px;
+    --font-size-lg: 16px;
+    --font-size-base: 14px;
+    --font-size-sm: 13px;
+    --font-size-xs: 11px;
 
-    --line-height-2xl: 1.3;
-    --line-height-xl: 1.3;
-    --line-height-lg: 1.3;
+    --line-height-2xl: 1.2;
+    --line-height-xl: 1.25;
+    --line-height-lg: 1.5;
     --line-height-base: 1.5;
     --line-height-sm: 1.5;
-    --line-height-xs: 1.5;
+    --line-height-xs: 1.4;
 }
 
 :root {
-    /* Border Radius Scale - Quiet Precision */
+    /* Border Radius Scale */
     --radius: 0.38rem; /* 6px - containers */
-    --radius-xs: 0.15rem; /* 2.4px - micro elements */
-    --radius-sm: 0.28rem; /* 4.5px - controls */
-    --radius-md: 0.28rem; /* 4.5px - controls */
-    --radius-lg: 0.38rem; /* 6px - containers */
-    --radius-xl: 0.38rem; /* 6px - containers */
+    --radius-xs: 0.15rem; /* 2.4px - pills, micro elements */
+    --radius-sm: 0.25rem; /* 4px - controls, inputs */
+    --radius-md: 0.38rem; /* 6px - cards, nav items */
+    --radius-lg: 0.5rem; /* 8px - major surfaces */
+    --radius-xl: 0.625rem; /* 10px - dialogs */
 
-    /* ============ QUIET PRECISION COLOR SYSTEM ============ */
+    /* ============ WARM NEUTRAL COLOR SYSTEM ============ */
 
-    /* Gray Scale */
+    /* Warm Gray Scale */
     --gray-0: #ffffff;
-    --gray-50: #f9fafb;
-    --gray-100: #f3f4f6;
-    --gray-200: #e5e7eb;
-    --gray-300: #d1d5db;
-    --gray-400: #9ca3af;
-    --gray-500: #6b7280;
-    --gray-600: #4b5563;
-    --gray-700: #374151;
-    --gray-800: #1f2937;
-    --gray-900: #111827;
+    --gray-50: #fafaf7;
+    --gray-100: #f5f4f0;
+    --gray-200: #eceae3;
+    --gray-300: #dedbd2;
+    --gray-400: #b8b4a8;
+    --gray-500: #8a8578;
+    --gray-600: #6b665a;
+    --gray-700: #4a4740;
+    --gray-800: #2e2d28;
+    --gray-900: #1a1a18;
 
-    /* Accent Scale */
+    /* Accent Scale (deep blue ramp) */
     --accent-50: #f0f9ff;
     --accent-100: #e0f2fe;
     --accent-400: #0ea5e9;
@@ -130,16 +134,16 @@
     --accent-600: #0c4a6e;
 
     /* Semantic Token Mapping */
-    --background: var(--gray-0);
+    --background: var(--gray-50);
     --foreground: var(--gray-900);
 
-    --card: var(--gray-50);
+    --card: var(--gray-0);
     --card-foreground: var(--gray-900);
 
     --popover: var(--gray-0);
     --popover-foreground: var(--gray-900);
 
-    --primary: var(--accent-600);
+    --primary: var(--gray-900);
     --primary-foreground: #ffffff;
 
     --secondary: var(--gray-200);
@@ -151,9 +155,10 @@
     --accent: var(--accent-600);
     --accent-foreground: #ffffff;
 
-    --destructive: #991b1b;
+    --destructive: #b22424;
     --destructive-foreground: #ffffff;
-    --destructive-border: #fca5a5;
+    --destructive-bg: #fceaea;
+    --destructive-border: #f5c6c6;
 
     --border: var(--gray-200);
     --input: var(--gray-0);
@@ -183,10 +188,10 @@
     --status-in-progress-bg: rgba(59, 130, 246, 0.1);
     --status-complete-text: #166534;
     --status-complete-bg: rgba(34, 197, 94, 0.1);
-    --status-urgent-text: #991b1b;
-    --status-urgent-bg: rgba(239, 68, 68, 0.1);
-    --status-pending-text: #6b7280;
-    --status-pending-bg: rgba(107, 114, 128, 0.1);
+    --status-urgent-text: #b22424;
+    --status-urgent-bg: rgba(178, 36, 36, 0.08);
+    --status-pending-text: #6b665a;
+    --status-pending-bg: rgba(107, 102, 90, 0.08);
 
     --success: #16a34a;
 
@@ -196,12 +201,12 @@
     /* Thinking/Reasoning Accent */
     --thinking-accent: var(--gray-500);
     --thinking-accent-light: var(--gray-400);
-    --thinking-accent-subtle: rgba(107, 114, 128, 0.08);
-    --thinking-accent-border: rgba(107, 114, 128, 0.2);
+    --thinking-accent-subtle: rgba(138, 133, 120, 0.08);
+    --thinking-accent-border: rgba(138, 133, 120, 0.2);
 
-    /* Shadow System */
-    --shadow-popover: 0 4px 12px rgba(0, 0, 0, 0.08);
-    --shadow-dialog: 0 8px 24px rgba(0, 0, 0, 0.12);
+    /* Shadow System — borders over shadows */
+    --shadow-popover: 0 1px 3px rgba(0, 0, 0, 0.04);
+    --shadow-dialog: 0 2px 8px rgba(0, 0, 0, 0.06);
 
     /* Landing page animation tokens (self-contained) */
     --dot-1: #0c4a6e;
@@ -209,19 +214,19 @@
     --dot-3: #0284c7;
     --dot-4: #0369a1;
     --dot-5: #06b6d4;
-    --dot-6: #475569;
+    --dot-6: #4a4740;
     --dot-7: #0e7490;
     --dot-8: #164e63;
 
-    /* Animation component tokens (ExcelGridBackground, RetroWaterAnimation) */
+    /* Animation component tokens */
     --excel-green-500: rgba(12, 74, 110, 0.12);
-    --ivory-100: #f9fafb;
+    --ivory-100: #fafaf7;
 }
 
 @layer base {
     * {
         border-color: var(--border);
-        outline-color: hsl(var(--ring) / 0.5);
+        outline-color: color-mix(in srgb, var(--ring) 50%, transparent);
     }
 
     /* Lucide icon stroke-width convention: 1.75 */
@@ -251,6 +256,19 @@
     [onclick],
     [data-radix-collection-item] {
         cursor: pointer;
+    }
+
+    /* Global transition baseline — fast, color/bg only */
+    button,
+    a,
+    [role='button'],
+    input,
+    select,
+    textarea {
+        transition:
+            color 150ms ease-out,
+            background-color 150ms ease-out,
+            border-color 150ms ease-out;
     }
 
     html {
@@ -500,22 +518,77 @@ div[class*='dev-mode'] {
 }
 
 @layer utilities {
-    /* ── Typography scale (Inter body) ── */
+    /* ── Scrollbar helpers ── */
+    .scrollbar-none {
+        -ms-overflow-style: none;
+        scrollbar-width: none;
+    }
+    .scrollbar-none::-webkit-scrollbar {
+        display: none;
+    }
+
+    /* ── Typography scale ── */
+
+    /* Serif — editorial headlines, greetings, display */
+    .text-display {
+        font-family: var(--font-fraunces);
+        font-size: 28px;
+        font-weight: 400;
+        letter-spacing: -0.02em;
+        line-height: 1.2;
+    }
+    .text-section {
+        font-family: var(--font-fraunces);
+        font-size: 20px;
+        font-weight: 400;
+        letter-spacing: -0.01em;
+        line-height: 1.25;
+    }
+
+    /* Sans — body, UI, navigation */
+    .text-body-lg {
+        font-size: 16px;
+        line-height: 1.5;
+    }
     .text-body {
-        font-size: 11px;
+        font-size: 14px;
+        line-height: 1.5;
+    }
+    .text-body-sm {
+        font-size: 13px;
+        line-height: 1.5;
     }
     .text-secondary {
-        font-size: 11px;
+        font-size: 13px;
+        line-height: 1.5;
     }
     .text-meta {
-        font-size: 10px;
-    }
-    .text-data {
-        font-size: 9px;
+        font-size: 11px;
+        line-height: 1.4;
         font-weight: 500;
     }
 
+    /* Eyebrow — small uppercase label above editorial sections */
+    .eyebrow {
+        font-size: 11px;
+        font-weight: 500;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        line-height: 1;
+    }
+
+    /* Mono — times, durations, codes, data */
+    .text-data {
+        font-family: var(--font-geist-mono);
+        font-size: 12px;
+        font-weight: 500;
+        line-height: 1.4;
+    }
+
     /* ── Leading presets ── */
+    .leading-display {
+        line-height: 1.2;
+    }
     .leading-section {
         line-height: 1.25;
     }
@@ -523,6 +596,6 @@ div[class*='dev-mode'] {
         line-height: 1.5;
     }
     .leading-meta {
-        line-height: 1.45;
+        line-height: 1.4;
     }
 }

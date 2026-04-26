@@ -97,28 +97,30 @@ export default function ProjectSettingsPage() {
     return (
         <div className="h-full overflow-auto bg-background relative">
             {/* Top Tab Bar */}
-            <header className="sticky top-0 z-10 flex items-center h-[32px] bg-background/90 backdrop-blur-xl border-b border-gray-200 px-4">
-                <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    onClick={() => router.push(projectBackUrl)}
-                    className="h-6 w-6 rounded-md cursor-pointer mr-2 shrink-0"
-                >
-                    <ArrowLeft className="h-3.5 w-3.5" />
-                </Button>
+            <header className="sticky top-0 z-20 flex flex-col sm:flex-row sm:items-center min-h-[32px] bg-background/90 backdrop-blur-xl border-b border-gray-200 px-3 sm:px-4">
+                <div className="flex items-center py-1.5 sm:py-0 shrink-0">
+                    <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        onClick={() => router.push(projectBackUrl)}
+                        className="h-6 w-6 rounded-md cursor-pointer mr-2 shrink-0"
+                    >
+                        <ArrowLeft className="h-3.5 w-3.5" />
+                    </Button>
 
-                <div className="flex items-center gap-2 mr-4 shrink-0">
-                    <div className="flex flex-col">
-                        <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500 leading-none mb-0.5">
-                            Project Settings
-                        </span>
-                        <span className="text-[13px] font-semibold text-gray-900 leading-tight">
-                            {project.name}
-                        </span>
+                    <div className="flex items-center gap-2 mr-4 min-w-0">
+                        <div className="flex flex-col min-w-0">
+                            <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500 leading-none mb-0.5">
+                                Project Settings
+                            </span>
+                            <span className="text-[13px] font-semibold text-gray-900 leading-tight truncate">
+                                {project.name}
+                            </span>
+                        </div>
                     </div>
                 </div>
 
-                <nav className="relative flex items-stretch gap-1 ml-auto">
+                <nav className="relative flex items-stretch gap-1 sm:ml-auto overflow-x-auto scrollbar-none">
                     {tabs.map((tab) => (
                         <button
                             key={tab.key}
@@ -126,7 +128,7 @@ export default function ProjectSettingsPage() {
                                 tabRefs.current[tab.key] = el;
                             }}
                             onClick={() => setActiveTab(tab.key)}
-                            className={`relative flex items-center gap-1.5 px-4 py-1.5 text-[11px] font-medium transition-all duration-300 ease-out cursor-pointer rounded-md ${
+                            className={`relative flex items-center gap-1.5 px-3 sm:px-4 py-1.5 text-[11px] font-medium transition-all duration-300 ease-out cursor-pointer rounded-md whitespace-nowrap ${
                                 activeTab === tab.key
                                     ? 'text-gray-900 bg-gray-50/50'
                                     : 'text-gray-500 hover:text-gray-800 hover:bg-gray-50/30'
@@ -152,7 +154,7 @@ export default function ProjectSettingsPage() {
             </header>
 
             {/* Tab Content */}
-            <div className="w-full px-4 py-4 pb-10 relative z-[1]">
+            <div className="w-full px-3 sm:px-4 py-4 pb-10 relative z-[1]">
                 <div className="max-w-[675px] mx-auto">
                     <div className="grid [&>div]:col-start-1 [&>div]:row-start-1">
                         <div

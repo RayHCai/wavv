@@ -1,32 +1,59 @@
 'use client';
 
-import { CircleUserRound } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { messagePop, noMotion } from './chat-animations';
 
 interface UserMessageProps {
     text: string;
+    userInitial?: string;
+    timestamp?: string;
     reduceMotion?: boolean;
 }
 
-export function UserMessage({ text, reduceMotion = false }: UserMessageProps) {
+const AVATAR_COLORS = [
+    '#8B4513',
+    '#6B4226',
+    '#7B3F00',
+    '#5C4033',
+    '#704214',
+    '#654321',
+];
+
+function getAvatarColor(initial: string): string {
+    return AVATAR_COLORS[initial.charCodeAt(0) % AVATAR_COLORS.length];
+}
+
+export function UserMessage({
+    text,
+    userInitial = 'U',
+    timestamp,
+    reduceMotion = false,
+}: UserMessageProps) {
     const entrance = reduceMotion ? noMotion : messagePop;
 
     return (
-        <motion.div className="flex gap-2 items-start" {...entrance}>
-            {/* User avatar */}
-            <div className="h-5 w-5 rounded-full bg-gray-200 flex items-center justify-center shrink-0 mt-0.5">
-                <CircleUserRound className="h-3.5 w-3.5 text-gray-500" />
-            </div>
-            {/* Message content */}
-            <div className="flex-1 min-w-0">
-                <p className="font-sans text-xs font-medium text-gray-800 mb-0.5">
-                    You
-                </p>
-                <div className="bg-gray-100 rounded-md px-3 py-2 font-sans text-sm leading-normal text-gray-900">
-                    {text}
+        <motion.div className="space-y-3" {...entrance}>
+            {/* Label row */}
+            <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                    <div
+                        className="h-5 w-5 rounded-full flex items-center justify-center shrink-0"
+                        style={{ backgroundColor: getAvatarColor(userInitial) }}
+                    >
+                        <span className="text-white text-[10px] font-semibold leading-none">
+                            {userInitial}
+                        </span>
+                    </div>
+                    <span className="eyebrow text-gray-500">YOU ASKED</span>
                 </div>
+                {timestamp && (
+                    <span className="text-meta text-gray-400">{timestamp}</span>
+                )}
             </div>
+            {/* Message content — serif, body-weight */}
+            <p className="font-serif text-sm leading-relaxed text-gray-900">
+                {text}
+            </p>
         </motion.div>
     );
 }

@@ -2,36 +2,17 @@
 
 import React from 'react';
 import { motion } from 'framer-motion';
-import { MessageCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { Button } from '@/components/ui/button';
 import { NotificationBell } from '@/components/notifications/NotificationBell';
 import { SearchTrigger } from '@/components/search/UniversalSearch';
-import { useChatPanel } from '@/contexts/ChatPanelContext';
 import { useTenantBranding } from '@/contexts/TenantBrandingContext';
 import { EASING } from '@/lib/animation';
 
 interface DashboardHeaderProps {
-    userName: string;
+    userName?: string;
     className?: string;
     /** Extra buttons rendered between the search trigger and the notification bell */
     actions?: React.ReactNode;
-}
-
-function getGreeting(): string {
-    const hour = new Date().getHours();
-    if (hour < 12) return 'Good morning';
-    if (hour < 18) return 'Good afternoon';
-    return 'Good evening';
-}
-
-function getFormattedDate(): string {
-    const date = new Date();
-    return date.toLocaleDateString('en-US', {
-        weekday: 'long',
-        month: 'long',
-        day: 'numeric',
-    });
 }
 
 function OrgLogo() {
@@ -48,41 +29,25 @@ function OrgLogo() {
     );
 }
 
-export function DashboardHeader({
-    userName,
-    className,
-    actions,
-}: DashboardHeaderProps) {
-    const greeting = getGreeting();
-    const formattedDate = getFormattedDate();
-    const { toggleChat } = useChatPanel();
-
+export function DashboardHeader({ className, actions }: DashboardHeaderProps) {
     return (
         <header
             className={cn(
-                'sticky top-0 z-10 flex items-center justify-between',
-                'px-5 py-2',
+                'sticky top-0 z-20 flex items-center justify-between',
+                'px-3 py-2 md:px-5',
                 'bg-background',
                 'border-b border-gray-200',
                 className,
             )}
         >
-            {/* Org logo + Greeting */}
+            {/* Org logo */}
             <motion.div
                 className="flex items-center gap-3"
                 initial={{ opacity: 0, y: -6 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.4, ease: EASING, delay: 0.15 }}
+                transition={{ duration: 0.2, ease: EASING, delay: 0.05 }}
             >
                 <OrgLogo />
-                <div className="flex flex-col">
-                    <h1 className="text-sm font-medium text-gray-800">
-                        {greeting}, {userName}
-                    </h1>
-                    <span className="text-[10px] text-gray-500">
-                        {formattedDate}
-                    </span>
-                </div>
             </motion.div>
 
             {/* Actions */}
@@ -90,21 +55,10 @@ export function DashboardHeader({
                 className="flex items-center gap-1.5"
                 initial={{ opacity: 0, y: -6 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.4, ease: EASING, delay: 0.21 }}
+                transition={{ duration: 0.2, ease: EASING, delay: 0.08 }}
             >
                 <SearchTrigger />
                 {actions}
-                <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-8 w-8 shrink-0 text-gray-900 hover:bg-gray-50 rounded-md relative"
-                    title="Chat"
-                    onClick={toggleChat}
-                >
-                    <MessageCircle className="h-5 w-5" />
-                    {/* Unread indicator dot — static for now */}
-                    <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-primary ring-2 ring-[var(--gray-0)]" />
-                </Button>
                 <NotificationBell />
             </motion.div>
         </header>

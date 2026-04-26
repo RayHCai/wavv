@@ -32,7 +32,7 @@ export function ToolUseCard({ tool }: ToolUseCardProps) {
     const summary = getToolSummary(tool.input);
 
     return (
-        <div className="rounded-md border border-gray-200 bg-gray-50/50 hover:bg-gray-100/50 transition-colors">
+        <div className="rounded-md border border-gray-200 bg-gray-50/50 hover:bg-gray-100/50 transition-colors min-w-0 overflow-hidden">
             <button
                 type="button"
                 onClick={() => setExpanded((v) => !v)}
@@ -73,13 +73,13 @@ export function ToolUseCard({ tool }: ToolUseCardProps) {
                         style={{ overflow: 'hidden' }}
                     >
                         <div className="px-2 pb-1.5 space-y-1">
-                            <pre className="whitespace-pre-wrap break-words rounded bg-accent-50/40 p-1.5 font-sans text-[10px] leading-snug text-gray-500">
+                            <pre className="whitespace-pre-wrap break-words [word-break:break-word] rounded bg-accent-50/40 p-1.5 font-sans text-[10px] leading-snug text-gray-500">
                                 {JSON.stringify(tool.input, null, 2)}
                             </pre>
                             {tool.result && (
                                 <pre
                                     className={cn(
-                                        'whitespace-pre-wrap break-words rounded p-1.5 font-sans text-[10px] leading-snug',
+                                        'whitespace-pre-wrap break-words [word-break:break-word] rounded p-1.5 font-sans text-[10px] leading-snug',
                                         errored
                                             ? 'bg-destructive/10 text-destructive'
                                             : 'bg-accent-50/40 text-gray-500',

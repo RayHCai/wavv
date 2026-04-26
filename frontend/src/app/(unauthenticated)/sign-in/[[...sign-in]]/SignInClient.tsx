@@ -136,13 +136,13 @@ export default function SignInClient() {
                                             },
                                             variables: {
                                                 colorPrimary: '#0c4a6e',
-                                                colorText: '#111827',
-                                                colorTextSecondary: '#6b7280',
+                                                colorText: '#1a1a18',
+                                                colorTextSecondary: '#8a8578',
                                                 colorBackground:
                                                     'rgba(248, 247, 244, 0.5)',
                                                 colorInputBackground:
                                                     'rgba(250, 249, 246, 0.5)',
-                                                colorInputText: '#111827',
+                                                colorInputText: '#1a1a18',
                                                 borderRadius: '0.5rem',
                                                 fontFamily: 'inherit',
                                                 fontSize: '0.875rem',

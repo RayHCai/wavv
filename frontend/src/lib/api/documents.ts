@@ -37,6 +37,31 @@ export interface OrganizationDocumentsResponse {
     documents: OrganizationDocument[];
 }
 
+export interface PaginatedDocumentsResponse {
+    documents: OrganizationDocument[];
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+    statusCounts: {
+        all: number;
+        ready: number;
+        processing: number;
+        failed: number;
+    };
+}
+
+export interface DocumentListParams {
+    page?: number;
+    limit?: number;
+    status?: string;
+    search?: string;
+    source?: string;
+    type?: string;
+    sortBy?: string;
+    sortOrder?: 'asc' | 'desc';
+}
+
 export interface DocumentDetail extends OrganizationDocument {
     sourceType?: string;
     sourceUrl?: string;
@@ -162,6 +187,27 @@ export const documentsApi = {
             method: 'GET',
             token,
         });
+    },
+
+    getOrganizationDocumentsPaginated: async (
+        token: string,
+        organizationId: string,
+        params: DocumentListParams = {},
+    ) => {
+        const searchParams = new URLSearchParams();
+        searchParams.set('page', String(params.page || 1));
+        searchParams.set('limit', String(params.limit || 50));
+        if (params.status) searchParams.set('status', params.status);
+        if (params.search) searchParams.set('search', params.search);
+        if (params.source) searchParams.set('source', params.source);
+        if (params.type) searchParams.set('type', params.type);
+        if (params.sortBy) searchParams.set('sortBy', params.sortBy);
+        if (params.sortOrder) searchParams.set('sortOrder', params.sortOrder);
+
+        return apiRequest<PaginatedDocumentsResponse>(
+            `/api/v1/documents/organization/${organizationId}?${searchParams.toString()}`,
+            { method: 'GET', token },
+        );
     },
 
     getDocument: async (token: string, documentId: string) => {

@@ -310,14 +310,10 @@ export function SearchTrigger() {
                 });
                 document.dispatchEvent(event);
             }}
-            className="flex items-center gap-1.5 px-2 py-1 min-w-[165px] text-[9px] text-gray-500 bg-background border border-gray-200 rounded-md hover:bg-card hover:border-accent-500/30 transition-colors cursor-pointer"
+            className="flex items-center gap-2 px-3 py-2 min-w-[260px] text-xs text-gray-500 bg-background border border-gray-200 rounded-lg hover:bg-card hover:border-accent-500/30 transition-colors cursor-pointer"
         >
-            <Search className="h-3.5 w-3.5" />
+            <Search className="h-4 w-4" />
             <span>Search</span>
-            <span className="flex items-center gap-0.5 text-[10px] text-gray-400 bg-card border border-gray-200 rounded px-1 py-0.5 ml-1">
-                <span>{isMac ? '⌘' : 'Ctrl'}</span>
-                <span>K</span>
-            </span>
         </button>
     );
 }
