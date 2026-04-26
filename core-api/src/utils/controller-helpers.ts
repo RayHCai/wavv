@@ -2,9 +2,14 @@ import { Request, Response } from 'express';
 import { ServiceAuthRequest, ErrorCode } from '@/types';
 import { UserService } from '@/services/user.service';
 import { ProjectService } from '@/services/project.service';
+import { WorkspaceService } from '@/services/workspace.service';
 import { ResponseUtil } from '@/utils/response';
+import { AppError, ForbiddenError } from '@/utils/errors';
 import { logger } from '@/utils/logger';
 import { triggerNotification } from '@/lib/knock';
+
+/** Shared signed-URL expiry in seconds (1 hour). */
+export const DEFAULT_SIGNED_URL_EXPIRY = 3600;
 
 /**
  * Parse and validate pagination query parameters from the request.
@@ -67,6 +72,7 @@ export function handleControllerError(
     action: string,
     context?: Record<string, unknown>,
 ): Response {
+    if (error instanceof AppError) throw error;
     const errorMessage =
         error instanceof Error ? error.message : 'Unknown error';
     logger.error(`Failed to ${action}`, { error: errorMessage, ...context });
@@ -201,4 +207,84 @@ export function notifyMembers(
             data,
         );
     }
+}
+
+/**
+ * Generic ownership guard. Checks that `actual === expected`.
+ * Sends a 400 response with the given message and returns false when mismatched.
+ * Usage: if (!requireBelongsTo(comment.parentTaskId, taskId, 'Comment does not belong to this task', res)) return;
+ */
+export function requireBelongsTo(
+    actual: string,
+    expected: string,
+    message: string,
+    res: Response,
+): boolean {
+    if (actual === expected) return true;
+    ResponseUtil.error(res, message, 400, ErrorCode.VALIDATION_ERROR);
+    return false;
+}
+
+/**
+ * Verify a document has an organizationId and the requester has access.
+ * Sends 400 if no org, throws ForbiddenError if org mismatch.
+ * Returns false (with response sent) when access is denied; true when allowed.
+ * Usage: if (!requireDocumentOrgAccess(document, req, res)) return;
+ */
+export function requireDocumentOrgAccess(
+    document: { organizationId: string | null },
+    req: ServiceAuthRequest,
+    res: Response,
+): boolean {
+    if (!document.organizationId) {
+        ResponseUtil.error(
+            res,
+            'Document is not associated with an organization',
+            400,
+        );
+        return false;
+    }
+    if (
+        !req.isAdminDashboard &&
+        (!req.authContext ||
+            req.authContext.organizationId !== document.organizationId)
+    ) {
+        throw new ForbiddenError(
+            'You do not have permission to access this document',
+        );
+    }
+    return true;
+}
+
+/**
+ * Verify the user is an owner of the workspace.
+ * Sends 403 and returns false when denied; returns true when allowed.
+ * Usage: if (!await requireWorkspaceOwner(res, workspaceId, userId)) return;
+ */
+export async function requireWorkspaceOwner(
+    res: Response,
+    workspaceId: string,
+    userId: string,
+    message = 'Only the workspace owner can perform this action',
+): Promise<boolean> {
+    const isOwner = await WorkspaceService.isUserOwner(workspaceId, userId);
+    if (isOwner) return true;
+    ResponseUtil.error(res, message, 403, ErrorCode.FORBIDDEN);
+    return false;
+}
+
+/**
+ * Verify the user owns the conversation.
+ * Sends 403 and returns false when denied; returns true when allowed.
+ * Usage: if (!requireConversationOwner(conversation, userId, res)) return;
+ */
+export function requireConversationOwner(
+    conversation: { createdById: string },
+    userId: string,
+    res: Response,
+    message = 'You do not have permission to access this conversation',
+): boolean {
+    if (conversation.createdById === userId) return true;
+    ResponseUtil.error(res, message, 403, ErrorCode.FORBIDDEN);
+    return false;
 }

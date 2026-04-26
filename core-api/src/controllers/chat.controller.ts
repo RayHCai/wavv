@@ -5,7 +5,11 @@ import { AgentTaskService } from '@/services/agent-task.service';
 import { AgentOrchestratorService } from '@/services/agent-orchestrator.service';
 import { ResponseUtil } from '@/utils/response';
 import { logger } from '@/utils/logger';
-import { requireUser, handleControllerError } from '@/utils/controller-helpers';
+import {
+    requireUser,
+    handleControllerError,
+    requireConversationOwner,
+} from '@/utils/controller-helpers';
 
 /**
  * Chat persistence.
@@ -210,14 +214,7 @@ export class ChatController {
                     ErrorCode.NOT_FOUND,
                 );
             }
-            if (conversation.createdById !== user.id) {
-                return ResponseUtil.error(
-                    res,
-                    'You do not have permission to add messages to this conversation',
-                    403,
-                    ErrorCode.FORBIDDEN,
-                );
-            }
+            if (!requireConversationOwner(conversation, user.id, res)) return;
 
             const normalizedPreviousTaskId =
                 await ChatController.validatePreviousTaskId(
@@ -296,14 +293,7 @@ export class ChatController {
                     ErrorCode.NOT_FOUND,
                 );
             }
-            if (conversation.createdById !== user.id) {
-                return ResponseUtil.error(
-                    res,
-                    'You do not have permission to view this conversation',
-                    403,
-                    ErrorCode.FORBIDDEN,
-                );
-            }
+            if (!requireConversationOwner(conversation, user.id, res)) return;
 
             return ResponseUtil.success(res, conversation);
         }
@@ -336,14 +326,7 @@ export class ChatController {
                     ErrorCode.NOT_FOUND,
                 );
             }
-            if (conversation.createdById !== user.id) {
-                return ResponseUtil.error(
-                    res,
-                    'You do not have permission to delete this conversation',
-                    403,
-                    ErrorCode.FORBIDDEN,
-                );
-            }
+            if (!requireConversationOwner(conversation, user.id, res)) return;
 
             await ChatService.deleteConversation(id);
             return ResponseUtil.success(res, {

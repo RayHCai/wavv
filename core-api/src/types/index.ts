@@ -71,7 +71,7 @@ export interface ActorContext {
     organizationId: string;
 }
 
-export const WAVV_ACTOR_LABEL = 'WAVV';
+const WAVV_ACTOR_LABEL = 'WAVV';
 
 export function wavvActor(organizationId: string): ActorContext {
     return { actorLabel: WAVV_ACTOR_LABEL, organizationId };
@@ -85,4 +85,12 @@ export enum ErrorCode {
     INTERNAL_ERROR = 'INTERNAL_ERROR',
     BAD_REQUEST = 'BAD_REQUEST',
     CONFLICT = 'CONFLICT',
+    ORCHESTRATOR_ERROR = 'ORCHESTRATOR_ERROR',
+    TASK_TERMINAL = 'TASK_TERMINAL',
+    WORKER_SERVICE_ERROR = 'WORKER_SERVICE_ERROR',
+    NO_ORGANIZATION = 'NO_ORGANIZATION',
+    INVALID_REQUEST = 'INVALID_REQUEST',
+    ORGANIZATION_NOT_FOUND = 'ORGANIZATION_NOT_FOUND',
+    JOB_NOT_FOUND = 'JOB_NOT_FOUND',
+    PARENT_JOB_NOT_FOUND = 'PARENT_JOB_NOT_FOUND',
 }

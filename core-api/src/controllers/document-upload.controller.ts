@@ -9,6 +9,7 @@ import { prisma } from '@/lib/prisma';
 import { ResponseUtil } from '@/utils/response';
 import { logger } from '@/utils/logger';
 import { ForbiddenError } from '@/utils/errors';
+import { handleControllerError } from '@/utils/controller-helpers';
 import { generateS3Key } from '@/utils/s3-keys';
 
 import { ServiceAuthRequest } from '@/types';
@@ -491,16 +492,10 @@ export class DocumentUploadController {
             });
         }
         catch (error) {
-            if (error instanceof ForbiddenError) {
-                throw error;
-            }
-
-            logger.error('Error generating upload URLs', {
-                error,
+            handleControllerError(res, error, 'generate upload URLs', {
                 organizationId,
                 source: requestSourceLabel,
             });
-            ResponseUtil.error(res, 'Error generating upload URLs', 500);
         }
     }
 }

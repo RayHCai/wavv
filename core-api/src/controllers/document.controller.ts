@@ -2,18 +2,52 @@ import { Response } from 'express';
 
 import { s3Service } from '@/services/s3.service';
 import { DocumentService } from '@/services/document.service';
-import { SQSService } from '@/services/sqs.service';
 import { DocumentQueueService } from '@/services/document-queue.service';
 import { prisma } from '@/lib/prisma';
 
 import { ResponseUtil } from '@/utils/response';
 import { logger } from '@/utils/logger';
 import { ForbiddenError } from '@/utils/errors';
+import {
+    handleControllerError,
+    requireDocumentOrgAccess,
+    DEFAULT_SIGNED_URL_EXPIRY,
+} from '@/utils/controller-helpers';
 
 import { config } from '@/config/env';
 import { ServiceAuthRequest, ErrorCode } from '@/types';
 
-const DEFAULT_SIGNED_URL_EXPIRY = 3600;
+/**
+ * Configuration for the shared _reprocessOrReembed helper.
+ * The only differences between reEmbed and reProcess are captured here.
+ */
+interface ReprocessOrReembedConfig {
+    /** Which S3 key to use on the document ('ocrS3Key' for re-embed, 's3Key' for re-process) */
+    s3KeyField: 'ocrS3Key' | 's3Key';
+    /** Error message when the required S3 key is missing */
+    missingKeyError: string;
+    /** Error message when the document is agent-produced */
+    agentError: string;
+    /** SQS message type */
+    messageType: string;
+    /** SQS queue URL */
+    queueUrl: string;
+    /** Parent job name template (receives filename) */
+    parentJobName: (filename: string) => string;
+    /** Child job name template (receives filename) */
+    childJobName: (filename: string) => string;
+    /** Parent job description template (receives filename) */
+    parentJobDescription: (filename: string) => string;
+    /** Child job description template (receives filename) */
+    childJobDescription: (filename: string) => string;
+    /** Document status phase to set */
+    documentStatusPhase: 'EMBEDDING' | 'PROCESSING';
+    /** Optional extra data to merge into the SQS message */
+    extraMessageData?: (
+        req: ServiceAuthRequest,
+        document: any,
+    ) => Record<string, unknown> | undefined;
+}
 
 export class DocumentController {
     static async createDocument(
@@ -264,36 +298,14 @@ export class DocumentController {
                 return;
             }
 
-            if (!document.organizationId) {
-                ResponseUtil.error(
-                    res,
-                    'Document is not associated with an organization',
-                    400,
-                );
-                return;
-            }
-
-            if (
-                !req.authContext ||
-                req.authContext.organizationId !== document.organizationId
-            ) {
-                throw new ForbiddenError(
-                    'You do not have permission to view this document',
-                );
-            }
+            if (!requireDocumentOrgAccess(document, req, res)) return;
 
             ResponseUtil.success(res, { document });
         }
         catch (error) {
-            if (error instanceof ForbiddenError) {
-                throw error;
-            }
-
-            logger.error('Error fetching document', {
-                error,
+            handleControllerError(res, error, 'fetch document', {
                 documentId: id,
             });
-            ResponseUtil.error(res, 'Error fetching document', 500);
         }
     }
 
@@ -414,116 +426,53 @@ export class DocumentController {
         req: ServiceAuthRequest,
         res: Response,
     ): Promise<void> {
-        const { id } = req.params;
-        const { resume = false } = req.body || {};
-
-        if (!id) {
-            ResponseUtil.error(res, 'Document ID is required', 400);
-            return;
-        }
-
-        try {
-            const document = await DocumentService.findDocumentById(id);
-
-            if (!document) {
-                ResponseUtil.error(res, 'Document not found', 404);
-                return;
-            }
-
-            if (document.source === 'AGENT') {
-                ResponseUtil.error(
-                    res,
-                    'Agent-produced documents cannot be re-embedded',
-                    400,
-                );
-                return;
-            }
-
-            if (!document.organizationId) {
-                ResponseUtil.error(
-                    res,
-                    'Document is not associated with an organization',
-                    400,
-                );
-                return;
-            }
-
-            if (
-                !req.isAdminDashboard &&
-                (!req.authContext ||
-                    req.authContext.organizationId !== document.organizationId)
-            ) {
-                throw new ForbiddenError(
-                    'You do not have permission to re-embed this document',
-                );
-            }
-
-            if (!document.ocrS3Key) {
-                ResponseUtil.error(
-                    res,
-                    'Document has not been processed yet. Cannot re-embed.',
-                    400,
-                );
-                return;
-            }
-
-            const signedUrl = await s3Service.getSignedDownloadUrl({
-                key: document.ocrS3Key,
-                expiresIn: DEFAULT_SIGNED_URL_EXPIRY,
-            });
-
-            const sharepointSiteId =
-                document.sharepointSite?.id ||
-                document.sharepointSiteId ||
-                undefined;
-
-            const result = await DocumentQueueService.dispatchDocumentOperation(
-                {
-                    documentId: document.id,
-                    documentKey: document.ocrS3Key,
-                    signedUrl,
-                    organizationId: document.organizationId,
-                    filename: document.filename,
-                    triggeredBy: req.isAdminDashboard
-                        ? 'WAVV'
-                        : req.authContext?.userId || 'system',
-                    sharepointSiteId,
-                    messageType: 'reembed-document',
-                    queueUrl: config.aws.sqs.reembedQueueUrl,
-                    parentJobName: `Re-embed Document: ${document.filename}`,
-                    childJobName: `Embed Document: ${document.filename}`,
-                    parentJobDescription: `Re-embedding document ${document.filename}`,
-                    childJobDescription: `Embedding document ${document.filename}`,
-                    documentStatusPhase: 'EMBEDDING',
-                    extraMessageData: {
-                        sharepointSiteId,
-                        resume: !!resume,
-                    },
-                },
-            );
-
-            ResponseUtil.success(res, {
-                message: 'Re-embed request submitted successfully',
-                documentId: document.id,
-                ...result,
-            });
-        }
-        catch (error) {
-            if (error instanceof ForbiddenError) {
-                throw error;
-            }
-
-            logger.error('Error submitting re-embed request', {
-                error,
-                documentId: id,
-            });
-            ResponseUtil.error(res, 'Error submitting re-embed request', 500);
-        }
+        return DocumentController._reprocessOrReembed(req, res, {
+            s3KeyField: 'ocrS3Key',
+            missingKeyError:
+                'Document has not been processed yet. Cannot re-embed.',
+            agentError: 'Agent-produced documents cannot be re-embedded',
+            messageType: 'reembed-document',
+            queueUrl: config.aws.sqs.reembedQueueUrl,
+            parentJobName: (f) => `Re-embed Document: ${f}`,
+            childJobName: (f) => `Embed Document: ${f}`,
+            parentJobDescription: (f) => `Re-embedding document ${f}`,
+            childJobDescription: (f) => `Embedding document ${f}`,
+            documentStatusPhase: 'EMBEDDING',
+            extraMessageData: (r, doc) => {
+                const { resume = false } = r.body || {};
+                const sharepointSiteId =
+                    doc.sharepointSite?.id || doc.sharepointSiteId || undefined;
+                return { sharepointSiteId, resume: !!resume };
+            },
+        });
     }
 
     static async reProcessDocument(
         req: ServiceAuthRequest,
         res: Response,
+    ): Promise<void> {
+        return DocumentController._reprocessOrReembed(req, res, {
+            s3KeyField: 's3Key',
+            missingKeyError: 'Document does not have an associated S3 file',
+            agentError: 'Agent-produced documents cannot be re-processed',
+            messageType: 'reprocess-document',
+            queueUrl: config.aws.sqs.reprocessQueueUrl,
+            parentJobName: (f) => `Re-process Document: ${f}`,
+            childJobName: (f) => `Process Document: ${f}`,
+            parentJobDescription: (f) => `Re-processing document ${f}`,
+            childJobDescription: (f) => `Processing document ${f} with Docling`,
+            documentStatusPhase: 'PROCESSING',
+        });
+    }
+
+    /**
+     * Shared helper for reEmbedDocument and reProcessDocument.
+     * All behavioural differences are captured in the config object.
+     */
+    private static async _reprocessOrReembed(
+        req: ServiceAuthRequest,
+        res: Response,
+        cfg: ReprocessOrReembedConfig,
     ): Promise<void> {
         const { id } = req.params;
 
@@ -541,83 +490,71 @@ export class DocumentController {
             }
 
             if (document.source === 'AGENT') {
-                ResponseUtil.error(
-                    res,
-                    'Agent-produced documents cannot be re-processed',
-                    400,
-                );
+                ResponseUtil.error(res, cfg.agentError, 400);
                 return;
             }
 
-            if (!document.organizationId) {
-                ResponseUtil.error(
-                    res,
-                    'Document is not associated with an organization',
-                    400,
-                );
-                return;
-            }
+            if (!requireDocumentOrgAccess(document, req, res)) return;
 
-            if (
-                !req.isAdminDashboard &&
-                (!req.authContext ||
-                    req.authContext.organizationId !== document.organizationId)
-            ) {
-                throw new ForbiddenError(
-                    'You do not have permission to re-process this document',
-                );
-            }
-
-            if (!document.s3Key) {
-                ResponseUtil.error(
-                    res,
-                    'Document does not have an associated S3 file',
-                    400,
-                );
+            const documentKey = document[cfg.s3KeyField];
+            if (!documentKey) {
+                ResponseUtil.error(res, cfg.missingKeyError, 400);
                 return;
             }
 
             const signedUrl = await s3Service.getSignedDownloadUrl({
-                key: document.s3Key,
+                key: documentKey,
                 expiresIn: DEFAULT_SIGNED_URL_EXPIRY,
             });
+
+            const sharepointSiteId =
+                document.sharepointSite?.id ||
+                document.sharepointSiteId ||
+                undefined;
+
+            const extraMessageData = cfg.extraMessageData?.(req, document);
 
             const result = await DocumentQueueService.dispatchDocumentOperation(
                 {
                     documentId: document.id,
-                    documentKey: document.s3Key,
+                    documentKey,
                     signedUrl,
-                    organizationId: document.organizationId,
+                    organizationId: document.organizationId!,
                     filename: document.filename,
                     triggeredBy: req.isAdminDashboard
                         ? 'WAVV'
                         : req.authContext?.userId || 'system',
-                    messageType: 'reprocess-document',
-                    queueUrl: config.aws.sqs.reprocessQueueUrl,
-                    parentJobName: `Re-process Document: ${document.filename}`,
-                    childJobName: `Process Document: ${document.filename}`,
-                    parentJobDescription: `Re-processing document ${document.filename}`,
-                    childJobDescription: `Processing document ${document.filename} with Docling`,
-                    documentStatusPhase: 'PROCESSING',
+                    sharepointSiteId,
+                    messageType: cfg.messageType,
+                    queueUrl: cfg.queueUrl,
+                    parentJobName: cfg.parentJobName(document.filename),
+                    childJobName: cfg.childJobName(document.filename),
+                    parentJobDescription: cfg.parentJobDescription(
+                        document.filename,
+                    ),
+                    childJobDescription: cfg.childJobDescription(
+                        document.filename,
+                    ),
+                    documentStatusPhase: cfg.documentStatusPhase,
+                    ...(extraMessageData && { extraMessageData }),
                 },
             );
 
             ResponseUtil.success(res, {
-                message: 'Re-process request submitted successfully',
+                message: `${cfg.messageType === 'reembed-document' ? 'Re-embed' : 'Re-process'} request submitted successfully`,
                 documentId: document.id,
                 ...result,
             });
         }
         catch (error) {
-            if (error instanceof ForbiddenError) {
-                throw error;
-            }
-
-            logger.error('Error submitting re-process request', {
+            handleControllerError(
+                res,
                 error,
-                documentId: id,
-            });
-            ResponseUtil.error(res, 'Error submitting re-process request', 500);
+                `submit ${cfg.messageType} request`,
+                {
+                    documentId: id,
+                },
+            );
         }
     }
 
@@ -633,145 +570,43 @@ export class DocumentController {
         }
 
         try {
-            // 1. Find and verify document exists
+            // Permission check (no admin-dashboard bypass for user-facing delete)
             const document = await DocumentService.findDocumentById(id);
 
-            if (!document) {
-                // Idempotent: Already deleted
-                ResponseUtil.success(res, {
-                    message: 'Document already deleted',
-                    alreadyDeleted: true,
-                });
-                return;
+            if (document) {
+                if (!document.organizationId) {
+                    ResponseUtil.error(
+                        res,
+                        'Document is not associated with an organization',
+                        400,
+                    );
+                    return;
+                }
+
+                if (
+                    !req.authContext ||
+                    req.authContext.organizationId !== document.organizationId
+                ) {
+                    throw new ForbiddenError(
+                        'You do not have permission to delete this document',
+                    );
+                }
             }
 
-            // 2. Check if already deleted (idempotent)
-            if (document.status === 'DELETING' || document.deletedAt) {
-                ResponseUtil.success(res, {
-                    message: 'Document already deleted',
-                    alreadyDeleted: true,
-                });
-                return;
-            }
-
-            // 3. Permission check
-            if (!document.organizationId) {
-                ResponseUtil.error(
-                    res,
-                    'Document is not associated with an organization',
-                    400,
-                );
-                return;
-            }
-
-            if (
-                !req.authContext ||
-                req.authContext.organizationId !== document.organizationId
-            ) {
-                throw new ForbiddenError(
-                    'You do not have permission to delete this document',
-                );
-            }
-
-            // 4. Set status to DELETING (in transaction)
-            const deletingDoc = await DocumentService.deleteDocument(id);
-
-            if (!deletingDoc) {
-                ResponseUtil.success(res, {
-                    message: 'Document already deleted',
-                    alreadyDeleted: true,
-                });
-                return;
-            }
-
-            // 5. Delete S3 files (idempotent operations)
-            const s3Deletions = [];
-
-            if (document.s3Key) {
-                s3Deletions.push(
-                    s3Service.deleteFile(document.s3Key).catch((error) => {
-                        logger.error('Failed to delete original S3 file', {
-                            error,
-                            s3Key: document.s3Key,
-                            documentId: id,
-                        });
-                        // Don't throw - S3 deletion failure shouldn't block
-                    }),
-                );
-            }
-
-            if (document.ocrS3Key) {
-                s3Deletions.push(
-                    s3Service.deleteFile(document.ocrS3Key).catch((error) => {
-                        logger.error('Failed to delete OCR S3 file', {
-                            error,
-                            ocrS3Key: document.ocrS3Key,
-                            documentId: id,
-                        });
-                        // Don't throw - S3 deletion failure shouldn't block
-                    }),
-                );
-            }
-
-            // Wait for S3 deletions
-            await Promise.all(s3Deletions);
-
-            // 6. Publish deletion message to SQS for Weaviate cleanup
-            try {
-                const messageId = await SQSService.publishMessage({
-                    messageType: 'delete-document',
-                    data: {
-                        documentId: document.id,
-                        organizationId: document.organizationId,
-                        s3Key: document.s3Key,
-                        ocrS3Key: document.ocrS3Key,
-                    },
-                    queueUrl: config.aws.sqs.deletionQueueUrl,
-                });
-
-                logger.info('Document deletion request published to SQS', {
-                    documentId: id,
-                    messageId,
-                    organizationId: document.organizationId,
-                });
-            }
-            catch (sqsError) {
-                logger.error('Failed to publish deletion message to SQS', {
-                    error: sqsError,
-                    documentId: id,
-                });
-                // Continue - document is marked as DELETING, can be retried
-                ResponseUtil.error(
-                    res,
-                    'Failed to submit deletion request to queue',
-                    500,
-                );
-                return;
-            }
-
-            logger.info('Document deletion initiated successfully', {
-                documentId: id,
-                organizationId: document.organizationId,
-                hadS3File: !!document.s3Key,
-                hadOcrFile: !!document.ocrS3Key,
-            });
+            const { alreadyDeleted } = await DocumentService.initiateDelete(id);
 
             ResponseUtil.success(res, {
-                message: 'Document deletion initiated successfully',
+                message: alreadyDeleted
+                    ? 'Document already deleted'
+                    : 'Document deletion initiated successfully',
                 documentId: id,
-                alreadyDeleted: false,
+                alreadyDeleted,
             });
         }
         catch (error) {
-            if (error instanceof ForbiddenError) {
-                throw error;
-            }
-
-            logger.error('Error deleting document', {
-                error,
+            handleControllerError(res, error, 'delete document', {
                 documentId: id,
             });
-            ResponseUtil.error(res, 'Error deleting document', 500);
         }
     }
 

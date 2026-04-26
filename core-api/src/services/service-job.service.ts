@@ -3,8 +3,8 @@ import {
     DocumentStatus,
     DocumentStatusPhase,
 } from '@prisma/client';
-import { prisma } from '../lib/prisma';
-import { logger } from '../utils/logger';
+import { prisma } from '@/lib/prisma';
+import { logger } from '@/utils/logger';
 import {
     trackOptimisticLockConflict,
     trackJobStatusUpdate,
@@ -12,7 +12,7 @@ import {
     trackInvalidStateTransition,
     trackJobCreation,
     trackRetryExhaustion,
-} from '../utils/metrics';
+} from '@/utils/metrics';
 
 // Custom error for optimistic locking conflicts
 class OptimisticLockError extends Error {

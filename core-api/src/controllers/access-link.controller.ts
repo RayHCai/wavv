@@ -1,10 +1,9 @@
 import { Response } from 'express';
 
 import { AccessLinkService } from '@/services/access-link.service';
-import { UserService } from '@/services/user.service';
 import { ResponseUtil } from '@/utils/response';
 import { ServiceAuthRequest, ErrorCode } from '@/types';
-import { handleControllerError } from '@/utils/controller-helpers';
+import { requireUser, handleControllerError } from '@/utils/controller-helpers';
 
 export class AccessLinkController {
     /**
@@ -44,17 +43,8 @@ export class AccessLinkController {
 
             let createdById: string | undefined;
             if (!req.isAdminDashboard) {
-                const user = await UserService.findUserByClerkId(
-                    req.clerkUserId!,
-                );
-                if (!user) {
-                    return ResponseUtil.error(
-                        res,
-                        'User not found',
-                        404,
-                        ErrorCode.NOT_FOUND,
-                    );
-                }
+                const user = await requireUser(req, res);
+                if (!user) return;
                 createdById = user.id;
             }
 
@@ -260,17 +250,8 @@ export class AccessLinkController {
                 );
             }
 
-            // Get the user's database ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    ErrorCode.NOT_FOUND,
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const accessLink = await AccessLinkService.createGuestAccessLink({
                 email,

@@ -24,9 +24,25 @@ export class DashboardService {
      * For reviewer-role fields, only includes tasks whose current approval
      * step points to that field's stage.
      */
-    static async getMyTasks(userId: string) {
+    static async getMyTasks(
+        userId: string,
+        page: number = 1,
+        limit: number = 5,
+    ) {
         try {
-            // 1. Find all custom-field-value rows where this user is referenced
+            const validTaskIds = new Set<string>();
+
+            // 1. Tasks the user created (not yet completed)
+            const createdTasks = await prisma.task.findMany({
+                where: {
+                    createdById: userId,
+                    approvalStatus: { not: 'COMPLETED' },
+                },
+                select: { id: true },
+            });
+            for (const t of createdTasks) validTaskIds.add(t.id);
+
+            // 2. Tasks assigned via USER-type custom fields
             const matches = await prisma.customFieldValue.findMany({
                 where: {
                     value: userId,
@@ -47,78 +63,111 @@ export class DashboardService {
                 },
             });
 
-            if (matches.length === 0) return [];
+            if (matches.length > 0) {
+                // Determine which custom fields are REVIEWER steps
+                const cfIds = [...new Set(matches.map((m) => m.customFieldId))];
+                const reviewerSteps =
+                    await prisma.approvalWorkflowStep.findMany({
+                        where: {
+                            customFieldId: { in: cfIds },
+                            type: 'REVIEWER',
+                        },
+                        select: { customFieldId: true, projectId: true },
+                    });
+                const reviewerCfIds = new Set(
+                    reviewerSteps.map((s) => s.customFieldId),
+                );
 
-            // 2. Determine which of those custom fields are REVIEWER steps
-            const cfIds = [...new Set(matches.map((m) => m.customFieldId))];
-            const reviewerSteps = await prisma.approvalWorkflowStep.findMany({
-                where: {
-                    customFieldId: { in: cfIds },
-                    type: 'REVIEWER',
-                },
-                select: { customFieldId: true, projectId: true },
-            });
-            const reviewerCfIds = new Set(
-                reviewerSteps.map((s) => s.customFieldId),
-            );
+                // For projects with reviewer matches, fetch ordered step list
+                const reviewerProjectIds = [
+                    ...new Set(reviewerSteps.map((s) => s.projectId)),
+                ];
+                const allReviewerSteps = reviewerProjectIds.length
+                    ? await prisma.approvalWorkflowStep.findMany({
+                        where: {
+                            projectId: { in: reviewerProjectIds },
+                            type: 'REVIEWER',
+                        },
+                        select: { customFieldId: true, projectId: true },
+                        orderBy: { order: 'asc' },
+                    })
+                    : [];
 
-            // 3. For projects that have reviewer matches, fetch the full ordered
-            //    reviewer-step list so we can map step → currentStepIndex
-            const reviewerProjectIds = [
-                ...new Set(reviewerSteps.map((s) => s.projectId)),
-            ];
-            const allReviewerSteps = reviewerProjectIds.length
-                ? await prisma.approvalWorkflowStep.findMany({
-                    where: {
-                        projectId: { in: reviewerProjectIds },
-                        type: 'REVIEWER',
-                    },
-                    select: { customFieldId: true, projectId: true },
-                    orderBy: { order: 'asc' },
-                })
-                : [];
-
-            // projectId → ordered list of customFieldIds
-            const projectStepMap = new Map<string, string[]>();
-            for (const step of allReviewerSteps) {
-                let list = projectStepMap.get(step.projectId);
-                if (!list) {
-                    list = [];
-                    projectStepMap.set(step.projectId, list);
-                }
-                list.push(step.customFieldId);
-            }
-
-            // 4. Decide which tasks qualify
-            const validTaskIds = new Set<string>();
-
-            for (const match of matches) {
-                if (validTaskIds.has(match.taskId)) continue;
-
-                if (!reviewerCfIds.has(match.customFieldId)) {
-                    // Preparer or plain user field — always include
-                    validTaskIds.add(match.taskId);
-                    continue;
+                // projectId → ordered list of customFieldIds
+                const projectStepMap = new Map<string, string[]>();
+                for (const step of allReviewerSteps) {
+                    let list = projectStepMap.get(step.projectId);
+                    if (!list) {
+                        list = [];
+                        projectStepMap.set(step.projectId, list);
+                    }
+                    list.push(step.customFieldId);
                 }
 
-                // Reviewer field — task must be IN_REVIEW at this step
-                if (match.task.approvalStatus !== 'IN_REVIEW') continue;
+                for (const match of matches) {
+                    if (validTaskIds.has(match.taskId)) continue;
 
-                const steps = projectStepMap.get(match.task.projectId) ?? [];
-                const idx = steps.indexOf(match.customFieldId); // 0-based
-                if (idx >= 0 && match.task.currentStepIndex === idx + 1) {
-                    validTaskIds.add(match.taskId);
+                    if (!reviewerCfIds.has(match.customFieldId)) {
+                        // Preparer or plain user field — always include
+                        validTaskIds.add(match.taskId);
+                        continue;
+                    }
+
+                    // Reviewer field — task must be IN_REVIEW at this step
+                    if (match.task.approvalStatus !== 'IN_REVIEW') continue;
+
+                    const steps =
+                        projectStepMap.get(match.task.projectId) ?? [];
+                    const idx = steps.indexOf(match.customFieldId);
+                    if (idx >= 0 && match.task.currentStepIndex === idx + 1) {
+                        validTaskIds.add(match.taskId);
+                    }
                 }
             }
 
-            if (validTaskIds.size === 0) return [];
+            if (validTaskIds.size === 0) {
+                return { tasks: [], total: 0, page, limit, totalPages: 0 };
+            }
 
-            // 5. Fetch full task objects
-            return prisma.task.findMany({
+            // 3. Fetch all matching tasks, sort by priority in-memory, then paginate.
+            //    The set is small (one user's assigned tasks) so this is efficient.
+            const allTasks = await prisma.task.findMany({
                 where: { id: { in: [...validTaskIds] } },
                 include: MY_TASKS_INCLUDE,
                 orderBy: { dueAt: 'asc' },
             });
+
+            // Sort by priority: high (0) → med (1) → low (2), then by dueAt asc
+            const now = Date.now();
+            const priorityOf = (t: (typeof allTasks)[number]): number => {
+                if (t.approvalStatus === 'IN_REVIEW') return 0;
+                if (t.dueAt) {
+                    const hoursUntilDue =
+                        (t.dueAt.getTime() - now) / (1000 * 60 * 60);
+                    if (hoursUntilDue < 4) return 0;
+                    if (hoursUntilDue < 24) return 1;
+                }
+                return 2;
+            };
+
+            allTasks.sort((a, b) => {
+                const pa = priorityOf(a);
+                const pb = priorityOf(b);
+                if (pa !== pb) return pa - pb;
+                // Within same priority, sort by dueAt ascending (nulls last)
+                if (a.dueAt && b.dueAt)
+                    return a.dueAt.getTime() - b.dueAt.getTime();
+                if (a.dueAt) return -1;
+                if (b.dueAt) return 1;
+                return a.name.localeCompare(b.name);
+            });
+
+            const total = allTasks.length;
+            const totalPages = Math.ceil(total / limit);
+            const skip = (page - 1) * limit;
+            const tasks = allTasks.slice(skip, skip + limit);
+
+            return { tasks, total, page, limit, totalPages };
         }
         catch (error) {
             logger.error('Error fetching my tasks', { error, userId });

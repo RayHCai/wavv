@@ -8,7 +8,7 @@ import {
     getRedisClient,
 } from '@/lib/redis';
 
-export interface HilResponse {
+interface HilResponse {
     requestId: string;
     response: string;
     respondedBy: string;

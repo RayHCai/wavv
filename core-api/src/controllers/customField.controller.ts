@@ -4,7 +4,11 @@ import { CustomFieldService } from '@/services/customField.service';
 import { ProjectService } from '@/services/project.service';
 import { ResponseUtil } from '@/utils/response';
 import { DataType } from '@prisma/client';
-import { requireUser, handleControllerError } from '@/utils/controller-helpers';
+import {
+    requireUser,
+    handleControllerError,
+    requireBelongsTo,
+} from '@/utils/controller-helpers';
 
 export class CustomFieldController {
     /**
@@ -142,14 +146,15 @@ export class CustomFieldController {
                 );
             }
 
-            if (customField.projectId !== projectId) {
-                return ResponseUtil.error(
-                    res,
+            if (
+                !requireBelongsTo(
+                    customField.projectId,
+                    projectId,
                     'Custom field does not belong to this project',
-                    400,
-                    ErrorCode.VALIDATION_ERROR,
-                );
-            }
+                    res,
+                )
+            )
+                return;
 
             return ResponseUtil.success(res, customField);
         }
@@ -265,14 +270,15 @@ export class CustomFieldController {
                 );
             }
 
-            if (existingCustomField.projectId !== projectId) {
-                return ResponseUtil.error(
-                    res,
+            if (
+                !requireBelongsTo(
+                    existingCustomField.projectId,
+                    projectId,
                     'Custom field does not belong to this project',
-                    400,
-                    ErrorCode.VALIDATION_ERROR,
-                );
-            }
+                    res,
+                )
+            )
+                return;
 
             const customField = await CustomFieldService.updateCustomField(
                 id,
@@ -324,14 +330,15 @@ export class CustomFieldController {
                 );
             }
 
-            if (existingCustomField.projectId !== projectId) {
-                return ResponseUtil.error(
-                    res,
+            if (
+                !requireBelongsTo(
+                    existingCustomField.projectId,
+                    projectId,
                     'Custom field does not belong to this project',
-                    400,
-                    ErrorCode.VALIDATION_ERROR,
-                );
-            }
+                    res,
+                )
+            )
+                return;
 
             await CustomFieldService.deleteCustomField(id, {
                 userId: user.id,

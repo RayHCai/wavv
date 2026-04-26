@@ -4,6 +4,8 @@ import { prisma } from '@/lib/prisma';
 import { s3Service } from '@/services/s3.service';
 import { logger } from '@/utils/logger';
 import { generateS3Key } from '@/utils/s3-keys';
+import { ResponseUtil } from '@/utils/response';
+import { ErrorCode } from '@/types';
 
 export class InternalController {
     /**
@@ -19,10 +21,7 @@ export class InternalController {
             });
 
             if (!idempotencyToken) {
-                return res.json({
-                    success: true,
-                    data: null,
-                });
+                return ResponseUtil.success(res, null);
             }
 
             // Check if token has expired
@@ -37,10 +36,7 @@ export class InternalController {
                     where: { id: idempotencyToken.id },
                 });
 
-                return res.json({
-                    success: true,
-                    data: null,
-                });
+                return ResponseUtil.success(res, null);
             }
 
             logger.info('Idempotency token found', {
@@ -48,13 +44,10 @@ export class InternalController {
                 operationType: idempotencyToken.operationType,
             });
 
-            return res.json({
-                success: true,
-                data: {
-                    result: idempotencyToken.result,
-                    operationType: idempotencyToken.operationType,
-                    createdAt: idempotencyToken.createdAt,
-                },
+            return ResponseUtil.success(res, {
+                result: idempotencyToken.result,
+                operationType: idempotencyToken.operationType,
+                createdAt: idempotencyToken.createdAt,
             });
         }
         catch (error) {
@@ -63,10 +56,12 @@ export class InternalController {
                 token: req.params.token,
             });
 
-            return res.status(500).json({
-                success: false,
-                error: 'Failed to retrieve idempotency token',
-            });
+            return ResponseUtil.error(
+                res,
+                'Failed to retrieve idempotency token',
+                500,
+                ErrorCode.INTERNAL_ERROR,
+            );
         }
     }
 
@@ -80,10 +75,12 @@ export class InternalController {
                 req.body;
 
             if (!token || !operationType) {
-                return res.status(400).json({
-                    success: false,
-                    error: 'Missing required fields: token, operationType',
-                });
+                return ResponseUtil.error(
+                    res,
+                    'Missing required fields: token, operationType',
+                    400,
+                    ErrorCode.VALIDATION_ERROR,
+                );
             }
 
             // Calculate expiration date
@@ -114,13 +111,10 @@ export class InternalController {
                 expiresAt,
             });
 
-            return res.json({
-                success: true,
-                data: {
-                    id: idempotencyToken.id,
-                    token: idempotencyToken.token,
-                    expiresAt: idempotencyToken.expiresAt,
-                },
+            return ResponseUtil.success(res, {
+                id: idempotencyToken.id,
+                token: idempotencyToken.token,
+                expiresAt: idempotencyToken.expiresAt,
             });
         }
         catch (error) {
@@ -129,10 +123,12 @@ export class InternalController {
                 token: req.body.token,
             });
 
-            return res.status(500).json({
-                success: false,
-                error: 'Failed to store idempotency token',
-            });
+            return ResponseUtil.error(
+                res,
+                'Failed to store idempotency token',
+                500,
+                ErrorCode.INTERNAL_ERROR,
+            );
         }
     }
 
@@ -245,26 +241,27 @@ export class InternalController {
                 };
             });
 
-            return res.json({
-                success: true,
-                data: {
-                    documentId: result.documentId,
-                    jobId: result.jobId,
-                    s3Key: result.s3Key,
-                },
-                ...(result.isExisting && {
-                    message: 'Document already exists with this fileHash',
-                    isExisting: true,
-                }),
-            });
+            const data: Record<string, any> = {
+                documentId: result.documentId,
+                jobId: result.jobId,
+                s3Key: result.s3Key,
+            };
+            if (result.isExisting) {
+                data.message = 'Document already exists with this fileHash';
+                data.isExisting = true;
+            }
+
+            return ResponseUtil.success(res, data);
         }
         catch (error) {
             logger.error('Atomic document-job creation failed', { error });
 
-            return res.status(500).json({
-                success: false,
-                error: 'Failed to create document and job atomically',
-            });
+            return ResponseUtil.error(
+                res,
+                'Failed to create document and job atomically',
+                500,
+                ErrorCode.INTERNAL_ERROR,
+            );
         }
     }
 
@@ -277,10 +274,12 @@ export class InternalController {
             const { key, contentType } = req.body;
 
             if (!key || !contentType) {
-                return res.status(400).json({
-                    success: false,
-                    error: 'Missing required fields: key, contentType',
-                });
+                return ResponseUtil.error(
+                    res,
+                    'Missing required fields: key, contentType',
+                    400,
+                    ErrorCode.VALIDATION_ERROR,
+                );
             }
 
             const uploadUrl = await s3Service.getSignedUploadUrl({
@@ -288,10 +287,7 @@ export class InternalController {
                 contentType,
             });
 
-            return res.json({
-                success: true,
-                data: { uploadUrl, key },
-            });
+            return ResponseUtil.success(res, { uploadUrl, key });
         }
         catch (error) {
             logger.error('Failed to generate signed upload URL', {
@@ -299,10 +295,12 @@ export class InternalController {
                 key: req.body.key,
             });
 
-            return res.status(500).json({
-                success: false,
-                error: 'Failed to generate signed upload URL',
-            });
+            return ResponseUtil.error(
+                res,
+                'Failed to generate signed upload URL',
+                500,
+                ErrorCode.INTERNAL_ERROR,
+            );
         }
     }
 
@@ -315,18 +313,17 @@ export class InternalController {
             const { key } = req.body;
 
             if (!key) {
-                return res.status(400).json({
-                    success: false,
-                    error: 'Missing required field: key',
-                });
+                return ResponseUtil.error(
+                    res,
+                    'Missing required field: key',
+                    400,
+                    ErrorCode.VALIDATION_ERROR,
+                );
             }
 
             const downloadUrl = await s3Service.getSignedDownloadUrl({ key });
 
-            return res.json({
-                success: true,
-                data: { downloadUrl },
-            });
+            return ResponseUtil.success(res, { downloadUrl });
         }
         catch (error) {
             logger.error('Failed to generate signed download URL', {
@@ -334,10 +331,12 @@ export class InternalController {
                 key: req.body.key,
             });
 
-            return res.status(500).json({
-                success: false,
-                error: 'Failed to generate signed download URL',
-            });
+            return ResponseUtil.error(
+                res,
+                'Failed to generate signed download URL',
+                500,
+                ErrorCode.INTERNAL_ERROR,
+            );
         }
     }
 
@@ -350,18 +349,17 @@ export class InternalController {
             const { keys } = req.body;
 
             if (!keys || !Array.isArray(keys) || keys.length === 0) {
-                return res.status(400).json({
-                    success: false,
-                    error: 'Missing required field: keys (non-empty array of strings)',
-                });
+                return ResponseUtil.error(
+                    res,
+                    'Missing required field: keys (non-empty array of strings)',
+                    400,
+                    ErrorCode.VALIDATION_ERROR,
+                );
             }
 
             await s3Service.deleteFiles(keys);
 
-            return res.json({
-                success: true,
-                data: { deleted: keys.length },
-            });
+            return ResponseUtil.success(res, { deleted: keys.length });
         }
         catch (error) {
             logger.error('Failed to batch delete S3 objects', {
@@ -369,10 +367,12 @@ export class InternalController {
                 count: req.body.keys?.length,
             });
 
-            return res.status(500).json({
-                success: false,
-                error: 'Failed to batch delete S3 objects',
-            });
+            return ResponseUtil.error(
+                res,
+                'Failed to batch delete S3 objects',
+                500,
+                ErrorCode.INTERNAL_ERROR,
+            );
         }
     }
 
@@ -399,10 +399,7 @@ export class InternalController {
                 },
             });
 
-            return res.json({
-                success: true,
-                data: documents,
-            });
+            return ResponseUtil.success(res, documents);
         }
         catch (error) {
             logger.error('Error fetching documents by SharePoint site', {
@@ -410,10 +407,12 @@ export class InternalController {
                 sharepointSiteId: req.params.sharepointSiteId,
             });
 
-            return res.status(500).json({
-                success: false,
-                error: 'Failed to fetch documents by SharePoint site',
-            });
+            return ResponseUtil.error(
+                res,
+                'Failed to fetch documents by SharePoint site',
+                500,
+                ErrorCode.INTERNAL_ERROR,
+            );
         }
     }
 }

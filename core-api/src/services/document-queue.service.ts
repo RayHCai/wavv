@@ -4,7 +4,7 @@ import { SQSService } from '@/services/sqs.service';
 import { ServiceJobService } from '@/services/service-job.service';
 import { logger } from '@/utils/logger';
 
-export interface DispatchDocumentOperationParams {
+interface DispatchDocumentOperationParams {
     documentId: string;
     documentKey: string;
     signedUrl: string;
@@ -23,7 +23,7 @@ export interface DispatchDocumentOperationParams {
     extraMessageData?: Record<string, any>;
 }
 
-export interface DispatchDocumentOperationResult {
+interface DispatchDocumentOperationResult {
     messageId: string;
     parentJobId: string;
     childJobId: string;

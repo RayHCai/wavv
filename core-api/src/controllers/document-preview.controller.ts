@@ -5,7 +5,11 @@ import { DocumentService } from '@/services/document.service';
 
 import { ResponseUtil } from '@/utils/response';
 import { logger } from '@/utils/logger';
-import { ForbiddenError } from '@/utils/errors';
+import {
+    handleControllerError,
+    requireDocumentOrgAccess,
+    DEFAULT_SIGNED_URL_EXPIRY,
+} from '@/utils/controller-helpers';
 
 import * as XLSX from 'xlsx';
 
@@ -19,7 +23,9 @@ const previewCache = new Map<
 const PREVIEW_TTL_MS = 15 * 60 * 1000; // 15 minutes
 const MAX_PREVIEW_FILESIZE = 50 * 1024 * 1024; // 50 MB
 const MAX_PREVIEW_ROWS = 200;
-const DEFAULT_SIGNED_URL_EXPIRY = 3600;
+
+/** Statuses that indicate a document has progressed past the upload phase. */
+const PAST_UPLOAD_STATUSES = ['PROCESSING', 'EMBEDDING', 'READY'] as const;
 
 export class DocumentPreviewController {
     static async getDocumentDownloadUrl(
@@ -46,11 +52,6 @@ export class DocumentPreviewController {
             // If the document has already progressed past UPLOADING, signal
             // the orchestrator to skip GPU dispatch. FAILED documents are
             // excluded so the reprocess flow can still re-dispatch them.
-            const PAST_UPLOAD_STATUSES = [
-                'PROCESSING',
-                'EMBEDDING',
-                'READY',
-            ] as const;
             const alreadyProcessed = (
                 PAST_UPLOAD_STATUSES as readonly string[]
             ).includes(document.status);
@@ -191,11 +192,6 @@ export class DocumentPreviewController {
                 return;
             }
 
-            const PAST_UPLOAD_STATUSES = [
-                'PROCESSING',
-                'EMBEDDING',
-                'READY',
-            ] as const;
             const alreadyProcessed = (
                 PAST_UPLOAD_STATUSES as readonly string[]
             ).includes(document.status);
@@ -314,23 +310,7 @@ export class DocumentPreviewController {
                 return;
             }
 
-            if (!document.organizationId) {
-                ResponseUtil.error(
-                    res,
-                    'Document is not associated with an organization',
-                    400,
-                );
-                return;
-            }
-
-            if (
-                !req.authContext ||
-                req.authContext.organizationId !== document.organizationId
-            ) {
-                throw new ForbiddenError(
-                    'You do not have permission to access this document',
-                );
-            }
+            if (!requireDocumentOrgAccess(document, req, res)) return;
 
             if (!document.s3Key) {
                 ResponseUtil.error(
@@ -358,18 +338,11 @@ export class DocumentPreviewController {
             });
         }
         catch (error) {
-            if (error instanceof ForbiddenError) {
-                throw error;
-            }
-
-            logger.error('Error generating document download URL by ID', {
-                error,
-                documentId: id,
-            });
-            ResponseUtil.error(
+            handleControllerError(
                 res,
-                'Error generating document download URL',
-                500,
+                error,
+                'generate document download URL',
+                { documentId: id },
             );
         }
     }
@@ -400,23 +373,7 @@ export class DocumentPreviewController {
                 return;
             }
 
-            if (!document.organizationId) {
-                ResponseUtil.error(
-                    res,
-                    'Document is not associated with an organization',
-                    400,
-                );
-                return;
-            }
-
-            if (
-                !req.authContext ||
-                req.authContext.organizationId !== document.organizationId
-            ) {
-                throw new ForbiddenError(
-                    'You do not have permission to access this document',
-                );
-            }
+            if (!requireDocumentOrgAccess(document, req, res)) return;
 
             if (!document.s3Key) {
                 ResponseUtil.error(
@@ -495,19 +452,9 @@ export class DocumentPreviewController {
             ResponseUtil.success(res, result);
         }
         catch (error) {
-            if (error instanceof ForbiddenError) {
-                throw error;
-            }
-
-            logger.error('Error generating spreadsheet preview', {
-                error,
+            handleControllerError(res, error, 'generate spreadsheet preview', {
                 documentId: id,
             });
-            ResponseUtil.error(
-                res,
-                'Error generating spreadsheet preview',
-                500,
-            );
         }
     }
 
@@ -534,23 +481,7 @@ export class DocumentPreviewController {
                 return;
             }
 
-            if (!document.organizationId) {
-                ResponseUtil.error(
-                    res,
-                    'Document is not associated with an organization',
-                    400,
-                );
-                return;
-            }
-
-            if (
-                !req.authContext ||
-                req.authContext.organizationId !== document.organizationId
-            ) {
-                throw new ForbiddenError(
-                    'You do not have permission to access this document',
-                );
-            }
+            if (!requireDocumentOrgAccess(document, req, res)) return;
 
             if (!document.ocrS3Key) {
                 ResponseUtil.error(
@@ -575,18 +506,11 @@ export class DocumentPreviewController {
             });
         }
         catch (error) {
-            if (error instanceof ForbiddenError) {
-                throw error;
-            }
-
-            logger.error('Error generating OCR document download URL by ID', {
-                error,
-                documentId: id,
-            });
-            ResponseUtil.error(
+            handleControllerError(
                 res,
-                'Error generating OCR document download URL',
-                500,
+                error,
+                'generate OCR document download URL',
+                { documentId: id },
             );
         }
     }

@@ -141,7 +141,7 @@ function parseEnv(): EnvConfig {
     };
 }
 
-export const env = parseEnv();
+const env = parseEnv();
 
 export const config = {
     env: env.NODE_ENV,

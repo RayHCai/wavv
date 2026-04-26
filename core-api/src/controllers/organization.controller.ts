@@ -1,7 +1,6 @@
 import { Response } from 'express';
 
 import { OrganizationService } from '@/services/organization.service';
-import { UserService } from '@/services/user.service';
 import { ResponseUtil } from '@/utils/response';
 import {
     ServiceAuthRequest,
@@ -10,6 +9,7 @@ import {
     ErrorCode,
 } from '@/types';
 import {
+    requireUser,
     handleControllerError,
     parsePagination,
     validateMembershipRole,
@@ -33,17 +33,8 @@ export class OrganizationController {
                 );
             }
 
-            // Get the user's database ID from their Clerk ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    ErrorCode.NOT_FOUND,
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const organization = await OrganizationService.createOrganization({
                 name: name.trim(),
@@ -82,7 +73,7 @@ export class OrganizationController {
                     res,
                     'Organization not found',
                     404,
-                    'ORGANIZATION_NOT_FOUND',
+                    ErrorCode.ORGANIZATION_NOT_FOUND,
                 );
             }
 
@@ -111,15 +102,8 @@ export class OrganizationController {
                 );
             }
 
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    ErrorCode.NOT_FOUND,
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const organization =
                 await OrganizationService.updateOrganizationDetails(
@@ -175,17 +159,8 @@ export class OrganizationController {
                 actor = wavvActor(id);
             }
             else {
-                const user = await UserService.findUserByClerkId(
-                    req.clerkUserId!,
-                );
-                if (!user) {
-                    return ResponseUtil.error(
-                        res,
-                        'User not found',
-                        404,
-                        ErrorCode.NOT_FOUND,
-                    );
-                }
+                const user = await requireUser(req, res);
+                if (!user) return;
                 actor = { userId: user.id, organizationId: id };
             }
 
@@ -307,17 +282,8 @@ export class OrganizationController {
                 actor = wavvActor(id);
             }
             else {
-                const actorUser = await UserService.findUserByClerkId(
-                    req.clerkUserId!,
-                );
-                if (!actorUser) {
-                    return ResponseUtil.error(
-                        res,
-                        'User not found',
-                        404,
-                        ErrorCode.NOT_FOUND,
-                    );
-                }
+                const actorUser = await requireUser(req, res);
+                if (!actorUser) return;
                 actor = { userId: actorUser.id, organizationId: id };
             }
 
@@ -433,15 +399,8 @@ export class OrganizationController {
                 );
             }
 
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    ErrorCode.NOT_FOUND,
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const branding = await OrganizationService.updateBranding(
                 organizationId,
@@ -516,15 +475,8 @@ export class OrganizationController {
                 );
             }
 
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    ErrorCode.NOT_FOUND,
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             const result = await OrganizationService.deleteLogo(
                 organizationId,
@@ -562,17 +514,8 @@ export class OrganizationController {
                 actor = wavvActor(id);
             }
             else {
-                const actorUser = await UserService.findUserByClerkId(
-                    req.clerkUserId!,
-                );
-                if (!actorUser) {
-                    return ResponseUtil.error(
-                        res,
-                        'User not found',
-                        404,
-                        ErrorCode.NOT_FOUND,
-                    );
-                }
+                const actorUser = await requireUser(req, res);
+                if (!actorUser) return;
                 actor = { userId: actorUser.id, organizationId: id };
             }
 

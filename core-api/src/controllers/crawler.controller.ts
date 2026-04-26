@@ -224,10 +224,7 @@ export class CrawlerController {
         res: Response,
     ) {
         const { sourceId } = req.params;
-        const limit = Math.min(
-            Math.max(parseInt((req.query.limit as string) || '20', 10), 1),
-            100,
-        );
+        const { limit } = parsePagination(req);
         const status = req.query.status as string | undefined;
 
         try {
@@ -382,10 +379,7 @@ export class CrawlerController {
      * All crawl cycles with source info, filterable by sourceId and status.
      */
     static async getCrawlCycles(req: ServiceAuthRequest, res: Response) {
-        const limit = Math.min(
-            Math.max(parseInt((req.query.limit as string) || '20', 10), 1),
-            100,
-        );
+        const { limit } = parsePagination(req);
         const sourceId = req.query.sourceId as string | undefined;
         const status = req.query.status as string | undefined;
 

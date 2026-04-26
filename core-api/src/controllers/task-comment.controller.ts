@@ -12,6 +12,7 @@ import {
     requireResource,
     requireProjectMemberOrOwner,
     requireTaskBelongsToProject,
+    requireBelongsTo,
     getFullName,
 } from '@/utils/controller-helpers';
 import { PmEmbeddingService } from '@/services/pm-embedding.service';
@@ -59,14 +60,15 @@ export class TaskCommentController {
                     await TaskCommentService.getCommentById(parentCommentId);
                 if (!requireResource(parentComment, res, 'Parent comment'))
                     return;
-                if (parentComment.parentTaskId !== taskId) {
-                    return ResponseUtil.error(
-                        res,
+                if (
+                    !requireBelongsTo(
+                        parentComment.parentTaskId,
+                        taskId,
                         'Parent comment does not belong to this task',
-                        400,
-                        ErrorCode.VALIDATION_ERROR,
-                    );
-                }
+                        res,
+                    )
+                )
+                    return;
             }
 
             const newComment = await TaskCommentService.createComment(
@@ -199,14 +201,15 @@ export class TaskCommentController {
             const comment = await TaskCommentService.getCommentById(id);
             if (!requireResource(comment, res, 'Comment')) return;
 
-            if (comment.parentTaskId !== taskId) {
-                return ResponseUtil.error(
-                    res,
+            if (
+                !requireBelongsTo(
+                    comment.parentTaskId,
+                    taskId,
                     'Comment does not belong to this task',
-                    400,
-                    ErrorCode.VALIDATION_ERROR,
-                );
-            }
+                    res,
+                )
+            )
+                return;
 
             const task = await TaskService.getTaskById(taskId);
             if (!requireResource(task, res, 'Task')) return;
@@ -259,14 +262,15 @@ export class TaskCommentController {
             const existingComment = await TaskCommentService.getCommentById(id);
             if (!requireResource(existingComment, res, 'Comment')) return;
 
-            if (existingComment.parentTaskId !== taskId) {
-                return ResponseUtil.error(
-                    res,
+            if (
+                !requireBelongsTo(
+                    existingComment.parentTaskId,
+                    taskId,
                     'Comment does not belong to this task',
-                    400,
-                    ErrorCode.VALIDATION_ERROR,
-                );
-            }
+                    res,
+                )
+            )
+                return;
 
             const task = await TaskService.getTaskById(taskId);
             if (!requireResource(task, res, 'Task')) return;
@@ -340,14 +344,15 @@ export class TaskCommentController {
             const existingComment = await TaskCommentService.getCommentById(id);
             if (!requireResource(existingComment, res, 'Comment')) return;
 
-            if (existingComment.parentTaskId !== taskId) {
-                return ResponseUtil.error(
-                    res,
+            if (
+                !requireBelongsTo(
+                    existingComment.parentTaskId,
+                    taskId,
                     'Comment does not belong to this task',
-                    400,
-                    ErrorCode.VALIDATION_ERROR,
-                );
-            }
+                    res,
+                )
+            )
+                return;
 
             const task = await TaskService.getTaskById(taskId);
             if (!requireResource(task, res, 'Task')) return;
@@ -419,14 +424,15 @@ export class TaskCommentController {
             const existingComment = await TaskCommentService.getCommentById(id);
             if (!requireResource(existingComment, res, 'Comment')) return;
 
-            if (existingComment.parentTaskId !== taskId) {
-                return ResponseUtil.error(
-                    res,
+            if (
+                !requireBelongsTo(
+                    existingComment.parentTaskId,
+                    taskId,
                     'Comment does not belong to this task',
-                    400,
-                    ErrorCode.VALIDATION_ERROR,
-                );
-            }
+                    res,
+                )
+            )
+                return;
 
             const task = await TaskService.getTaskById(taskId);
             if (!requireResource(task, res, 'Task')) return;
@@ -511,14 +517,15 @@ export class TaskCommentController {
             const existingComment = await TaskCommentService.getCommentById(id);
             if (!requireResource(existingComment, res, 'Comment')) return;
 
-            if (existingComment.parentTaskId !== taskId) {
-                return ResponseUtil.error(
-                    res,
+            if (
+                !requireBelongsTo(
+                    existingComment.parentTaskId,
+                    taskId,
                     'Comment does not belong to this task',
-                    400,
-                    ErrorCode.VALIDATION_ERROR,
-                );
-            }
+                    res,
+                )
+            )
+                return;
 
             const task = await TaskService.getTaskById(taskId);
             if (!requireResource(task, res, 'Task')) return;
@@ -567,14 +574,15 @@ export class TaskCommentController {
             const existingComment = await TaskCommentService.getCommentById(id);
             if (!requireResource(existingComment, res, 'Comment')) return;
 
-            if (existingComment.parentTaskId !== taskId) {
-                return ResponseUtil.error(
-                    res,
+            if (
+                !requireBelongsTo(
+                    existingComment.parentTaskId,
+                    taskId,
                     'Comment does not belong to this task',
-                    400,
-                    ErrorCode.VALIDATION_ERROR,
-                );
-            }
+                    res,
+                )
+            )
+                return;
 
             const task = await TaskService.getTaskById(taskId);
             if (!requireResource(task, res, 'Task')) return;

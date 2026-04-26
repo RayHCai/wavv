@@ -46,7 +46,7 @@ export class SharePointController {
                     res,
                     'User is not part of an organization',
                     400,
-                    'NO_ORGANIZATION',
+                    ErrorCode.NO_ORGANIZATION,
                 );
             }
 
@@ -69,7 +69,7 @@ export class SharePointController {
                         res,
                         'Each site must have id, name, and webUrl',
                         400,
-                        'INVALID_REQUEST',
+                        ErrorCode.INVALID_REQUEST,
                     );
                 }
             }
@@ -148,7 +148,7 @@ export class SharePointController {
                     res,
                     'User is not part of an organization',
                     400,
-                    'NO_ORGANIZATION',
+                    ErrorCode.NO_ORGANIZATION,
                 );
             }
 
@@ -240,34 +240,30 @@ export class SharePointController {
                 const s3Deletions = [];
                 if (doc.s3Key) {
                     s3Deletions.push(
-                        s3Service
-                            .deleteFile(doc.s3Key)
-                            .catch((err) =>
-                                logger.error(
-                                    'Failed to delete S3 file for removed SharePoint doc',
-                                    {
-                                        error: err,
-                                        s3Key: doc.s3Key,
-                                        documentId: doc.id,
-                                    },
-                                ),
+                        s3Service.deleteFile(doc.s3Key).catch((err) =>
+                            logger.error(
+                                'Failed to delete S3 file for removed SharePoint doc',
+                                {
+                                    error: err,
+                                    s3Key: doc.s3Key,
+                                    documentId: doc.id,
+                                },
                             ),
+                        ),
                     );
                 }
                 if (doc.ocrS3Key) {
                     s3Deletions.push(
-                        s3Service
-                            .deleteFile(doc.ocrS3Key)
-                            .catch((err) =>
-                                logger.error(
-                                    'Failed to delete OCR S3 file for removed SharePoint doc',
-                                    {
-                                        error: err,
-                                        ocrS3Key: doc.ocrS3Key,
-                                        documentId: doc.id,
-                                    },
-                                ),
+                        s3Service.deleteFile(doc.ocrS3Key).catch((err) =>
+                            logger.error(
+                                'Failed to delete OCR S3 file for removed SharePoint doc',
+                                {
+                                    error: err,
+                                    ocrS3Key: doc.ocrS3Key,
+                                    documentId: doc.id,
+                                },
                             ),
+                        ),
                     );
                 }
                 await Promise.all(s3Deletions);

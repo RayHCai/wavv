@@ -5,7 +5,7 @@ import { logger } from '../utils/logger';
  * Single chunk returned by the RAG retrieval pipeline.
  * Mirrors the shape documented by the worker service retrieval endpoints.
  */
-export interface RetrievedChunk {
+interface RetrievedChunk {
     chunk_id: string;
     document_id: string;
     content: string;
@@ -29,7 +29,7 @@ export interface RetrievedChunk {
  * Metadata surfaced by the retrieval pipeline (query analysis, filter cascade, etc.).
  * All fields are optional so the worker can evolve the payload without breaking clients.
  */
-export interface RetrieveMetadata {
+interface RetrieveMetadata {
     num_candidates?: number;
     num_reranked?: number;
     query_type?: string;
@@ -46,7 +46,7 @@ export interface RetrieveMetadata {
     [key: string]: unknown;
 }
 
-export interface RetrieveResponse {
+interface RetrieveResponse {
     query: string;
     chunks: RetrievedChunk[];
     metadata: RetrieveMetadata;
@@ -56,7 +56,7 @@ export interface RetrieveResponse {
  * Single item returned by the PM retrieval pipeline.
  * Mirrors the PmRetrievedItem schema from the worker service.
  */
-export interface PmRetrievedItem {
+interface PmRetrievedItem {
     entity_id: string;
     entity_type: string;
     content: string;
@@ -77,13 +77,13 @@ export interface PmRetrievedItem {
     updated_at?: string;
 }
 
-export interface PmRetrieveResponse {
+interface PmRetrieveResponse {
     query: string;
     items: PmRetrievedItem[];
     metadata: RetrieveMetadata;
 }
 
-export interface RetrieveParams {
+interface RetrieveParams {
     query: string;
     organizationId: string;
     topK?: number;

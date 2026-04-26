@@ -1,10 +1,9 @@
 import { Response } from 'express';
 
 import { ServiceJobService } from '@/services/service-job.service';
-import { UserService } from '@/services/user.service';
 import { ResponseUtil } from '@/utils/response';
 import { ServiceAuthRequest, ErrorCode } from '@/types';
-import { handleControllerError } from '@/utils/controller-helpers';
+import { requireUser, handleControllerError } from '@/utils/controller-helpers';
 import { ServiceJobStatus, DocumentStatusPhase } from '@prisma/client';
 
 export class ServiceJobController {
@@ -45,7 +44,7 @@ export class ServiceJobController {
                         res,
                         'Parent job not found',
                         404,
-                        'PARENT_JOB_NOT_FOUND',
+                        ErrorCode.PARENT_JOB_NOT_FOUND,
                     );
                 }
 
@@ -105,17 +104,8 @@ export class ServiceJobController {
                 );
             }
 
-            // Get the user's database ID from their Clerk ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    ErrorCode.NOT_FOUND,
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             // Verify user belongs to the organization
             if (user.organizationId !== organizationId) {
@@ -161,21 +151,12 @@ export class ServiceJobController {
                     res,
                     'Job not found',
                     404,
-                    'JOB_NOT_FOUND',
+                    ErrorCode.JOB_NOT_FOUND,
                 );
             }
 
-            // Get the user's database ID from their Clerk ID
-            const user = await UserService.findUserByClerkId(req.clerkUserId!);
-
-            if (!user) {
-                return ResponseUtil.error(
-                    res,
-                    'User not found',
-                    404,
-                    ErrorCode.NOT_FOUND,
-                );
-            }
+            const user = await requireUser(req, res);
+            if (!user) return;
 
             // Verify user belongs to the organization
             if (user.organizationId !== serviceJob.organizationId) {
@@ -253,7 +234,7 @@ export class ServiceJobController {
                     res,
                     'Parent job not found for SharePoint site',
                     404,
-                    'PARENT_JOB_NOT_FOUND',
+                    ErrorCode.PARENT_JOB_NOT_FOUND,
                 );
             }
 
@@ -297,7 +278,7 @@ export class ServiceJobController {
                     res,
                     'Parent job not found for document',
                     404,
-                    'PARENT_JOB_NOT_FOUND',
+                    ErrorCode.PARENT_JOB_NOT_FOUND,
                 );
             }
 

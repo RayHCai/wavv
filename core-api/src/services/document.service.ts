@@ -1,6 +1,9 @@
 import crypto from 'crypto';
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/utils/logger';
+import { s3Service } from '@/services/s3.service';
+import { SQSService } from '@/services/sqs.service';
+import { config } from '@/config/env';
 import { DocumentStatus, DocumentSource } from '@prisma/client';
 
 /**
@@ -259,44 +262,9 @@ export class DocumentService {
                 }
                 else {
                     try {
-                        document = await prisma.document.create({
-                            data: {
-                                filename: params.filename,
-                                originalName: params.originalName,
-                                filesize: params.filesize,
-                                mimeType: params.mimeType,
-                                fileHash: params.fileHash,
-                                s3Key: params.s3Key,
-                                createdById: params.createdById,
-                                organizationId: params.organizationId,
-                                sharepointSiteId: params.sharepointSiteId,
-                                metadata: params.metadata,
-                                source: params.source,
-                                status: 'UPLOADING',
-                                versionGroupId:
-                                    params.versionGroupId ??
-                                    crypto.randomUUID(),
-                                version: params.version ?? 1,
-                                ...(params.previousVersionId && {
-                                    previousVersionId: params.previousVersionId,
-                                }),
-                                ...(params.ownerType && {
-                                    ownerType: params.ownerType,
-                                }),
-                            },
-                            include: {
-                                createdBy: params.createdById
-                                    ? {
-                                        select: {
-                                            id: true,
-                                            email: true,
-                                        },
-                                    }
-                                    : false,
-                                organization: true,
-                                sharepointSite: true,
-                            },
-                        });
+                        document = await prisma.document.create(
+                            DocumentService.buildCreateData(params),
+                        );
                     }
                     catch (error: any) {
                         // Handle race condition — compound unique [organizationId, fileHash]
@@ -344,43 +312,9 @@ export class DocumentService {
                 }
             }
             else {
-                document = await prisma.document.create({
-                    data: {
-                        filename: params.filename,
-                        originalName: params.originalName,
-                        filesize: params.filesize,
-                        mimeType: params.mimeType,
-                        fileHash: params.fileHash,
-                        s3Key: params.s3Key,
-                        createdById: params.createdById,
-                        organizationId: params.organizationId,
-                        sharepointSiteId: params.sharepointSiteId,
-                        metadata: params.metadata,
-                        source: params.source,
-                        status: 'UPLOADING',
-                        versionGroupId:
-                            params.versionGroupId ?? crypto.randomUUID(),
-                        version: params.version ?? 1,
-                        ...(params.previousVersionId && {
-                            previousVersionId: params.previousVersionId,
-                        }),
-                        ...(params.ownerType && {
-                            ownerType: params.ownerType,
-                        }),
-                    },
-                    include: {
-                        createdBy: params.createdById
-                            ? {
-                                select: {
-                                    id: true,
-                                    email: true,
-                                },
-                            }
-                            : false,
-                        organization: true,
-                        sharepointSite: true,
-                    },
-                });
+                document = await prisma.document.create(
+                    DocumentService.buildCreateData(params),
+                );
             }
 
             logger.info(`Document created successfully: ${document.id}`, {
@@ -960,6 +894,128 @@ export class DocumentService {
             throw error;
         }
     }
-}
 
-export const documentService = new DocumentService();
+    /**
+     * Build the Prisma `create` argument for a new Document.
+     * Used by both the upsert-on-hash branch and the normal-create branch.
+     */
+    private static buildCreateData(params: CreateDocumentParams) {
+        return {
+            data: {
+                filename: params.filename,
+                originalName: params.originalName,
+                filesize: params.filesize,
+                mimeType: params.mimeType,
+                fileHash: params.fileHash,
+                s3Key: params.s3Key,
+                createdById: params.createdById,
+                organizationId: params.organizationId,
+                sharepointSiteId: params.sharepointSiteId,
+                metadata: params.metadata,
+                source: params.source,
+                status: 'UPLOADING' as const,
+                versionGroupId: params.versionGroupId ?? crypto.randomUUID(),
+                version: params.version ?? 1,
+                ...(params.previousVersionId && {
+                    previousVersionId: params.previousVersionId,
+                }),
+                ...(params.ownerType && {
+                    ownerType: params.ownerType,
+                }),
+            },
+            include: {
+                createdBy: params.createdById
+                    ? {
+                        select: {
+                            id: true,
+                            email: true,
+                        },
+                    }
+                    : false,
+                organization: true,
+                sharepointSite: true,
+            },
+        };
+    }
+
+    /**
+     * Initiate deletion of a document: set DELETING status, remove S3 files,
+     * and publish an SQS message for Weaviate cleanup.
+     *
+     * Returns `{ alreadyDeleted: true }` when no action was needed (document
+     * not found, already DELETING, or already soft-deleted).
+     */
+    static async initiateDelete(
+        documentId: string,
+    ): Promise<{ alreadyDeleted: boolean }> {
+        // 1. Find document
+        const document = await DocumentService.findDocumentById(documentId);
+
+        // 2. If not found or already DELETING/deletedAt, nothing to do
+        if (!document) {
+            return { alreadyDeleted: true };
+        }
+
+        if (document.status === 'DELETING' || document.deletedAt) {
+            return { alreadyDeleted: true };
+        }
+
+        // 3. Set DELETING status via existing helper (runs in transaction)
+        const deletingDoc = await DocumentService.deleteDocument(documentId);
+
+        if (!deletingDoc) {
+            return { alreadyDeleted: true };
+        }
+
+        // 4. Delete S3 files (non-blocking — failures are logged but don't throw)
+        const s3Deletions: Promise<void>[] = [];
+
+        if (document.s3Key) {
+            s3Deletions.push(
+                s3Service.deleteFile(document.s3Key).catch((error) => {
+                    logger.error('Failed to delete original S3 file', {
+                        error,
+                        s3Key: document.s3Key,
+                        documentId,
+                    });
+                }),
+            );
+        }
+
+        if (document.ocrS3Key) {
+            s3Deletions.push(
+                s3Service.deleteFile(document.ocrS3Key).catch((error) => {
+                    logger.error('Failed to delete OCR S3 file', {
+                        error,
+                        ocrS3Key: document.ocrS3Key,
+                        documentId,
+                    });
+                }),
+            );
+        }
+
+        await Promise.all(s3Deletions);
+
+        // 5. Publish deletion message to SQS for Weaviate cleanup
+        await SQSService.publishMessage({
+            messageType: 'delete-document',
+            data: {
+                documentId: document.id,
+                organizationId: document.organizationId,
+                s3Key: document.s3Key,
+                ocrS3Key: document.ocrS3Key,
+            },
+            queueUrl: config.aws.sqs.deletionQueueUrl,
+        });
+
+        logger.info('Document deletion initiated successfully', {
+            documentId,
+            organizationId: document.organizationId,
+            hadS3File: !!document.s3Key,
+            hadOcrFile: !!document.ocrS3Key,
+        });
+
+        // 6. Return success
+        return { alreadyDeleted: false };
+    }
+}

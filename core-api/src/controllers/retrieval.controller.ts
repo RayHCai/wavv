@@ -108,7 +108,7 @@ export class RetrievalController {
                 res,
                 `Retrieval failed: ${errorMessage}`,
                 statusCode,
-                'WORKER_SERVICE_ERROR',
+                ErrorCode.WORKER_SERVICE_ERROR,
             );
         }
     }

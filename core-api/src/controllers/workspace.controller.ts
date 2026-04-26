@@ -9,6 +9,7 @@ import {
     requireResource,
     handleControllerError,
     validateMembershipRole,
+    requireWorkspaceOwner,
 } from '@/utils/controller-helpers';
 import { prisma } from '@/lib/prisma';
 
@@ -229,16 +230,7 @@ export class WorkspaceController {
             const user = await requireUser(req, res);
             if (!user) return;
 
-            // Only the owner can update the workspace
-            const isOwner = await WorkspaceService.isUserOwner(id, user.id);
-            if (!isOwner) {
-                return ResponseUtil.error(
-                    res,
-                    'Only the workspace owner can update the workspace',
-                    403,
-                    ErrorCode.FORBIDDEN,
-                );
-            }
+            if (!(await requireWorkspaceOwner(res, id, user.id))) return;
 
             const workspace = await WorkspaceService.updateWorkspace(
                 id,
@@ -272,14 +264,7 @@ export class WorkspaceController {
             const workspace = await WorkspaceService.getWorkspaceById(id);
             if (!requireResource(workspace, res, 'Workspace')) return;
 
-            if (workspace.ownerId !== user.id) {
-                return ResponseUtil.error(
-                    res,
-                    'Only the workspace owner can delete the workspace',
-                    403,
-                    ErrorCode.FORBIDDEN,
-                );
-            }
+            if (!(await requireWorkspaceOwner(res, id, user.id))) return;
 
             await WorkspaceService.deleteWorkspace(id, {
                 userId: user.id,
@@ -321,17 +306,7 @@ export class WorkspaceController {
             const user = await requireUser(req, res);
             if (!user) return;
 
-            // Only the owner can reorder their workspaces
-            const isOwner = await WorkspaceService.isUserOwner(id, user.id);
-
-            if (!isOwner) {
-                return ResponseUtil.error(
-                    res,
-                    'Only the workspace owner can reorder workspaces',
-                    403,
-                    ErrorCode.FORBIDDEN,
-                );
-            }
+            if (!(await requireWorkspaceOwner(res, id, user.id))) return;
 
             const workspace = await WorkspaceService.reorderWorkspace(
                 id,
@@ -493,16 +468,7 @@ export class WorkspaceController {
             const user = await requireUser(req, res);
             if (!user) return;
 
-            // Only workspace owner can add members
-            const isOwner = await WorkspaceService.isUserOwner(id, user.id);
-            if (!isOwner) {
-                return ResponseUtil.error(
-                    res,
-                    'Only the workspace owner can add members',
-                    403,
-                    ErrorCode.FORBIDDEN,
-                );
-            }
+            if (!(await requireWorkspaceOwner(res, id, user.id))) return;
 
             // Verify the user to add exists
             const userToAdd = await UserService.getUserById(userId);
@@ -545,16 +511,7 @@ export class WorkspaceController {
             const user = await requireUser(req, res);
             if (!user) return;
 
-            // Only workspace owner can remove members
-            const isOwner = await WorkspaceService.isUserOwner(id, user.id);
-            if (!isOwner) {
-                return ResponseUtil.error(
-                    res,
-                    'Only the workspace owner can remove members',
-                    403,
-                    ErrorCode.FORBIDDEN,
-                );
-            }
+            if (!(await requireWorkspaceOwner(res, id, user.id))) return;
 
             const workspace = await WorkspaceService.removeMember(id, userId, {
                 userId: user.id,
@@ -591,16 +548,7 @@ export class WorkspaceController {
             const user = await requireUser(req, res);
             if (!user) return;
 
-            // Only workspace owner can change roles
-            const isOwner = await WorkspaceService.isUserOwner(id, user.id);
-            if (!isOwner) {
-                return ResponseUtil.error(
-                    res,
-                    'Only the workspace owner can change member roles',
-                    403,
-                    ErrorCode.FORBIDDEN,
-                );
-            }
+            if (!(await requireWorkspaceOwner(res, id, user.id))) return;
 
             const workspace = await WorkspaceService.updateMemberRole(
                 id,

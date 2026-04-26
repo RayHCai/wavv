@@ -26,7 +26,9 @@ export function createApp(): Application {
     const limiter = rateLimit({
         windowMs: config.rateLimit.windowMs,
         max: config.rateLimit.max,
-        message: 'Too many requests from this IP, please try again later.',
+        message: {
+            error: 'Too many requests from this IP, please try again later.',
+        },
         standardHeaders: true,
         legacyHeaders: false,
         skip: (req) => {

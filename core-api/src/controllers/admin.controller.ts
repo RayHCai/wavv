@@ -6,8 +6,6 @@ import { logger } from '@/utils/logger';
 import { config } from '@/config/env';
 import { DocumentService } from '@/services/document.service';
 import { SuperAdminService } from '@/services/superAdmin.service';
-import { s3Service } from '@/services/s3.service';
-import { SQSService } from '@/services/sqs.service';
 import { CrawlerService } from '@/services/crawler.service';
 import { parsePagination } from '@/utils/controller-helpers';
 
@@ -25,93 +23,21 @@ export class AdminController {
         }
 
         try {
-            const document = await DocumentService.findDocumentById(id);
+            const { alreadyDeleted } = await DocumentService.initiateDelete(id);
 
-            if (!document) {
-                return ResponseUtil.success(res, {
-                    message: 'Document already deleted',
-                    alreadyDeleted: true,
-                });
-            }
-
-            if (document.status === 'DELETING' || document.deletedAt) {
-                return ResponseUtil.success(res, {
-                    message: 'Document already deleted',
-                    alreadyDeleted: true,
-                });
-            }
-
-            // Set status to DELETING
-            const deletingDoc = await DocumentService.deleteDocument(id);
-
-            if (!deletingDoc) {
-                return ResponseUtil.success(res, {
-                    message: 'Document already deleted',
-                    alreadyDeleted: true,
-                });
-            }
-
-            // Delete S3 files (non-blocking failures)
-            const s3Deletions = [];
-
-            if (document.s3Key) {
-                s3Deletions.push(
-                    s3Service.deleteFile(document.s3Key).catch((error) => {
-                        logger.error(
-                            'Admin: Failed to delete original S3 file',
-                            {
-                                error,
-                                s3Key: document.s3Key,
-                                documentId: id,
-                            },
-                        );
-                    }),
-                );
-            }
-
-            if (document.ocrS3Key) {
-                s3Deletions.push(
-                    s3Service.deleteFile(document.ocrS3Key).catch((error) => {
-                        logger.error('Admin: Failed to delete OCR S3 file', {
-                            error,
-                            ocrS3Key: document.ocrS3Key,
-                            documentId: id,
-                        });
-                    }),
-                );
-            }
-
-            await Promise.all(s3Deletions);
-
-            // Publish deletion message to SQS for Weaviate cleanup
-            try {
-                await SQSService.publishMessage({
-                    messageType: 'delete-document',
-                    data: {
-                        documentId: document.id,
-                        organizationId: document.organizationId,
-                        s3Key: document.s3Key,
-                        ocrS3Key: document.ocrS3Key,
-                    },
-                    queueUrl: config.aws.sqs.deletionQueueUrl,
-                });
-            }
-            catch (sqsError) {
-                logger.error('Admin: Failed to publish deletion SQS message', {
-                    error: sqsError,
+            if (!alreadyDeleted) {
+                logger.info('Admin deleted document', {
                     documentId: id,
+                    adminClerkId: req.clerkUserId,
                 });
             }
-
-            logger.info('Admin deleted document', {
-                documentId: id,
-                organizationId: document.organizationId,
-                adminClerkId: req.clerkUserId,
-            });
 
             return ResponseUtil.success(res, {
-                message: 'Document deletion initiated',
+                message: alreadyDeleted
+                    ? 'Document already deleted'
+                    : 'Document deletion initiated',
                 documentId: id,
+                alreadyDeleted,
             });
         }
         catch (error) {

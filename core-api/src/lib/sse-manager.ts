@@ -6,7 +6,7 @@ import {
     disconnectRedis,
 } from '@/lib/redis';
 
-export interface SSEClient {
+interface SSEClient {
     res: Response;
     userId: string;
     connectedAt: Date;

@@ -24,7 +24,7 @@ function meetsMinLevel(actual: AccessLevel, required: AccessLevel): boolean {
  * 3. Org MEMBER → guest access (all org members can view all projects)
  * 4. Otherwise → none
  */
-export function getProjectAccess(
+function getProjectAccess(
     authContext: AuthContext,
     projectId: string,
 ): AccessLevel {
@@ -47,18 +47,6 @@ export function getProjectAccess(
     if (authContext.organizationRole === 'MEMBER') return 'guest';
 
     return 'none';
-}
-
-/**
- * Check if user has at least the given access level for a project.
- */
-export function hasProjectAccess(
-    authContext: AuthContext | undefined,
-    projectId: string,
-    minLevel: AccessLevel = 'guest',
-): boolean {
-    if (!authContext) return false;
-    return meetsMinLevel(getProjectAccess(authContext, projectId), minLevel);
 }
 
 /**

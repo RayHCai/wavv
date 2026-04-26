@@ -7,7 +7,7 @@ import {
 import { sqsClient, SQS_SHAREPOINT_SYNC_QUEUE_URL } from '@/lib/sqs';
 import { logger } from '@/utils/logger';
 
-export interface PublishMessageParams<T = any> {
+interface PublishMessageParams<T = any> {
     messageType: string;
     data: T;
     delaySeconds?: number; // Optional delay in seconds (0-900)
@@ -17,7 +17,7 @@ export interface PublishMessageParams<T = any> {
     messageDeduplicationId?: string; // Required for FIFO queues without content-based deduplication
 }
 
-export interface BatchMessageResult<T = any> {
+interface BatchMessageResult<T = any> {
     successful: Array<{
         messageId: string;
         message: PublishMessageParams<T>;

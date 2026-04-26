@@ -88,7 +88,7 @@ export class AgentTaskController {
                 res,
                 'Failed to send task to agent orchestrator',
                 502,
-                'ORCHESTRATOR_ERROR',
+                ErrorCode.ORCHESTRATOR_ERROR,
             );
         }
     }
@@ -344,7 +344,7 @@ export class AgentTaskController {
                 res,
                 `Task is already ${agentTask.status.toLowerCase()}`,
                 409,
-                'TASK_TERMINAL',
+                ErrorCode.TASK_TERMINAL,
             );
         }
 
@@ -649,7 +649,7 @@ export class AgentTaskController {
                 res,
                 `Task is already ${req.agentTask.status.toLowerCase()}`,
                 409,
-                'TASK_TERMINAL',
+                ErrorCode.TASK_TERMINAL,
             );
         }
 
@@ -954,7 +954,7 @@ export class AgentTaskController {
                 res,
                 `Task is already ${agentTask.status.toLowerCase()}`,
                 409,
-                'TASK_TERMINAL',
+                ErrorCode.TASK_TERMINAL,
             );
         }
 

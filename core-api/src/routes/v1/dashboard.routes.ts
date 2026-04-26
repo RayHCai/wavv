@@ -8,7 +8,6 @@ const router = Router();
 router.use(authenticate, requireAuth('user'));
 
 router.get('/my-tasks', DashboardController.getMyTasks);
-router.get('/assigned', DashboardController.getAssignedTasks);
 router.get('/recent', DashboardController.getRecentItems);
 router.get('/calendar', DashboardController.getCalendarTasks);
 router.get('/stats', DashboardController.getStats);
