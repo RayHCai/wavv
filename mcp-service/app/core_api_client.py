@@ -1,5 +1,6 @@
 """HTTP client for communicating with the WAVV core-api."""
 
+import asyncio
 import logging
 from typing import Any
 
@@ -9,6 +10,8 @@ from app.auth import agent_auth_token
 from app.settings import settings
 
 logger = logging.getLogger(__name__)
+
+_SERVICE_UNAVAILABLE = 503
 
 
 class CoreAPIError(Exception):
@@ -32,7 +35,7 @@ class CoreAPIClient:
         # correctly (RFC 3986).  Without it, paths like "retrieve/internal"
         # resolve relative to the *parent* of the last segment.
         self._base_url = settings.CORE_API_BASE_URL.rstrip('/') + '/'
-        self._timeout = 30.0
+        self._timeout = 60.0
         self._http: httpx.AsyncClient | None = None
 
     @property
@@ -64,36 +67,58 @@ class CoreAPIClient:
         self, method: str, path: str, body: dict[str, Any] | None = None
     ) -> dict[str, Any]:
         headers = self._auth_headers()
-        try:
-            r = await self._client.request(method, path, json=body, headers=headers)
-            r.raise_for_status()
-            return r.json()
-        except httpx.HTTPStatusError as exc:
-            msg = (
-                f'Core API returned {exc.response.status_code} for {method} {path}: '
-                f'{exc.response.text}'
-            )
-            raise CoreAPIError(msg, status_code=exc.response.status_code) from exc
-        except httpx.RequestError as exc:
-            # httpcore often creates ConnectError() without a message,
-            # so str(exc) is empty.  Log the full cause chain to diagnose.
-            cause = exc.__cause__
-            logger.exception(
-                'Core API request failed: method=%s path=%s '
-                'exc_type=%s cause_type=%s cause=%r '
-                'resolved_url=%s',
-                method,
-                path,
-                type(exc).__name__,
-                type(cause).__name__ if cause else None,
-                str(cause) if cause else None,
-                str(exc.request.url) if exc.request else 'unknown',
-            )
-            detail = (
-                str(cause) if cause and str(cause) else str(exc) or type(exc).__name__
-            )
-            msg = f'Failed to reach core API at {method} {path}: {detail}'
-            raise CoreAPIError(msg) from exc
+        max_attempts = 2  # 1 initial + 1 retry on 503
+
+        for attempt in range(max_attempts):
+            try:
+                r = await self._client.request(method, path, json=body, headers=headers)
+
+                # Retry once on 503 (shard warming up) with Retry-After
+                if r.status_code == _SERVICE_UNAVAILABLE and attempt < max_attempts - 1:
+                    retry_after = min(int(r.headers.get('Retry-After', '15')), 30)
+                    logger.warning(
+                        'Core API returned 503, retrying in %ds: %s %s',
+                        retry_after,
+                        method,
+                        path,
+                    )
+                    await asyncio.sleep(retry_after)
+                    continue
+
+                r.raise_for_status()
+                return r.json()
+            except httpx.HTTPStatusError as exc:
+                msg = (
+                    f'Core API returned {exc.response.status_code} for {method} {path}: '
+                    f'{exc.response.text}'
+                )
+                raise CoreAPIError(msg, status_code=exc.response.status_code) from exc
+            except httpx.RequestError as exc:
+                # httpcore often creates ConnectError() without a message,
+                # so str(exc) is empty.  Log the full cause chain to diagnose.
+                cause = exc.__cause__
+                logger.exception(
+                    'Core API request failed: method=%s path=%s '
+                    'exc_type=%s cause_type=%s cause=%r '
+                    'resolved_url=%s',
+                    method,
+                    path,
+                    type(exc).__name__,
+                    type(cause).__name__ if cause else None,
+                    str(cause) if cause else None,
+                    str(exc.request.url) if exc.request else 'unknown',
+                )
+                detail = (
+                    str(cause)
+                    if cause and str(cause)
+                    else str(exc) or type(exc).__name__
+                )
+                msg = f'Failed to reach core API at {method} {path}: {detail}'
+                raise CoreAPIError(msg) from exc
+
+        # Should not be reached, but satisfy type checker
+        msg = f'Exhausted retries for {method} {path}'
+        raise CoreAPIError(msg)
 
     async def _get(self, path: str) -> dict[str, Any]:
         return await self._request('GET', path)
