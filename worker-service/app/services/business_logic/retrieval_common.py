@@ -183,9 +183,31 @@ async def hybrid_search[T](
         try:
             response = tenant_collection.query.hybrid(**hybrid_kwargs)
         except Exception as exc:
+            exc_msg = str(exc).lower()
+
+            # Tenant doesn't exist in collection — return empty results
+            # instead of crashing (org may not have data ingested yet).
+            if 'tenant not found' in exc_msg:
+                logger.warning(
+                    'hybrid_search_tenant_not_found',
+                    collection=collection_name,
+                    organization_id=organization_id,
+                )
+                return []
+
+            # Schema property missing — return empty results so a
+            # schema migration can be rolled out without downtime.
+            if 'no such prop' in exc_msg:
+                logger.warning(
+                    'hybrid_search_schema_prop_missing',
+                    collection=collection_name,
+                    error=str(exc),
+                )
+                return []
+
             # Fallback: roaringset index incompatible with BM25 WAND —
             # degrade to pure-vector search.
-            if 'roaringset' in str(exc).lower():
+            if 'roaringset' in exc_msg:
                 logger.warning(
                     'hybrid_search_roaringset_fallback',
                     collection=collection_name,
