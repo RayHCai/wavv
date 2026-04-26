@@ -345,10 +345,9 @@ class AgentTracer:
         finally:
             if self._client:
                 try:
-                    self._client.shutdown()
-                    logger.info('Langfuse client shut down — all events flushed')
+                    self._client.flush()
                 except Exception as exc:
-                    logger.warning('Langfuse shutdown error: %s', exc)
+                    logger.debug('Langfuse flush error on finish: %s', exc)
 
 
 # Factory
