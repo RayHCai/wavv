@@ -84,6 +84,10 @@ async def get_document(document_id: str) -> str:
 async def get_document_download_url(document_id: str) -> str:
     """Get a pre-signed S3 URL to download the original (raw) document file.
 
+    This tool only generates the URL — it does NOT download the file.
+    After receiving the signedS3Url in the response, you MUST call the
+    download_file tool with that URL to actually retrieve the file contents.
+
     Use this when you need the unmodified source file — e.g. a PDF, image,
     or office document — rather than its extracted text. For text content,
     prefer get_document_ocr_download_url instead.
@@ -101,6 +105,10 @@ async def get_document_download_url(document_id: str) -> str:
 async def get_ocr_download_url(s3_key: str, expires_in: int = 3600) -> str:
     """Resolve an OCR S3 key back to its document and get a download URL
     for the OCR-extracted text file.
+
+    This tool only generates the URL — it does NOT download the file.
+    After receiving the signedS3Url in the response, you MUST call the
+    download_file tool with that URL to actually retrieve the file contents.
 
     Use this when you already have an OCR S3 key in hand — typically from a
     citation, chunk, or search result — and need both the downloadable text
@@ -126,10 +134,13 @@ async def get_document_ocr_download_url(document_id: str) -> str:
     """Get a pre-signed S3 URL to download a document's OCR-extracted text
     by document ID.
 
-    This is the preferred way to read a document's textual content: fetch
-    the URL, then download it to obtain the plain-text OCR output. Use
-    get_document_download_url instead only when you specifically need the
-    original (binary) file.
+    This tool only generates the URL — it does NOT download the file.
+    After receiving the signedS3Url in the response, you MUST call the
+    download_file tool with that URL to actually retrieve the file contents.
+
+    Two-step workflow:
+    1. Call this tool → receive signedS3Url
+    2. Call download_file(url=signedS3Url) → receive local file path
 
     Returns { signedS3Url, expiresIn, documentId, filename, originalName }.
     The URL is valid for 1 hour (expiresIn is fixed at 3600).
