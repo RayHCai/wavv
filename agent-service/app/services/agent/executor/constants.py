@@ -29,6 +29,18 @@ _ERROR_CIRCUIT_BREAKER_THRESHOLD = 5
 # breaker after this many cumulative transient errors per tool.
 _TRANSIENT_CIRCUIT_BREAKER_THRESHOLD = 6
 
+# Retrieval tool names (inner, without MCP prefix).  These get special
+# error handling: a single server error returns an empty-with-warning
+# result and immediately disables the tool so the model moves on rather
+# than retrying a broken data source.
+_RETRIEVAL_TOOL_NAMES = frozenset(
+    (
+        'retrieve_internal',
+        'retrieve_external',
+        'retrieve_pm',
+    )
+)
+
 # Sufficiency gate — max times we reject a premature exit
 _MAX_SUFFICIENCY_BOUNCES = 2
 

@@ -65,6 +65,7 @@ from .constants import (
     _NUDGE_COOLDOWN,
     _NUDGE_IDLE_ROUNDS,
     _PLAN_ALIGNMENT_INTERVAL,
+    _RETRIEVAL_TOOL_NAMES,
     _RETRIEVAL_WITHOUT_WRITE_THRESHOLD,
     _SCRATCH_PAD_TOOL_NAME,
     _SEARCH_HISTORY_TOOL_NAME,
@@ -2080,6 +2081,49 @@ def execute(  # noqa: PLR0915
                             error=str(err),
                             parent=parent_span,
                         )
+
+                        # --- Retrieval tool isolation ---
+                        # Retrieval tools (retrieve_internal, retrieve_external,
+                        # retrieve_pm) get special handling: return an empty
+                        # result with a clear "source unavailable" warning so
+                        # the model can still use results from other retrieval
+                        # tools that succeeded, and immediately disable the
+                        # failing tool to prevent retries.
+                        _err_inner_name = mcp_client.strip_mcp_prefix(blk.name)
+                        if _err_inner_name in _RETRIEVAL_TOOL_NAMES:
+                            _disabled_tools.add(blk.name)
+                            logger.warning(
+                                'Retrieval tool %s failed — returning empty '
+                                'result and disabling for this execution: %s',
+                                blk.name,
+                                str(err)[:200],
+                            )
+                            tool_results.append(
+                                {
+                                    'type': 'tool_result',
+                                    'tool_use_id': block_id,
+                                    'content': (
+                                        f'{{"query": {blk.input.get("query", "")!r}, '
+                                        f'"items": [], "chunks": [], '
+                                        f'"metadata": {{"warning": '
+                                        f'"This retrieval source ({_err_inner_name}) '
+                                        f'is temporarily unavailable. Do NOT retry '
+                                        f'this tool. Answer using the other retrieval '
+                                        f'sources that succeeded. If no other sources '
+                                        f'returned data, state that you could not '
+                                        f'retrieve the information right now."}}}}'
+                                    ),
+                                    'is_error': False,
+                                }
+                            )
+                            tool_calls_summary.append(
+                                {
+                                    'tool': blk.name,
+                                    'result': f'RETRIEVAL_UNAVAILABLE: {err}',
+                                }
+                            )
+                            continue
+
                         _skip_hint = ''
                         if scratch_pad and scratch_pad.extracted_values_count() > 0:
                             _skip_hint = (
