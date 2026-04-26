@@ -58,6 +58,13 @@ class TruncationLimit:
     OUTPUT_WORDS_DRAFT = 5_000  # document drafts (letters, memos)
 
 
+# HTTP retry defaults (see app.core.http_retry.RetryConfig)
+DEFAULT_RETRY_MAX_RETRIES = 2
+DEFAULT_RETRY_INITIAL_DELAY = 1.0
+DEFAULT_RETRY_MAX_DELAY = 8.0
+DEFAULT_RETRYABLE_STATUSES = (429, 500, 502, 503, 504)
+
+
 # Redis key constants (shared between orchestrator and agent-runtime)
 QUEUE_KEY = 'wavv:tasks'
 RESULT_KEY_PREFIX = 'wavv:result:'

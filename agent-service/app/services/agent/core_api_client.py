@@ -29,6 +29,8 @@ from typing import Any
 
 import httpx
 
+from app.core.http_retry import RetryConfig, request_with_retry
+
 logger = logging.getLogger(__name__)
 
 
@@ -70,10 +72,13 @@ S3_ERROR_THRESHOLD = 300
 HIL_AWAIT_POLL_SECONDS = 25.0
 
 # Retry configuration for critical calls (submit_response, update_status).
-_MAX_RETRIES = 3
-_RETRY_INITIAL_DELAY = 1.0
-_RETRY_MAX_DELAY = 8.0
-_RETRYABLE_STATUSES = (429, 500, 502, 503, 504)
+_CORE_API_RETRY = RetryConfig(
+    max_retries=3,
+    initial_delay=1.0,
+    max_delay=8.0,
+    retry_on_timeout=True,
+    retry_on_connect_error=True,
+)
 
 
 class CoreAPIClient:
@@ -141,61 +146,29 @@ class CoreAPIClient:
         *,
         headers: dict[str, str],
         json: dict[str, Any] | None = None,
-        max_retries: int = _MAX_RETRIES,
+        max_retries: int = _CORE_API_RETRY.max_retries,
         timeout: float | None = None,
     ) -> httpx.Response:
         """Execute an HTTP request with retry on transient failures.
 
-        Retries on timeout, connection errors, and 429/5xx status codes.
-        Raises the last exception if all attempts fail.
+        Delegates to :func:`app.core.http_retry.request_with_retry`.
         """
-        client = self._get_client()
-        req_timeout = timeout or self._timeout
-        last_exc: Exception | None = None
-
-        for attempt in range(max_retries + 1):
-            try:
-                resp = client.request(
-                    method,
-                    url,
-                    headers=headers,
-                    json=json,
-                    timeout=req_timeout,
-                )
-            except (httpx.TimeoutException, httpx.ConnectError) as exc:
-                last_exc = exc
-                if attempt < max_retries:
-                    delay = min(_RETRY_INITIAL_DELAY * (2**attempt), _RETRY_MAX_DELAY)
-                    logger.warning(
-                        'CoreAPIClient: %s %s failed (%s), retrying in %.1fs (%d/%d)',
-                        method,
-                        url,
-                        type(exc).__name__,
-                        delay,
-                        attempt + 1,
-                        max_retries,
-                    )
-                    time.sleep(delay)
-                    continue
-                raise
-            else:
-                if resp.status_code in _RETRYABLE_STATUSES and attempt < max_retries:
-                    delay = min(_RETRY_INITIAL_DELAY * (2**attempt), _RETRY_MAX_DELAY)
-                    logger.warning(
-                        'CoreAPIClient: %s %s returned %d, retrying in %.1fs (%d/%d)',
-                        method,
-                        url,
-                        resp.status_code,
-                        delay,
-                        attempt + 1,
-                        max_retries,
-                    )
-                    time.sleep(delay)
-                    continue
-                return resp
-
-        # Should be unreachable, but satisfy type checker
-        raise last_exc  # type: ignore[misc]
+        cfg = RetryConfig(
+            max_retries=max_retries,
+            initial_delay=_CORE_API_RETRY.initial_delay,
+            max_delay=_CORE_API_RETRY.max_delay,
+            retry_on_timeout=True,
+            retry_on_connect_error=True,
+        )
+        return request_with_retry(
+            method,
+            url,
+            config=cfg,
+            client=self._get_client(),
+            timeout=timeout or self._timeout,
+            headers=headers,
+            json=json,
+        )
 
     # ------------------------------------------------------------------
     # Stream events (best-effort)

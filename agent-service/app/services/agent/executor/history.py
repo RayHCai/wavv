@@ -425,7 +425,9 @@ def _search_conversation_history(
                     f'Summary of {len(matches)} matches for '
                     f'"{query}":\n\n{summary_text}'
                 )
-        except Exception:
+        except (
+            Exception
+        ):  # Broad catch intentional: LLM calls can raise varied exceptions
             logger.warning(
                 'search_conversation_history: LLM summarization failed, returning raw',
                 exc_info=True,

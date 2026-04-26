@@ -173,7 +173,7 @@ def _index_retrieval_chunks(raw_output: Any, registry: dict[str, dict]) -> None:
             cid = chunk.get('chunk_id')
             if cid:
                 registry[cid] = chunk
-    except Exception:
+    except (json.JSONDecodeError, KeyError, TypeError):
         pass  # best-effort — don't break execution
 
 
@@ -229,7 +229,7 @@ def _inject_chunk_headers(raw_output: Any) -> Any:
         if isinstance(raw_output, list):
             # Re-wrap as MCP content block
             return [{'type': 'text', 'text': json.dumps(data)}]
-    except Exception:
+    except (json.JSONDecodeError, KeyError, TypeError):
         return raw_output  # best-effort — don't break execution
     else:
         return data

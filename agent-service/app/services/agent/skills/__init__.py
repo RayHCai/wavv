@@ -25,87 +25,16 @@ Loading model (the simple one):
 
 from __future__ import annotations
 
-import hashlib
-import json
 import logging
-import os
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
 
-from app.core.constants import ModelName
-from app.services.agent.llm_utils import (
-    extract_tool_call,
-    system_with_cache,
-    traced_llm_call,
-)
-from app.services.agent.prompt_loader import load_prompt
-
-if TYPE_CHECKING:
-    from app.services.agent.observability import AgentTracer
+from .skill_cache import _cache_get, _cache_key, _cache_put
+from .skill_router import _select_skills_via_llm
 
 logger = logging.getLogger(__name__)
 
 _SKILLS_DIR = Path(__file__).parent
-
-_DEFAULT_SKILL_ROUTER_MODEL = ModelName.HAIKU
 _PREVIEW_CHARS = 250
-_ROUTING_CACHE_MAX_ENTRIES = 500
-
-# ---------------------------------------------------------------------------
-# Persistent lookup cache (file-based, content-addressed)
-# ---------------------------------------------------------------------------
-
-_ROUTING_CACHE_DIR: Path | None = None
-
-
-def _cache_dir() -> Path:
-    """Return (and lazily create) the persistent lookup cache directory."""
-    global _ROUTING_CACHE_DIR  # noqa: PLW0603
-    if _ROUTING_CACHE_DIR is None:
-        base = os.environ.get(
-            'SKILL_CACHE_DIR', str(Path.home() / '.wavv' / 'skill_cache')
-        )
-        _ROUTING_CACHE_DIR = Path(base)
-        _ROUTING_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    return _ROUTING_CACHE_DIR
-
-
-def _cache_key(catalog: str, context: str) -> str:
-    """SHA-256 hex digest of catalog + context."""
-    return hashlib.sha256((catalog + context).encode()).hexdigest()
-
-
-def _cache_get(key: str) -> list[dict[str, Any]] | None:
-    """Read cached lookup result. Returns None on miss or error."""
-    path = _cache_dir() / f'{key}.json'
-    try:
-        data = json.loads(path.read_text(encoding='utf-8'))
-        if isinstance(data, list):
-            logger.debug('Skill lookup cache hit: %s', key[:12])
-            return data
-    except (FileNotFoundError, json.JSONDecodeError, OSError):
-        pass
-    return None
-
-
-def _cache_put(key: str, result: list[dict[str, Any]]) -> None:
-    """Write lookup result to cache. Prunes oldest entries if over limit."""
-    cache = _cache_dir()
-    path = cache / f'{key}.json'
-    try:
-        path.write_text(json.dumps(result), encoding='utf-8')
-    except OSError:
-        logger.debug('Failed to write skill lookup cache entry', exc_info=True)
-        return
-
-    try:
-        entries = sorted(cache.glob('*.json'), key=lambda p: p.stat().st_mtime)
-        excess = len(entries) - _ROUTING_CACHE_MAX_ENTRIES
-        if excess > 0:
-            for old in entries[:excess]:
-                old.unlink(missing_ok=True)
-    except OSError:
-        pass
 
 
 # ---------------------------------------------------------------------------
@@ -144,7 +73,6 @@ def _iter_skill_files() -> list[tuple[str, Path]]:
             continue
         for md_file in sorted(folder_path.glob('*.md')):
             if md_file.name.startswith('_'):
-                # Folder overviews — surfaced via the `_overview` qualified name
                 qualified = f'{folder_path.name}/_overview'
             else:
                 qualified = f'{folder_path.name}/{md_file.stem}'
@@ -221,93 +149,6 @@ def _build_full_catalog() -> str:
 
     _cached_full_catalog = '\n\n'.join(catalog_parts)
     return _cached_full_catalog
-
-
-# ---------------------------------------------------------------------------
-# LLM-based skill selection (used only by lookup_skill)
-# ---------------------------------------------------------------------------
-
-_SELECT_SKILLS_TOOL: dict = {
-    'name': 'select_skills',
-    'description': (
-        'Evaluate ALL skill folders against this query. For each folder, '
-        'provide a relevance score from 0.0 to 1.0. Only include folders '
-        'with score > 0.0. Rank by score descending.'
-    ),
-    'input_schema': {
-        'type': 'object',
-        'properties': {
-            'selected_folders': {
-                'type': 'array',
-                'items': {
-                    'type': 'object',
-                    'properties': {
-                        'folder': {
-                            'type': 'string',
-                            'description': 'Folder name (e.g. "excel", "research", "synthesis")',
-                        },
-                        'confidence': {
-                            'type': 'number',
-                            'description': (
-                                'Relevance score 0.0-1.0. '
-                                '1.0 = certainly needed, 0.5 = possibly needed, '
-                                '0.0 = not relevant.'
-                            ),
-                        },
-                        'skills': {
-                            'type': 'array',
-                            'items': {'type': 'string'},
-                            'description': (
-                                'Sub-skill names to load from this folder. '
-                                'Use ["ALL"] to load every sub-skill in the folder.'
-                            ),
-                        },
-                    },
-                    'required': ['folder', 'confidence', 'skills'],
-                },
-            },
-        },
-        'required': ['selected_folders'],
-    },
-}
-
-_ROUTER_SYSTEM = load_prompt('skill_router')
-
-
-def _select_skills_via_llm(
-    context_text: str,
-    catalog: str,
-    *,
-    router_model: str | None = None,
-    tracer: AgentTracer | None = None,
-    parent_span: Any | None = None,
-) -> list[dict[str, Any]]:
-    """Call Haiku to select relevant skills from the catalog.
-
-    Returns a list of ``{"folder": str, "confidence": float, "skills": list[str]}``
-    dicts ranked by confidence descending.  On failure, returns an empty list.
-    """
-    model = router_model or _DEFAULT_SKILL_ROUTER_MODEL
-
-    user_message = f'# Query\n{context_text}\n\n# Available skills\n{catalog}'
-
-    response = traced_llm_call(
-        model=model,
-        max_tokens=512,
-        messages=[{'role': 'user', 'content': user_message}],
-        system=system_with_cache(_ROUTER_SYSTEM),
-        tools=[_SELECT_SKILLS_TOOL],
-        tool_choice={'type': 'any'},
-        tracer=tracer,
-        trace_name='skill-lookup',
-        parent_span=parent_span,
-    )
-
-    tool_input = extract_tool_call(response, 'select_skills')
-    if tool_input is not None:
-        return tool_input.get('selected_folders', [])
-
-    return []
 
 
 # ---------------------------------------------------------------------------

@@ -1125,7 +1125,7 @@ def _run_task_inner(task: TaskRequest) -> TaskResult:  # noqa: PLR0911, PLR0915
             msg = f'Execution produced no output for task {task.task_id!r}.'
             raise validator.OutputValidationError(msg)  # noqa: TRY301
         with tracer.span('validation'):
-            validator.validate_output(final_output, skill)
+            validator.validate_output(final_output)
 
     except BudgetExhaustedError:
         logger.warning('Task %s | LLM call budget exhausted', task.task_id)

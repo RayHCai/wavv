@@ -249,7 +249,7 @@ def _maybe_amend_plan(  # noqa: PLR0911
             )
             return None
 
-    except Exception:
+    except Exception:  # Broad catch intentional: LLM calls can raise varied exceptions
         logger.warning(
             'Alignment check failed at round %d — skipping amendment',
             round_num + 1,
@@ -305,7 +305,7 @@ def _maybe_amend_plan(  # noqa: PLR0911
         )
         return amended_text.strip()
 
-    except Exception:
+    except Exception:  # Broad catch intentional: LLM calls can raise varied exceptions
         logger.warning(
             'Plan amendment failed at round %d', round_num + 1, exc_info=True
         )

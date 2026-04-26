@@ -154,7 +154,9 @@ def _recover_json_output(  # noqa: PLR0911
                     return parsed
             except (ValueError, TypeError):
                 pass
-        except Exception:
+        except (
+            Exception
+        ):  # Broad catch intentional: LLM calls can raise varied exceptions
             logger.warning('LLM output recovery failed', exc_info=True)
 
     return None

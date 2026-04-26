@@ -660,28 +660,6 @@ class StructuredScratchPad(BaseModel):
             total += len(entry) + 1
         return '\n'.join(parts) if parts else '(empty)'
 
-    def validate_sections(self) -> list[str]:
-        """Periodic validation: dedup entries, flag schema drift.
-
-        Returns list of warning strings (empty if all clean).
-        """
-        warnings: list[str] = []
-        ev = self.sections.get('extracted_values')
-        if ev and ev.content:
-            lines = ev.content.strip().split('\n')
-            seen: set[str] = set()
-            dupes = 0
-            for line in lines:
-                key_part = line.split(':')[0].strip() if ':' in line else line.strip()
-                if key_part in seen:
-                    dupes += 1
-                seen.add(key_part)
-            if dupes > 0:
-                warnings.append(
-                    f'extracted_values has {dupes} duplicate key(s) — consider deduplicating'
-                )
-        return warnings
-
     def has_updates_since(self, round_num: int) -> bool:
         """Check if any section was updated after the given round."""
         return any(sec.last_updated_round > round_num for sec in self.sections.values())
@@ -746,14 +724,6 @@ class ProgressTracker(BaseModel):
     def has_progress_since(self, round_num: int) -> bool:
         """True if any events were recorded after the given round."""
         return any(e.round_num > round_num for e in self.events)
-
-    def weighted_score_since(self, round_num: int) -> float:
-        """Sum of weighted events recorded after the given round."""
-        return sum(e.weight for e in self.events if e.round_num > round_num)
-
-    def events_in_round(self, round_num: int) -> list[ProgressEvent]:
-        """Return all events for a specific round."""
-        return [e for e in self.events if e.round_num == round_num]
 
 
 # Sub-agent models — budget slicing, specs, and results

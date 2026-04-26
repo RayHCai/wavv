@@ -6,10 +6,11 @@ import logging
 import os
 import threading
 import time
-from collections.abc import Iterator
 from typing import Any
 
 import httpx
+
+from app.core.http_retry import RetryConfig, request_with_retry
 
 logger = logging.getLogger(__name__)
 
@@ -88,22 +89,20 @@ def _parse_sse_json(body: str) -> dict:
     return json.loads(last_payload)
 
 
-_SERVER_ERROR_THRESHOLD = 500
-
-
-def _exp_backoff(initial: float, max_delay: float, attempts: int) -> Iterator[float]:
-    """Yield *attempts* exponentially increasing delays capped at *max_delay*."""
-    delay = initial
-    for _ in range(attempts):
-        yield min(delay, max_delay)
-        delay *= 2
+_MCP_RPC_RETRY = RetryConfig(
+    max_retries=2,
+    initial_delay=1.0,
+    max_delay=4.0,
+    retryable_statuses=(500, 501, 502, 503, 504),
+    retry_on_timeout=True,
+)
 
 
 def _rpc(method: str, params: dict, token: str, task_id: str = '') -> Any:
     """Send a JSON-RPC 2.0 request to the MCP server and return the result.
 
-    Retries transient HTTP failures (timeouts, 5xx) up to ``_MAX_RETRIES``
-    times with exponential backoff.
+    Retries transient HTTP failures (timeouts, 5xx) via the shared retry
+    handler with exponential backoff.
     """
     url = MCP_SERVER_URL or ''
     headers: dict[str, str] = {
@@ -123,41 +122,21 @@ def _rpc(method: str, params: dict, token: str, task_id: str = '') -> Any:
         'params': params,
     }
 
-    last_exc: Exception | None = None
-    retries = list(_exp_backoff(1.0, 4.0, 2))
-    for attempt, delay in enumerate(retries):
-        try:
-            resp = httpx.post(
-                url, json=payload, headers=headers, timeout=_MCP_TOOL_TIMEOUT
-            )
-            resp.raise_for_status()
-            break
-        except (httpx.TimeoutException, httpx.HTTPStatusError) as exc:
-            last_exc = exc
-            is_server_error = (
-                isinstance(exc, httpx.HTTPStatusError)
-                and exc.response.status_code >= _SERVER_ERROR_THRESHOLD
-            )
-            if (
-                isinstance(exc, httpx.TimeoutException) or is_server_error
-            ) and attempt < len(retries) - 1:
-                logger.warning(
-                    'MCP %r attempt %d failed (%s) — retrying in %.1fs',
-                    method,
-                    attempt + 1,
-                    exc,
-                    delay,
-                )
-                time.sleep(delay)
-                continue
-            msg = f'MCP {method!r} request failed: {exc}'
-            raise MCPClientError(msg) from exc
-        except httpx.HTTPError as exc:
-            msg = f'MCP {method!r} request failed: {exc}'
-            raise MCPClientError(msg) from exc
-    else:
-        msg = f'MCP {method!r} request failed after {len(retries)} attempts: {last_exc}'
-        raise MCPClientError(msg) from last_exc
+    try:
+        resp = request_with_retry(
+            'POST',
+            url,
+            config=_MCP_RPC_RETRY,
+            timeout=_MCP_TOOL_TIMEOUT,
+            headers=headers,
+            json=payload,
+        )
+    except (httpx.HTTPStatusError, httpx.TimeoutException, httpx.ConnectError) as exc:
+        msg = f'MCP {method!r} request failed: {exc}'
+        raise MCPClientError(msg) from exc
+    except httpx.HTTPError as exc:
+        msg = f'MCP {method!r} request failed: {exc}'
+        raise MCPClientError(msg) from exc
 
     # Capture session ID if the server provides one
     new_session_id = resp.headers.get('mcp-session-id')
