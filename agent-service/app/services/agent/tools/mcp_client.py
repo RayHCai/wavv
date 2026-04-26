@@ -42,8 +42,12 @@ _id_counter = itertools.count(1)
 
 # Hard timeout for individual MCP tool calls (seconds).  The previous value
 # of 45s for the HTTP call plus up to ~230s of empty-content polling caused
-# hung tools to block the agent loop for minutes.
-_MCP_TOOL_TIMEOUT: float = 15.0
+# hung tools to block the agent loop for minutes.  However, 15s was too
+# aggressive — retrieval tools (retrieve_internal, retrieve_pm) run a
+# multi-step pipeline (query analysis → embedding → search → reranking)
+# that legitimately needs 20-25s.  30s matches the worker-service timeout
+# and the transient circuit breaker (4 failures) prevents indefinite retries.
+_MCP_TOOL_TIMEOUT: float = 30.0
 _MCP_EMPTY_RETRY_DELAY: float = 5.0  # single retry on empty content
 
 
@@ -121,7 +125,7 @@ def _rpc(method: str, params: dict, token: str, task_id: str = '') -> Any:
     }
 
     last_exc: Exception | None = None
-    retries = list(_exp_backoff(1.0, 4.0, 3))
+    retries = list(_exp_backoff(1.0, 4.0, 2))
     for attempt, delay in enumerate(retries):
         try:
             resp = httpx.post(

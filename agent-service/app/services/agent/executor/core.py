@@ -70,6 +70,7 @@ from .constants import (
     _SEARCH_HISTORY_TOOL_NAME,
     _SPIRAL_REPEAT_THRESHOLD,
     _SUBMIT_OUTPUT_TOOL_NAME,
+    _TRANSIENT_CIRCUIT_BREAKER_THRESHOLD,
 )
 from .context import (
     _build_eviction_stubs,
@@ -1975,12 +1976,30 @@ def execute(  # noqa: PLR0915
                         _err_msg = str(exc)
                         _err_class = _classify_error(_err_msg)
                         if _err_class == 'transient':
-                            logger.info(
-                                'Transient error for %s — not counting toward '
-                                'circuit breaker: %s',
-                                block.name,
-                                _err_msg[:200],
-                            )
+                            _t_count = state.circuit_breaker.transient_error_count
+                            _t_count[block.name] = _t_count.get(block.name, 0) + 1
+                            if (
+                                _t_count[block.name]
+                                >= _TRANSIENT_CIRCUIT_BREAKER_THRESHOLD
+                            ):
+                                _disabled_tools.add(block.name)
+                                logger.warning(
+                                    'Circuit breaker tripped for %s after %d '
+                                    'cumulative transient errors: %s',
+                                    block.name,
+                                    _t_count[block.name],
+                                    _err_msg[:200],
+                                )
+                            else:
+                                logger.info(
+                                    'Transient error for %s (%d/%d) — not '
+                                    'counting toward persistent circuit '
+                                    'breaker: %s',
+                                    block.name,
+                                    _t_count[block.name],
+                                    _TRANSIENT_CIRCUIT_BREAKER_THRESHOLD,
+                                    _err_msg[:200],
+                                )
                         else:
                             _streak = _tool_error_streak.get(block.name, [])
                             if _streak and _streak[-1] == _err_msg:
@@ -2054,12 +2073,30 @@ def execute(  # noqa: PLR0915
                         _err_msg_mcp = str(err)
                         _err_class_mcp = _classify_error(_err_msg_mcp)
                         if _err_class_mcp == 'transient':
-                            logger.info(
-                                'Transient MCP error for %s — not counting '
-                                'toward circuit breaker: %s',
-                                blk.name,
-                                _err_msg_mcp[:200],
-                            )
+                            _t_count = state.circuit_breaker.transient_error_count
+                            _t_count[blk.name] = _t_count.get(blk.name, 0) + 1
+                            if (
+                                _t_count[blk.name]
+                                >= _TRANSIENT_CIRCUIT_BREAKER_THRESHOLD
+                            ):
+                                _disabled_tools.add(blk.name)
+                                logger.warning(
+                                    'Circuit breaker tripped for MCP tool %s '
+                                    'after %d cumulative transient errors: %s',
+                                    blk.name,
+                                    _t_count[blk.name],
+                                    _err_msg_mcp[:200],
+                                )
+                            else:
+                                logger.info(
+                                    'Transient MCP error for %s (%d/%d) — not '
+                                    'counting toward persistent circuit '
+                                    'breaker: %s',
+                                    blk.name,
+                                    _t_count[blk.name],
+                                    _TRANSIENT_CIRCUIT_BREAKER_THRESHOLD,
+                                    _err_msg_mcp[:200],
+                                )
                         else:
                             _streak_mcp = _tool_error_streak.get(blk.name, [])
                             if _streak_mcp and _streak_mcp[-1] == _err_msg_mcp:
