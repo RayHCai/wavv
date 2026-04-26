@@ -101,6 +101,10 @@ class CacheState:
     # Retrieval cache keyed on normalized query text.  Prevents the agent
     # from re-issuing the same query across different (hallucinated) org IDs.
     retrieval_cache: dict[str, Any] = field(default_factory=dict)
+    # Per-task materialization cache: content_hash → summary.  Avoids
+    # redundant Haiku summarisation calls when the same chunk appears
+    # across multiple retrieval rounds within a single execution.
+    materialization_cache: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass

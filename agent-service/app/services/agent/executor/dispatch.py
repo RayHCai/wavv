@@ -52,7 +52,9 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 
-def _dispatch_python(inputs: dict, **_kw: Any) -> Any:
+def _dispatch_python(
+    inputs: dict, *, _dispatch_ctx: dict | None = None, **_kw: Any
+) -> Any:
     """Extract the code argument from various key names and run Python."""
     code = inputs.get('code', '')
     if not code:
@@ -70,7 +72,8 @@ def _dispatch_python(inputs: dict, **_kw: Any) -> Any:
                 'truncated. Break your work into smaller steps.'
             ),
         }
-    return python_tool.run_python(code=code, workdir=inputs.get('workdir'))
+    workdir = inputs.get('workdir') or (_dispatch_ctx or {}).get('workspace_dir')
+    return python_tool.run_python(code=code, workdir=workdir)
 
 
 # --- Lazy-loaded dispatchers (avoid importing heavy modules at top level) ---
@@ -94,10 +97,13 @@ def _dispatch_http_call(inputs: dict, **_kw: Any) -> Any:
     return _http_call(**inputs)
 
 
-def _dispatch_web_search(inputs: dict, **_kw: Any) -> Any:
+def _dispatch_web_search(
+    inputs: dict, *, _dispatch_ctx: dict | None = None, **_kw: Any
+) -> Any:
     from app.services.agent.tools.web_search import web_search as _web_search
 
-    return _web_search(**inputs)
+    breaker = (_dispatch_ctx or {}).get('web_search_breaker')
+    return _web_search(**inputs, breaker=breaker)
 
 
 def _dispatch_web_fetch(inputs: dict, **_kw: Any) -> Any:
@@ -218,7 +224,13 @@ def _dispatch_spawn_sub_agents(
 # Registry of direct dispatchers keyed by ToolName.
 # Each value is a callable(inputs, *, task, download_manifest, _dispatch_ctx, **kw).
 _TOOL_DISPATCHERS: dict[str, Any] = {
-    ToolName.BASH: lambda inputs, **_: bash.run_command(**inputs),
+    ToolName.BASH: lambda inputs, *, _dispatch_ctx=None, **_: bash.run_command(
+        **{
+            **inputs,
+            'workdir': inputs.get('workdir')
+            or (_dispatch_ctx or {}).get('workspace_dir'),
+        },
+    ),
     ToolName.PYTHON: _dispatch_python,
     ToolName.DOWNLOAD: lambda inputs, *, download_manifest=None, **_: (
         download.download_file(**inputs, manifest=download_manifest)
@@ -428,17 +440,6 @@ def summarize_large_output(output_str: str, limit: int) -> str:
 # ---------------------------------------------------------------------------
 
 
-# Content-addressed materialization cache.  Keyed on the first 8 hex chars of
-# SHA-256(content) so duplicate chunks produce the same key.  Avoids redundant
-# Haiku calls when the same chunk appears across multiple retrieval rounds.
-_materialization_cache: dict[str, str] = {}
-
-
-def clear_materialization_cache() -> None:
-    """Reset the materialization cache (for tests)."""
-    _materialization_cache.clear()
-
-
 def materialize_tool_result(
     content: str,
     tool_name: str,
@@ -448,6 +449,7 @@ def materialize_tool_result(
     tracer: Any | None = None,
     parent_span: Any | None = None,
     task_description: str = '',
+    materialization_cache: dict[str, str] | None = None,
 ) -> tuple[str, str]:
     """Write a large tool result to a workspace file and return a summary.
 
@@ -462,6 +464,8 @@ def materialize_tool_result(
     for the message content and the raw summary text (for scratch-pad
     auto-population).
     """
+    if materialization_cache is None:
+        materialization_cache = {}
     content_hash = _hashlib.sha256(content.encode()).hexdigest()[:8]
     safe_name = re.sub(r'[^a-zA-Z0-9_-]', '_', tool_name)
     filename = f'{safe_name}_{round_num}_{content_hash}.json'
@@ -471,7 +475,7 @@ def materialize_tool_result(
 
     # Check materialization cache first — skip Haiku if we've already
     # summarised the same content in a prior round.
-    cached_summary = _materialization_cache.get(content_hash)
+    cached_summary = materialization_cache.get(content_hash)
     if cached_summary:
         logger.info(
             'Materialization cache hit for %s (hash=%s)', tool_name, content_hash
@@ -531,7 +535,7 @@ def materialize_tool_result(
             summary = content[:500].replace('\n', ' ')
 
         # Store in cache for future dedup
-        _materialization_cache[content_hash] = summary.strip()
+        materialization_cache[content_hash] = summary.strip()
 
     # Detect document type heuristically
     doc_type = 'unknown'

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import shutil as _shutil
 import tempfile as _tempfile
 from pathlib import Path as _Path
 from typing import Any, Literal
@@ -141,6 +142,21 @@ def _process_pending_uploads(
                 task.agent_task_id,
                 exc_info=True,
             )
+
+
+def _cleanup_task_workspace(task_workspace: str, task_id: str) -> None:
+    """Remove the task workspace directory.
+
+    Called in a ``finally`` block so cleanup runs even on errors or
+    cancellation.  Best-effort — failures are logged but never raised.
+    """
+    workspace_path = _Path(task_workspace)
+    if workspace_path.exists():
+        try:
+            _shutil.rmtree(workspace_path, ignore_errors=True)
+            logger.debug('Task %s | removed workspace %s', task_id, task_workspace)
+        except Exception:
+            logger.debug('Task %s | workspace removal failed', task_id, exc_info=True)
 
 
 def _build_instructions(task: TaskRequest) -> str:
@@ -581,6 +597,12 @@ def run_task(task: TaskRequest) -> TaskResult:
     has_core_api_identity = bool(task.agent_task_id and task.auth_token)
     forward_to_core_api = has_core_api_identity and not is_sub_agent
 
+    # Compute the deterministic workspace path so we can guarantee cleanup
+    # regardless of where _run_task_inner exits (success, error, cancel).
+    task_workspace = str(
+        _Path(_tempfile.gettempdir()) / 'agent_workspace' / task.task_id
+    )
+
     if forward_to_core_api:
         try:
             get_core_api_client().update_status(
@@ -612,33 +634,36 @@ def run_task(task: TaskRequest) -> TaskResult:
             )
 
     try:
-        result = _run_task_inner(task)
-    except TaskCancelledException:
-        logger.info(
-            'Task %s | cancelled (agent token revoked) — returning early',
-            task.task_id,
-        )
-        return TaskResult(
-            task_id=task.task_id,
-            status=TaskStatus.FAILED,
-            error='Task cancelled by user',
-        )
-
-    if forward_to_core_api:
         try:
-            _push_result_to_core_api(task, result)
+            result = _run_task_inner(task)
         except TaskCancelledException:
             logger.info(
-                'Task %s | token revoked during result push — skipping',
+                'Task %s | cancelled (agent token revoked) — returning early',
                 task.task_id,
             )
-        except Exception:
-            logger.warning(
-                'Task %s | failed to forward result to core-api',
-                task.task_id,
-                exc_info=True,
+            return TaskResult(
+                task_id=task.task_id,
+                status=TaskStatus.FAILED,
+                error='Task cancelled by user',
             )
-    return result
+
+        if forward_to_core_api:
+            try:
+                _push_result_to_core_api(task, result)
+            except TaskCancelledException:
+                logger.info(
+                    'Task %s | token revoked during result push — skipping',
+                    task.task_id,
+                )
+            except Exception:
+                logger.warning(
+                    'Task %s | failed to forward result to core-api',
+                    task.task_id,
+                    exc_info=True,
+                )
+        return result
+    finally:
+        _cleanup_task_workspace(task_workspace, task.task_id)
 
 
 # ---------------------------------------------------------------------------

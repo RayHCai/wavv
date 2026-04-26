@@ -461,7 +461,12 @@ def execute(  # noqa: PLR0915
     python_call_cache = state.cache.python_call_cache
     download_call_cache = state.cache.download_call_cache
     _retrieval_cache = state.cache.retrieval_cache
+    _materialization_cache = state.cache.materialization_cache
     _pending_uploads = state.pending_uploads
+
+    from app.services.agent.tools.http_utils import CircuitBreaker as _CircuitBreaker
+
+    _web_search_breaker = _CircuitBreaker(threshold=3)
     _last_checkpointed_count = state.last_checkpointed_count
     _last_nudge_rounds = state.last_nudge_rounds
     _pinned_skills = state.pinned_skills
@@ -1805,6 +1810,8 @@ def execute(  # noqa: PLR0915
                             'scratch_pad': scratch_pad,
                             'eval_criteria': plan.eval_criteria,
                             'pending_uploads': _pending_uploads,
+                            'workspace_dir': workspace_dir,
+                            'web_search_breaker': _web_search_breaker,
                         }
 
                         with tracer.tool_span(
@@ -1914,6 +1921,7 @@ def execute(  # noqa: PLR0915
                                 tracer=tracer,
                                 parent_span=parent_span,
                                 task_description=task.task_description,
+                                materialization_cache=_materialization_cache,
                             )
                         else:
                             result_content = summarize_large_output(
@@ -2157,6 +2165,7 @@ def execute(  # noqa: PLR0915
                             tracer=tracer,
                             parent_span=parent_span,
                             task_description=task.task_description,
+                            materialization_cache=_materialization_cache,
                         )
                     else:
                         result_content = summarize_large_output(

@@ -16,9 +16,6 @@ MAX_FILE_SIZE = 100 * 1024 * 1024  # 100 MB
 
 _ALLOWED_SCHEMES = {'https', 'http'}
 
-# Cache: document_id (or URL path fallback) → result dict.
-_download_cache: dict[str, dict] = {}
-
 
 class DownloadError(RuntimeError):
     """Raised when a download fails or is rejected."""
@@ -96,52 +93,43 @@ def _check_download_cache(
 ) -> dict | None:
     """Return a cached download result dict, or None if not cached.
 
-    Checks (in order): manifest primary hit, manifest secondary scan by
-    URL/filename, then the module-level in-memory cache.
+    Checks the per-task manifest: primary hit by cache_key, then secondary
+    scan by URL path or filename.
     """
+    if manifest is None:
+        return None
+
     parsed = urlparse(url)
 
-    if manifest is not None:
-        entry = manifest.get(cache_key)
-        if entry is not None and Path(entry.path).exists():
-            logger.info('Manifest hit for %s → %s', url[:80], entry.path)
-            result = {
-                'path': entry.path,
-                'filename': entry.filename,
-                'size_bytes': entry.size_bytes,
-                'content_type': entry.content_type,
+    entry = manifest.get(cache_key)
+    if entry is not None and Path(entry.path).exists():
+        logger.info('Manifest hit for %s → %s', url[:80], entry.path)
+        return {
+            'path': entry.path,
+            'filename': entry.filename,
+            'size_bytes': entry.size_bytes,
+            'content_type': entry.content_type,
+        }
+
+    url_path_component = parsed.path
+    derived_filename = filename or (Path(parsed.path).name or 'downloaded_file')
+    for _k, e in manifest.entries.items():
+        if (
+            e.url == url
+            or urlparse(e.url).path == url_path_component
+            or e.filename == derived_filename
+        ) and Path(e.path).exists():
+            logger.info(
+                'Manifest secondary hit (url-path/filename) for %s → %s',
+                url[:80],
+                e.path,
+            )
+            return {
+                'path': e.path,
+                'filename': e.filename,
+                'size_bytes': e.size_bytes,
+                'content_type': e.content_type,
             }
-            _download_cache[cache_key] = result
-            return result
-
-        url_path_component = parsed.path
-        derived_filename = filename or (Path(parsed.path).name or 'downloaded_file')
-        for _k, e in manifest.entries.items():
-            if (
-                e.url == url
-                or urlparse(e.url).path == url_path_component
-                or e.filename == derived_filename
-            ) and Path(e.path).exists():
-                logger.info(
-                    'Manifest secondary hit (url-path/filename) for %s → %s',
-                    url[:80],
-                    e.path,
-                )
-                result = {
-                    'path': e.path,
-                    'filename': e.filename,
-                    'size_bytes': e.size_bytes,
-                    'content_type': e.content_type,
-                }
-                _download_cache[cache_key] = result
-                return result
-
-    if cache_key in _download_cache:
-        cached = _download_cache[cache_key]
-        if Path(cached['path']).exists():
-            logger.info('Cache hit for %s → %s', url[:80], cached['path'])
-            return cached
-        del _download_cache[cache_key]
 
     return None
 
@@ -239,7 +227,6 @@ def download_file(
         'size_bytes': total,
         'content_type': content_type,
     }
-    _download_cache[cache_key] = result
 
     # Update manifest if provided
     if manifest is not None:

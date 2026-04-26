@@ -73,14 +73,20 @@ def web_search(
     count: int = 5,
     freshness: str = 'none',
     site_filter: str = '',
+    breaker: CircuitBreaker | None = None,
     **_kwargs: Any,
 ) -> dict[str, Any]:
     """Execute a Brave web search and return structured results.
 
     Returns ``{results: [{title, url, description, age, domain}], total_count, query}``
     or ``{error}`` on failure.
+
+    When *breaker* is provided it is used for per-task circuit breaking;
+    otherwise the module-level ``_breaker`` is used (standalone / test usage).
     """
-    if _breaker.is_open:
+    if breaker is None:
+        breaker = _breaker
+    if breaker.is_open:
         return {
             'error': (
                 'Web search circuit breaker is open — too many consecutive failures. '
@@ -133,7 +139,7 @@ def web_search(
                 }
             )
 
-        _breaker.record_success()
+        breaker.record_success()
         return {
             'results': results,
             'total_count': len(results),
@@ -145,11 +151,11 @@ def web_search(
             exc, context='Web search', timeout_val=_DEFAULT_TIMEOUT
         )
 
-    _breaker.record_failure()
-    if _breaker.is_open:
+    breaker.record_failure()
+    if breaker.is_open:
         logger.warning(
             'Web search circuit breaker OPEN after %d consecutive failures',
-            _breaker.consecutive_failures,
+            breaker.consecutive_failures,
         )
 
     return {'error': last_error}
