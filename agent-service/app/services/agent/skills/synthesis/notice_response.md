@@ -94,7 +94,7 @@ Choose the structure that matches your Step 1.5 sub-classification.
    - Contact information
 ```
 
-Target length: **under 2,000 characters** (~half a page). Do NOT add Statement of Facts, Legal Basis, entity background, or Combined Group explanations. The authority asked a question — answer it directly.
+Do NOT add Statement of Facts, Legal Basis, entity background, or Combined Group explanations. The authority asked a question — answer it directly.
 
 #### Structure B — Contested Position (for SUBSTANTIVE/CONTESTED)
 

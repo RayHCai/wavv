@@ -1,12 +1,16 @@
 # Research / Web Search
-> **TLDR:** Search the open web for regulatory, statutory, and public tax information using Brave Search API, then fetch and extract content from authoritative sources.
+> **TLDR:** Search the open web for information not available through MCP retrieval tools. Use Brave Search API to find and fetch content from authoritative sources.
 
 ## When to Activate
-- Task asks about current tax law, regulations, or statutory provisions
-- Query references IRC sections, Treasury Regulations, Revenue Rulings/Procedures
-- Task involves state-specific tax rules, filing deadlines, nexus thresholds, or penalty structures
-- Information is not available in the internal document store (MCP RAG returns no results)
-- Task explicitly asks about "the law," "current rules," or references recent legislation
+- Information is not available through MCP retrieval (internal document store or external regulatory index)
+- Task requires recent legislation, guidance, or public information not yet indexed in MCP
+- Task involves general public information, current events, or non-document-specific research
+- MCP retrieval returned no results and the information may exist on the open web
+
+## When NOT to Activate
+- **Pure tax law research** available through MCP external regulatory search (IRC sections, Treasury Regulations, state statutes) — use MCP retrieval first
+- **Client-specific documents** (returns, workpapers, filings) — always use MCP internal search
+- **Specific document lookups** — use MCP retrieval, not web search
 
 ## Tool Pipeline: Search → Fetch → Classify
 
@@ -42,26 +46,20 @@ Use `site_traverse` only when:
 
 Set `content_keywords` to avoid fetching irrelevant pages. Set `url_pattern` to stay within relevant site sections.
 
-## Source Credibility Tiers
-- **Tier 5** (score 1.0): IRS, Treasury, Tax Court, Congress.gov, GovInfo, Cornell LII — primary authority
-- **Tier 4** (score 0.8): State DOR/tax agency sites — official government
-- **Tier 3** (score 0.6): Big 4, major law firms, AICPA, Tax Foundation — professional analysis
-- **Tier 2** (score 0.4): Bloomberg Tax, Tax Notes, JD Supra — reputable secondary
-- **Tier 1** (score 0.2): Unregistered sources — require corroboration
+## Source Credibility (ranked highest to lowest)
+- **Primary authority**: IRS, Treasury, Tax Court, Congress.gov, GovInfo, Cornell LII — controlling when available
+- **Official government**: State DOR/tax agency sites
+- **Professional analysis**: Big 4, major law firms, AICPA, Tax Foundation
+- **Reputable secondary**: Bloomberg Tax, Tax Notes, JD Supra
+- **Unregistered sources**: Require corroboration from a higher-ranked source
 
-Always prefer higher-tier sources. If a Tier 2 source says something different from a Tier 5 source, go with Tier 5 unless the Tier 2 source provides more recent information (and explain the discrepancy).
+Always prefer higher-ranked sources. If a secondary source contradicts primary authority, go with primary authority unless the secondary source is demonstrably more recent (and explain the discrepancy).
 
 ## PDF Discovery
 Government sites (IRS, state DORs) frequently serve guidance as PDFs behind HTML landing pages. When you fetch an HTML page from a government site:
 1. Always set `extract_pdf_links=true`
 2. If the page content is thin (index/overview) but PDF links exist, fetch the most relevant PDF
 3. Common patterns: "Publication", "Bulletin", "Guidance", "Full Text", "Download" link text
-
-## Budget Constraints
-- **Max 5 `web_search` calls** per task — formulate queries carefully
-- **Max 8 `web_fetch` calls** per task — prioritize high-credibility sources
-- **Max 2 `site_traverse` calls** per task — use only when needed
-- Prefer `web_fetch` over `site_traverse` when you know the exact URL
 
 ## Guardrails
 - Never present web search results as internal document findings

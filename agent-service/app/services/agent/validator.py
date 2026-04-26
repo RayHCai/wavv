@@ -39,7 +39,15 @@ def _coerce_to_object(output: Any) -> Any:
 
 # Detection-only pattern for verbose source references (no capture groups).
 # Shared with hard_evaluator for citation integrity checks.
-VERBOSE_SOURCE_RE = re.compile(r'\(source:\s*chunk\s+[0-9a-fA-F]+')
+# Catches: (source: chunk ...), Source: chunk_id=..., [chunk_id=...], and
+# trailing "citations:" blocks.
+VERBOSE_SOURCE_RE = re.compile(
+    r'\(source:\s*chunk\s+[0-9a-fA-F]+'
+    r'|Source:\s*chunk_id=[0-9a-fA-F]+'
+    r'|\[chunk_id=[0-9a-fA-F]+'
+    r'|^citations:\s*\n?\s*\d+:\s*[0-9a-fA-F]',
+    re.IGNORECASE | re.MULTILINE,
+)
 
 # Full pattern with capture groups for citation normalization.
 # Matches verbose inline source references like:
@@ -59,12 +67,46 @@ _VERBOSE_URL_PATTERN = re.compile(
     r'\(source:\s*(https?://[^\s)]+)\)',
 )
 
+# Matches chunk header metadata leaked by the LLM into output_text.
+# Two forms:
+#   Source: chunk_id=abc123, doc=file.pdf, section=Intro, score=0.95
+#   [chunk_id=abc123 | doc=file.pdf | section=Intro]
+_CHUNK_HEADER_INLINE_RE = re.compile(
+    r'(?:'
+    r'Source:\s*chunk_id=([0-9a-fA-F]+)[^\n]*'  # "Source: chunk_id=abc, ..."
+    r'|'
+    r'\[chunk_id=([0-9a-fA-F]+)[^\]]*\]'  # "[chunk_id=abc | doc=...]"
+    r')',
+    re.IGNORECASE,
+)
+
+# Matches a trailing "citations:" block at the end of output_text.
+# E.g.:
+#   citations: 1: 848e046d (Acme VA Memo, section: Introduction)
+#              2: abc12345 (Form 1120.pdf)
+_TRAILING_CITATIONS_BLOCK_RE = re.compile(
+    r'\n*citations:\s*\n?'  # "citations:" header
+    r'(?:\s*\d+:\s*[^\n]+\n?)+',  # one or more "N: source_id (...)" lines
+    re.IGNORECASE,
+)
+
+# Metadata fragments that should never appear in user-facing output.
+_METADATA_FRAGMENT_RE = re.compile(
+    r'(?:'
+    r'chunk_id=[0-9a-fA-F]+'
+    r'|score=\d+\.\d+'
+    r'|section_header=[^\s,)]+'
+    r')',
+)
+
 
 def normalize_citations(output: dict[str, Any]) -> dict[str, Any]:
     """Convert verbose inline source references to ``[N]`` citation markers.
 
-    Detects patterns like ``(source: chunk abc, doc xyz, file "f.pdf")``
-    and replaces them with ``[N]``, populating the ``citations`` array.
+    Detects patterns like ``(source: chunk abc, doc xyz, file "f.pdf")``,
+    ``Source: chunk_id=abc, doc=...``, ``[chunk_id=abc | doc=...]``, and
+    trailing ``citations:`` blocks, replacing them with ``[N]`` markers and
+    populating the ``citations`` array.
 
     If the output already uses ``[N]`` markers correctly, returns it unchanged.
     """
@@ -78,14 +120,32 @@ def normalize_citations(output: dict[str, Any]) -> dict[str, Any]:
     if existing_markers and existing_citations:
         return output
 
-    # Collect all verbose source references
+    # ---- Phase 1: Strip trailing citation blocks ----
+    # These are never useful in the final output; extract chunk IDs first.
+    trailing_chunk_ids: list[str] = []
+    trailing_match = _TRAILING_CITATIONS_BLOCK_RE.search(output_text)
+    if trailing_match:
+        # Extract chunk IDs from the trailing block before removing it
+        for line in trailing_match.group().split('\n'):
+            id_match = re.search(r'\d+:\s*([0-9a-fA-F]{8,})', line)
+            if id_match:
+                trailing_chunk_ids.append(id_match.group(1))
+        output_text = _TRAILING_CITATIONS_BLOCK_RE.sub('', output_text).rstrip()
+
+    # ---- Phase 2: Collect all verbose source references ----
     chunk_matches = list(_VERBOSE_SOURCE_PATTERN.finditer(output_text))
     url_matches = list(_VERBOSE_URL_PATTERN.finditer(output_text))
+    header_matches = list(_CHUNK_HEADER_INLINE_RE.finditer(output_text))
 
-    if not chunk_matches and not url_matches:
+    if (
+        not chunk_matches
+        and not url_matches
+        and not header_matches
+        and not trailing_chunk_ids
+    ):
         return output
 
-    # Build citation mapping: source_id → citation number
+    # Build citation mapping: source_id -> citation number
     source_to_num: dict[str, int] = {}
     citations: list[str] = list(existing_citations)  # preserve any existing
     next_num = len(citations) + 1
@@ -100,7 +160,13 @@ def normalize_citations(output: dict[str, Any]) -> dict[str, Any]:
         next_num += 1
         return num
 
-    # Process all matches in reverse order (so string indices stay valid)
+    # Register trailing block chunk IDs (they won't get [N] markers since
+    # the block is already stripped, but they enter the citations array so
+    # _enrich_citations can create CitationPayload rows for them).
+    for cid in trailing_chunk_ids:
+        _get_or_assign(cid)
+
+    # Process all inline matches in reverse order (so string indices stay valid)
     all_matches: list[tuple[int, int, str]] = []  # (start, end, source_id)
 
     for m in chunk_matches:
@@ -110,6 +176,11 @@ def normalize_citations(output: dict[str, Any]) -> dict[str, Any]:
     for m in url_matches:
         url = m.group(1)
         all_matches.append((m.start(), m.end(), url))
+
+    for m in header_matches:
+        # group(1) for "Source:" form, group(2) for "[chunk_id=...]" form
+        chunk_id = m.group(1) or m.group(2)
+        all_matches.append((m.start(), m.end(), chunk_id))
 
     # Sort by position descending so replacements don't shift indices
     all_matches.sort(key=lambda x: x[0], reverse=True)
@@ -123,10 +194,49 @@ def normalize_citations(output: dict[str, Any]) -> dict[str, Any]:
     output['output_text'] = new_text
     output['citations'] = citations
 
+    total_converted = len(all_matches) + len(trailing_chunk_ids)
     logger.info(
-        'Citation normalizer: converted %d verbose source ref(s) to [N] markers',
+        'Citation normalizer: converted %d verbose source ref(s) to [N] markers '
+        '(%d inline, %d from trailing block)',
+        total_converted,
         len(all_matches),
+        len(trailing_chunk_ids),
     )
+    return output
+
+
+def strip_leaked_metadata(output: dict[str, Any]) -> dict[str, Any]:
+    """Remove residual chunk metadata fragments from ``output_text``.
+
+    Run AFTER :func:`normalize_citations` to catch any metadata that wasn't
+    part of a recognized citation pattern (e.g. stray ``chunk_id=``,
+    ``score=`` fragments in otherwise-valid sentences).
+    """
+    text = output.get('output_text', '')
+    if not isinstance(text, str):
+        return output
+
+    if not _METADATA_FRAGMENT_RE.search(text):
+        return output
+
+    cleaned_lines: list[str] = []
+    for line in text.split('\n'):
+        metadata_matches = _METADATA_FRAGMENT_RE.findall(line)
+        # Lines with 2+ metadata fragments are likely pure metadata dumps
+        if len(metadata_matches) >= 2:  # noqa: PLR2004
+            continue
+        # Remove individual metadata fragments within otherwise-good lines
+        cleaned = _METADATA_FRAGMENT_RE.sub('', line).strip()
+        # Clean up resulting double-spaces and orphaned punctuation
+        cleaned = re.sub(r'\s{2,}', ' ', cleaned)
+        cleaned = re.sub(r',\s*,', ',', cleaned)
+        if cleaned and cleaned not in (',', '.', ';'):
+            cleaned_lines.append(cleaned)
+
+    output = dict(output)
+    output['output_text'] = '\n'.join(cleaned_lines)
+
+    logger.info('strip_leaked_metadata: cleaned residual metadata fragments')
     return output
 
 

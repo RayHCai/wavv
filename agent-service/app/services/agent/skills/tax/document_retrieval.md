@@ -87,20 +87,13 @@ When the specific document cannot be found, follow this graduated fallback:
 | 4th | Any document referencing the disputed amount | Cast a wide net using the dollar amount itself |
 | 5th | Entity-level document listing | Discover what documents exist for this entity at all |
 
-At each rung, try at least 2 query variations before descending to the next rung.
+At each rung, try query variations until you find the document or further attempts are unlikely to help, then descend to the next rung.
 
 ## Core Principle
 
 Chunk retrieval is for **discovery** — finding which documents exist and where. Once a retrieval response references a document by name or ID, run the extraction pass (`research/extraction`) and pivot to direct access when triggered. Do not fire additional retrieval queries to read data from a document you've already identified.
 
 **Anti-pattern to avoid:** Firing 2–3 retrieval queries that all ask "what is the breakdown of $X" or "what are the specific line items in [schedule]" with slightly different phrasing. If the first query found the document but returned truncated chunk data, download the file instead.
-
-## Budget Constraints
-
-- Max 5 RAG search calls per fallback rung
-- Max 15 total RAG search calls across the full search
-- **Max 1 RAG query per document once identified** — after any RAG response that names a document ID, your next action for that document must be direct access, not another RAG query
-- Do NOT exceed these limits — if a document cannot be found within budget, record the gap and proceed
 
 ## Guardrails
 

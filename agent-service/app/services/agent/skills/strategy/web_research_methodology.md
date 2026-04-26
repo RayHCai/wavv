@@ -51,21 +51,12 @@ Before producing output:
 4. Synthesize findings following the `research/web_synthesis` skill guidance.
 5. Record all findings in scratch pad `extracted_values` with source URLs.
 
-## Budget Allocation for Web Research
-
-| Task complexity | web_search calls | web_fetch calls | site_traverse calls |
-|---|---|---|---|
-| Simple lookup | 1-2 | 2-3 | 0 |
-| Standard research | 3-4 | 4-6 | 0-1 |
-| Complex multi-topic | 5 | 6-8 | 1-2 |
-
-For hybrid tasks (internal + web), allocate roughly 60% of tool budget to whichever pipeline is primary and 40% to the secondary pipeline.
-
 ## When Web Search Is NOT Appropriate
-- Entity-specific data (client returns, workpapers, filed documents) → use internal MCP RAG
-- Information already available in internal document store → use internal MCP RAG
-- Highly specific dollar amounts from client filings → use internal MCP RAG
-- Web search is for LAW and GUIDANCE, not for client-specific data
+- Entity-specific data (client returns, workpapers, filed documents) → use MCP internal retrieval
+- Information already available through MCP retrieval (internal or external regulatory index) → use MCP retrieval
+- Highly specific dollar amounts from client filings → use MCP internal retrieval
+- Pure tax law research available in the MCP external regulatory index → use MCP retrieval first
+- Web search supplements MCP retrieval — it is not a replacement for it
 
 ## Guardrails
 - Always complete the full pipeline: search → fetch → validate → synthesize

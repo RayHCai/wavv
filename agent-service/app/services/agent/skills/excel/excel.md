@@ -420,14 +420,6 @@ For each variance exceeding tolerance, classify the likely cause:
 
 ---
 
-## Extraction and Analysis Separation
-
-When a step requires inspecting Excel files and then reasoning about the data:
-1. Plan an **extraction step** using `excel_inspect` + `excel_read_range` (or `python3` with `excel_structure` functions)
-2. Plan a separate **analysis step** using `spawn_sub_agent`, passing the extraction output as inputs
-
-Do not combine extraction and reasoning in a single step.
-
 ## Document Handling
 
 - **Understanding content** (summarizing, answering questions): Use MCP OCR / document-reading tools

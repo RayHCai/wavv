@@ -45,12 +45,6 @@ Before choosing a retrieval method, check what you already have:
 
 After receiving OCR text, check for truncation (starts mid-word, ends mid-sentence, suspiciously short). If truncated, note it in `open_questions` and try alternative access methods.
 
-## Core Principles
-
-### Direct Tool Calls, Not Sub-Agents
-
-Call MCP tools directly in your current execution step. Do NOT spawn a sub-agent just to perform searches or document lookups — that adds unnecessary round-trips and latency. Sub-agents are ONLY for tasks that require a distinctly different specialization (e.g. drafting a response letter after analysis is complete).
-
 ## Dollar-Amount Notices — Workpaper Investigation
 
 When the task involves a notice that challenges a specific dollar amount (assessment, deficiency, proposed adjustment), execute this investigation sequence as a default step:
@@ -111,6 +105,6 @@ If a search tool returns only an ID without content, call the corresponding retr
 
 **Polling rules:**
 1. After initiating a search, do at least one OTHER useful tool call before polling.
-2. Poll at most 2 times. If still empty, record a gap and move on.
+2. Retry at most once. If still empty, record a gap and move on.
 
 After every chunk response, run the extraction pass defined in `research/extraction`. The extraction skill handles chunk scanning, confidence assessment, citation resolution, and the download-vs-extract routing decision.

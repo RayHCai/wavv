@@ -60,6 +60,7 @@ from .constants import (
     _INSPECT_RETRIEVALS_TOOL_NAME,
     _LOOKUP_SKILL_TOOL_NAME,
     _MATERIALIZATION_THRESHOLD,
+    _MAX_METADATA_LEAK_REJECTIONS,
     _MAX_PLAN_AMENDMENTS,
     _NUDGE_COOLDOWN,
     _NUDGE_IDLE_ROUNDS,
@@ -845,9 +846,61 @@ def execute(  # noqa: PLR0915
                         from pydantic import ValidationError as _ValErr
 
                         from app.schemas.types import AgentOutput as _AgentOutput
+                        from app.services.agent.validator import (
+                            _CHUNK_HEADER_INLINE_RE,
+                            _TRAILING_CITATIONS_BLOCK_RE,
+                        )
 
                         try:
                             _validated = _AgentOutput.model_validate(block.input)
+
+                            # Reject output with leaked chunk metadata.
+                            # Give the LLM up to 2 chances to fix it before
+                            # accepting and letting the post-loop normalizer
+                            # handle it.
+                            _has_header_leak = _CHUNK_HEADER_INLINE_RE.search(
+                                _validated.output_text,
+                            )
+                            _has_trailing_block = _TRAILING_CITATIONS_BLOCK_RE.search(
+                                _validated.output_text,
+                            )
+                            if (
+                                (_has_header_leak or _has_trailing_block)
+                                and state.calls.metadata_leak_rejections
+                                < _MAX_METADATA_LEAK_REJECTIONS
+                            ):
+                                state.calls.metadata_leak_rejections += 1
+                                _leak_msg = (
+                                    'VALIDATION_ERROR: output_text contains raw '
+                                    'chunk metadata (chunk_id=, score=, or a '
+                                    'trailing citations block). Replace all raw '
+                                    'metadata with [N] citation markers and '
+                                    'populate the citations array instead. '
+                                    'Never include chunk_id, score, or Source: '
+                                    'lines in output_text.'
+                                )
+                                tool_results.append(
+                                    {
+                                        'type': 'tool_result',
+                                        'tool_use_id': block.id,
+                                        'content': _leak_msg,
+                                        'is_error': True,
+                                    }
+                                )
+                                tool_calls_summary.append(
+                                    {
+                                        'tool': block.name,
+                                        'result': 'VALIDATION_ERROR (leaked metadata)',
+                                    }
+                                )
+                                logger.info(
+                                    'submit_output rejected for leaked metadata '
+                                    '(attempt %d/%d)',
+                                    state.calls.metadata_leak_rejections,
+                                    _MAX_METADATA_LEAK_REJECTIONS,
+                                )
+                                continue
+
                             final_output = _validated.model_dump()
                             tool_results.append(
                                 {
@@ -2386,9 +2439,13 @@ def execute(  # noqa: PLR0915
         # ---- Citation normalization ------------------------------------------
         # Convert verbose (source: chunk ...) refs to [N] markers + citations array.
         if isinstance(final_output, dict):
-            from app.services.agent.validator import normalize_citations
+            from app.services.agent.validator import (
+                normalize_citations,
+                strip_leaked_metadata,
+            )
 
             final_output = normalize_citations(final_output)
+            final_output = strip_leaked_metadata(final_output)
 
         # ---- Citation enrichment ---------------------------------------------
         # Attach structured CitationPayload dicts using metadata collected from

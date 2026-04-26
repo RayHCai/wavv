@@ -27,6 +27,10 @@ _ERROR_CIRCUIT_BREAKER_THRESHOLD = 5
 # Sufficiency gate — max times we reject a premature exit
 _MAX_SUFFICIENCY_BOUNCES = 2
 
+# Metadata leak gate — max times we reject submit_output for leaked
+# chunk metadata before accepting and relying on post-loop normalization
+_MAX_METADATA_LEAK_REJECTIONS = 2
+
 # Plan amendment — max lightweight plan revisions per execution
 _MAX_PLAN_AMENDMENTS = 3
 

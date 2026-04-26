@@ -39,13 +39,9 @@ The index uses **semantic embeddings**. Write queries as natural-language questi
 - `"[Entity]" "[State]" "[year]" apportionment factor schedule`
 - `tax deduction rules` (too vague)
 
-## One Query at a Time
+## Query Sequencing
 
-Never fire multiple RAG search calls in the same turn.
-
-- Avoids duplicate/overlapping retrievals that waste budget
-- Lets you refine the next query using chunk content from the previous response
-- Each follow-up should build on what the previous chunks revealed
+Run RAG queries **serially when the next query depends on previous results** — each follow-up should build on what prior chunks revealed. Run queries **in parallel when they target independent data points** (e.g., different entities, different jurisdictions, different document types with no shared context). Do not fire overlapping queries that search the same index with near-identical intent.
 
 ## Separate Internal vs External Intent
 
@@ -66,33 +62,17 @@ Do not burn multiple rounds polling the same call.
 
 ## Retry Strategy
 
-Each retry MUST use a **substantially different query** — not synonym swaps.
+Each retry MUST vary at least one search axis (entity name form, document type, jurisdiction, time range, specificity level) — synonym swaps do not count.
 
-### Phase 1 — Reword (max 3 attempts)
+**Max 5 total attempts per data point.** Choose the most promising axis to vary at each step based on what prior results revealed — there is no required order. Start targeted and broaden progressively when narrow queries fail.
 
-| Attempt | Strategy |
-|---|---|
-| 1st | Primary query (natural-language question) |
-| 2nd | Reformulate — different question angle, swap entity name form, change document type term |
-| 3rd | Broaden — drop a constraint (e.g. remove jurisdiction, widen date range) |
-
-### Phase 2 — Broaden (max 2 attempts, only if Phase 1 failed)
-
-Expand exactly one search dimension per attempt: jurisdiction, time range, entity scope, document type, or specificity level.
-
-**Hard stop after 5 total attempts.** Record the gap and move on.
-
-### Early Termination
-
-Stop immediately if:
+**Stop early when:**
+- You found the information you need
 - The system explicitly states no matching documents exist
 - Two consecutive responses return the same irrelevant chunks
-- Chunks cover a different entity/jurisdiction/year with no path to the target
+- Further query variations are unlikely to surface new results
 
-## Budget Constraints
-
-- Max **10** RAG search calls per full attempt
-- Max **15** total MCP tool calls per step (all types combined)
+Record any unresolved gaps in `open_questions` and move on.
 
 ## Guardrails
 

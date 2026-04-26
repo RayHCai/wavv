@@ -38,40 +38,30 @@ Every document search has four coordinates — use them to scope your query:
 
 ## Retry Strategy
 
-Each retry MUST use a **substantially different query** — not just synonym swaps.
+Each retry MUST vary at least one search axis (entity name form, document type, jurisdiction, time range, specificity level) — synonym swaps do not count.
 
-### Phase 1 — Reword (max 3 attempts)
+**Max 5 total attempts per data point.** Choose the most promising axis to vary at each step based on what prior results revealed — there is no required order. Start targeted and broaden progressively when narrow queries fail.
 
-| Attempt | Strategy |
-|---------|----------|
-| 1st | Primary query — natural-language question using all four coordinates |
-| 2nd | Reformulate — different question angle, swap entity name form, change document type term |
-| 3rd | Broaden — drop one constraint (e.g., remove jurisdiction, widen date range) |
+Available broadening axes:
+- Jurisdiction (neighboring states, federal-level, "all states")
+- Time range (adjacent years, remove year constraint)
+- Entity scope (parent company, combined group, affiliated entities)
+- Document type (any document mentioning the data point)
+- Specificity level (drop a constraint, widen the question)
 
-### Phase 2 — Broaden (max 2 attempts, only if Phase 1 failed)
-
-Preserve core intent but expand exactly one search dimension per attempt:
-- Expand jurisdiction (neighboring states, federal-level, "all states")
-- Expand time range (adjacent years, remove year constraint)
-- Expand entity scope (parent company, combined group, affiliated entities)
-- Expand document type (any document mentioning the data point)
-
-### Hard Stop
-
-After 5 total attempts (3 rewords + 2 broadenings), record the gap in `open_questions` and move on. Do not invent further query variations.
-
-### Early Termination
-
-Stop immediately if:
+**Stop early when:**
+- You found the information you need
 - The system explicitly states no matching documents exist
 - Two consecutive responses return the same irrelevant results
-- The response covers a different entity/jurisdiction/year with no path to the target data
+- Further query variations are unlikely to surface new results
+
+After exhausting attempts, record the gap in `open_questions` and move on.
 
 ## Negative Search Protocol
 
-A single negative RAG result is NEVER conclusive. Before marking data as unavailable:
+A single negative result is NEVER conclusive. Before marking data as unavailable:
 
-1. Attempt at least **3 structurally diverse queries** — vary entity form, document type, jurisdiction, period, or strategy.
+1. Try structurally diverse queries — vary entity form, document type, jurisdiction, period, or strategy.
 2. Log each failed query in `open_questions` with the exact query text and axes varied.
 3. Never assert a value was "not filed" or "does not exist" based on search failure alone. State: "The document was not located using [N] query variations."
 

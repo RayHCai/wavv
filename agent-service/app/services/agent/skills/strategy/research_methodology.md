@@ -35,15 +35,3 @@ Before synthesis, verify findings:
 1. **Check internal consistency.** Do the numbers you found add up? Do entity names match across documents?
 2. **Fill critical gaps.** If a required data point is missing, try 2-3 alternative approaches before recording a gap.
 3. **Update hypothesis.** Write your current understanding in `current_hypothesis` — this frames the synthesis.
-
-## When to Use Sub-Agents
-
-**Parallelize when:**
-- Two or more research streams are genuinely independent (e.g., researching federal law AND retrieving state return)
-- Each stream requires different domain skills (e.g., one needs `excel/excel`, another needs `research/retrieval`)
-- Combined budget is sufficient for both (each sub-agent gets ~30% of remaining budget)
-
-**Do NOT parallelize when:**
-- Results from one stream inform the queries for another (sequential dependency)
-- The task has a single research thread that deepens progressively
-- Remaining budget is below 15 tool rounds (insufficient to split)

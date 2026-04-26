@@ -6,29 +6,15 @@
 - Task requires combining findings from web research into a coherent answer
 - Output needs citations to external sources
 
-## Citation Format
-Every factual claim sourced from the web MUST include a citation:
-
-```
-The bonus depreciation rate under IRC §168(k) was reduced to 60% for property
-placed in service during calendar year 2025 [1].
-
-Sources:
-[1] IRS — Rev. Proc. 2024-XX (irs.gov, accessed 2026-04-10)
-[2] PwC Tax Insights — Bonus Depreciation Phase-Down (pwc.com, accessed 2026-04-10)
-```
-
-Format: `[N] Source Name — Document Title (domain, accessed YYYY-MM-DD)`
-
 ## Credibility-Weighted Synthesis
-When multiple sources discuss the same topic, weight them by credibility tier:
+When multiple sources discuss the same topic, weight them by credibility rank (see `research/web_search` for the full ranking):
 
-1. **Lead with primary authority** (Tier 5): Statutes, regulations, IRS guidance — these are the definitive answer
-2. **Supplement with professional analysis** (Tier 3): Big 4/law firm publications explain implications, exceptions, planning considerations
-3. **Cross-reference secondary sources** (Tier 2): Tax publications provide additional context but should not override primary authority
-4. **Flag unregistered sources** (Tier 1): Note when a claim comes only from an unregistered source
+1. **Lead with primary authority**: Statutes, regulations, IRS guidance — these are the definitive answer
+2. **Supplement with professional analysis**: Big 4/law firm publications explain implications, exceptions, planning considerations
+3. **Cross-reference secondary sources**: Tax publications provide additional context but should not override primary authority
+4. **Flag unregistered sources**: Note when a claim comes only from an unregistered source
 
-If only Tier 2-3 sources are available (no primary authority found), state this explicitly:
+If only secondary or professional sources are available (no primary authority found), state this explicitly:
 > "Based on professional analysis from [source], [finding]. Note: primary authority (statute/regulation text) was not located in this search."
 
 ## Conflict Handling
@@ -48,9 +34,9 @@ Example:
 ## Confidence Markers
 Include a confidence assessment based on source quality:
 
-- **High confidence**: 2+ Tier 5 sources agree, published within 12 months
-- **Medium confidence**: 1 Tier 5 source + corroborating Tier 3 analysis, or 2+ Tier 3 sources agree
-- **Low confidence**: Only Tier 2-3 sources, or sources are >2 years old, or sources conflict
+- **High confidence**: Multiple primary authority sources agree, published within 12 months
+- **Medium confidence**: One primary authority source + corroborating professional analysis, or multiple professional sources agree
+- **Low confidence**: Only secondary/professional sources, or sources are >2 years old, or sources conflict
 - **Insufficient evidence**: No relevant sources found above relevance threshold
 
 ## Combining Internal + External Findings

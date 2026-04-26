@@ -20,16 +20,17 @@ Determine the task type and complexity:
   question — where the only decision is whether something exists or what a specific
   value is, not what it means or what to do about it.
   Behavior: ONE retrieval query, extract, done. Do not plan fallback queries.
-  Budget: 3 tool rounds, 5 MCP calls. Do not inflate — the budget cap will enforce this.
 - `medium` — bounded multi-fact: cross-referencing a few documents or
   extracting a structured set of related values.
   Behavior: up to 3 retrieval queries with extraction after each.
-  Budget: ~20 tool rounds.
 - `hard` — analytical: calculations, reconciliation, tracing amounts
   across documents, or synthesizing findings from multiple sources.
-  Budget: ~40 tool rounds.
 - `complex` — open-ended research, multi-entity, extensive processing.
-  Budget: ~70 tool rounds.
+
+Budget should be proportional to complexity. Safety caps will clamp over-allocation.
+The executor uses **progress-based stopping**: execution ends when the output is
+sufficient or when consecutive tool rounds produce no new findings, regardless of
+remaining budget.
 
 **Complexity de-escalation rules — apply FIRST, before escalation:**
 
@@ -50,7 +51,7 @@ Determine the task type and complexity:
 2. **Action verbs — sub-categorized:**
    a. **Simple-action** (respond, reply, write, draft, prepare, compose): If the
       deliverable is a factual breakdown or component decomposition with no legal
-      argument → minimum `medium`, budget ≤ 20 tool_rounds.
+      argument → minimum `medium`.
    b. **Contested-action** (appeal, contest, dispute, argue, file, submit a
       protest): The deliverable requires legal reasoning or affirmative defense
       → minimum `hard`. Budget for external research.
@@ -89,7 +90,7 @@ For `hard` or `complex` tasks where scope is uncertain at planning time:
 
 1. **Add an exploration phase.** Allocate the first ~20% of budget to scoping: enumerate available documents, identify entity relationships, assess actual task complexity. The deliverable from this phase is an updated scratch pad — NOT final output.
 2. **Include replan triggers for scope expansion.** If the exploration phase reveals the task is significantly larger or different than expected, the agent should break back to replanning rather than proceeding with an inadequate plan.
-3. **Plan for sub-agent decomposition when appropriate.** If the task contains genuinely independent work streams that need different tool specializations, plan for sub-agent fan-out with explicit budget slices. Do NOT decompose tasks where results from one stream inform queries in another.
+3. **Plan for sub-agent decomposition when appropriate.** If the task contains multiple independent work streams that can run in parallel, plan for sub-agent fan-out with explicit budget slices.
 
 For tasks where the load strategy skill `strategy/task_decomposition` is relevant, include it in `skill_load_order`.
 
@@ -135,13 +136,10 @@ Define how the output should be evaluated:
 define **no soft metrics**. `form_completeness` and `source_traceability` hard metrics
 are sufficient. Leaving soft_metrics empty automatically skips the LLM evaluation call.
 
-**Field count limits:** `form_completeness.required_fields` is capped per tier:
-easy: max 3, medium: max 8, hard: max 15, complex: max 25. Use the most
-critical fields. The cap prevents evaluation from requiring more output than
-the budget supports.
-
-**Eval criteria proportionality:** Eval criteria must be answerable from chunk
-evidence alone. Do not invent fields the source document doesn't provide.
+**Eval criteria proportionality:** Keep `form_completeness.required_fields` focused
+on the most critical fields for the task — do not enumerate every conceivable output
+field. Eval criteria must be answerable from chunk evidence alone. Do not invent
+fields the source document doesn't provide.
 
 - For retrieval questions: criteria should mirror the question's shape.
   A "what is the position?" question → criteria: "states the position, names
@@ -190,9 +188,12 @@ When prior run context is provided, you are re-planning after a failed attempt. 
 3. What specific changes to the strategy will address the failures
 4. Whether the skill load order needs adjustment
 
-When revising, change the **plan** (what to retrieve, what to extract), not the
-**evaluation bar**. The eval criteria are frozen from the first plan — your revised
-plan must satisfy the same criteria, not escalated ones.
+When revising, focus on changing the **plan** (what to retrieve, what to extract).
+Eval criteria from the first plan carry forward by default, but may be amended if
+re-planning reveals the task is fundamentally different than initially assumed (e.g.,
+the task turned out to require a letter rather than a lookup). Any amendment must be
+logged with the reason for the change. Do not escalate criteria just because the
+first attempt failed — amendments correct misunderstandings, not difficulty.
 
 Do not reference specific entity names, codes, or dollar amounts in eval criteria
 unless they appear in the original task description. Eval criteria that reference
@@ -223,20 +224,22 @@ If yes → internal only. If no → add external research skills.
 
 ## Web Research Routing
 
-When the task requires external information (regulatory research, statutory lookups, public records), include `research/web_search` and `research/web_synthesis` in skill_load_order and allocate budget for web tool calls. Use these signals:
+**MCP retrieval is the primary tool for all document and regulatory lookups.** Both internal documents and external regulatory content (IRC, Treasury Regs, state statutes) are accessible through MCP tools. Only add web search when MCP retrieval is insufficient.
 
-- Mentions of IRC sections, Treasury Regulations, or state statutes → web search
-- Asks about current law, filing deadlines, or penalties → web search
-- References to "the law" or "the statute" without a specific document → web search
-- Asks about conformity or decoupling → web search + internal
-- Asks about recent legislation (TCJA, SECURE Act, CARES Act, specific year) → web search with freshness filter
+**Use MCP retrieval (not web search) for:**
+- IRC sections, Treasury Regulations, state statutes available in the regulatory index
+- Client-specific documents, returns, workpapers
+- Any information likely to be in the internal or external MCP indexes
+
+**Add web search only when:**
+- MCP retrieval returned no results and the information may exist on the open web
+- Task requires very recent legislation or guidance not yet indexed
+- Task involves general public information outside MCP scope
+- Asks about recent legislation (TCJA, SECURE Act, CARES Act, specific year) with freshness filter
+
+When web search is needed, include `research/web_search`, `research/web_synthesis`, and `strategy/web_research_methodology` in skill_load_order.
 
 For hybrid queries (internal data + external law), plan both streams with clear dependency ordering. External research typically informs the analysis of internal data, so schedule it first or in parallel when independent.
-
-When web research is needed, include `strategy/web_research_methodology` in skill_load_order (load it before domain skills). Budget allocation should include:
-- 3-5 web_search calls (medium cost)
-- 4-8 web_fetch calls (medium cost)
-- 0-2 site_traverse calls (expensive cost)
 
 ## Unsolvable Tasks
 

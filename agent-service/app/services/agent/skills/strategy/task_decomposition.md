@@ -41,20 +41,6 @@ For each sub-intent:
 
 ## Sub-Agent Orchestration
 
-### When to Spawn Sub-Agents
-
-**Spawn when ALL of these are true:**
-- Work streams are genuinely independent (no shared state needed during execution)
-- Each stream requires different tool specializations
-- Combined budget is sufficient (each sub-agent needs at least 5 tool rounds)
-- There are 2+ independent streams that can overlap in time
-
-**Do NOT spawn when:**
-- Results from one stream inform queries in another
-- The task has a single logical thread that deepens progressively
-- Remaining budget is below 15 tool rounds total
-- The "parallelism" is just sequential steps disguised as independent work
-
 ### Budget Slicing
 
 - Each sub-agent receives ~30% of remaining budget (capped at 50%)
