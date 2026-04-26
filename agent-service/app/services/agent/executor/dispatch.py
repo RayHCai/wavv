@@ -287,6 +287,7 @@ def dispatch_tool(
             tool_name=inner_name,
             inputs=inputs,
             token=task.auth_token,
+            task_id=task.task_id,
         )
 
     msg = f'Unknown tool: {tool_name!r}'

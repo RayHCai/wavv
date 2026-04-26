@@ -23,8 +23,12 @@ class MCPClientError(RuntimeError):
 # JSON-RPC 2.0 transport with lazy session initialisation
 
 _lock = threading.Lock()
-_initialized_tokens: dict[str, float] = {}  # token → monotonic timestamp
-_session_ids: dict[str, str] = {}  # token → Mcp-Session-Id (if server provides one)
+# Keyed by (task_id, token) to isolate MCP sessions per agent run.
+# list_tools uses task_id="" since tool schemas are global.
+_initialized_tokens: dict[
+    tuple[str, str], float
+] = {}  # (task_id, token) → monotonic ts
+_session_ids: dict[tuple[str, str], str] = {}  # (task_id, token) → Mcp-Session-Id
 
 _SESSION_TTL: float = 600.0  # 10 minutes — re-initialise after this
 _MAX_SESSIONS: int = 256  # cap to prevent unbounded growth
@@ -92,7 +96,7 @@ def _exp_backoff(initial: float, max_delay: float, attempts: int) -> Iterator[fl
         delay *= 2
 
 
-def _rpc(method: str, params: dict, token: str) -> Any:
+def _rpc(method: str, params: dict, token: str, task_id: str = '') -> Any:
     """Send a JSON-RPC 2.0 request to the MCP server and return the result.
 
     Retries transient HTTP failures (timeouts, 5xx) up to ``_MAX_RETRIES``
@@ -104,7 +108,8 @@ def _rpc(method: str, params: dict, token: str) -> Any:
         'Content-Type': 'application/json',
         'Accept': 'application/json, text/event-stream',
     }
-    session_id = _session_ids.get(token)
+    session_key = (task_id, token)
+    session_id = _session_ids.get(session_key)
     if session_id:
         headers['Mcp-Session-Id'] = session_id
 
@@ -154,7 +159,7 @@ def _rpc(method: str, params: dict, token: str) -> Any:
     # Capture session ID if the server provides one
     new_session_id = resp.headers.get('mcp-session-id')
     if new_session_id:
-        _session_ids[token] = new_session_id
+        _session_ids[session_key] = new_session_id
 
     body = resp.text
     if not body.strip():
@@ -172,14 +177,15 @@ def _rpc(method: str, params: dict, token: str) -> Any:
     return data.get('result')
 
 
-def _ensure_initialized(token: str) -> None:
-    """Lazily initialise the MCP session for *token* (thread-safe, with TTL)."""
+def _ensure_initialized(token: str, task_id: str = '') -> None:
+    """Lazily initialise the MCP session for *(task_id, token)* (thread-safe, with TTL)."""
     now = time.monotonic()
-    ts = _initialized_tokens.get(token)
+    key = (task_id, token)
+    ts = _initialized_tokens.get(key)
     if ts is not None and (now - ts) < _SESSION_TTL:
         return
     with _lock:
-        ts = _initialized_tokens.get(token)
+        ts = _initialized_tokens.get(key)
         if ts is not None and (now - ts) < _SESSION_TTL:
             return
         result = _rpc(
@@ -190,8 +196,9 @@ def _ensure_initialized(token: str) -> None:
                 'clientInfo': {'name': 'wavv-agent', 'version': '1.0.0'},
             },
             token,
+            task_id,
         )
-        _initialized_tokens[token] = now
+        _initialized_tokens[key] = now
         _evict_stale_sessions()
         logger.info('MCP session initialised: %s', result)
 
@@ -245,7 +252,9 @@ def _format_error_result(
     }
 
 
-def call_tool(tool_name: str, inputs: dict[str, Any], *, token: str) -> Any:
+def call_tool(
+    tool_name: str, inputs: dict[str, Any], *, token: str, task_id: str = ''
+) -> Any:
     """
     Invoke *tool_name* on the MCP server with *inputs*.
     Returns the tool's output (JSON-decoded).
@@ -263,8 +272,10 @@ def call_tool(tool_name: str, inputs: dict[str, Any], *, token: str) -> Any:
         )
         return _format_error_result(tool_name, inputs, validation_error)
 
-    _ensure_initialized(token)
-    result = _rpc('tools/call', {'name': tool_name, 'arguments': inputs}, token)
+    _ensure_initialized(token, task_id)
+    result = _rpc(
+        'tools/call', {'name': tool_name, 'arguments': inputs}, token, task_id
+    )
 
     # Tool-level errors: return structured feedback instead of raising
     if isinstance(result, dict) and result.get('isError'):
@@ -292,6 +303,7 @@ def call_tool(tool_name: str, inputs: dict[str, Any], *, token: str) -> Any:
                 'tools/call',
                 {'name': tool_name, 'arguments': inputs},
                 token,
+                task_id,
             )
         except MCPClientError as exc:
             logger.warning(
