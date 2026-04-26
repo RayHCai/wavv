@@ -27,7 +27,7 @@ _ERROR_CIRCUIT_BREAKER_THRESHOLD = 5
 # persistent-error circuit breaker, but if the *same* tool keeps hitting
 # transient failures it is clearly unusable for this execution.  Trip the
 # breaker after this many cumulative transient errors per tool.
-_TRANSIENT_CIRCUIT_BREAKER_THRESHOLD = 4
+_TRANSIENT_CIRCUIT_BREAKER_THRESHOLD = 6
 
 # Sufficiency gate — max times we reject a premature exit
 _MAX_SUFFICIENCY_BOUNCES = 2

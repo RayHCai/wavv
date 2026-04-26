@@ -40,14 +40,13 @@ _TOOLS_CACHE_TTL: float = 300.0  # 5 minutes
 
 _id_counter = itertools.count(1)
 
-# Hard timeout for individual MCP tool calls (seconds).  The previous value
-# of 45s for the HTTP call plus up to ~230s of empty-content polling caused
-# hung tools to block the agent loop for minutes.  However, 15s was too
-# aggressive — retrieval tools (retrieve_internal, retrieve_pm) run a
-# multi-step pipeline (query analysis → embedding → search → reranking)
-# that legitimately needs 20-25s.  30s matches the worker-service timeout
-# and the transient circuit breaker (4 failures) prevents indefinite retries.
-_MCP_TOOL_TIMEOUT: float = 30.0
+# Hard timeout for individual MCP tool calls (seconds).  65s sits strictly
+# outside the mcp-service→core-api 60s timeout, which in turn sits outside
+# the core-api→worker 55s AbortController.  Retrieval tools legitimately
+# need 20-25s on warm shards; cold-shard 503 + Retry-After adds ~15s on
+# top.  The transient circuit breaker (6 failures, resets on success)
+# prevents indefinite retries if the tool is genuinely broken.
+_MCP_TOOL_TIMEOUT: float = 65.0
 _MCP_EMPTY_RETRY_DELAY: float = 5.0  # single retry on empty content
 
 

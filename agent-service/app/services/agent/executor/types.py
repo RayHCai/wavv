@@ -116,8 +116,8 @@ class CircuitBreakerState:
     disabled_this_round: set[str] = field(default_factory=set)
     consecutive_unproductive: int = 0
     # Cumulative transient error count per tool (timeouts, rate limits, etc.).
-    # Unlike `tool_error_streak`, this counter never resets on success because
-    # a single success between repeated timeouts shouldn't mask the problem.
+    # Resets to zero on a successful call — cold-shard warmup is inherently
+    # temporary and should not accumulate toward permanent tool disablement.
     transient_error_count: dict[str, int] = field(default_factory=dict)
 
 

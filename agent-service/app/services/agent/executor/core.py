@@ -158,6 +158,22 @@ def _format_retrieval_preview(raw_output: Any, max_chunks: int = 5) -> str:
         return '  (unable to parse retrieval result)'
 
 
+def _count_retrieval_chunks(raw_output: Any) -> int:
+    """Count the number of chunks in a retrieval result (0 for errors)."""
+    try:
+        data = raw_output
+        if isinstance(data, list):
+            for item in data:
+                if isinstance(item, dict) and item.get('type') == 'text':
+                    data = json.loads(item['text'])
+                    break
+        elif isinstance(data, str):
+            data = json.loads(data)
+        return len(data.get('chunks', [])) if isinstance(data, dict) else 0
+    except Exception:
+        return 0
+
+
 # ---------------------------------------------------------------------------
 # Initialization helpers — extracted from execute() for clarity
 # ---------------------------------------------------------------------------
@@ -1670,24 +1686,37 @@ def execute(  # noqa: PLR0915
                                     block.name,
                                 )
                                 _rc_cached = _retrieval_cache[_rc_query]
-                                # Use structured chunk preview instead of
-                                # raw truncated dump — more useful, more
-                                # compact, preserves metadata.
-                                _rc_preview = _format_retrieval_preview(
-                                    _rc_cached, max_chunks=8
-                                )
+                                _rc_chunk_count = _count_retrieval_chunks(_rc_cached)
+                                if _rc_chunk_count > 0:
+                                    # Previous call succeeded with data —
+                                    # show preview and direct to scratch_pad.
+                                    _rc_preview = _format_retrieval_preview(
+                                        _rc_cached, max_chunks=8
+                                    )
+                                    _rc_msg = (
+                                        '[Cached — a retrieval with this query was '
+                                        'already executed. Your scratch_pad '
+                                        'extracted_values is authoritative — if it '
+                                        'already contains the values you need, use '
+                                        'them directly.]\n\n'
+                                        'Chunk preview:\n' + _rc_preview
+                                    )
+                                else:
+                                    # Previous call returned zero chunks —
+                                    # repeating the same query won't help.
+                                    _rc_msg = (
+                                        '[Cached — this exact query was already '
+                                        'executed and returned no results. Do NOT '
+                                        'retry this query. Use structurally '
+                                        'different search terms (different '
+                                        'keywords, synonyms, or a rephrased '
+                                        'query) to find the information.]'
+                                    )
                                 tool_results.append(
                                     {
                                         'type': 'tool_result',
                                         'tool_use_id': block.id,
-                                        'content': (
-                                            '[Cached — a retrieval with this query was '
-                                            'already executed. Your scratch_pad '
-                                            'extracted_values is authoritative — if it '
-                                            'already contains the values you need, use '
-                                            'them directly.]\n\n'
-                                            'Chunk preview:\n' + _rc_preview
-                                        ),
+                                        'content': _rc_msg,
                                     }
                                 )
                                 tool_calls_summary.append(
@@ -1950,6 +1979,11 @@ def execute(  # noqa: PLR0915
                                 ),
                             }
                         )
+                        # Success — reset error trackers for this tool
+                        _tool_error_streak.pop(block.name, None)
+                        state.circuit_breaker.transient_error_count.pop(
+                            block.name, None
+                        )
                     except Exception as exc:
                         tracer.tool_call(
                             tool=block.name,
@@ -2137,9 +2171,12 @@ def execute(  # noqa: PLR0915
                         if _new_chunk_count == 0:
                             _skip_materialize = True
 
-                        # Populate retrieval cache for query-level dedup
+                        # Populate retrieval cache for query-level dedup.
+                        # Skip error dicts — transport failures and empty-
+                        # after-retry results must NOT be cached so retries
+                        # actually hit the index again.
                         _rc_q = blk.input.get('query', '').strip().lower()
-                        if _rc_q:
+                        if _rc_q and not is_empty_tool_output(output):
                             _retrieval_cache[_rc_q] = output
 
                         # Track retrieval rate for spiral detection
@@ -2161,6 +2198,7 @@ def execute(  # noqa: PLR0915
                         detail=blk.name,
                     )
                     _tool_error_streak.pop(blk.name, None)
+                    state.circuit_breaker.transient_error_count.pop(blk.name, None)
                     # Track async creation IDs for poll limiting
                     _batch_inner = mcp_client.strip_mcp_prefix(blk.name)
                     if _batch_inner in _async_create_tools and isinstance(
