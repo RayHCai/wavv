@@ -884,6 +884,26 @@ def _run_task_inner(task: TaskRequest) -> TaskResult:  # noqa: PLR0911, PLR0915
             attempt_label = f'attempt-{attempt + 1}'
             logger.info('Task %s | %s', task.task_id, attempt_label)
 
+            if attempt > 0 and call_budget is not None:
+                logger.info(
+                    'Task %s | %s | budget state before retry: '
+                    'remaining=%d, used=%d, max=%d',
+                    task.task_id,
+                    attempt_label,
+                    call_budget.remaining,
+                    call_budget.used,
+                    call_budget.max_calls,
+                )
+                if call_budget.remaining < 5:  # noqa: PLR2004
+                    logger.warning(
+                        'Task %s | %s | budget nearly exhausted before '
+                        'retry (%d remaining) — retry will likely fail '
+                        'immediately',
+                        task.task_id,
+                        attempt_label,
+                        call_budget.remaining,
+                    )
+
             _verify_cached_downloads(task, download_manifest)
 
             # -- PLAN -------------------------------------------------------

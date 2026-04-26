@@ -271,11 +271,14 @@ class AgentTracer:
             child = node.span(name=f'tool:{tool}', input=_sanitize_value(inputs))
             yield handle
             child.end(output=_sanitize_value(handle.output))
-        except Exception:
+        except Exception as exc:
             if child:
                 with suppress(Exception):
                     child.update(level='ERROR')
-                    child.end()
+                # Always close the span independently so endTime is
+                # recorded even if update() fails.
+                with suppress(Exception):
+                    child.end(output={'error': str(exc)})
             raise
 
     @contextmanager

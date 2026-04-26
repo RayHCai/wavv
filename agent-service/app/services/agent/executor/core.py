@@ -43,6 +43,7 @@ from app.services.agent.tools import mcp_client
 from .checks import (
     _build_async_pairs,
     _check_replan_triggers,
+    _check_scratch_pad_sufficiency_guard,
     _check_sufficiency,
     _classify_error,
     _extract_async_id,
@@ -63,10 +64,14 @@ from .constants import (
     _NUDGE_COOLDOWN,
     _NUDGE_IDLE_ROUNDS,
     _PLAN_ALIGNMENT_INTERVAL,
+    _RETRIEVAL_WITHOUT_WRITE_THRESHOLD,
     _SCRATCH_PAD_TOOL_NAME,
     _SEARCH_HISTORY_TOOL_NAME,
+    _SPIRAL_REPEAT_THRESHOLD,
+    _SUBMIT_OUTPUT_TOOL_NAME,
 )
 from .context import (
+    _build_eviction_stubs,
     _compress_old_tool_results,
     _detect_progress_nudge,
     _extract_plan_phase,
@@ -77,6 +82,7 @@ from .dispatch import (
     build_tool_schemas,
     dispatch_mcp_batch_sync,
     dispatch_tool,
+    get_tool_cost_tier,
     is_empty_tool_output,
     materialize_tool_result,
     summarize_large_output,
@@ -136,6 +142,9 @@ def _format_retrieval_preview(raw_output: Any, max_chunks: int = 5) -> str:
                 meta_parts.append(f'jurisdiction={jurisdiction}')
             if entity:
                 meta_parts.append(f'entity={entity}')
+            score = chunk.get('score', chunk.get('relevance_score', ''))
+            if score:
+                meta_parts.append(f'score={score}')
             lines.append(
                 f'  [{cid}] {" | ".join(meta_parts)}\n    {content_preview}...'
             )
@@ -270,8 +279,12 @@ def _build_initial_messages(
         sp_summary = scratch_pad.to_summary()
         if sp_summary and sp_summary != '(scratch pad is empty)':
             user_parts.append(
-                '## Scratch Pad\n\n'
-                'Your working notes from prior attempts:\n\n' + sp_summary
+                '## Scratch Pad (AUTHORITATIVE)\n\n'
+                'Your working notes from prior attempts. The '
+                'extracted_values section is authoritative: if it '
+                'contains data for a field, use it directly in your '
+                'output — do NOT re-run retrievals to confirm values '
+                'already recorded here.\n\n' + sp_summary
             )
 
     # Evaluator feedback for retry with same plan
@@ -436,6 +449,7 @@ def execute(  # noqa: PLR0915
     final_output: Any = None
     last_tool_output: Any = None
     _seen_tool_calls = state.calls.seen_tool_calls
+    _repeat_counts = state.calls.repeat_counts
     _mcp_calls = state.calls.mcp_calls
     step_ledger_entries = state.evidence.step_ledger_entries
     step_ledger_gaps = state.evidence.step_ledger_gaps
@@ -548,7 +562,14 @@ def execute(  # noqa: PLR0915
                         )
                 # Target: keep messages at ~40% of budget after trim
                 target_budget = int(context_budget * 0.4)
-                messages, _ = _truncate_conversation_messages(messages, target_budget)
+                messages, _, dropped_rounds = _truncate_conversation_messages(
+                    messages, target_budget
+                )
+
+                # Build eviction stubs from dropped rounds so the model
+                # has deterministic recovery keys for evicted tool calls.
+                eviction_stubs = _build_eviction_stubs(dropped_rounds)
+
                 # Inject truncation notice after the first user message
                 # (only if not already present from a prior truncation)
                 has_truncation_notice = any(
@@ -557,15 +578,34 @@ def execute(  # noqa: PLR0915
                     for m in messages[1:3]
                 )
                 if len(messages) > 1 and not has_truncation_notice:
+                    notice_parts = [
+                        'NOTE: Earlier conversation was truncated to fit '
+                        'the context window.',
+                    ]
+                    if eviction_stubs:
+                        notice_parts.append(
+                            'The following tool calls were evicted:\n' + eviction_stubs
+                        )
+                    # Surface scratch pad extracted_values inline so the
+                    # model doesn't lose the connection between its data
+                    # and the current task after truncation.
+                    if scratch_pad and scratch_pad.extracted_values_count() > 0:
+                        _ev_text = scratch_pad.read_section('extracted_values')
+                        notice_parts.append(
+                            'DATA ALREADY COLLECTED (use directly — do not '
+                            're-retrieve):\n' + _ev_text[:2000]
+                        )
+                    notice_parts.append(
+                        'Use search_conversation_history to recover '
+                        'evicted results. Data listed above is '
+                        'authoritative — use it directly without '
+                        're-verification.'
+                    )
                     messages.insert(
                         1,
                         {
                             'role': 'user',
-                            'content': (
-                                'NOTE: Earlier conversation was truncated to fit the '
-                                'context window. Use the search_conversation_history '
-                                'tool to look up prior tool results if needed.'
-                            ),
+                            'content': '\n\n'.join(notice_parts),
                         },
                     )
 
@@ -799,6 +839,51 @@ def execute(  # noqa: PLR0915
                         )
                         continue
 
+                    # --- Submit output tool (structured output capture) ---
+                    if block.name == _SUBMIT_OUTPUT_TOOL_NAME:
+                        from pydantic import ValidationError as _ValErr
+
+                        from app.schemas.types import AgentOutput as _AgentOutput
+
+                        try:
+                            _validated = _AgentOutput.model_validate(block.input)
+                            final_output = _validated.model_dump()
+                            tool_results.append(
+                                {
+                                    'type': 'tool_result',
+                                    'tool_use_id': block.id,
+                                    'content': 'Output accepted.',
+                                }
+                            )
+                            tool_calls_summary.append(
+                                {
+                                    'tool': block.name,
+                                    'result': f'accepted ({len(_validated.output_text)} chars)',
+                                }
+                            )
+                            logger.info(
+                                'submit_output accepted (%d chars, %d citations, %d docs)',
+                                len(_validated.output_text),
+                                len(_validated.citations),
+                                len(_validated.output_docs),
+                            )
+                        except _ValErr as _ve:
+                            tool_results.append(
+                                {
+                                    'type': 'tool_result',
+                                    'tool_use_id': block.id,
+                                    'content': f'VALIDATION_ERROR: {_ve}',
+                                    'is_error': True,
+                                }
+                            )
+                            tool_calls_summary.append(
+                                {
+                                    'tool': block.name,
+                                    'result': 'VALIDATION_ERROR',
+                                }
+                            )
+                        continue
+
                     # --- Scratch pad tool (handled locally) ---
                     if block.name == _SCRATCH_PAD_TOOL_NAME:
                         sp_action = block.input.get('action')
@@ -807,6 +892,7 @@ def execute(  # noqa: PLR0915
 
                         if sp_action == 'write_section' and scratch_pad is not None:
                             scratch_pad.write_section(sp_section, sp_content, round_num)
+                            state.calls.retrievals_since_last_write = 0
                             result_text = f'Section "{sp_section}" written ({len(sp_content)} chars).'
                             tracer.tool_call(
                                 tool='scratch_pad',
@@ -826,6 +912,7 @@ def execute(  # noqa: PLR0915
                             scratch_pad.replace_section(
                                 sp_section, sp_content, round_num
                             )
+                            state.calls.retrievals_since_last_write = 0
                             result_text = f'Section "{sp_section}" replaced ({len(sp_content)} chars).'
                             tracer.tool_call(
                                 tool='scratch_pad',
@@ -845,6 +932,7 @@ def execute(  # noqa: PLR0915
                             scratch_pad.append_section(
                                 sp_section, sp_content, round_num
                             )
+                            state.calls.retrievals_since_last_write = 0
                             total = len(scratch_pad.read_section(sp_section))
                             result_text = (
                                 f'Appended to "{sp_section}" ({total} chars total).'
@@ -898,11 +986,27 @@ def execute(  # noqa: PLR0915
                                 output={'content': sp_text},
                                 parent=parent_span,
                             )
+                            _ev_count = (
+                                scratch_pad.extracted_values_count()
+                                if scratch_pad
+                                else 0
+                            )
+                            _trust_note = ''
+                            if _ev_count > 0:
+                                _trust_note = (
+                                    f'\n\n[{_ev_count} extracted values recorded '
+                                    f'above. These values answer your task — '
+                                    f'produce your final JSON output using them. '
+                                    f'Do NOT re-retrieve.]'
+                                )
                             tool_results.append(
                                 {
                                     'type': 'tool_result',
                                     'tool_use_id': block.id,
-                                    'content': sp_text or '(scratch pad is empty)',
+                                    'content': (
+                                        (sp_text or '(scratch pad is empty)')
+                                        + _trust_note
+                                    ),
                                 }
                             )
 
@@ -1276,21 +1380,61 @@ def execute(  # noqa: PLR0915
                     # --- Duplicate tool call detection ---
                     _call_key = f'{block.name}:{json.dumps(block.input, sort_keys=True, default=str)}'
                     if _call_key in _seen_tool_calls:
+                        _repeat_counts[_call_key] = _repeat_counts.get(_call_key, 1) + 1
+                        _rcount = _repeat_counts[_call_key]
+
+                        # Hard spiral break — stop re-issuing; force
+                        # the model to use scratch pad or produce output.
+                        if _rcount >= _SPIRAL_REPEAT_THRESHOLD:
+                            logger.warning(
+                                'Spiral break for %s (repeat #%d)',
+                                block.name,
+                                _rcount,
+                            )
+                            tool_results.append(
+                                {
+                                    'type': 'tool_result',
+                                    'tool_use_id': block.id,
+                                    'content': (
+                                        f'SPIRAL DETECTED: You have called {block.name} with '
+                                        f'identical arguments {_rcount} times. The result has '
+                                        f'not changed. STOP re-issuing this call.\n\n'
+                                        f'Action required: Call scratch_pad(action="read_all") '
+                                        f'— your extracted_values section already contains '
+                                        f'the data you need. Produce your final output NOW '
+                                        f'using scratch pad data.'
+                                    ),
+                                    'is_error': True,
+                                }
+                            )
+                            tool_calls_summary.append(
+                                {
+                                    'tool': block.name,
+                                    'result': f'SPIRAL_BREAK (repeat #{_rcount})',
+                                }
+                            )
+                            continue
+
                         cached = _seen_tool_calls[_call_key]
                         logger.info(
                             'Returning cached result for duplicate %s call',
                             block.name,
                         )
                         output_str = str(cached)
+                        # Use a larger limit for cache hits so the model
+                        # gets enough data to avoid re-calling.
+                        _cache_excerpt_limit = min(tool_result_limit * 2, 24_000)
                         tool_results.append(
                             {
                                 'type': 'tool_result',
                                 'tool_use_id': block.id,
                                 'content': (
                                     '[Cached — this exact tool call was already executed. '
-                                    'Using the previous result.]\n\n'
+                                    'If the data you need is in your scratch_pad '
+                                    'extracted_values, use it directly instead of '
+                                    're-calling.]\n\n'
                                     + summarize_large_output(
-                                        output_str, tool_result_limit
+                                        output_str, _cache_excerpt_limit
                                     )
                                 ),
                             }
@@ -1440,18 +1584,24 @@ def execute(  # noqa: PLR0915
                                     _rc_query[:80],
                                     block.name,
                                 )
-                                _rc_output_str = str(_retrieval_cache[_rc_query])
+                                _rc_cached = _retrieval_cache[_rc_query]
+                                # Use structured chunk preview instead of
+                                # raw truncated dump — more useful, more
+                                # compact, preserves metadata.
+                                _rc_preview = _format_retrieval_preview(
+                                    _rc_cached, max_chunks=8
+                                )
                                 tool_results.append(
                                     {
                                         'type': 'tool_result',
                                         'tool_use_id': block.id,
                                         'content': (
                                             '[Cached — a retrieval with this query was '
-                                            'already executed. Using the previous result. '
-                                            'Check scratch_pad for extracted values.]\n\n'
-                                            + summarize_large_output(
-                                                _rc_output_str, tool_result_limit
-                                            )
+                                            'already executed. Your scratch_pad '
+                                            'extracted_values is authoritative — if it '
+                                            'already contains the values you need, use '
+                                            'them directly.]\n\n'
+                                            'Chunk preview:\n' + _rc_preview
                                         ),
                                     }
                                 )
@@ -1533,6 +1683,30 @@ def execute(  # noqa: PLR0915
                                 }
                             )
                             continue
+
+                    # --- Scratch-pad sufficiency guard (advisory) ---
+                    _sp_cost_tier = get_tool_cost_tier(block.name)
+                    _sp_guard_msg = _check_scratch_pad_sufficiency_guard(
+                        block.name,
+                        scratch_pad,
+                        plan,
+                        _sp_cost_tier,
+                    )
+                    if _sp_guard_msg:
+                        tool_results.append(
+                            {
+                                'type': 'tool_result',
+                                'tool_use_id': block.id,
+                                'content': _sp_guard_msg,
+                            }
+                        )
+                        tool_calls_summary.append(
+                            {
+                                'tool': block.name,
+                                'result': 'SUFFICIENCY_HINT: consider submit_output',
+                            }
+                        )
+                        continue
 
                     # --- Dispatch non-MCP tools immediately (sequential) ---
                     try:
@@ -1738,13 +1912,19 @@ def execute(  # noqa: PLR0915
                             error=str(err),
                             parent=parent_span,
                         )
+                        _skip_hint = ''
+                        if scratch_pad and scratch_pad.extracted_values_count() > 0:
+                            _skip_hint = (
+                                ' Check your scratch_pad extracted_values '
+                                '— you may already have the data you need.'
+                            )
                         tool_results.append(
                             {
                                 'type': 'tool_result',
                                 'tool_use_id': block_id,
                                 'content': (
                                     f'MCP_SKIPPED: Tool {blk.name} failed '
-                                    f'({err}). Proceeding with available info.'
+                                    f'({err}).{_skip_hint}'
                                 ),
                                 'is_error': False,
                             }
@@ -1810,6 +1990,9 @@ def execute(  # noqa: PLR0915
                         _rc_q = blk.input.get('query', '').strip().lower()
                         if _rc_q:
                             _retrieval_cache[_rc_q] = output
+
+                        # Track retrieval rate for spiral detection
+                        state.calls.retrievals_since_last_write += 1
 
                     tracer.tool_call(
                         tool=blk.name,
@@ -1987,6 +2170,29 @@ def execute(  # noqa: PLR0915
                     f'Do NOT retry these tools. Continue your task using '
                     f'available tools or record the gap and move on.'
                 )
+
+            # Priority 1: Retrieval spiral — many retrievals without
+            # writing to scratch pad signals the model is searching for
+            # data it already has (possibly with varied queries).
+            if (
+                nudge_msg is None
+                and state.calls.retrievals_since_last_write
+                >= _RETRIEVAL_WITHOUT_WRITE_THRESHOLD
+            ):
+                _rswl = state.calls.retrievals_since_last_write
+                nudge_msg = (
+                    f'RETRIEVAL SPIRAL DETECTED: You have run {_rswl} '
+                    f'retrieval queries since your last scratch_pad write. '
+                    f'You are likely searching for data you already have.\n\n'
+                    f'REQUIRED ACTION: Call scratch_pad(action="read_all") '
+                    f'and check whether extracted_values already answers '
+                    f'your question. If it does, produce your final output. '
+                    f'If it genuinely does not, write what you need to '
+                    f'open_questions and then search with a DIFFERENT '
+                    f'strategy.'
+                )
+                # Reset so the nudge can fire again if the model ignores it
+                state.calls.retrievals_since_last_write = 0
 
             # Consolidated progress nudge (idle stagnation OR sparse midpoint)
             if nudge_msg is None and (

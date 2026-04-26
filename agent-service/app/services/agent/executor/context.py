@@ -102,7 +102,7 @@ def _extract_plan_phase(plan_text: str, round_num: int, max_rounds: int) -> str:
 def _truncate_conversation_messages(
     messages: list[dict],
     budget: int,
-) -> tuple[list[dict], int]:
+) -> tuple[list[dict], int, list[list[dict]]]:
     """Truncate messages to fit within a character budget.
 
     Strategy:
@@ -111,10 +111,11 @@ def _truncate_conversation_messages(
     - Keep most-recent complete rounds that fit.
     - Cutting at round boundaries avoids orphaned tool_use/tool_result pairs.
 
-    Returns ``(truncated_messages, chars_used)``.
+    Returns ``(truncated_messages, chars_used, dropped_rounds)`` where
+    *dropped_rounds* is a list of message-groups that were evicted.
     """
     if not messages:
-        return [], 0
+        return [], 0, []
 
     first_msg = messages[0]
     first_len = len(_json_mod.dumps(first_msg, default=str))
@@ -124,7 +125,7 @@ def _truncate_conversation_messages(
         content = truncated_first.get('content', '')
         if isinstance(content, str) and len(content) > budget - 100:
             truncated_first['content'] = content[: budget - 100] + '\n... [truncated]'
-        return [truncated_first], budget
+        return [truncated_first], budget, []
 
     remaining_budget = budget - first_len
 
@@ -151,12 +152,60 @@ def _truncate_conversation_messages(
             break
 
     kept_rounds.reverse()
+
+    # Dropped rounds are those not in the kept set (oldest rounds first).
+    kept_count = len(kept_rounds)
+    dropped_rounds = (
+        rounds[: len(rounds) - kept_count] if kept_count < len(rounds) else []
+    )
+
     result = [first_msg]
     for rnd in kept_rounds:
         result.extend(rnd)
 
     chars_used = budget - remaining_budget
-    return result, chars_used
+    return result, chars_used, dropped_rounds
+
+
+# ---------------------------------------------------------------------------
+# Eviction stub generation
+# ---------------------------------------------------------------------------
+
+
+def _build_eviction_stubs(dropped_rounds: list[list[dict]]) -> str:
+    """Build a summary of evicted tool_use blocks with retrieval hints.
+
+    Each stub records: tool name, compact arg summary, and a deterministic
+    ``search_conversation_history`` query so the model can recover the
+    result without guessing semantic search terms.
+    """
+    stubs: list[str] = []
+    for rnd in dropped_rounds:
+        for msg in rnd:
+            if msg.get('role') != 'assistant':
+                continue
+            content = msg.get('content', [])
+            if not isinstance(content, list):
+                continue
+            for blk in content:
+                if not isinstance(blk, dict) or blk.get('type') != 'tool_use':
+                    continue
+                name = blk.get('name', '?')
+                inputs = blk.get('input', {})
+                # Compact arg summary: first 3 non-empty values, no hardcoded keys
+                arg_parts: list[str] = []
+                for k, v in list(inputs.items())[:5]:
+                    if v is not None and v not in ('', {}):
+                        v_str = str(v)[:60]
+                        arg_parts.append(f'{k}={v_str}')
+                    if len(arg_parts) >= 3:  # noqa: PLR2004
+                        break
+                args_str = ', '.join(arg_parts) or '...'
+                stubs.append(
+                    f'  - {name}({args_str}) — result evicted. '
+                    f'Recover: search_conversation_history(tool_name="{name}")'
+                )
+    return '\n'.join(stubs)
 
 
 # ---------------------------------------------------------------------------

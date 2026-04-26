@@ -22,6 +22,29 @@ TaskComplexity = Literal['easy', 'medium', 'hard', 'complex']
 # ---------------------------------------------------------------------------
 
 
+class UncertaintyItem(BaseModel):
+    """A specific uncertain element in the agent's output."""
+
+    location: str = Field(
+        description=(
+            'Where in output_text the uncertainty appears '
+            '(e.g., "paragraph 2", "Line 5 amount")'
+        )
+    )
+    reason: Literal[
+        'data_not_found',
+        'conflicting_sources',
+        'unverified_calculation',
+        'statutory_question_unresolved',
+        'low_confidence',
+    ]
+    description: str = Field(description='What specifically is uncertain and why')
+    attempted_sources: list[str] = Field(
+        default_factory=list,
+        description='Sources checked before flagging uncertainty',
+    )
+
+
 class AgentOutput(BaseModel):
     """The fixed shape every agent run must produce.
 
@@ -52,6 +75,14 @@ class AgentOutput(BaseModel):
             'Ordered citation sources. citations[i] is the chunk ID or URL '
             'for the inline marker [i+1] in output_text. Every source cited '
             'in output_text must have an entry here.'
+        ),
+    )
+    uncertainty_items: list[UncertaintyItem] = Field(
+        default_factory=list,
+        description=(
+            'Structured list of uncertain elements. Each item corresponds '
+            'to a [DRAFT - REQUIRES REVIEW] marker in output_text. Empty '
+            'list means the output has no flagged uncertainties.'
         ),
     )
 
@@ -317,6 +348,9 @@ class HardMetric(BaseModel):
         'cross_reference',
         'source_traceability',
         'citation_integrity',
+        'restatement_ratio',
+        'filler_density',
+        'enclosure_consistency',
     ]
     description: str
     check_params: dict[str, Any] = Field(default_factory=dict)

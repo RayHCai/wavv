@@ -71,6 +71,8 @@ class CallTrackingState:
     """Tracks tool call counts and budget consumption."""
 
     seen_tool_calls: dict[str, Any] = field(default_factory=dict)
+    repeat_counts: dict[str, int] = field(default_factory=dict)
+    retrievals_since_last_write: int = 0
     mcp_calls: int = 0
     cheap_calls_used: int = 0
     expensive_calls_used: int = 0

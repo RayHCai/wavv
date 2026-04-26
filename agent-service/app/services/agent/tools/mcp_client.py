@@ -302,9 +302,7 @@ def call_tool(tool_name: str, inputs: dict[str, Any], *, token: str) -> Any:
             return _format_error_result(
                 tool_name,
                 inputs,
-                f'Tool returned empty content and retry failed ({exc}). '
-                'The data you need may already be in your scratch pad '
-                'or prior retrievals.',
+                f'Tool returned empty content and retry failed ({exc}).',
             )
 
         content = result.get('content') if isinstance(result, dict) else result
@@ -318,9 +316,7 @@ def call_tool(tool_name: str, inputs: dict[str, Any], *, token: str) -> Any:
                 tool_name,
                 inputs,
                 f'Tool returned empty content after retry '
-                f'(~{_MCP_TOOL_TIMEOUT + _MCP_EMPTY_RETRY_DELAY:.0f}s total). '
-                'The data you need may already be in your scratch pad '
-                'or prior retrievals.',
+                f'(~{_MCP_TOOL_TIMEOUT + _MCP_EMPTY_RETRY_DELAY:.0f}s total).',
             )
 
     # Check for known boolean param mismatches between request and response

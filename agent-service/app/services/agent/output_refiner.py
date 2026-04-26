@@ -54,7 +54,13 @@ _REVISE_SYSTEM = system_with_cache(
     'You are an output revision engine. Given an original JSON output and a '
     'list of issues, revise the output to address ALL listed issues. Maintain '
     'the exact same JSON schema. Output ONLY the revised JSON object — no '
-    'prose, no commentary, no markdown fences.'
+    'prose, no commentary, no markdown fences.\n\n'
+    'Word budget guidance (same caps as executor):\n'
+    '- Lookup answers: ~300 words\n'
+    '- Analytical answers: ~2000 words\n'
+    '- Document drafts: follow skill structure, no word cap\n'
+    'Uncertainty markers ([DRAFT - REQUIRES REVIEW]) do not count against '
+    'word budgets. Do not trim gap disclosures to meet length targets.'
 )
 
 _CRITIQUE_TOOL = {

@@ -36,6 +36,7 @@ class TaskStatus:
 
 # Shared truncation thresholds for LLM prompt construction
 class TruncationLimit:
+    # --- Evaluator / refiner thresholds ---
     OUTPUT_JSON_LARGE = 15_000  # soft_evaluator: full output JSON
     OUTPUT_JSON_MEDIUM = 10_000  # output_refiner critique: output JSON
     SCRATCH_PAD_COMPACT = 8_000  # soft_evaluator: scratch pad summary
@@ -44,6 +45,17 @@ class TruncationLimit:
     TASK_DESC_CRITIQUE = 1_000  # output_refiner: task description
     TASK_DESC_CHECKPOINT = 500  # checkpoint_evaluator: task description
     CHECKPOINT_FIELD = 300  # checkpoint_evaluator: open_qs/hypothesis
+
+    # --- Executor structural (migrated from executor/constants.py) ---
+    COMPRESS_THRESHOLD = (
+        3_000  # tool_result content above this compressed in old rounds
+    )
+    MATERIALIZATION_THRESHOLD = 8_000  # large tool results written to workspace files
+
+    # --- Word budgets for output (shared by executor + refiner) ---
+    OUTPUT_WORDS_LOOKUP = 300  # yes/no, existence, value lookups
+    OUTPUT_WORDS_ANALYSIS = 2_000  # analytical questions
+    OUTPUT_WORDS_DRAFT = 5_000  # document drafts (letters, memos)
 
 
 # Redis key constants (shared between orchestrator and agent-runtime)

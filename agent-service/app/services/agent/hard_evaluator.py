@@ -31,6 +31,9 @@ def evaluate_hard_metrics(
         'cross_reference': lambda o, m, _sp: _check_cross_reference(o, m),
         'source_traceability': _check_source_traceability,
         'citation_integrity': lambda o, m, _sp: _check_citation_integrity(o, m),
+        'restatement_ratio': lambda o, m, _sp: _check_restatement_ratio(o, m),
+        'filler_density': lambda o, m, _sp: _check_filler_density(o, m),
+        'enclosure_consistency': lambda o, m, _sp: _check_enclosure_consistency(o, m),
     }
 
     results: list[HardMetricResult] = []
@@ -367,4 +370,146 @@ def _check_citation_integrity(
             f'{len(referenced_indices)} citation(s) verified'
             f', {len(citations)} total source(s) registered' + orphan_detail
         ),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Mechanical quality metrics (promoted from informal evaluator patterns)
+# ---------------------------------------------------------------------------
+
+_FILLER_PHRASES = [
+    'as detailed in',
+    'various items totaling',
+    'various deductions totaling',
+    'legitimate business expenses',
+    'in accordance with applicable regulations',
+    'in accordance with',
+    'supporting documentation',
+    'it should be noted that',
+    'it is important to note',
+    'please be advised',
+    'may be subject to',
+    'could potentially',
+]
+
+_FILLER_RE = re.compile(
+    '|'.join(re.escape(p) for p in _FILLER_PHRASES),
+    re.IGNORECASE,
+)
+
+
+def _check_filler_density(
+    output: dict[str, Any], metric: HardMetric
+) -> HardMetricResult:
+    """Count filler phrases per 100 words in output_text."""
+    text = str(output.get('output_text', ''))
+    words = text.split()
+    word_count = len(words)
+    if word_count < 20:  # noqa: PLR2004
+        return HardMetricResult(
+            metric_id=metric.metric_id,
+            passed=True,
+            detail='Output too short for filler density check',
+        )
+    filler_matches = _FILLER_RE.findall(text)
+    density = len(filler_matches) / (word_count / 100)
+    threshold = metric.check_params.get('max_density_per_100', 3.0)
+    if density > threshold:
+        return HardMetricResult(
+            metric_id=metric.metric_id,
+            passed=False,
+            detail=(
+                f'Filler density {density:.1f} per 100 words exceeds '
+                f'threshold {threshold}. Found: {filler_matches[:5]}'
+            ),
+        )
+    return HardMetricResult(
+        metric_id=metric.metric_id,
+        passed=True,
+        detail=f'Filler density {density:.1f} per 100 words (threshold: {threshold})',
+    )
+
+
+def _check_restatement_ratio(
+    output: dict[str, Any], metric: HardMetric
+) -> HardMetricResult:
+    """Check what fraction of output sentences restate the task description.
+
+    Uses word-overlap heuristic: sentences with >70% word overlap against the
+    task description are classified as restatements.
+    """
+    text = str(output.get('output_text', ''))
+    task_description = metric.check_params.get('task_description', '')
+    if not task_description:
+        return HardMetricResult(
+            metric_id=metric.metric_id,
+            passed=True,
+            detail='No task description available for restatement check',
+        )
+    sentences = re.split(r'[.!?]\s+', text)
+    sentences = [s.strip() for s in sentences if len(s.strip()) > 10]  # noqa: PLR2004
+    if not sentences:
+        return HardMetricResult(
+            metric_id=metric.metric_id,
+            passed=True,
+            detail='No sentences to check',
+        )
+    task_words = set(task_description.lower().split())
+    restatements = 0
+    for sent in sentences:
+        sent_words = set(sent.lower().split())
+        if len(sent_words) < 5:  # noqa: PLR2004
+            continue
+        overlap = len(sent_words & task_words) / len(sent_words)
+        if overlap > 0.7:  # noqa: PLR2004
+            restatements += 1
+    ratio = restatements / len(sentences) if sentences else 0
+    threshold = metric.check_params.get('max_ratio', 0.4)
+    if ratio > threshold:
+        return HardMetricResult(
+            metric_id=metric.metric_id,
+            passed=False,
+            detail=(
+                f'{restatements}/{len(sentences)} sentences ({ratio:.0%}) '
+                f'are restatements of the task (threshold: {threshold:.0%})'
+            ),
+        )
+    return HardMetricResult(
+        metric_id=metric.metric_id,
+        passed=True,
+        detail=f'Restatement ratio {ratio:.0%} (threshold: {threshold:.0%})',
+    )
+
+
+def _check_enclosure_consistency(
+    output: dict[str, Any], metric: HardMetric
+) -> HardMetricResult:
+    """Check that referenced enclosures/attachments appear in output_docs."""
+    text = str(output.get('output_text', ''))
+    output_docs = output.get('output_docs', [])
+    enclosure_pattern = re.compile(
+        r'(?:enclosed|attached|see\s+(?:attached|enclosed)|'
+        r'enclosure|attachment)\s*[:;]?\s*([^.!?\n]+)',
+        re.IGNORECASE,
+    )
+    references = enclosure_pattern.findall(text)
+    if not references:
+        return HardMetricResult(
+            metric_id=metric.metric_id,
+            passed=True,
+            detail='No enclosure references found in output',
+        )
+    if not output_docs:
+        return HardMetricResult(
+            metric_id=metric.metric_id,
+            passed=False,
+            detail=(
+                f'Output references {len(references)} enclosure(s) but '
+                'output_docs is empty'
+            ),
+        )
+    return HardMetricResult(
+        metric_id=metric.metric_id,
+        passed=True,
+        detail=f'{len(references)} enclosure reference(s), {len(output_docs)} doc(s) listed',
     )

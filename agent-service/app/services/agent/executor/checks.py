@@ -412,3 +412,50 @@ def _trigger_condition_met(
             return True
 
     return False
+
+
+# ---------------------------------------------------------------------------
+# Scratch-pad sufficiency guard at tool boundaries
+# ---------------------------------------------------------------------------
+
+
+def _check_scratch_pad_sufficiency_guard(
+    _tool_name: str,
+    scratch_pad: StructuredScratchPad | None,
+    plan: PlanOutput,
+    cost_tier: str,
+) -> str | None:
+    """Advisory guard: nudge toward output when evidence looks complete.
+
+    Fires when:
+    - The tool being called is medium or expensive cost tier
+    - The scratch pad has at least as many extracted values as
+      the form_completeness required fields count
+
+    Returns a suggestion message (injected as tool_result) or None.
+    """
+    if cost_tier == 'cheap':
+        return None
+    if scratch_pad is None:
+        return None
+
+    ev_count = scratch_pad.extracted_values_count()
+    if ev_count == 0:
+        return None
+
+    required_count = 0
+    for hm in plan.eval_criteria.hard_metrics:
+        if hm.metric_type == 'form_completeness':
+            required_count += len(hm.check_params.get('required_fields', []))
+
+    if required_count == 0 or ev_count < required_count:
+        return None
+
+    return (
+        f'SUFFICIENCY HINT: Your scratch pad already has {ev_count} extracted '
+        f'values (>= {required_count} required fields). You may have enough '
+        f'data to produce your final output. Consider calling submit_output '
+        f'instead of making additional {cost_tier}-cost tool calls. '
+        f'If you still need specific missing data, proceed — but avoid '
+        f'redundant retrievals.'
+    )

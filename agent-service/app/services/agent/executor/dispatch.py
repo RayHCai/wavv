@@ -41,6 +41,7 @@ from .constants import (
     _MCP_EXPENSIVE_PATTERNS,
     _SCRATCH_PAD_TOOL_SCHEMA,
     _SEARCH_HISTORY_TOOL_SCHEMA,
+    _SUBMIT_OUTPUT_TOOL_SCHEMA,
     _TOOL_COST_TIERS,
 )
 
@@ -693,6 +694,7 @@ def build_tool_schemas(
     schemas.append(_LOOKUP_SKILL_TOOL_SCHEMA)
     schemas.append(_EVIDENCE_TOOL_SCHEMA)
     schemas.append(_HUMAN_INPUT_TOOL_SCHEMA)
+    schemas.append(_SUBMIT_OUTPUT_TOOL_SCHEMA)
 
     # 5. Annotate each tool description with its cost tier
     for schema in schemas:

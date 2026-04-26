@@ -47,8 +47,15 @@ Determine the task type and complexity:
 1. **Output type:** If the expected output is a document, letter, formal response, memo,
    draft, or any multi-paragraph written artifact → minimum `medium`, regardless of how
    simple the input looks.
-2. **Action verbs:** If the task contains: *respond, draft, write, prepare, compose, file,
-   appeal, contest, dispute, argue, submit, reply* → minimum `medium`.
+2. **Action verbs — sub-categorized:**
+   a. **Simple-action** (respond, reply, write, draft, prepare, compose): If the
+      deliverable is a factual breakdown or component decomposition with no legal
+      argument → minimum `medium`, budget ≤ 20 tool_rounds.
+   b. **Contested-action** (appeal, contest, dispute, argue, file, submit a
+      protest): The deliverable requires legal reasoning or affirmative defense
+      → minimum `hard`. Budget for external research.
+   c. **Disambiguation**: If a simple-action verb but the content requires
+      contested reasoning (e.g., "draft a response disagreeing"), use contested tier.
 3. **Action + domain:** Tax, legal, or compliance context where the user is *taking an
    action* (not just looking something up) → minimum `medium`. A question about internal
    data is "looking something up" even if the domain is tax/legal.
@@ -114,6 +121,9 @@ Define how the output should be evaluated:
 - `form_completeness` — verify required fields are non-null/non-empty. Use `check_params.required_fields` to list field names.
 - `cross_reference` — check for contradictory values for the same entity
 - `source_traceability` — verify claimed values trace to document IDs in scratch pad
+- `restatement_ratio` — check output adds information beyond the task description. `check_params.max_ratio` (default 0.4)
+- `filler_density` — count generic filler phrases per 100 words. `check_params.max_density_per_100` (default 3.0)
+- `enclosure_consistency` — verify referenced enclosures/attachments exist in output_docs
 
 **Soft metrics** (LLM-evaluated):
 - Each soft metric has a `check_instruction` telling the evaluator what to look for
@@ -124,6 +134,11 @@ Define how the output should be evaluated:
 **Easy retrieval tasks:** If `task_type` is `retrieval` AND `complexity` is `easy`,
 define **no soft metrics**. `form_completeness` and `source_traceability` hard metrics
 are sufficient. Leaving soft_metrics empty automatically skips the LLM evaluation call.
+
+**Field count limits:** `form_completeness.required_fields` is capped per tier:
+easy: max 3, medium: max 8, hard: max 15, complex: max 25. Use the most
+critical fields. The cap prevents evaluation from requiring more output than
+the budget supports.
 
 **Eval criteria proportionality:** Eval criteria must be answerable from chunk
 evidence alone. Do not invent fields the source document doesn't provide.
@@ -157,6 +172,8 @@ Describe how to measure progress for this specific task type. This helps the exe
 - For automation: "output file sections completed"
 
 ## Checkpoint Interval
+
+**Scope**: Only set for tasks with >= 10 planned tool rounds. Tasks completing in < 10 rounds should always use 0.
 
 Set `checkpoint_interval` to enable mid-execution quality checkpoints (lightweight Haiku calls that verify the agent is on track toward success criteria):
 - `easy` / `medium`: 0 (disabled — too few rounds to benefit)

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 
-from app.core.constants import ModelName, ToolName
+from app.core.constants import ModelName, ToolName, TruncationLimit
 from app.services.agent.llm_utils import system_with_cache
 
 # ---------------------------------------------------------------------------
@@ -14,7 +14,7 @@ _CONVERSATION_HISTORY_SUBDIR = 'conversations'
 _SEARCH_MAX_RESULTS = 20
 _SEARCH_CONTEXT_CHARS = 500
 
-_COMPRESS_THRESHOLD = 3000  # tool_result content above this is compressed in old rounds
+_COMPRESS_THRESHOLD = TruncationLimit.COMPRESS_THRESHOLD
 
 # Nudge heuristics (hardcoded — not per-skill configurable)
 _NUDGE_IDLE_ROUNDS = 5
@@ -31,7 +31,7 @@ _MAX_SUFFICIENCY_BOUNCES = 2
 _MAX_PLAN_AMENDMENTS = 3
 
 # Context materialization — write large tool results to workspace files
-_MATERIALIZATION_THRESHOLD = 8_000
+_MATERIALIZATION_THRESHOLD = TruncationLimit.MATERIALIZATION_THRESHOLD
 _MATERIALIZATION_MODEL = ModelName.HAIKU
 _MATERIALIZATION_SUBDIR = 'context'
 
@@ -84,6 +84,7 @@ _TOOL_DISPLAY_NAMES: dict[str, str] = {
     'search_conversation_history': 'Search History',
     'lookup_skill': 'Lookup Skill',
     'update_evidence': 'Update Evidence',
+    'submit_output': 'Submit Output',
     # MCP tools — explicit names for acronyms and clarity
     'mcp_get_document': 'Get Document',
     'mcp_get_document_download_url': 'Get Document Download URL',
@@ -179,6 +180,12 @@ _DOWNLOAD_URL_TOOL_PATTERNS = ('download_url',)
 
 # Async poll limiter
 _ASYNC_MAX_POLLS = 2
+
+# Spiral detection — exact-match repeated calls
+_SPIRAL_REPEAT_THRESHOLD = 3
+
+# Retrieval-rate spiral — retrievals without a scratch_pad write
+_RETRIEVAL_WITHOUT_WRITE_THRESHOLD = 4
 
 # ---------------------------------------------------------------------------
 # Plan step injection (lightweight self-alignment, no extra LLM call)
@@ -518,6 +525,80 @@ _HUMAN_INPUT_TOOL_SCHEMA: dict = {
                 'type': 'integer',
                 'description': (
                     'Maximum number of seconds to wait for a reply. Default 300.'
+                ),
+            },
+        },
+    },
+}
+
+_SUBMIT_OUTPUT_TOOL_NAME = 'submit_output'
+
+_SUBMIT_OUTPUT_TOOL_SCHEMA: dict = {
+    'name': _SUBMIT_OUTPUT_TOOL_NAME,
+    'description': (
+        '[Cost: free] Submit your final answer. This is the ONLY way to '
+        'produce output. The tool validates your submission against the '
+        'output contract — if validation fails, fix the reported issues '
+        'and call again.'
+    ),
+    'input_schema': {
+        'type': 'object',
+        'required': ['output_text'],
+        'properties': {
+            'output_text': {
+                'type': 'string',
+                'description': (
+                    'Your complete answer with [N] citation markers for '
+                    'every factual claim derived from retrieved sources.'
+                ),
+            },
+            'output_docs': {
+                'type': 'array',
+                'items': {'type': 'string'},
+                'description': 'Document IDs / URIs referenced.',
+            },
+            'citations': {
+                'type': 'array',
+                'items': {'type': 'string'},
+                'description': (
+                    'Ordered citation sources. citations[i] is the source '
+                    'for inline marker [i+1] in output_text.'
+                ),
+            },
+            'uncertainty_items': {
+                'type': 'array',
+                'items': {
+                    'type': 'object',
+                    'required': ['location', 'reason', 'description'],
+                    'properties': {
+                        'location': {
+                            'type': 'string',
+                            'description': 'Where in output_text the uncertainty appears.',
+                        },
+                        'reason': {
+                            'type': 'string',
+                            'enum': [
+                                'data_not_found',
+                                'conflicting_sources',
+                                'unverified_calculation',
+                                'statutory_question_unresolved',
+                                'low_confidence',
+                            ],
+                        },
+                        'description': {
+                            'type': 'string',
+                            'description': 'What specifically is uncertain and why.',
+                        },
+                        'attempted_sources': {
+                            'type': 'array',
+                            'items': {'type': 'string'},
+                            'description': 'Sources checked before flagging.',
+                        },
+                    },
+                },
+                'description': (
+                    'Structured uncertainty list. Each entry corresponds '
+                    'to a [DRAFT - REQUIRES REVIEW] marker in output_text.'
                 ),
             },
         },

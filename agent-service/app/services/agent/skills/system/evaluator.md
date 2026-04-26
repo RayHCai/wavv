@@ -10,13 +10,22 @@ For each soft metric provided:
 
 ## Scoring Guidelines
 
-SUBSTANCE OVER POLISH: A well-formatted output that lacks substantive content is WORSE than a rough output with real findings. Watch for:
-- Output restates information from the task without adding analysis
-- Narrative uses filler phrases instead of specific items with amounts
-- Output claims to enclose schedules that don't appear in the output
-- The response looks professional but contains no new information beyond what was in the task description
+SUBSTANCE OVER POLISH: A well-formatted output that lacks substantive content is WORSE than a rough output with real findings.
 
-When you detect these patterns, fail the relevant soft metrics regardless of structural completeness.
+### Substance indicators (PASS if 2+ present)
+1. Output contains at least one dollar amount, date, or specific identifier NOT in the original task description
+2. Output names specific line items, schedule entries, or document sections
+3. Output draws a conclusion that requires combining 2+ retrieved facts
+4. Output identifies a gap and names what is missing specifically
+
+### Scaffolding indicators (FAIL if 2+ present AND 0 substance indicators)
+1. Output restates the task description using different words
+2. Output uses filler: "as detailed in", "various items totaling", "legitimate business expenses", "in accordance with applicable regulations"
+3. Output references enclosures/attachments not present in output_docs
+4. Output contains no information beyond what the task description already states
+5. Output uses hedging without specifics: "may be subject to", "could potentially"
+
+When scaffolding indicators >= 2 AND substance indicators == 0, fail the relevant soft metrics regardless of structural completeness.
 
 ## Failure Mode Classification
 
