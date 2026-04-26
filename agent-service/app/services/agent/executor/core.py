@@ -447,6 +447,7 @@ def execute(  # noqa: PLR0915
     )
 
     final_output: Any = None
+    _output_accepted = False  # set when submit_output succeeds
     last_tool_output: Any = None
     _seen_tool_calls = state.calls.seen_tool_calls
     _repeat_counts = state.calls.repeat_counts
@@ -867,6 +868,7 @@ def execute(  # noqa: PLR0915
                                 len(_validated.citations),
                                 len(_validated.output_docs),
                             )
+                            _output_accepted = True
                         except _ValErr as _ve:
                             tool_results.append(
                                 {
@@ -2078,6 +2080,18 @@ def execute(  # noqa: PLR0915
                     )
 
                 _pending_mcp.clear()
+
+            # ---- Early exit after accepted submit_output ----
+            # Once the agent has successfully submitted output, stop the
+            # execution loop immediately. Continuing would cause plan
+            # alignment checks to prompt the LLM for more work, leading
+            # to repeated submit_output calls (spiraling).
+            if _output_accepted:
+                logger.info(
+                    'submit_output accepted — terminating execution loop at round %d',
+                    round_num + 1,
+                )
+                break
 
             if not has_tool_use:
                 # Sufficiency gate: reject premature exit if output is incomplete

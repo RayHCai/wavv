@@ -70,18 +70,32 @@ def evaluate_hard_metrics(
 # Individual checkers
 # ---------------------------------------------------------------------------
 
-_NUMBER_PATTERN = re.compile(r'[\$]?\s*-?[\d,]+\.?\d*')
+_NUMBER_PATTERN = re.compile(
+    r'(?<![A-Za-z])'  # not preceded by a letter (skip identifiers like ACME027)
+    r'[\$]?\s*-?[\d,]+\.?\d*'
+)
+
+# Numbers in this range are almost certainly calendar years, not financial values
+_YEAR_MIN, _YEAR_MAX = 2000, 2099
 
 
 def _extract_numbers(text: str) -> list[float]:
-    """Extract numeric values from a text string."""
+    """Extract numeric values from a text string.
+
+    Skips numbers embedded in alphanumeric identifiers (e.g. ACME027)
+    and standalone calendar years (e.g. 2024) which are not financial data.
+    """
     nums: list[float] = []
     for match in _NUMBER_PATTERN.findall(text):
         cleaned = match.replace('$', '').replace(',', '').strip()
         try:
-            nums.append(float(cleaned))
+            val = float(cleaned)
         except ValueError:
             continue
+        # Filter out standalone calendar years
+        if val == int(val) and _YEAR_MIN <= int(val) <= _YEAR_MAX:
+            continue
+        nums.append(val)
     return nums
 
 

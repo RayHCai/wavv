@@ -1111,6 +1111,9 @@ def _run_task_inner(task: TaskRequest) -> TaskResult:  # noqa: PLR0911, PLR0915
         )
         return result
 
+    except TaskCancelledException:
+        raise  # Let run_task() handle cancellation gracefully
+
     except Exception as exc:
         logger.exception('Task %s raised an unexpected error', task.task_id)
         result = TaskResult(
