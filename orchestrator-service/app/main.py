@@ -13,10 +13,12 @@ from prometheus_fastapi_instrumentator import Instrumentator
 
 from app.core.config import settings
 from app.handlers.deletion_handler import DeletionHandler
-from app.handlers.reembed_handler import create_reembed_handler
-from app.handlers.reprocess_handler import create_reprocess_handler
 from app.handlers.s3_event_handler import S3EventHandler
 from app.handlers.sharepoint_sync_handler import SharePointSyncHandler
+from app.handlers.worker_handlers import (
+    create_reembed_handler,
+    create_reprocess_handler,
+)
 from app.middleware.error_handler import (
     general_exception_handler,
     http_exception_handler,

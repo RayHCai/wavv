@@ -20,7 +20,13 @@ import structlog
 from pydantic import ValidationError
 
 from app.core.config import settings
-from app.core.constants import HTTP_NOT_FOUND, HTTP_OK, HTTP_UNAUTHORIZED
+from app.core.constants import (
+    GRAPH_API_BASE_URL,
+    HTTP_NOT_FOUND,
+    HTTP_OK,
+    HTTP_UNAUTHORIZED,
+    SHAREPOINT_UPLOAD_FAILURE_REASON,
+)
 from app.schemas.sharepoint import (
     DriveItemsResponse,
     FileMetadata,
@@ -33,15 +39,6 @@ from app.utils.hash import calculate_file_hash
 logger = structlog.get_logger()
 
 T = TypeVar('T')
-
-# Retry configuration
-MAX_TOKEN_RETRIES = 3
-
-
-def _raise_token_expired_error() -> NoReturn:
-    """Raise a TokenExpiredError for expired or invalid tokens."""
-    msg = 'Access token expired during file download'
-    raise TokenExpiredError(msg)
 
 
 def _raise_token_fetch_error(status: int, error_text: str) -> NoReturn:
@@ -95,12 +92,19 @@ class SharePointSyncService:
             finally:
                 await session.close()
 
+    @staticmethod
+    def _check_response_auth(response: aiohttp.ClientResponse) -> None:
+        """Raise ``TokenExpiredError`` if the response indicates an expired token."""
+        if response.status == HTTP_UNAUTHORIZED:
+            msg = 'Access token expired or invalid'
+            raise TokenExpiredError(msg)
+
     async def _with_token_retry(
         self,
         user_id: str,
         access_token: str,
         operation: Callable[[str], Awaitable[T]],
-        max_retries: int = MAX_TOKEN_RETRIES,
+        max_retries: int = settings.MAX_TOKEN_RETRIES,
     ) -> tuple[T, str]:
         """
         Execute an async operation, refreshing the access token on TokenExpiredError.
@@ -380,10 +384,8 @@ class SharePointSyncService:
                         data = await response.json()
                         results.extend(data.get('value', []))
                         next_link = data.get('@odata.nextLink')
-                    elif response.status == HTTP_UNAUTHORIZED:
-                        msg = 'Access token expired or invalid'
-                        raise TokenExpiredError(msg)
                     else:
+                        self._check_response_auth(response)
                         error_data = await response.json()
                         logger.error(
                             fail_event,
@@ -409,7 +411,7 @@ class SharePointSyncService:
         """
         try:
             drives = await self._paginate_graph_api(
-                f'https://graph.microsoft.com/v1.0/sites/{site_id}/drives',
+                f'{GRAPH_API_BASE_URL}/sites/{site_id}/drives',
                 access_token,
                 'list_drives',
                 site_id=site_id,
@@ -435,9 +437,7 @@ class SharePointSyncService:
         Raises:
             TokenExpiredError: If response status is 401.
         """
-        if response.status == HTTP_UNAUTHORIZED:
-            msg = 'Access token expired or invalid'
-            raise TokenExpiredError(msg)
+        self._check_response_auth(response)
         if response.status == HTTP_NOT_FOUND:
             logger.warning(
                 'folder_not_found',
@@ -460,7 +460,7 @@ class SharePointSyncService:
         drive_id: str,
         folder_path: str = 'root',
         current_path: str = '',
-        max_files: int = 1000,
+        max_files: int = settings.SHAREPOINT_MAX_FILES,
     ) -> list[FileMetadata]:
         """
         Recursively fetch all files from a drive/folder.
@@ -479,7 +479,7 @@ class SharePointSyncService:
         Raises:
             MicrosoftAPIError: If API call fails
         """
-        endpoint = f'https://graph.microsoft.com/v1.0/sites/{site_id}/drives/{drive_id}/items/{folder_path}/children'
+        endpoint = f'{GRAPH_API_BASE_URL}/sites/{site_id}/drives/{drive_id}/items/{folder_path}/children'
         headers = {
             'Authorization': f'Bearer {access_token}',
             'Content-Type': 'application/json',
@@ -569,7 +569,10 @@ class SharePointSyncService:
             return files
 
     async def _fetch_sharepoint_files(
-        self, access_token: str, site_id: str, max_files: int = 1000
+        self,
+        access_token: str,
+        site_id: str,
+        max_files: int = settings.SHAREPOINT_MAX_FILES,
     ) -> list[FileMetadata]:
         """
         Fetch files from a specific SharePoint site using Microsoft Graph API.
@@ -841,12 +844,7 @@ class SharePointSyncService:
             TokenExpiredError: If token is expired
         """
         async with session.get(file_meta.download_url, headers=headers) as response:
-            if response.status == HTTP_UNAUTHORIZED:
-                logger.warning(
-                    'file_download_token_expired',
-                    file_name=file_meta.name,
-                )
-                _raise_token_expired_error()
+            self._check_response_auth(response)
 
             if response.status != HTTP_OK:
                 logger.error(
@@ -1032,7 +1030,7 @@ class SharePointSyncService:
         try:
             payload: dict[str, Any] = {'status': status}
             if status == 'FAILED' and error_message:
-                payload['failureReason'] = 'SHAREPOINT_UPLOAD_ERROR'
+                payload['failureReason'] = SHAREPOINT_UPLOAD_FAILURE_REASON
                 payload['failureMessage'] = error_message
 
             response = await self.core_api_client.patch(
@@ -1054,7 +1052,7 @@ class SharePointSyncService:
                 status=status,
                 error=str(e),
             )
-            # Don't fail the upload if status update fails
+            # Re-raise so _safe_update_job_status can handle it
             raise
 
     async def _upload_to_s3(

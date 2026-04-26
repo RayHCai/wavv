@@ -73,6 +73,19 @@ class Settings(BaseSettings):
     REDIS_PORT: int = 6379
     REDIS_DB: int = 1  # Use DB 1 for orchestrator (worker-service uses DB 0 for Celery)
 
+    # S3 Event Handler caching / concurrency
+    PARENT_JOB_CACHE_TTL: int = 30
+    PARENT_JOB_CACHE_MAXSIZE: int = 100
+    ACTIVE_JOB_CACHE_TTL: int = 30
+    ACTIVE_JOB_CACHE_MAXSIZE: int = 500
+    CORE_API_MAX_CONCURRENT: int = 10
+    EVENT_IDEMPOTENCY_TTL: int = 300  # 5 minutes
+    PARENT_JOB_REDIS_TTL: int = 30
+
+    # SharePoint sync
+    MAX_TOKEN_RETRIES: int = 3
+    SHAREPOINT_MAX_FILES: int = 1000
+
     model_config = SettingsConfigDict(
         env_file='.env', env_file_encoding='utf-8', case_sensitive=True, extra='ignore'
     )
