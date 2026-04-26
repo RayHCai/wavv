@@ -20,7 +20,10 @@ import weaviate.exceptions
 from app.core.config import settings
 from app.services.langfuse_client import langfuse_generation
 from app.services.redis_pool import get_async_redis
-from app.services.weaviate_client import create_weaviate_client, ensure_tenant_ready
+from app.services.weaviate_client import (
+    create_weaviate_client,
+    ensure_tenant_ready_fast,
+)
 
 logger = structlog.get_logger()
 
@@ -161,7 +164,7 @@ async def hybrid_search[T](
         if owns_client:
             client = create_weaviate_client()
             collection = client.collections.get(collection_name)
-            ensure_tenant_ready(collection, organization_id)
+            ensure_tenant_ready_fast(collection, organization_id, collection_name)
             tenant_collection = collection.with_tenant(organization_id)
 
         hybrid_kwargs: dict[str, Any] = {

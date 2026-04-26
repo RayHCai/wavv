@@ -26,7 +26,10 @@ from app.services.business_logic.retrieval_common import (
 )
 from app.services.core_api_client import get_core_api_client
 from app.services.redis_pool import get_async_redis_text
-from app.services.weaviate_client import create_weaviate_client, ensure_tenant_ready
+from app.services.weaviate_client import (
+    create_weaviate_client,
+    ensure_tenant_ready_fast,
+)
 
 logger = structlog.get_logger()
 
@@ -917,7 +920,7 @@ async def _search_structured_data(
         if owns_client:
             client = create_weaviate_client()
             collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
-            ensure_tenant_ready(collection, organization_id)
+            ensure_tenant_ready_fast(collection, organization_id)
             tenant_collection = collection.with_tenant(organization_id)
 
         # Build filters: chunk_level=2 + any metadata filters
@@ -1689,7 +1692,7 @@ async def _expand_to_parent_context(
         if owns_client:
             client = create_weaviate_client()
             collection = client.collections.get(settings.WEAVIATE_COLLECTION_NAME)
-            ensure_tenant_ready(collection, organization_id)
+            ensure_tenant_ready_fast(collection, organization_id)
             tenant_collection = collection.with_tenant(organization_id)
 
         # Group candidates by parent_id (orphans collected separately)
@@ -1995,7 +1998,7 @@ async def retrieve_chunks(
     wv_client = create_weaviate_client()
     try:
         wv_collection = wv_client.collections.get(collection_name)
-        ensure_tenant_ready(wv_collection, organization_id)
+        ensure_tenant_ready_fast(wv_collection, organization_id, collection_name)
         tenant_collection = wv_collection.with_tenant(organization_id)
 
         # Step 3: Hybrid search.

@@ -21,6 +21,7 @@ from app.middleware.error_handler import (
 )
 from app.middleware.logging import LoggingMiddleware
 from app.services.business_logic.weaviate_schema import validate_schema_consistency
+from app.services.weaviate_client import ShardWarmingUpError
 
 # Configure structured logging
 structlog.configure(
@@ -100,6 +101,20 @@ app.add_middleware(AuthenticationMiddleware)
 app.add_middleware(LoggingMiddleware)
 
 # Register exception handlers
+
+
+async def _shard_warming_handler(_request, exc: ShardWarmingUpError):
+    """Return 503 with Retry-After when a Weaviate shard is still cold."""
+    from fastapi.responses import JSONResponse
+
+    return JSONResponse(
+        status_code=503,
+        content={'detail': str(exc), 'retry_after': exc.retry_after},
+        headers={'Retry-After': str(exc.retry_after)},
+    )
+
+
+app.add_exception_handler(ShardWarmingUpError, _shard_warming_handler)  # type: ignore[arg-type]
 app.add_exception_handler(HTTPException, http_exception_handler)  # type: ignore[arg-type]
 app.add_exception_handler(RequestValidationError, validation_exception_handler)  # type: ignore[arg-type]
 app.add_exception_handler(Exception, general_exception_handler)

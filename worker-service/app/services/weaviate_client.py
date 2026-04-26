@@ -1,5 +1,6 @@
 """Shared Weaviate client factory."""
 
+import threading
 import time
 from contextlib import contextmanager
 
@@ -10,6 +11,28 @@ from weaviate.classes.tenants import Tenant, TenantActivityStatus
 from app.core.config import settings
 
 logger = structlog.get_logger()
+
+
+class ShardWarmingUpError(RuntimeError):
+    """Raised when a Weaviate shard is cold and needs warmup time.
+
+    Callers should return HTTP 503 with a ``Retry-After`` header so
+    upstream clients can retry once the background warmup completes.
+    """
+
+    def __init__(self, tenant_id: str, retry_after: int = 15) -> None:
+        self.tenant_id = tenant_id
+        self.retry_after = retry_after
+        super().__init__(
+            f'Weaviate shard for tenant {tenant_id} is warming up. '
+            f'Retry after {retry_after}s.'
+        )
+
+
+# Recent-warmup cache: tenant_id → monotonic timestamp of last successful probe.
+# Avoids redundant probes when the same tenant is queried within _WARMUP_CACHE_TTL.
+_warmed_tenants: dict[str, float] = {}
+_WARMUP_CACHE_TTL: float = 300.0  # 5 minutes
 
 
 @contextmanager
@@ -38,7 +61,7 @@ def tenant_collection(
     client = create_weaviate_client()
     try:
         collection = client.collections.get(collection_name)
-        ensure_tenant_ready(collection, organization_id)
+        ensure_tenant_ready_fast(collection, organization_id, collection_name)
         yield collection.with_tenant(organization_id)
     finally:
         client.close()
@@ -316,3 +339,62 @@ def ensure_tenant_ready(
     ):
         msg = f'Weaviate shard for tenant {tenant_id} not ready after {max_warmup_attempts} warmup attempts'
         raise RuntimeError(msg)
+
+
+def _background_warmup(collection_name: str, tenant_id: str) -> None:
+    """Run the full shard warmup in a background thread.
+
+    On success, updates ``_warmed_tenants`` so subsequent requests skip
+    the probe entirely.
+    """
+    try:
+        client = create_weaviate_client()
+        try:
+            coll = client.collections.get(collection_name)
+            ensure_tenant_active(coll, tenant_id)
+            if wait_for_shard_ready(coll, tenant_id, max_attempts=10):
+                _warmed_tenants[tenant_id] = time.monotonic()
+                logger.info('background_warmup_complete', tenant_id=tenant_id)
+            else:
+                logger.warning('background_warmup_exhausted', tenant_id=tenant_id)
+        finally:
+            client.close()
+    except Exception:
+        logger.warning('background_warmup_failed', tenant_id=tenant_id, exc_info=True)
+
+
+def ensure_tenant_ready_fast(
+    collection: weaviate.collections.Collection,
+    tenant_id: str,
+    collection_name: str | None = None,
+) -> None:
+    """Activate a tenant and verify shard readiness with a fast timeout.
+
+    If the shard was successfully probed within the last 5 minutes, skips
+    probing entirely.  Otherwise makes at most 2 quick probes (~12s total).
+    If the shard is still cold, raises :class:`ShardWarmingUpError` and kicks off
+    a background thread that runs the full warmup cycle so the next request
+    will find the shard ready.
+
+    Use this for interactive request paths.  For ingest/embed paths where
+    blocking is acceptable, use :func:`ensure_tenant_ready` instead.
+    """
+    now = time.monotonic()
+    last_warm = _warmed_tenants.get(tenant_id)
+    if last_warm is not None and (now - last_warm) < _WARMUP_CACHE_TTL:
+        return
+
+    ensure_tenant_active(collection, tenant_id)
+
+    if _probe_shard(collection, tenant_id, max_attempts=2, auto_repair=False):
+        _warmed_tenants[tenant_id] = now
+        return
+
+    # Shard is cold — kick off full warmup in background, fail fast
+    coll_name = collection_name or settings.WEAVIATE_CLIENT_DOCS_COLLECTION_NAME
+    threading.Thread(
+        target=_background_warmup,
+        args=(coll_name, tenant_id),
+        daemon=True,
+    ).start()
+    raise ShardWarmingUpError(tenant_id, retry_after=15)
