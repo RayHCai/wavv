@@ -309,14 +309,30 @@ async def retrieve_external(query: str, top_k: int | None = None) -> str:
 
 @_retrieval_tool('pm')
 async def retrieve_pm(query: str, top_k: int | None = None) -> str:
-    """Search the ProjectManagement collection for projects, tasks, and
-    comments stored in the platform's project management system.
+    """Search the ProjectManagement collection for **projects, tasks,
+    comments, and assignments** tracked in the platform's project
+    management system (e.g. Asana, Monday, or similar).
 
-    Use this when you need to find information about work items — e.g.
-    "What tasks are assigned to John?" or "Find the depreciation review
-    task" or "Show comments on the federal return project." This searches
-    across project names, task descriptions, section names, assignees,
-    approval statuses, and comment text.
+    ONLY use this tool when the query is specifically about one of:
+      ✓ Tasks — status, assignees, due dates, descriptions, sections
+      ✓ Projects — names, timelines, approval status
+      ✓ Comments — discussion threads on tasks or projects
+      ✓ Assignments — who is assigned to what, workload
+
+    DO NOT use this tool for:
+      ✗ Financial data, balances, transactions, invoices, or payments
+      ✗ Tax returns, filings, compliance, or regulatory questions
+      ✗ Client/account information, entity details, or org settings
+      ✗ Documents, policies, memos, or general knowledge questions
+
+    Example in-scope queries:
+      • "What tasks are assigned to John?"
+      • "Show open tasks in the Q4 close project"
+      • "Find comments on the federal return project"
+    Example out-of-scope queries (use retrieve_internal instead):
+      • "Why was the deferred balance removed?"
+      • "What is the client's EIN?"
+      • "Show the depreciation schedule"
 
     Returns { query, items, metadata }. Each item includes entity_id,
     entity_type ('project'|'task'|'comment'), content, score,
@@ -326,6 +342,7 @@ async def retrieve_pm(query: str, top_k: int | None = None) -> str:
     updated_at.
 
     Args:
-        query: Natural-language question to search for.
+        query: Natural-language question about tasks, projects,
+            comments, or assignments.
         top_k: Number of items to return (optional, default 10).
     """
