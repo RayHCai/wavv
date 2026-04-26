@@ -1,11 +1,14 @@
 """HTTP client for communicating with the WAVV core-api."""
 
+import logging
 from typing import Any
 
 import httpx
 
 from app.auth import agent_auth_token
 from app.settings import settings
+
+logger = logging.getLogger(__name__)
 
 
 class CoreAPIError(Exception):
@@ -25,7 +28,10 @@ class CoreAPIClient:
     """
 
     def __init__(self) -> None:
-        self._base_url = settings.CORE_API_BASE_URL.rstrip('/')
+        # Trailing slash is required so that httpx merges relative paths
+        # correctly (RFC 3986).  Without it, paths like "retrieve/internal"
+        # resolve relative to the *parent* of the last segment.
+        self._base_url = settings.CORE_API_BASE_URL.rstrip('/') + '/'
         self._timeout = 30.0
         self._http: httpx.AsyncClient | None = None
 
@@ -69,7 +75,24 @@ class CoreAPIClient:
             )
             raise CoreAPIError(msg, status_code=exc.response.status_code) from exc
         except httpx.RequestError as exc:
-            msg = f'Failed to reach core API at {method} {path}: {exc}'
+            # httpcore often creates ConnectError() without a message,
+            # so str(exc) is empty.  Log the full cause chain to diagnose.
+            cause = exc.__cause__
+            logger.exception(
+                'Core API request failed: method=%s path=%s '
+                'exc_type=%s cause_type=%s cause=%r '
+                'resolved_url=%s',
+                method,
+                path,
+                type(exc).__name__,
+                type(cause).__name__ if cause else None,
+                str(cause) if cause else None,
+                str(exc.request.url) if exc.request else 'unknown',
+            )
+            detail = (
+                str(cause) if cause and str(cause) else str(exc) or type(exc).__name__
+            )
+            msg = f'Failed to reach core API at {method} {path}: {detail}'
             raise CoreAPIError(msg) from exc
 
     async def _get(self, path: str) -> dict[str, Any]:
@@ -81,21 +104,21 @@ class CoreAPIClient:
     # ── Documents ───────────────────────────────────────────────────────
 
     async def get_document(self, document_id: str) -> dict[str, Any]:
-        return await self._get(f'/documents/{document_id}')
+        return await self._get(f'documents/{document_id}')
 
     async def get_document_download_url(self, document_id: str) -> dict[str, Any]:
-        return await self._get(f'/documents/{document_id}/download-url')
+        return await self._get(f'documents/{document_id}/download-url')
 
     async def get_ocr_download_url(
         self, s3_key: str, expires_in: int = 3600
     ) -> dict[str, Any]:
         return await self._post(
-            '/documents/ocr-download-url',
+            'documents/ocr-download-url',
             {'s3Key': s3_key, 'expiresIn': expires_in},
         )
 
     async def get_document_ocr_download_url(self, document_id: str) -> dict[str, Any]:
-        return await self._get(f'/documents/{document_id}/ocr-download-url')
+        return await self._get(f'documents/{document_id}/ocr-download-url')
 
     # ── Agent Document Output ────────────────────────────────────────────
 
@@ -107,7 +130,7 @@ class CoreAPIClient:
     ) -> dict[str, Any]:
         """Request a signed S3 upload URL for an agent output document."""
         return await self._post(
-            '/documents/agent-upload',
+            'documents/agent-upload',
             {'filename': filename, 'mimeType': mime_type, 'filesize': filesize},
         )
 
@@ -126,23 +149,23 @@ class CoreAPIClient:
             body['mimeType'] = mime_type
         if file_hash is not None:
             body['fileHash'] = file_hash
-        return await self._post(f'/documents/{document_id}/agent-confirm', body)
+        return await self._post(f'documents/{document_id}/agent-confirm', body)
 
     # ── Projects ────────────────────────────────────────────────────────
 
     async def get_projects(self, workspace_id: str) -> dict[str, Any]:
-        return await self._get(f'/projects/workspace/{workspace_id}')
+        return await self._get(f'projects/workspace/{workspace_id}')
 
     async def get_project(self, project_id: str) -> dict[str, Any]:
-        return await self._get(f'/projects/{project_id}')
+        return await self._get(f'projects/{project_id}')
 
     # ── Tasks ───────────────────────────────────────────────────────────
 
     async def get_tasks(self, project_id: str) -> dict[str, Any]:
-        return await self._get(f'/projects/{project_id}/tasks')
+        return await self._get(f'projects/{project_id}/tasks')
 
     async def get_task(self, project_id: str, task_id: str) -> dict[str, Any]:
-        return await self._get(f'/projects/{project_id}/tasks/{task_id}')
+        return await self._get(f'projects/{project_id}/tasks/{task_id}')
 
     # ── RAG Retrieval ────────────────────────────────────────────────────
 
@@ -166,7 +189,7 @@ class CoreAPIClient:
         }
         if top_k is not None:
             body['top_k'] = top_k
-        return await self._post(f'/retrieve/{collection}', body)
+        return await self._post(f'retrieve/{collection}', body)
 
 
 # Singleton
