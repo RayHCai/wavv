@@ -89,10 +89,10 @@ from .dispatch import (
     summarize_large_output,
 )
 from .evidence import (
-    _enrich_citations,
-    _index_retrieval_chunks,
-    _inject_chunk_headers,
+    _finalize_citations_from_registry,
     _process_evidence_action,
+    _register_and_inject_chunk_headers,
+    _register_web_source,
 )
 from .history import (
     _save_step_conversation,
@@ -101,6 +101,7 @@ from .history import (
 from .recovery import (
     _is_valid_json,
     _recover_json_output,
+    ensure_output_defaults,
 )
 from .streaming import _stream_llm_call
 from .types import ExecutionContext, ExecutionState
@@ -424,6 +425,7 @@ def execute(  # noqa: PLR0915
     step_number = 1
 
     _chunk_registry = state.evidence.chunk_registry
+    _citation_registry = state.evidence.citation_registry
     max_tool_rounds = ctx.max_tool_rounds
     execution_timeout = ctx.execution_timeout
     max_mcp_calls = ctx.max_mcp_calls
@@ -805,6 +807,7 @@ def execute(  # noqa: PLR0915
                                     skill,
                                     step_ledger_entries,
                                     step_ledger_gaps,
+                                    citation_registry=_citation_registry,
                                 )
                                 results.append(result_text)
                             tool_results.append(
@@ -824,6 +827,7 @@ def execute(  # noqa: PLR0915
                                 skill,
                                 step_ledger_entries,
                                 step_ledger_gaps,
+                                citation_registry=_citation_registry,
                             )
                             result_dict: dict[str, Any] = {
                                 'type': 'tool_result',
@@ -843,41 +847,36 @@ def execute(  # noqa: PLR0915
 
                     # --- Submit output tool (structured output capture) ---
                     if block.name == _SUBMIT_OUTPUT_TOOL_NAME:
+                        import re as _re
+
                         from pydantic import ValidationError as _ValErr
 
                         from app.schemas.types import AgentOutput as _AgentOutput
-                        from app.services.agent.validator import (
-                            _CHUNK_HEADER_INLINE_RE,
-                            _TRAILING_CITATIONS_BLOCK_RE,
-                        )
 
                         try:
                             _validated = _AgentOutput.model_validate(block.input)
 
                             # Reject output with leaked chunk metadata.
-                            # Give the LLM up to 2 chances to fix it before
-                            # accepting and letting the post-loop normalizer
-                            # handle it.
-                            _has_header_leak = _CHUNK_HEADER_INLINE_RE.search(
-                                _validated.output_text,
-                            )
-                            _has_trailing_block = _TRAILING_CITATIONS_BLOCK_RE.search(
-                                _validated.output_text,
+                            # Headers now use [N] markers instead of chunk_id=,
+                            # so any raw chunk_id= is a clear leak indicator.
+                            _has_metadata_leak = bool(
+                                _re.search(
+                                    r'chunk_id=[0-9a-fA-F]',
+                                    _validated.output_text,
+                                )
                             )
                             if (
-                                (_has_header_leak or _has_trailing_block)
+                                _has_metadata_leak
                                 and state.calls.metadata_leak_rejections
                                 < _MAX_METADATA_LEAK_REJECTIONS
                             ):
                                 state.calls.metadata_leak_rejections += 1
                                 _leak_msg = (
                                     'VALIDATION_ERROR: output_text contains raw '
-                                    'chunk metadata (chunk_id=, score=, or a '
-                                    'trailing citations block). Replace all raw '
-                                    'metadata with [N] citation markers and '
-                                    'populate the citations array instead. '
-                                    'Never include chunk_id, score, or Source: '
-                                    'lines in output_text.'
+                                    'chunk metadata (chunk_id=). Use only the '
+                                    'pre-assigned [N] citation markers shown in '
+                                    'chunk headers. Never include chunk_id, '
+                                    'score, or Source: lines in output_text.'
                                 )
                                 tool_results.append(
                                     {
@@ -1446,6 +1445,34 @@ def execute(  # noqa: PLR0915
                                 block.name,
                                 _rcount,
                             )
+                            _sp_ev_count = (
+                                scratch_pad.extracted_values_count()
+                                if scratch_pad is not None
+                                else 0
+                            )
+                            if _sp_ev_count > 0:
+                                _spiral_action = (
+                                    f'Action required: Call scratch_pad(action="read_all") '
+                                    f'— your extracted_values section has {_sp_ev_count} '
+                                    f'value(s). Produce your final output NOW using '
+                                    f'scratch pad data.'
+                                )
+                            else:
+                                # Scratch pad is empty — surface the cached
+                                # result summary so the agent can still produce
+                                # output without re-retrieving.
+                                _cached_result = _seen_tool_calls.get(_call_key)
+                                _cached_preview = (
+                                    str(_cached_result)[:2000]
+                                    if _cached_result is not None
+                                    else ''
+                                )
+                                _spiral_action = (
+                                    f'Action required: The first call already returned '
+                                    f'the data you need. Use it directly to produce '
+                                    f'your final output NOW via submit_output.\n\n'
+                                    f'Cached result preview:\n{_cached_preview}'
+                                )
                             tool_results.append(
                                 {
                                     'type': 'tool_result',
@@ -1454,10 +1481,7 @@ def execute(  # noqa: PLR0915
                                         f'SPIRAL DETECTED: You have called {block.name} with '
                                         f'identical arguments {_rcount} times. The result has '
                                         f'not changed. STOP re-issuing this call.\n\n'
-                                        f'Action required: Call scratch_pad(action="read_all") '
-                                        f'— your extracted_values section already contains '
-                                        f'the data you need. Produce your final output NOW '
-                                        f'using scratch pad data.'
+                                        + _spiral_action
                                     ),
                                     'is_error': True,
                                 }
@@ -1840,6 +1864,34 @@ def execute(  # noqa: PLR0915
                                 if _me.path in _py_code:
                                     python_opened_paths.add(_me.path)
 
+                        # Register web sources in citation registry
+                        if block.name == ToolName.WEB_SEARCH and isinstance(
+                            output, dict
+                        ):
+                            for _wr in output.get('results', []):
+                                _wu = _wr.get('url', '')
+                                if _wu:
+                                    _wn = _register_web_source(
+                                        _wu,
+                                        _citation_registry,
+                                        title=_wr.get('title', ''),
+                                        domain=_wr.get('domain', ''),
+                                    )
+                                    _wr['citation_marker'] = f'[{_wn}]'
+                        elif (
+                            block.name == ToolName.WEB_FETCH
+                            and isinstance(output, dict)
+                            and 'error' not in output
+                        ):
+                            _fu = output.get('url', '')
+                            if _fu:
+                                _fn = _register_web_source(
+                                    _fu,
+                                    _citation_registry,
+                                    title=output.get('title', ''),
+                                )
+                                output['citation_marker'] = f'[{_fn}]'
+
                         last_tool_output = output
                         output_str = str(output)
 
@@ -1853,7 +1905,7 @@ def execute(  # noqa: PLR0915
                                 _SEARCH_HISTORY_TOOL_NAME,
                             )
                         ):
-                            result_content = materialize_tool_result(
+                            result_content, _mat_summary = materialize_tool_result(
                                 content=output_str,
                                 tool_name=block.name,
                                 round_num=round_num,
@@ -2021,7 +2073,7 @@ def execute(  # noqa: PLR0915
                     # Post-dispatch processing: caching
                     output = raw_output
 
-                    # Index retrieval chunks for citation enrichment
+                    # Index retrieval chunks + register in citation registry
                     _inner_name = mcp_client.strip_mcp_prefix(blk.name)
                     _skip_materialize = False
                     if _inner_name in (
@@ -2031,15 +2083,14 @@ def execute(  # noqa: PLR0915
                     ):
                         # Count new vs already-known chunks before indexing
                         _pre_registry_size = len(_chunk_registry)
-                        _index_retrieval_chunks(output, _chunk_registry)
+                        output = _register_and_inject_chunk_headers(
+                            output,
+                            _chunk_registry,
+                            _citation_registry,
+                        )
                         _new_chunk_count = len(_chunk_registry) - _pre_registry_size
                         if _new_chunk_count == 0:
                             _skip_materialize = True
-
-                        # Inject structured metadata headers into each chunk
-                        # so the synthesiser can ground extractions by document,
-                        # page, section, jurisdiction, and entity.
-                        output = _inject_chunk_headers(output)
 
                         # Populate retrieval cache for query-level dedup
                         _rc_q = blk.input.get('query', '').strip().lower()
@@ -2091,12 +2142,13 @@ def execute(  # noqa: PLR0915
                     # Materialize large MCP results to workspace files.
                     # Skip when all chunks were already in the registry —
                     # re-materializing duplicate data wastes a Haiku call.
+                    _mat_summary = ''
                     if (
                         workspace_dir
                         and len(output_str) > _MATERIALIZATION_THRESHOLD
                         and not _skip_materialize
                     ):
-                        result_content = materialize_tool_result(
+                        result_content, _mat_summary = materialize_tool_result(
                             content=output_str,
                             tool_name=blk.name,
                             round_num=round_num,
@@ -2116,6 +2168,33 @@ def execute(  # noqa: PLR0915
                                 f'showing first {tool_result_limit:,}]\n'
                                 + result_content
                             )
+
+                    # Auto-populate scratch pad from materialized retrieval
+                    # summaries so downstream guards (sufficiency, spiral
+                    # break) have data to work with.
+                    if (
+                        _mat_summary
+                        and _inner_name
+                        in (
+                            'retrieve_internal',
+                            'retrieve_external',
+                            'retrieve_pm',
+                        )
+                        and scratch_pad is not None
+                    ):
+                        scratch_pad.append_section(
+                            'extracted_values',
+                            _mat_summary,
+                            round_num,
+                        )
+                        state.calls.retrievals_since_last_write = 0
+                        logger.info(
+                            'Auto-populated scratch pad extracted_values '
+                            'from materialized %s summary (%d chars)',
+                            blk.name,
+                            len(_mat_summary),
+                        )
+
                     tool_results.append(
                         {
                             'type': 'tool_result',
@@ -2436,26 +2515,24 @@ def execute(  # noqa: PLR0915
                 tracer,
             )
 
-        # ---- Citation normalization ------------------------------------------
-        # Convert verbose (source: chunk ...) refs to [N] markers + citations array.
+        # ---- Citation finalization (registry-driven) -------------------------
+        # Compact [N] numbering, build citations array + _citations_payload
+        # from the structured registry — no regex format detection.
         if isinstance(final_output, dict):
-            from app.services.agent.validator import (
-                normalize_citations,
-                strip_leaked_metadata,
+            final_output = _finalize_citations_from_registry(
+                final_output,
+                _citation_registry,
             )
+            # Safety net: strip residual metadata the LLM leaked despite
+            # pre-assigned [N] markers.  Remove once telemetry confirms
+            # zero hits.
+            from app.services.agent.validator import strip_leaked_metadata
 
-            final_output = normalize_citations(final_output)
             final_output = strip_leaked_metadata(final_output)
 
-        # ---- Citation enrichment ---------------------------------------------
-        # Attach structured CitationPayload dicts using metadata collected from
-        # retrieval tool results during execution.
-        if isinstance(final_output, dict) and _chunk_registry:
-            raw_citations = final_output.get('citations', [])
-            if raw_citations:
-                final_output['_citations_payload'] = _enrich_citations(
-                    raw_citations, _chunk_registry
-                )
+        # Attach citation registry for downstream integrity checks.
+        if isinstance(final_output, dict):
+            final_output['_citation_registry'] = _citation_registry
 
         # ---- Attach pending uploads for lifecycle post-eval processing --------
         if _pending_uploads and isinstance(final_output, dict):
@@ -2525,7 +2602,7 @@ def execute(  # noqa: PLR0915
             )
             if recovered is not None:
                 logger.info('Output recovered from non-dict final output')
-                final_output = recovered
+                final_output = ensure_output_defaults(recovered)
             else:
                 logger.warning(
                     'Output contract violated: agent did not produce a valid '

@@ -1,9 +1,13 @@
 # Research / Chunk Extraction
-> **TLDR:** After chunk retrieval, check whether the returned chunks already answer the question. Only escalate to scratch pad recording, file reads, or document downloads when the available information is insufficient.
+> **TLDR:** After chunk retrieval, check whether the returned chunks already answer the question. Record all extracted values in the scratch pad, then produce the final output.
 
 ## Core Principle: Minimum Sufficient Work
 
-**Produce the final output as soon as you have enough information.** Every additional tool call (scratch pad write, python3 file read, document download) must be justified by a gap in what you already know. The materialized summary and inline chunk content are first-class sources — if they answer the question, go directly to final output.
+**Produce the final output as soon as you have enough information.** Only escalate to file reads or document downloads when the available information is insufficient. The materialized summary and inline chunk content are first-class sources — if they answer the question, record the values and produce the output.
+
+## Mandatory: Record Before Output
+
+**Every numeric value, entity name, and date that will appear in `output_text` MUST be recorded in scratch pad `extracted_values` BEFORE producing the final output.** This applies to all tasks regardless of complexity. The scratch pad write is lightweight and ensures source traceability.
 
 ## Decision Flow
 
@@ -13,15 +17,16 @@ After receiving a chunk retrieval response, follow this sequence. **Stop as soon
 
 The retrieval tool returns an inline summary alongside the raw chunks. Read it first.
 
-**If the summary directly answers the question** with the values, entities, and dates needed — and the task is informational (not a formal notice response or reconciliation requiring traced amounts) — **produce your final output immediately.** Do not read the raw file. Do not write to scratch pad. Do not call python3.
+**If the summary directly answers the question** with the values, entities, and dates needed — and the task is informational (not a formal notice response or reconciliation requiring traced amounts) — record the extracted values in scratch pad `extracted_values` with their chunk IDs, then **produce your final output.** Do not read the raw file. Do not call python3.
 
 ### 2. Check the Top Chunks Inline
 
 If the summary is incomplete but the highest-scored chunk(s) contain your answer in clear, unambiguous context:
 
-- Extract the relevant values mentally (entity, amount, date, conclusion)
-- Attribute them to chunk IDs for citation
-- **Produce your final output.** Scratch pad is not required for simple lookups.
+- Extract the relevant values (entity, amount, date, conclusion)
+- Record them in scratch pad `extracted_values` with chunk IDs
+- Cite them using the `[N]` markers shown in chunk headers
+- **Produce your final output.**
 
 ### 3. Escalate Only When Needed
 
@@ -67,7 +72,7 @@ A retrieval response contains an array of chunk objects:
 }
 ```
 
-Not all metadata fields are guaranteed. The `text` field is always present. Citations appear inline as `[ID: <hex>]`.
+Not all metadata fields are guaranteed. The `text` field is always present. Each chunk's content is prepended with a `[N]` citation marker header by the harness.
 
 ## Confidence Assessment
 
@@ -77,11 +82,11 @@ When you do extract values from chunks, classify them:
 - **Low confidence** — Value present but context degraded: truncated at chunk boundary, OCR artifacts, table formatting lost, or could refer to a different entity/period
 - **Fragment** — Chunk references the value type but the actual number is missing or cut off
 
-High-confidence values from informational queries can go straight to output. Low-confidence values and fragments warrant escalation (see the gap table above).
+High-confidence values from informational queries can go to output after recording in scratch pad `extracted_values`. Low-confidence values and fragments warrant escalation (see the gap table above).
 
 ## Guardrails
 
 - Never treat a dollar amount from chunk text as authoritative for **formal responses** (notice responses, reconciliations, assessments) — download and verify programmatically
-- Always attribute cited values to their chunk IDs in the final output
+- Always cite values using the pre-assigned `[N]` markers from chunk headers
 - If chunks produce conflicting values, do not pick one — flag the conflict and escalate to download
 - Never assert a value was "not filed" or "does not exist" based on retrieval failure alone — state: "The value was not located using [N] query variations"

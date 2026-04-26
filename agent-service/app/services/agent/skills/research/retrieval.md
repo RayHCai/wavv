@@ -6,7 +6,7 @@
 The RAG search tool is a **chunk retrieval endpoint**. It queries a semantic index and returns an array of ranked chunks. Each chunk contains:
 
 - **Text content** — a passage extracted from a source document (may be OCR'd, may be truncated mid-sentence)
-- **Chunk ID** — hex identifier in `[ID: <hex>]` format, resolvable to the parent document
+- **Citation marker** — each chunk is assigned a `[N]` marker by the harness, shown in the content header
 - **Relevance ranking** — chunks are ordered by semantic similarity to your query
 
 The endpoint does NOT return:

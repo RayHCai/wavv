@@ -132,9 +132,13 @@ def _recover_json_output(  # noqa: PLR0911
                 messages=[{'role': 'user', 'content': enriched_input[:8000]}],
                 system=system_with_cache(
                     'Extract the structured data from the following agent '
-                    'output and return it as a valid JSON object. Use ALL '
-                    'available context (agent message, scratch pad notes, '
-                    'and tool results) to populate the output fields. '
+                    'output and return it as a valid JSON object with these '
+                    'fields: "output_text" (string, the answer), "output_docs" '
+                    '(string array, document IDs referenced), "citations" '
+                    '(string array, source/chunk IDs for inline [N] markers), '
+                    '"uncertainty_items" (array, empty if none). '
+                    'Use ALL available context (agent message, scratch pad '
+                    'notes, and tool results) to populate the output fields. '
                     'Return ONLY the JSON object, no commentary.' + schema_hint
                 ),
                 call_budget=call_budget,
@@ -154,3 +158,26 @@ def _recover_json_output(  # noqa: PLR0911
             logger.warning('LLM output recovery failed', exc_info=True)
 
     return None
+
+
+# Default values for all AgentOutput fields — used to fill in missing keys
+# after any recovery path so the output dict always matches the contract.
+_OUTPUT_DEFAULTS: dict[str, Any] = {
+    'output_text': '',
+    'output_docs': [],
+    'citations': [],
+    'uncertainty_items': [],
+}
+
+
+def ensure_output_defaults(output: dict[str, Any]) -> dict[str, Any]:
+    """Fill in missing AgentOutput fields with defaults.
+
+    Called after any recovery path to guarantee the output dict has all
+    fields the ``AgentOutput`` contract requires.  Existing non-None values
+    are preserved.
+    """
+    for key, default in _OUTPUT_DEFAULTS.items():
+        if key not in output:
+            output[key] = default
+    return output

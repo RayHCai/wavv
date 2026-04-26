@@ -91,7 +91,7 @@ def _extract_async_id(inputs: dict) -> str | None:
 
 def _check_sufficiency(
     scratch_pad: StructuredScratchPad | None,
-    plan: PlanOutput,
+    _plan: PlanOutput,
     final_output: Any,
     bounces: int,
 ) -> str | None:
@@ -119,17 +119,11 @@ def _check_sufficiency(
                     + '; '.join(unresolved[:3])
                 )
 
-    # 2. Check extracted_values vs required fields
+    # 2. Check that at least one value has been extracted
     if scratch_pad is not None:
         ev_count = scratch_pad.extracted_values_count()
-        required_count = 0
-        for hm in plan.eval_criteria.hard_metrics:
-            if hm.metric_type == 'form_completeness':
-                required_count += len(hm.check_params.get('required_fields', []))
-        if required_count > 0 and ev_count < required_count:
-            issues.append(
-                f'Only {ev_count} extracted values for {required_count} required fields'
-            )
+        if ev_count == 0:
+            issues.append('No extracted values recorded in scratch pad')
 
     # 3. Check for placeholder values in output
     if final_output is not None:
@@ -422,15 +416,14 @@ def _trigger_condition_met(
 def _check_scratch_pad_sufficiency_guard(
     _tool_name: str,
     scratch_pad: StructuredScratchPad | None,
-    plan: PlanOutput,
+    _plan: PlanOutput,
     cost_tier: str,
 ) -> str | None:
     """Advisory guard: nudge toward output when evidence looks complete.
 
     Fires when:
     - The tool being called is medium or expensive cost tier
-    - The scratch pad has at least as many extracted values as
-      the form_completeness required fields count
+    - The scratch pad has extracted values (agent has gathered data)
 
     Returns a suggestion message (injected as tool_result) or None.
     """
@@ -443,19 +436,10 @@ def _check_scratch_pad_sufficiency_guard(
     if ev_count == 0:
         return None
 
-    required_count = 0
-    for hm in plan.eval_criteria.hard_metrics:
-        if hm.metric_type == 'form_completeness':
-            required_count += len(hm.check_params.get('required_fields', []))
-
-    if required_count == 0 or ev_count < required_count:
-        return None
-
     return (
         f'SUFFICIENCY HINT: Your scratch pad already has {ev_count} extracted '
-        f'values (>= {required_count} required fields). You may have enough '
-        f'data to produce your final output. Consider calling submit_output '
-        f'instead of making additional {cost_tier}-cost tool calls. '
-        f'If you still need specific missing data, proceed — but avoid '
-        f'redundant retrievals.'
+        f'value(s). You may have enough data to produce your final output. '
+        f'Consider calling submit_output instead of making additional '
+        f'{cost_tier}-cost tool calls. If you still need specific missing '
+        f'data, proceed — but avoid redundant retrievals.'
     )

@@ -44,9 +44,9 @@ _CRITIQUE_SYSTEM = system_with_cache(
     'and success criteria. List specific issues where the output falls short, '
     'is incomplete, or contains errors.\n\n'
     '**Citation format check:** Sources MUST be cited as inline [N] markers '
-    '(e.g. "The rate is 21% [1].") with a corresponding `citations` array. '
-    'Verbose inline references like "(source: chunk ..., doc ..., file ...)" '
-    'are WRONG and must be flagged as an issue.\n\n'
+    '(e.g. "The rate is 21% [1]."). Raw chunk metadata (chunk_id=, score=, '
+    'document filenames as inline attribution) must never appear in '
+    'output_text.\n\n'
     'If the output is satisfactory, set needs_revision to false.'
 )
 

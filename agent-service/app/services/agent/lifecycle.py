@@ -278,6 +278,7 @@ def _push_result_to_core_api(
     if isinstance(result.output, dict):
         citations_payload = result.output.pop('_citations_payload', None)
         result.output.pop('_pending_uploads', None)
+        result.output.pop('_citation_registry', None)
 
     output_str = _serialize_final_output(result.output)
 
@@ -475,9 +476,7 @@ def _evaluate(
     eval_criteria = plan_output.eval_criteria
 
     # Phase 1: Hard metrics (no LLM)
-    hard_results = evaluate_hard_metrics(
-        output_dict, eval_criteria.hard_metrics, scratch_pad
-    )
+    hard_results = evaluate_hard_metrics(output_dict, eval_criteria.hard_metrics)
     hard_failures = [r for r in hard_results if not r.passed]
 
     if hard_failures:
@@ -1003,6 +1002,9 @@ def _run_task_inner(task: TaskRequest) -> TaskResult:  # noqa: PLR0911, PLR0915
                     task.task_id,
                     attempt_label,
                 )
+                # Strip non-serializable internal keys before building result
+                if isinstance(final_output, dict):
+                    final_output.pop('_citation_registry', None)
                 result = TaskResult(
                     task_id=task.task_id,
                     status=TaskStatus.COMPLETED,
@@ -1018,6 +1020,18 @@ def _run_task_inner(task: TaskRequest) -> TaskResult:  # noqa: PLR0911, PLR0915
                 return result
 
             # -- EVALUATE ---------------------------------------------------
+            # Inject citation registry into citation_integrity hard metrics
+            # so the evaluator can use set-membership instead of regex.
+            _cit_reg = (
+                final_output.pop('_citation_registry', None)
+                if isinstance(final_output, dict)
+                else None
+            )
+            if _cit_reg is not None:
+                for _hm in plan_output.eval_criteria.hard_metrics:
+                    if _hm.metric_type == 'citation_integrity':
+                        _hm.check_params['_citation_registry'] = _cit_reg
+
             with tracer.span(f'evaluation-{attempt_label}') as eval_span:
                 evaluation = _evaluate(
                     task,
@@ -1030,6 +1044,12 @@ def _run_task_inner(task: TaskRequest) -> TaskResult:  # noqa: PLR0911, PLR0915
                     retries_remaining=max_retries - attempt,
                 )
             tracer.flush()
+
+            # Clean non-serializable CitationRegistry from plan_output so it
+            # doesn't leak into the TaskResult (PydanticSerializationError).
+            if _cit_reg is not None:
+                for _hm in plan_output.eval_criteria.hard_metrics:
+                    _hm.check_params.pop('_citation_registry', None)
 
             logger.info(
                 'Task %s | %s | evaluation: passed=%s score=%d',
@@ -1084,6 +1104,12 @@ def _run_task_inner(task: TaskRequest) -> TaskResult:  # noqa: PLR0911, PLR0915
 
     except BudgetExhaustedError:
         logger.warning('Task %s | LLM call budget exhausted', task.task_id)
+        # Strip non-serializable internal keys before building result
+        if isinstance(final_output, dict):
+            final_output.pop('_citation_registry', None)
+        if plan_output is not None:
+            for _hm in plan_output.eval_criteria.hard_metrics:
+                _hm.check_params.pop('_citation_registry', None)
         result = TaskResult(
             task_id=task.task_id,
             status=TaskStatus.COMPLETED,

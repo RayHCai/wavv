@@ -175,7 +175,7 @@ _PLAN_TOOL: dict = {
                         'type': 'array',
                         'description': (
                             'Programmatic checks (no LLM call needed). Types: '
-                            'math_check, form_completeness, cross_reference, source_traceability.'
+                            'math_check, form_completeness, cross_reference.'
                         ),
                         'items': {
                             'type': 'object',
@@ -186,9 +186,8 @@ _PLAN_TOOL: dict = {
                                     'type': 'string',
                                     'enum': [
                                         'math_check',
-                                        'form_completeness',
                                         'cross_reference',
-                                        'source_traceability',
+                                        'citation_integrity',
                                         'restatement_ratio',
                                         'filler_density',
                                         'enclosure_consistency',
@@ -200,9 +199,7 @@ _PLAN_TOOL: dict = {
                                     'default': {},
                                     'description': (
                                         'Parameters for the check. For math_check: '
-                                        'total_field, subtotal_fields, tolerance. '
-                                        'For form_completeness: required_fields. '
-                                        'For source_traceability: max_untraced_ratio.'
+                                        'total_field, subtotal_fields, tolerance.'
                                     ),
                                 },
                             },
@@ -483,21 +480,9 @@ def _parse_plan_output(task_id: str, tool_input: dict[str, Any]) -> PlanOutput:
     hard_metrics = [HardMetric(**hm) for hm in eval_data.get('hard_metrics', [])]
     soft_metrics = [SoftMetric(**sm) for sm in eval_data.get('soft_metrics', [])]
 
-    # Cap form_completeness required_fields relative to complexity tier
-    field_caps: dict[str, int] = {'easy': 3, 'medium': 8, 'hard': 15, 'complex': 25}
-    _field_cap = field_caps.get(complexity, 15)
-    for hm in hard_metrics:
-        if hm.metric_type == 'form_completeness':
-            rf = hm.check_params.get('required_fields', [])
-            if len(rf) > _field_cap:
-                logger.warning(
-                    'Clamping form_completeness required_fields from %d to %d '
-                    '(complexity=%s)',
-                    len(rf),
-                    _field_cap,
-                    complexity,
-                )
-                hm.check_params['required_fields'] = rf[:_field_cap]
+    # Strip any form_completeness metrics the planner may still generate —
+    # output schema validation is now a hardcoded baseline in the evaluator.
+    hard_metrics = [hm for hm in hard_metrics if hm.metric_type != 'form_completeness']
 
     eval_criteria = PlanEvalCriteria(
         task_summary=eval_data.get('task_summary', ''),

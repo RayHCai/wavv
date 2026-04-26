@@ -36,11 +36,15 @@ def _coerce_to_object(output: Any) -> Any:
 # ---------------------------------------------------------------------------
 # Citation normalizer
 # ---------------------------------------------------------------------------
+# DEPRECATED: The patterns and normalize_citations() below are superseded by
+# the harness-driven CitationRegistry (executor/citation_registry.py), which
+# assigns [N] markers before the LLM sees chunk content.  Retained as a
+# fallback for hard_evaluator's legacy code path.  Remove once telemetry
+# confirms zero usage of normalize_citations().
+# ---------------------------------------------------------------------------
 
 # Detection-only pattern for verbose source references (no capture groups).
-# Shared with hard_evaluator for citation integrity checks.
-# Catches: (source: chunk ...), Source: chunk_id=..., [chunk_id=...], and
-# trailing "citations:" blocks.
+# Used by hard_evaluator's legacy fallback path.
 VERBOSE_SOURCE_RE = re.compile(
     r'\(source:\s*chunk\s+[0-9a-fA-F]+'
     r'|Source:\s*chunk_id=[0-9a-fA-F]+'
@@ -103,13 +107,15 @@ _METADATA_FRAGMENT_RE = re.compile(
 def normalize_citations(output: dict[str, Any]) -> dict[str, Any]:
     """Convert verbose inline source references to ``[N]`` citation markers.
 
-    Detects patterns like ``(source: chunk abc, doc xyz, file "f.pdf")``,
-    ``Source: chunk_id=abc, doc=...``, ``[chunk_id=abc | doc=...]``, and
-    trailing ``citations:`` blocks, replacing them with ``[N]`` markers and
-    populating the ``citations`` array.
-
-    If the output already uses ``[N]`` markers correctly, returns it unchanged.
+    .. deprecated::
+        Superseded by ``CitationRegistry.finalize()``.  This function is
+        retained only as a fallback.  A warning is logged on every call so
+        we can track and eventually remove it.
     """
+    logger.warning(
+        'normalize_citations() invoked — this codepath is deprecated; '
+        'the citation registry should handle normalization'
+    )
     output_text = output.get('output_text', '')
     if not isinstance(output_text, str):
         return output

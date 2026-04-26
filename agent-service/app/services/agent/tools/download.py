@@ -263,10 +263,14 @@ def download_file(
 TOOL_SCHEMA: dict = {
     'name': 'download_file',
     'description': (
-        'Download a file from an EXTERNAL URL (e.g. a pre-signed S3 download link) '
-        'and save it to a local path. Returns the local file path. '
-        'NOT for fetching application resources (documents, tasks, projects) — '
-        'use the mcp_-prefixed tools for those.'
+        'Download a file from a URL (typically a pre-signed S3 download link) '
+        'and save it to a local path. Returns the local file path.\n\n'
+        'IMPORTANT: This is the ONLY way to download files from signed S3 URLs. '
+        'When an MCP tool returns a signedS3Url, you MUST pass that URL to this '
+        'tool to actually retrieve the file contents. The MCP tools only generate '
+        'the URL — this tool performs the actual download.\n\n'
+        'Do NOT use this tool to look up documents by ID — use the appropriate '
+        'MCP tools for discovery and URL generation first, then this tool to download.'
     ),
     'input_schema': {
         'type': 'object',

@@ -15,6 +15,7 @@ from app.schemas.types import (
     TaskRequest,
     UnresolvedGap,
 )
+from app.services.agent.executor.citation_registry import CitationRegistry
 from app.services.agent.observability import AgentTracer
 
 
@@ -87,6 +88,7 @@ class EvidenceState:
     step_ledger_entries: list[EvidenceEntry] = field(default_factory=list)
     step_ledger_gaps: list[UnresolvedGap] = field(default_factory=list)
     chunk_registry: dict[str, dict] = field(default_factory=dict)
+    citation_registry: CitationRegistry = field(default_factory=CitationRegistry)
 
 
 @dataclass

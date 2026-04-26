@@ -48,6 +48,6 @@ When the task involves both internal documents and web research:
 
 ## Guardrails
 - Never cite a source you did not actually fetch and read
-- Never invent citation numbers — only cite sources that appear in your web research
+- Never invent citation numbers — use only the pre-assigned `[N]` markers from web search/fetch results. If a URL lacks a pre-assigned marker, use `update_evidence` with `action: cite_source` to register it
 - If a key fact has no source, mark it as `[source needed]` rather than fabricating a citation
 - Record all cited sources in scratch pad for traceability

@@ -346,7 +346,6 @@ class HardMetric(BaseModel):
         'math_check',
         'form_completeness',
         'cross_reference',
-        'source_traceability',
         'citation_integrity',
         'restatement_ratio',
         'filler_density',

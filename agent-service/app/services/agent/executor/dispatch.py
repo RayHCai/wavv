@@ -448,7 +448,7 @@ def materialize_tool_result(
     tracer: Any | None = None,
     parent_span: Any | None = None,
     task_description: str = '',
-) -> str:
+) -> tuple[str, str]:
     """Write a large tool result to a workspace file and return a summary.
 
     The full content is persisted as a structured JSON file under
@@ -458,7 +458,9 @@ def materialize_tool_result(
     When *task_description* is provided the summary prompt is scoped to
     the user's question so that only relevant values are extracted.
 
-    Returns the replacement string for the message content.
+    Returns ``(replacement_content, summary)`` — the replacement string
+    for the message content and the raw summary text (for scratch-pad
+    auto-population).
     """
     content_hash = _hashlib.sha256(content.encode()).hexdigest()[:8]
     safe_name = re.sub(r'[^a-zA-Z0-9_-]', '_', tool_name)
@@ -486,7 +488,10 @@ def materialize_tool_result(
                     'support answering the question above. For each value, '
                     'include the entity name, jurisdiction, metric, amount, '
                     'and currency. Skip values about other jurisdictions or '
-                    'topics. Format as a bullet list of "field: value" pairs.'
+                    'topics. Format as a bullet list of "field: value" pairs. '
+                    'IMPORTANT: If any value appears under a [N] citation '
+                    'header (e.g. [1], [2]), include that marker next to the '
+                    'value so the source is preserved.'
                     '\n\n'
                     f'Content (first 6000 chars):\n{content[:6000]}'
                 )
@@ -497,7 +502,11 @@ def materialize_tool_result(
                     'dates, names, form numbers/types, and any other concrete '
                     'values that a downstream task might need. Format as a '
                     'bullet list of "field: value" pairs. Then in one sentence '
-                    'describe the document structure.\n\n'
+                    'describe the document structure. '
+                    'IMPORTANT: If any value appears under a [N] citation '
+                    'header (e.g. [1], [2]), include that marker next to the '
+                    'value so the source is preserved.'
+                    '\n\n'
                     f'Content (first 6000 chars):\n{content[:6000]}'
                 )
             try:
@@ -554,11 +563,15 @@ def materialize_tool_result(
         file_path,
     )
 
-    return (
+    _summary = summary.strip()
+    result_content = (
         f'[Materialized to file: {file_path}]\n\n'
-        f'Summary: {summary.strip()}\n\n'
-        'Use python3 to read specific sections from this file if needed.'
+        f'Summary: {_summary}\n\n'
+        'Record these values in your scratch pad extracted_values section, '
+        'then produce your final output. Use python3 to read the file '
+        'only if the summary above is missing specific values you need.'
     )
+    return result_content, _summary
 
 
 # ---------------------------------------------------------------------------

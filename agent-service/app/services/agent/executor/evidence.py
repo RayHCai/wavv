@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from app.schemas.types import (
     EvidenceEntry,
@@ -10,6 +10,9 @@ from app.schemas.types import (
     StructuredScratchPad,
     UnresolvedGap,
 )
+
+if TYPE_CHECKING:
+    from app.services.agent.executor.citation_registry import CitationRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +85,7 @@ def _process_evidence_action(
     skill: SkillConfig,
     step_ledger_entries: list[EvidenceEntry],
     step_ledger_gaps: list[UnresolvedGap],
+    citation_registry: CitationRegistry | None = None,
 ) -> tuple[str, bool]:
     """Process a single evidence action dict and mutate the ledger lists.
 
@@ -123,6 +127,25 @@ def _process_evidence_action(
             )
         )
         return f'Document reference recorded: {ref}', False
+    if action == 'cite_source':
+        url = action_input.get('url', '')
+        title = action_input.get('title', '')
+        if not url or citation_registry is None:
+            msg = (
+                'cite_source requires a url'
+                if not url
+                else 'Citation registry not available'
+            )
+            return msg, True
+        n = citation_registry.register(
+            source_id=url,
+            source_type='url',
+            original_filename=title,
+        )
+        return (
+            f'Source registered as [{n}]. Use [{n}] in output_text to cite it.',
+            False,
+        )
     return f'Unknown evidence action: {action}', True
 
 
@@ -210,6 +233,140 @@ def _inject_chunk_headers(raw_output: Any) -> Any:
         return raw_output  # best-effort — don't break execution
     else:
         return data
+
+
+# ---------------------------------------------------------------------------
+# Harness-driven citation helpers (registry-based)
+# ---------------------------------------------------------------------------
+
+
+def _parse_raw_output(raw_output: Any) -> dict | None:
+    """Parse MCP content blocks or JSON string into a dict.
+
+    Returns ``None`` if *raw_output* cannot be parsed.
+    """
+    data = raw_output
+    if isinstance(data, list):
+        for block in data:
+            if isinstance(block, dict) and block.get('type') == 'text':
+                data = json.loads(block['text'])
+                break
+        else:
+            return None
+    elif isinstance(data, str):
+        data = json.loads(data)
+    return data if isinstance(data, dict) else None
+
+
+def _register_and_inject_chunk_headers(
+    raw_output: Any,
+    chunk_registry: dict[str, dict],
+    citation_registry: CitationRegistry,
+) -> Any:
+    """Index chunks, register in citation registry, and inject ``[N]`` headers.
+
+    Combines the responsibilities of ``_index_retrieval_chunks`` and
+    ``_inject_chunk_headers`` into a single pass.  Each chunk gets a ``[N]``
+    number from the registry, and the header becomes::
+
+        [N] doc=Return.pdf | page=2 | section=Intro
+
+    The LLM sees ``[N]`` directly and uses it in ``output_text``.
+    """
+    try:
+        data = _parse_raw_output(raw_output)
+        if data is None:
+            return raw_output
+
+        for chunk in data.get('chunks', []):
+            cid = chunk.get('chunk_id')
+            if not cid:
+                continue
+
+            # Preserve existing chunk_registry behaviour
+            chunk_registry[cid] = chunk
+
+            # Register in citation registry and get [N]
+            n = citation_registry.register(
+                source_id=cid,
+                source_type='chunk',
+                **chunk,
+            )
+
+            # Build header with [N] marker (no raw chunk_id)
+            doc = chunk.get('original_filename', '')
+            page = chunk.get('page_number', '')
+            section = chunk.get('section_header', '')
+            jurisdiction = chunk.get('jurisdiction', '')
+            entity = chunk.get('entity_name', '')
+
+            parts: list[str] = []
+            if doc:
+                parts.append(f'doc={doc}')
+            if page not in (None, '', 0):
+                parts.append(f'page={page}')
+            if section:
+                parts.append(f'section={section}')
+            if jurisdiction:
+                parts.append(f'jurisdiction={jurisdiction}')
+            if entity:
+                parts.append(f'entity={entity}')
+
+            meta_str = f' {" | ".join(parts)}' if parts else ''
+            header = f'[{n}]{meta_str}'
+            chunk['content'] = f'{header}\n{chunk.get("content", "")}'
+
+        # Re-serialize
+        result: Any
+        if isinstance(raw_output, str):
+            result = json.dumps(data)
+        elif isinstance(raw_output, list):
+            result = [{'type': 'text', 'text': json.dumps(data)}]
+        else:
+            result = data
+    except Exception:
+        return raw_output  # best-effort
+    else:
+        return result
+
+
+def _register_web_source(
+    url: str,
+    citation_registry: CitationRegistry,
+    title: str = '',
+    domain: str = '',
+) -> int:
+    """Register a web URL in the citation registry and return its ``[N]``."""
+    return citation_registry.register(
+        source_id=url,
+        source_type='url',
+        original_filename=title or domain or url,
+    )
+
+
+def _finalize_citations_from_registry(
+    output: dict[str, Any],
+    citation_registry: CitationRegistry,
+) -> dict[str, Any]:
+    """Build ``citations`` + ``_citations_payload`` from the registry.
+
+    Replaces the old ``normalize_citations`` + ``_enrich_citations`` pipeline
+    with a purely structural approach: compact numbering, drop unused
+    citations, group by page — no regex format detection.
+    """
+    output_text = output.get('output_text', '')
+    if not isinstance(output_text, str):
+        return output
+
+    rewritten, citations, payload = citation_registry.finalize(output_text)
+
+    output = dict(output)  # shallow copy
+    output['output_text'] = rewritten
+    output['citations'] = citations
+    if payload:
+        output['_citations_payload'] = payload
+
+    return output
 
 
 def _group_citations_by_page(
@@ -372,6 +529,8 @@ def _build_output_from_scratch_pad(
     return {
         'output_text': '\n\n'.join(parts),
         'output_docs': [],
+        'citations': [],
+        'uncertainty_items': [],
     }
 
 

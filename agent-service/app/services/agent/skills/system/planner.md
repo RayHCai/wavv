@@ -119,27 +119,27 @@ Define how the output should be evaluated:
 
 **Hard metrics** (programmatic, no LLM):
 - `math_check` — verify arithmetic consistency (subtotals sum to totals, percentages add to 100)
-- `form_completeness` — verify required fields are non-null/non-empty. Use `check_params.required_fields` to list field names.
 - `cross_reference` — check for contradictory values for the same entity
-- `source_traceability` — verify claimed values trace to document IDs in scratch pad
+- `citation_integrity` — verify [N] markers in output_text have matching entries in citations array
 - `restatement_ratio` — check output adds information beyond the task description. `check_params.max_ratio` (default 0.4)
 - `filler_density` — count generic filler phrases per 100 words. `check_params.max_density_per_100` (default 3.0)
 - `enclosure_consistency` — verify referenced enclosures/attachments exist in output_docs
+
+Note: `output_text` presence is checked automatically — do NOT add `form_completeness` metrics.
 
 **Soft metrics** (LLM-evaluated):
 - Each soft metric has a `check_instruction` telling the evaluator what to look for
 - `severity: "required"` — must pass for the evaluation to succeed
 - `severity: "advisory"` — should pass but lower weight
 - `breakable_with_reasoning: true` — can be bypassed if agent provides sound justification
+- **Source traceability** — use a soft metric to verify that key values in the output can be traced to the scratch pad's `extracted_values` or source documents. The LLM evaluator checks this holistically rather than via regex pattern matching.
 
 **Easy retrieval tasks:** If `task_type` is `retrieval` AND `complexity` is `easy`,
-define **no soft metrics**. `form_completeness` and `source_traceability` hard metrics
-are sufficient. Leaving soft_metrics empty automatically skips the LLM evaluation call.
+define one `required` soft metric for source traceability (verify output values trace
+to extracted_values in the scratch pad).
 
-**Eval criteria proportionality:** Keep `form_completeness.required_fields` focused
-on the most critical fields for the task — do not enumerate every conceivable output
-field. Eval criteria must be answerable from chunk evidence alone. Do not invent
-fields the source document doesn't provide.
+**Eval criteria proportionality:** Keep eval criteria focused on the most critical
+aspects of the task. Eval criteria must be answerable from chunk evidence alone.
 
 - For retrieval questions: criteria should mirror the question's shape.
   A "what is the position?" question → criteria: "states the position, names

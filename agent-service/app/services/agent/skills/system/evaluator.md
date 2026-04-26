@@ -41,7 +41,7 @@ This classification drives retry routing — accurate classification is critical
 ## Scratch Pad Context
 
 The agent's scratch pad state is provided. Use it to:
-- Verify that claimed findings actually appear in `extracted_values`
+- **Source traceability**: Verify that dollar amounts, percentages, and other key values in the output can be traced back to entries in `extracted_values`. If the output claims "$2 million valuation allowance" there should be a corresponding extracted value with a source reference. Flag values that appear fabricated (no scratch pad evidence at all) — but derived/computed values (sums, differences) that follow logically from extracted values are acceptable.
 - Check if `open_questions` were addressed
 - Assess whether the agent's `current_hypothesis` evolved appropriately
 

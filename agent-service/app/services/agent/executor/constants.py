@@ -267,7 +267,7 @@ _EVIDENCE_TOOL_SCHEMA: dict = {
     'description': (
         'Record findings or gaps in the evidence ledger. Prefer action="batch" '
         'to record multiple findings in a single call. Also supports single '
-        'actions: add_entry, add_gap, add_document_ref.'
+        'actions: add_entry, add_gap, add_document_ref, cite_source.'
     ),
     'input_schema': {
         'type': 'object',
@@ -275,11 +275,18 @@ _EVIDENCE_TOOL_SCHEMA: dict = {
         'properties': {
             'action': {
                 'type': 'string',
-                'enum': ['add_entry', 'add_gap', 'add_document_ref', 'batch'],
+                'enum': [
+                    'add_entry',
+                    'add_gap',
+                    'add_document_ref',
+                    'cite_source',
+                    'batch',
+                ],
                 'description': (
                     'add_entry: record an extracted value; '
                     'add_gap: record a missing value; '
-                    'add_document_ref: record a document reference'
+                    'add_document_ref: record a document reference; '
+                    'cite_source: register a URL for citation (returns [N] marker)'
                 ),
             },
             'field_path': {
@@ -318,6 +325,14 @@ _EVIDENCE_TOOL_SCHEMA: dict = {
             'document_ref': {
                 'type': 'string',
                 'description': 'Document ID or file path (for add_document_ref)',
+            },
+            'url': {
+                'type': 'string',
+                'description': 'URL to register for citation (for cite_source)',
+            },
+            'title': {
+                'type': 'string',
+                'description': 'Title or label for the source (for cite_source)',
             },
             'entries': {
                 'type': 'array',
