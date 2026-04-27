@@ -49,6 +49,7 @@ const AGENT_TASK_INCLUDE = {
             filesize: true,
             mimeType: true,
             status: true,
+            source: true,
             createdAt: true,
         },
     },

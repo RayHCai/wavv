@@ -15,6 +15,18 @@ const CONVERSATION_INCLUDE = {
             citations: {
                 orderBy: { createdAt: 'asc' as const },
             },
+            outputDocument: {
+                select: {
+                    id: true,
+                    filename: true,
+                    originalName: true,
+                    filesize: true,
+                    mimeType: true,
+                    status: true,
+                    source: true,
+                    createdAt: true,
+                },
+            },
         },
     },
 } as const;

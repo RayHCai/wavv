@@ -2,7 +2,10 @@ import { Response } from 'express';
 import { ServiceAuthRequest, ErrorCode } from '@/types';
 import { ChatService } from '@/services/chat.service';
 import { AgentTaskService } from '@/services/agent-task.service';
-import { AgentOrchestratorService } from '@/services/agent-orchestrator.service';
+import {
+    AgentOrchestratorService,
+    type OrchestratorTaskContext,
+} from '@/services/agent-orchestrator.service';
 import { ResponseUtil } from '@/utils/response';
 import { logger } from '@/utils/logger';
 import {
@@ -30,6 +33,41 @@ import {
  *      `{ output, citations? }`. We persist the AgentTaskResponse and
  *      create Citation rows tied to the task + conversation.
  */
+/**
+ * Normalize the frontend chat context (singular camelCase IDs) into the
+ * shape the agent-service expects (plural camelCase arrays).
+ *
+ * Frontend sends:  { projectId: "p1", taskId: "t1", documentIds: ["d1"] }
+ * Agent expects:   { projectIds: ["p1"], taskIds: ["t1"], documentIds: ["d1"] }
+ */
+function normalizeContext(
+    raw: Record<string, unknown>,
+): OrchestratorTaskContext {
+    const ctx: OrchestratorTaskContext = {};
+
+    // documentIds — already an array from the frontend
+    const docIds = raw.documentIds;
+    if (Array.isArray(docIds) && docIds.length > 0) {
+        ctx.documentIds = docIds.filter(
+            (id): id is string => typeof id === 'string',
+        );
+    }
+
+    // projectId (singular string) → projectIds (array)
+    const projectId = raw.projectId;
+    if (typeof projectId === 'string' && projectId.length > 0) {
+        ctx.projectIds = [projectId];
+    }
+
+    // taskId (singular string) → taskIds (array)
+    const taskId = raw.taskId;
+    if (typeof taskId === 'string' && taskId.length > 0) {
+        ctx.taskIds = [taskId];
+    }
+
+    return ctx;
+}
+
 export class ChatController {
     /**
      * Validate that an optional `previousTaskId` on a request body is a
@@ -95,7 +133,7 @@ export class ChatController {
                 agentTaskId: agentTask.id,
                 authToken: agentTask.scopedToken,
                 task: args.prompt,
-                context: args.context,
+                context: normalizeContext(args.context),
             });
         }
         catch (orchestratorError) {
