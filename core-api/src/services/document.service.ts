@@ -38,9 +38,17 @@ export class DocumentService {
     static async searchDocuments(
         organizationId: string,
         query: string,
-        options: { limit?: number; statusFilter?: DocumentStatus[] } = {},
+        options: {
+            limit?: number;
+            offset?: number;
+            statusFilter?: DocumentStatus[];
+        } = {},
     ) {
-        const { limit = 20, statusFilter = [DocumentStatus.READY] } = options;
+        const {
+            limit = 20,
+            offset = 0,
+            statusFilter = [DocumentStatus.READY],
+        } = options;
         try {
             const documents = await prisma.document.findMany({
                 where: {
@@ -69,6 +77,7 @@ export class DocumentService {
                 },
                 orderBy: { createdAt: 'desc' },
                 take: limit,
+                skip: offset,
             });
             return documents;
         }

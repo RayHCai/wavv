@@ -149,6 +149,20 @@ export class PmEmbeddingService {
     }
 
     /**
+     * Immediately dispatch an embedding upsert — no debounce.
+     * Used by bulk operations (e.g. admin re-embed-all) where the debounce
+     * window adds unnecessary delay with no benefit.
+     */
+    static fireImmediate(
+        entityId: string,
+        entityType: 'project' | 'task' | 'comment',
+        organizationId: string,
+        data: Record<string, unknown>,
+    ): void {
+        _fireEmbed(entityId, entityType, organizationId, data).catch(() => {});
+    }
+
+    /**
      * Immediately dispatch a deletion (no debounce needed for deletes).
      */
     static scheduleDelete(

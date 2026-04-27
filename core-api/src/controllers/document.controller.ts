@@ -311,7 +311,7 @@ export class DocumentController {
 
     /**
      * Search documents within the user's organization
-     * GET /api/v1/documents/search?q=term&limit=20
+     * GET /api/v1/documents/search?q=term&limit=20&offset=0
      */
     static async searchDocuments(
         req: ServiceAuthRequest,
@@ -332,12 +332,16 @@ export class DocumentController {
             parseInt((req.query.limit as string) || '20', 10),
             50,
         );
+        const offset = Math.max(
+            parseInt((req.query.offset as string) || '0', 10),
+            0,
+        );
 
         try {
             const documents = await DocumentService.searchDocuments(
                 req.authContext.organizationId,
                 query,
-                { limit },
+                { limit, offset },
             );
 
             ResponseUtil.success(res, documents);

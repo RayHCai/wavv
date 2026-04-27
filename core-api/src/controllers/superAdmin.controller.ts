@@ -2,8 +2,11 @@ import { Response } from 'express';
 import { ServiceAuthRequest, ErrorCode } from '@/types';
 import { ResponseUtil } from '@/utils/response';
 import { logger } from '@/utils/logger';
+import { prisma } from '@/lib/prisma';
 import { SuperAdminService } from '@/services/superAdmin.service';
-import { parsePagination } from '@/utils/controller-helpers';
+import { PmEmbeddingService } from '@/services/pm-embedding.service';
+import { SectionService } from '@/services/section.service';
+import { parsePagination, getFullName } from '@/utils/controller-helpers';
 
 export class SuperAdminController {
     /**
@@ -96,6 +99,185 @@ export class SuperAdminController {
             return ResponseUtil.error(
                 res,
                 'Failed to create organization',
+                500,
+            );
+        }
+    }
+
+    /**
+     * POST /api/v1/admin-dashboard/organizations/:organizationId/re-embed-pm
+     * Force re-embed all PM entities (projects, tasks, comments) for an org.
+     * Fires immediate (non-debounced) embed requests to worker-service.
+     */
+    static async reEmbedPmEntities(req: ServiceAuthRequest, res: Response) {
+        const { organizationId } = req.params;
+
+        try {
+            const org = await prisma.organization.findUnique({
+                where: { id: organizationId },
+                select: { id: true },
+            });
+
+            if (!org) {
+                return ResponseUtil.error(
+                    res,
+                    'Organization not found',
+                    404,
+                    ErrorCode.NOT_FOUND,
+                );
+            }
+
+            // Fetch all non-archived projects with memberships
+            const projects = await prisma.project.findMany({
+                where: { organizationId, isArchived: false },
+                include: {
+                    memberships: {
+                        include: {
+                            user: {
+                                select: {
+                                    firstName: true,
+                                    lastName: true,
+                                },
+                            },
+                        },
+                    },
+                },
+            });
+
+            const projectIds = projects.map((p) => p.id);
+
+            // Fetch all tasks across org projects
+            const tasks = await prisma.task.findMany({
+                where: { projectId: { in: projectIds } },
+                include: {
+                    project: { select: { id: true, name: true } },
+                    createdBy: {
+                        select: {
+                            id: true,
+                            firstName: true,
+                            lastName: true,
+                        },
+                    },
+                },
+            });
+
+            const taskIds = tasks.map((t) => t.id);
+
+            // Fetch all comments across org tasks
+            const comments = await prisma.taskComment.findMany({
+                where: { parentTaskId: { in: taskIds } },
+                include: {
+                    parentTask: {
+                        select: {
+                            id: true,
+                            name: true,
+                            project: {
+                                select: { id: true, name: true },
+                            },
+                        },
+                    },
+                    createdBy: {
+                        select: {
+                            id: true,
+                            firstName: true,
+                            lastName: true,
+                        },
+                    },
+                },
+            });
+
+            // Dispatch project embeds
+            for (const project of projects) {
+                const sections = await SectionService.getSectionsByProject(
+                    project.id,
+                );
+                PmEmbeddingService.fireImmediate(
+                    project.id,
+                    'project',
+                    organizationId,
+                    {
+                        id: project.id,
+                        name: project.name,
+                        description: (project as any).description ?? '',
+                        organizationId,
+                        sections: sections.map((s: any) => ({ name: s.name })),
+                        members: (project.memberships ?? []).map((m: any) => ({
+                            name: getFullName(m.user),
+                        })),
+                    },
+                );
+            }
+
+            // Dispatch task embeds
+            for (const task of tasks) {
+                PmEmbeddingService.fireImmediate(
+                    task.id,
+                    'task',
+                    organizationId,
+                    {
+                        id: task.id,
+                        name: task.name,
+                        description: (task as any).description ?? '',
+                        projectId: task.projectId,
+                        projectName: task.project.name,
+                        organizationId,
+                        createdById: task.createdBy.id,
+                        createdByName: getFullName(task.createdBy),
+                        ...(task.dueAt
+                            ? { dueAt: task.dueAt.toISOString() }
+                            : {}),
+                    },
+                );
+            }
+
+            // Dispatch comment embeds
+            for (const comment of comments) {
+                PmEmbeddingService.fireImmediate(
+                    comment.id,
+                    'comment',
+                    organizationId,
+                    {
+                        id: comment.id,
+                        comment: comment.comment,
+                        parentTaskId: comment.parentTaskId,
+                        taskName: comment.parentTask.name,
+                        projectName: comment.parentTask.project.name,
+                        projectId: comment.parentTask.project.id,
+                        organizationId,
+                        createdById: comment.createdBy.id,
+                        createdByName: getFullName(comment.createdBy),
+                        ...(comment.resolved !== null
+                            ? { isResolved: comment.resolved }
+                            : {}),
+                    },
+                );
+            }
+
+            logger.info('Admin: PM re-embed dispatched', {
+                organizationId,
+                projects: projects.length,
+                tasks: tasks.length,
+                comments: comments.length,
+            });
+
+            return ResponseUtil.success(res, {
+                message: 'PM re-embed initiated',
+                queued: {
+                    projects: projects.length,
+                    tasks: tasks.length,
+                    comments: comments.length,
+                    total: projects.length + tasks.length + comments.length,
+                },
+            });
+        }
+        catch (error) {
+            logger.error('SuperAdmin: reEmbedPmEntities error', {
+                error,
+                organizationId,
+            });
+            return ResponseUtil.error(
+                res,
+                'Failed to re-embed PM entities',
                 500,
             );
         }
