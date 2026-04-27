@@ -173,12 +173,20 @@ def _truncate_conversation_messages(
 
 
 def _build_eviction_stubs(dropped_rounds: list[list[dict]]) -> str:
-    """Build a summary of evicted tool_use blocks with retrieval hints.
+    """Build a summary of evicted tool_use blocks with recovery hints.
 
-    Each stub records: tool name, compact arg summary, and a deterministic
-    ``search_conversation_history`` query so the model can recover the
-    result without guessing semantic search terms.
+    Each stub records: tool name, compact arg summary, and a recovery
+    strategy.  For retrieval tools, the stub directs the agent to use
+    scratch pad extracted_values (where retrieved data was already
+    captured) instead of looping on ``search_conversation_history``.
     """
+    # Import here to avoid circular deps
+    from .constants import _RETRIEVAL_TOOL_NAMES
+
+    # Also match MCP-prefixed retrieval tools (e.g. mcp_retrieve_internal)
+    _retrieval_prefixes = tuple(f'mcp_{n}' for n in _RETRIEVAL_TOOL_NAMES)
+    _retrieval_names = _RETRIEVAL_TOOL_NAMES | frozenset(_retrieval_prefixes)
+
     stubs: list[str] = []
     for rnd in dropped_rounds:
         for msg in rnd:
@@ -201,10 +209,23 @@ def _build_eviction_stubs(dropped_rounds: list[list[dict]]) -> str:
                     if len(arg_parts) >= 3:  # noqa: PLR2004
                         break
                 args_str = ', '.join(arg_parts) or '...'
-                stubs.append(
-                    f'  - {name}({args_str}) — result evicted. '
-                    f'Recover: search_conversation_history(tool_name="{name}")'
-                )
+
+                # Retrieval tools: data already captured in scratch pad
+                if name in _retrieval_names or name.startswith(
+                    ('retrieve_', 'mcp_retrieve_')
+                ):
+                    stubs.append(
+                        f'  - {name}({args_str}) — result evicted. '
+                        f'Data already captured in scratch_pad '
+                        f'extracted_values and citation registry. '
+                        f'Use scratch_pad(action="read_all") to access. '
+                        f'Do NOT re-retrieve or search_conversation_history.'
+                    )
+                else:
+                    stubs.append(
+                        f'  - {name}({args_str}) — result evicted. '
+                        f'Recover: search_conversation_history(tool_name="{name}")'
+                    )
     return '\n'.join(stubs)
 
 

@@ -671,6 +671,62 @@ class StructuredScratchPad(BaseModel):
             return 0
         return len([ln for ln in ev.content.strip().split('\n') if ln.strip()])
 
+    def auto_resolve_open_questions(self) -> int:
+        """Remove open_questions whose answers appear in extracted_values.
+
+        Uses keyword overlap: if >=50% of a question's key terms (words >3
+        chars) appear in extracted_values, the question is considered resolved.
+
+        Returns the number of questions resolved.
+        """
+        ev = self.read_section('extracted_values')
+        oq = self.read_section('open_questions')
+        if not ev or not oq:
+            return 0
+
+        ev_lower = ev.lower()
+        lines = [
+            ln.strip().lstrip('- ')
+            for ln in oq.strip().split('\n')
+            if ln.strip() and ln.strip() != '-'
+        ]
+        if not lines:
+            return 0
+
+        min_term_length = 3
+        match_threshold = 0.5
+
+        still_open: list[str] = []
+        resolved = 0
+        for q in lines:
+            # Extract key terms (words longer than 3 chars, skip stopwords)
+            key_terms = [w for w in q.lower().split() if len(w) > min_term_length]
+            if key_terms:
+                matches = sum(1 for t in key_terms if t in ev_lower)
+                if matches / len(key_terms) >= match_threshold:
+                    resolved += 1
+                    continue
+            still_open.append(q)
+
+        if resolved > 0:
+            new_content = '\n'.join(f'- {q}' for q in still_open) if still_open else ''
+            oq_section = self.sections.get('open_questions')
+            last_round = oq_section.last_updated_round if oq_section else 0
+            with self._lock:
+                self.sections['open_questions'] = ScratchPadSection(
+                    key='open_questions',
+                    content=new_content,
+                    last_updated_round=last_round,
+                )
+            if self._progress_tracker is not None:
+                self._progress_tracker.record_event(
+                    'open_question_resolved',
+                    last_round,
+                    detail=f'auto-resolved {resolved} question(s)',
+                )
+
+        return resolved
+
 
 # Progress event tracking — richer stagnation detection
 

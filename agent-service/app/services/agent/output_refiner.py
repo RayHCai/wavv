@@ -52,9 +52,16 @@ _CRITIQUE_SYSTEM = system_with_cache(
 
 _REVISE_SYSTEM = system_with_cache(
     'You are an output revision engine. Given an original JSON output and a '
-    'list of issues, revise the output to address ALL listed issues. Maintain '
-    'the exact same JSON schema. Output ONLY the revised JSON object — no '
-    'prose, no commentary, no markdown fences.\n\n'
+    'list of issues, revise the output to address ALL listed issues. Output '
+    'ONLY the revised JSON object — no prose, no commentary, no markdown '
+    'fences.\n\n'
+    'The output MUST be a JSON object with these exact top-level fields:\n'
+    '- "output_text" (string): the main answer text with inline [N] citations\n'
+    '- "output_docs" (string array): document IDs referenced\n'
+    '- "citations" (string array): source/chunk IDs for [N] markers\n'
+    '- "uncertainty_items" (array): unresolved gaps, empty if none\n\n'
+    'CRITICAL: The main answer field MUST be named "output_text". Do NOT use '
+    '"content", "text", "answer", or any other field name.\n\n'
     'Word budget guidance (same caps as executor):\n'
     '- Lookup answers: ~300 words\n'
     '- Analytical answers: ~2000 words\n'
@@ -200,6 +207,13 @@ def critique_and_revise(  # noqa: PLR0911
 
         revised = json.loads(cleaned)
         if isinstance(revised, dict):
+            # Normalize common field name mistakes from revision
+            if 'content' in revised and 'output_text' not in revised:
+                revised['output_text'] = revised.pop('content')
+            if 'text' in revised and 'output_text' not in revised:
+                revised['output_text'] = revised.pop('text')
+            if 'answer' in revised and 'output_text' not in revised:
+                revised['output_text'] = revised.pop('answer')
             logger.info(
                 'Output revised successfully (%d issues addressed)', len(issues)
             )

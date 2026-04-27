@@ -485,10 +485,12 @@ def execute(  # noqa: PLR0915
                             're-retrieve):\n' + _ev_text[:2000]
                         )
                     notice_parts.append(
-                        'Use search_conversation_history to recover '
-                        'evicted results. Data listed above is '
-                        'authoritative — use it directly without '
-                        're-verification.'
+                        'For evicted RETRIEVAL results: data is already '
+                        'captured in scratch_pad extracted_values and the '
+                        'citation registry — use it directly, do NOT '
+                        're-retrieve or loop on search_conversation_history. '
+                        'For other evicted tools: use '
+                        'search_conversation_history to recover results.'
                     )
                     messages.insert(
                         1,

@@ -104,7 +104,13 @@ def _check_sufficiency(
 
     issues: list[str] = []
 
-    # 1. Check open_questions in scratch pad
+    # 1. Auto-resolve open_questions answered by extracted_values
+    if scratch_pad is not None:
+        resolved = scratch_pad.auto_resolve_open_questions()
+        if resolved:
+            logger.info('Sufficiency gate: auto-resolved %d open question(s)', resolved)
+
+    # 2. Check remaining open_questions in scratch pad
     if scratch_pad is not None:
         open_qs = scratch_pad.read_section('open_questions')
         if open_qs:
