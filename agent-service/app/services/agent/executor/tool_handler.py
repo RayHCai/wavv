@@ -1355,6 +1355,26 @@ def process_response_blocks(
                         ),
                     }
                 )
+                # Nudge: remind agent to persist data-bearing results to
+                # scratch_pad so they survive context truncation.
+                _data_tools = {
+                    ToolName.EXCEL_INSPECT,
+                    ToolName.EXCEL_READ_RANGE,
+                    ToolName.DOWNLOAD,
+                }
+                if (
+                    block.name in _data_tools
+                    and scratch_pad is not None
+                    and scratch_pad.extracted_values_count() == 0
+                    and not is_empty_tool_output(output)
+                ):
+                    tool_results[-1]['content'] += (
+                        '\n\nREMINDER: Write key values from this result to '
+                        'scratch_pad(action="write_section", section='
+                        '"extracted_values") so they survive context '
+                        'truncation.'
+                    )
+
                 # Success — reset error trackers for this tool
                 _tool_error_streak.pop(block.name, None)
                 state.circuit_breaker.transient_error_count.pop(block.name, None)

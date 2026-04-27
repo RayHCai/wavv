@@ -209,6 +209,11 @@ _SPIRAL_REPEAT_THRESHOLD = 3
 # Retrieval-rate spiral — retrievals without a scratch_pad write
 _RETRIEVAL_WITHOUT_WRITE_THRESHOLD = 4
 
+# Max total chars of pinned skills injected into dynamic context.
+# Beyond this limit, older skills are dropped to prevent context bloat
+# that triggers aggressive truncation and evicts tool results.
+_PINNED_SKILLS_MAX_CHARS = 30_000
+
 # ---------------------------------------------------------------------------
 # Plan step injection (lightweight self-alignment, no extra LLM call)
 # ---------------------------------------------------------------------------

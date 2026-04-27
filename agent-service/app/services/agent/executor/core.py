@@ -47,6 +47,7 @@ from .constants import (
     _MAX_PLAN_AMENDMENTS,
     _NUDGE_COOLDOWN,
     _NUDGE_IDLE_ROUNDS,
+    _PINNED_SKILLS_MAX_CHARS,
     _PLAN_ALIGNMENT_INTERVAL,
     _RETRIEVAL_WITHOUT_WRITE_THRESHOLD,
 )
@@ -522,10 +523,20 @@ def execute(  # noqa: PLR0915
 
             dynamic_parts: list[str] = []
             if _pinned_skills:
-                dynamic_parts.append(
-                    '# Discovered Skills (pinned mid-execution)\n\n'
-                    + '\n\n---\n\n'.join(_pinned_skills)
-                )
+                # Cap total pinned-skills size to avoid context bloat that
+                # triggers aggressive truncation and evicts tool results.
+                _skills_parts: list[str] = []
+                _skills_total = 0
+                for _sk in _pinned_skills:
+                    if _skills_total + len(_sk) > _PINNED_SKILLS_MAX_CHARS:
+                        break
+                    _skills_parts.append(_sk)
+                    _skills_total += len(_sk)
+                if _skills_parts:
+                    dynamic_parts.append(
+                        '# Discovered Skills (pinned mid-execution)\n\n'
+                        + '\n\n---\n\n'.join(_skills_parts)
+                    )
             if call_budget is not None and call_budget.at_warning_threshold:
                 _cheap_remaining = plan.budget.cheap_call_budget - _cheap_calls_used
                 _expensive_remaining = (

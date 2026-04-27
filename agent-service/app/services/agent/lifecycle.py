@@ -227,7 +227,11 @@ def _build_stream_event_payload(
             payload['gaps'] = [g.model_dump() for g in result.partial_result.gaps]
             payload['confidence'] = result.partial_result.overall_confidence
     else:
-        payload['error'] = result.error or 'Task failed'
+        _err_msg = result.error or 'Task failed'
+        payload['error'] = _err_msg
+        # Frontend checks 'message' then 'reason' for display text.
+        payload['message'] = _err_msg
+        payload['reason'] = _err_msg
 
     return event, payload
 

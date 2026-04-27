@@ -60,8 +60,19 @@ def cell_range(
     wb = openpyxl.load_workbook(path, read_only=True, data_only=data_only)
     ws = wb[sheet]
     rows: list[list[Any]] = []
-    for row in ws[range_str]:
-        rows.append([cell.value for cell in row])
+    data = ws[range_str]
+    # Single-cell lookup (e.g. "A1") returns a bare Cell object, not a
+    # tuple-of-tuples.  Normalise to the 2-D iterable the caller expects.
+    if not isinstance(data, tuple):
+        rows = [[data.value]]
+    else:
+        for row in data:
+            # A single-column range (e.g. "A1:A5") yields bare Cell objects
+            # per row instead of tuples — wrap them so iteration works.
+            if not isinstance(row, tuple):
+                rows.append([row.value])
+            else:
+                rows.append([cell.value for cell in row])
     wb.close()
     return rows
 
