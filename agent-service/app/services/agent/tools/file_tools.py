@@ -1,6 +1,19 @@
 from __future__ import annotations
 
+import datetime
 from typing import Any
+
+
+def _sanitize_value(val: Any) -> Any:
+    """Convert non-JSON-serializable values to serializable form."""
+    if isinstance(val, (datetime.datetime, datetime.date)):
+        return val.isoformat()
+    if isinstance(val, datetime.time):
+        return val.isoformat()
+    if isinstance(val, datetime.timedelta):
+        return str(val)
+    return val
+
 
 # Excel (openpyxl)
 
@@ -13,30 +26,34 @@ def read_excel(path: str, sheet: str | None = None) -> dict:
     import openpyxl  # lazy import — not available in all containers
 
     wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
-    ws = wb[sheet] if sheet else wb.active
+    try:
+        ws = wb[sheet] if sheet else wb.active
 
-    headers: list[str] = []
-    rows: list[dict] = []
-    raw_rows: list[list] = []
+        headers: list[str] = []
+        rows: list[dict] = []
+        raw_rows: list[list] = []
 
-    for i, row in enumerate(ws.iter_rows(values_only=True)):
-        raw_rows.append(list(row))
-        if i == 0:
-            headers = [
-                str(c) if c is not None else f'col_{j}' for j, c in enumerate(row)
-            ]
-        else:
-            rows.append(dict(zip(headers, row, strict=False)))
+        for i, row in enumerate(ws.iter_rows(values_only=True)):
+            sanitized = [_sanitize_value(c) for c in row]
+            raw_rows.append(sanitized)
+            if i == 0:
+                headers = [
+                    str(c) if c is not None else f'col_{j}'
+                    for j, c in enumerate(sanitized)
+                ]
+            else:
+                rows.append(dict(zip(headers, sanitized, strict=False)))
 
-    wb.close()
-    return {
-        'sheet': ws.title,
-        'headers': headers,
-        'rows': rows,
-        'row_count': len(rows),
-        'raw_rows': raw_rows,
-        'total_rows': len(raw_rows),
-    }
+        return {
+            'sheet': ws.title,
+            'headers': headers,
+            'rows': rows,
+            'row_count': len(rows),
+            'raw_rows': raw_rows,
+            'total_rows': len(raw_rows),
+        }
+    finally:
+        wb.close()
 
 
 def write_excel(path: str, data: list[dict]) -> dict:
@@ -44,21 +61,22 @@ def write_excel(path: str, data: list[dict]) -> dict:
     import openpyxl
 
     wb = openpyxl.Workbook()
-    ws = wb.active
+    try:
+        ws = wb.active
 
-    if not data:
+        if not data:
+            wb.save(path)
+            return {'path': path, 'rows_written': 0}
+
+        headers = list(data[0].keys())
+        ws.append(headers)
+        for row in data:
+            ws.append([row.get(h) for h in headers])
+
         wb.save(path)
+        return {'path': path, 'rows_written': len(data)}
+    finally:
         wb.close()
-        return {'path': path, 'rows_written': 0}
-
-    headers = list(data[0].keys())
-    ws.append(headers)
-    for row in data:
-        ws.append([row.get(h) for h in headers])
-
-    wb.save(path)
-    wb.close()
-    return {'path': path, 'rows_written': len(data)}
 
 
 EXCEL_READ_SCHEMA: dict = {

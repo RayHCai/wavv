@@ -17,7 +17,24 @@ convenience functions; the agent can also compose equivalent logic from
 
 from __future__ import annotations
 
+import datetime
 from typing import Any
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+
+def _sanitize_value(val: Any) -> Any:
+    """Convert non-JSON-serializable values to serializable form."""
+    if isinstance(val, (datetime.datetime, datetime.date)):
+        return val.isoformat()
+    if isinstance(val, datetime.time):
+        return val.isoformat()
+    if isinstance(val, datetime.timedelta):
+        return str(val)
+    return val
+
 
 # ---------------------------------------------------------------------------
 # Fuzzy header matching
@@ -55,52 +72,49 @@ def fuzzy_match_header(
     import openpyxl
 
     wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
-    ws = wb[sheet]
+    try:
+        ws = wb[sheet]
 
-    target_lower = target.lower()
+        target_lower = target.lower()
 
-    def _scan_row(row_idx: int) -> list[dict]:
-        row_matches: list[dict] = []
-        for cell in ws[row_idx]:
-            if cell.value is None:
-                continue
-            header_text = str(cell.value).strip()
-            ratio = difflib.SequenceMatcher(
-                None, target_lower, header_text.lower()
-            ).ratio()
-            if ratio >= threshold:
-                row_matches.append(
-                    {
-                        'column_letter': cell.column_letter,
-                        'column_index': cell.column,
-                        'header_text': header_text,
-                        'similarity': round(ratio, 3),
-                        'header_row': row_idx,
-                    }
-                )
-        row_matches.sort(key=lambda m: m['similarity'], reverse=True)
-        return row_matches
+        def _scan_row(row_idx: int) -> list[dict]:
+            row_matches: list[dict] = []
+            for cell in ws[row_idx]:
+                if cell.value is None:
+                    continue
+                header_text = str(cell.value).strip()
+                ratio = difflib.SequenceMatcher(
+                    None, target_lower, header_text.lower()
+                ).ratio()
+                if ratio >= threshold:
+                    row_matches.append(
+                        {
+                            'column_letter': cell.column_letter,
+                            'column_index': cell.column,
+                            'header_text': header_text,
+                            'similarity': round(ratio, 3),
+                            'header_row': row_idx,
+                        }
+                    )
+            row_matches.sort(key=lambda m: m['similarity'], reverse=True)
+            return row_matches
 
-    if header_row is not None:
-        # Explicit row: scan only that row
-        matches = _scan_row(header_row)
-        wb.close()
-        return matches
+        if header_row is not None:
+            return _scan_row(header_row)
 
-    # Auto-detect: try row 1 first, then scan rows 2-_HEADER_AUTO_SCAN_ROWS
-    matches = _scan_row(1)
-    if matches:
-        wb.close()
-        return matches
-
-    for row_idx in range(2, _HEADER_AUTO_SCAN_ROWS + 1):
-        matches = _scan_row(row_idx)
+        # Auto-detect: try row 1 first, then scan rows 2-_HEADER_AUTO_SCAN_ROWS
+        matches = _scan_row(1)
         if matches:
-            wb.close()
             return matches
 
-    wb.close()
-    return []
+        for row_idx in range(2, _HEADER_AUTO_SCAN_ROWS + 1):
+            matches = _scan_row(row_idx)
+            if matches:
+                return matches
+
+        return []
+    finally:
+        wb.close()
 
 
 # ---------------------------------------------------------------------------
@@ -131,39 +145,41 @@ def extract_labeled_column(
     import openpyxl
 
     wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
-    ws = wb[sheet]
+    try:
+        ws = wb[sheet]
 
-    items: list[dict] = []
-    for row_idx in range(start_row, start_row + max_rows):
-        label_cell = ws[f'{label_column}{row_idx}']
-        value_cell = ws[f'{column}{row_idx}']
+        items: list[dict] = []
+        for row_idx in range(start_row, start_row + max_rows):
+            label_cell = ws[f'{label_column}{row_idx}']
+            value_cell = ws[f'{column}{row_idx}']
 
-        label = label_cell.value
-        value = value_cell.value
+            label = label_cell.value
+            value = value_cell.value
 
-        if label is None and value is None:
-            continue
+            if label is None and value is None:
+                continue
 
-        # Coerce numeric values
-        numeric_value = value
-        if isinstance(value, str):
-            cleaned = value.replace(',', '').replace('$', '').strip()
-            try:
-                numeric_value = float(cleaned)
-            except (ValueError, TypeError):
-                numeric_value = value
+            # Coerce numeric values
+            numeric_value = _sanitize_value(value)
+            if isinstance(value, str):
+                cleaned = value.replace(',', '').replace('$', '').strip()
+                try:
+                    numeric_value = float(cleaned)
+                except (ValueError, TypeError):
+                    numeric_value = value
 
-        items.append(
-            {
-                'row': row_idx,
-                'label': str(label).strip() if label is not None else '',
-                'value': numeric_value,
-                'cell_ref': f'{column}{row_idx}',
-            }
-        )
+            items.append(
+                {
+                    'row': row_idx,
+                    'label': str(label).strip() if label is not None else '',
+                    'value': numeric_value,
+                    'cell_ref': f'{column}{row_idx}',
+                }
+            )
 
-    wb.close()
-    return items
+        return items
+    finally:
+        wb.close()
 
 
 # ---------------------------------------------------------------------------

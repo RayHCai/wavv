@@ -82,13 +82,19 @@ def _dispatch_python(
 def _dispatch_excel_inspect(inputs: dict, **_kw: Any) -> Any:
     from app.services.agent.tools.excel_structure import inspect_workbook
 
-    return inspect_workbook(**inputs)
+    try:
+        return inspect_workbook(**inputs)
+    except (FileNotFoundError, KeyError, ValueError) as exc:
+        return {'error': str(exc)}
 
 
 def _dispatch_excel_read_range(inputs: dict, **_kw: Any) -> Any:
     from app.services.agent.tools.excel_structure import cell_range
 
-    return cell_range(**inputs)
+    try:
+        return cell_range(**inputs)
+    except (FileNotFoundError, KeyError, ValueError) as exc:
+        return {'error': str(exc)}
 
 
 def _dispatch_http_call(inputs: dict, **_kw: Any) -> Any:
@@ -670,6 +676,7 @@ _TOOL_SCHEMA_REGISTRY: dict[str, Any] = {
     ToolName.PYTHON: lambda: [python_tool.TOOL_SCHEMA],
     ToolName.DOWNLOAD: lambda: [download.TOOL_SCHEMA],
     ToolName.EXCEL_INSPECT: _get_excel_schemas,
+    ToolName.EXCEL_READ_RANGE: _get_excel_schemas,
     ToolName.SPAWN_SUB_AGENT: _get_sub_agent_schemas,
     ToolName.HTTP_CALL: _get_http_schema,
     ToolName.WEB_SEARCH: _get_web_search_schema,

@@ -2,9 +2,11 @@
 
 > **TLDR:** Inspect, navigate, extract, generate, and reconcile data in Excel workbooks. Compose extraction strategies from primitive tools — discover the workbook structure first, then read targeted ranges.
 
+> **Supported formats:** `.xlsx`, `.xlsm`, `.xltx`, `.xltm` only (via openpyxl). Legacy `.xls` files are **not** supported — they must be converted to `.xlsx` first.
+
 ## When to Activate
 
-- Task references Excel files (.xlsx, .xls), workbooks, or spreadsheets
+- Task references Excel files (.xlsx, .xlsm), workbooks, or spreadsheets
 - Task requires reading, extracting, or analyzing tabular data
 - Task requires creating a new workbook, schedule, or report
 - Task requires verifying or tracing amounts back to source cells
@@ -327,8 +329,8 @@ For nested IFs deeper than 3 levels, refactor to a lookup table + INDEX/MATCH.
 
 After writing any formula:
 
-1. **Write** the formula with `file_excel_write`
-2. **Read back** the evaluated value with `excel_read_range` (data_only true)
+1. **Write** the formula using `openpyxl` in a `python3` script (assign formula strings like `ws['D15'] = '=SUM(D5:D14)'`, then `wb.save(path)`). Note: `file_excel_write` writes rows from dicts — use `python3` + `openpyxl` directly for cell-level formula placement.
+2. **Read back** the evaluated value with `excel_read_range` (data_only true). Note: cached values only update after the workbook is opened and saved in Excel; `data_only=true` reads the last-cached value.
 3. **Cross-check** against the expected value from evidence
 4. **Test edge cases** — zero values (no `#DIV/0!`), negative values (sign correct), missing references
 
