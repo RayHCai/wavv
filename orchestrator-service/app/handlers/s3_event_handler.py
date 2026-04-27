@@ -411,6 +411,16 @@ class S3EventHandler:
                         )
                         return {'type': 'skip', 'source': source, 'document_data': data}
 
+                    # TEMPORARY: Skip worker-service processing for WAVV-uploaded
+                    # documents. Remove this block once processing is re-enabled.
+                    if source == 'wavv':
+                        logger.info(
+                            'wavv_document_processing_disabled',
+                            key=key,
+                            document_id=data.get('documentId'),
+                        )
+                        return {'type': 'skip', 'source': source, 'document_data': data}
+
                     return {
                         'type': 'processing',
                         'source': source,
@@ -436,6 +446,16 @@ class S3EventHandler:
                     if source == 'agent':
                         logger.info(
                             'agent_document_skipped_ocr_fallback',
+                            key=key,
+                            document_id=data.get('documentId'),
+                        )
+                        return {'type': 'skip', 'source': source, 'document_data': data}
+
+                    # TEMPORARY: Skip worker-service processing for WAVV-uploaded
+                    # documents. Remove this block once processing is re-enabled.
+                    if source == 'wavv':
+                        logger.info(
+                            'wavv_document_processing_disabled',
                             key=key,
                             document_id=data.get('documentId'),
                         )
