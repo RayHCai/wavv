@@ -37,7 +37,6 @@ _RETRIEVAL_TOOL_NAMES = frozenset(
     (
         'retrieve_internal',
         'retrieve_external',
-        'retrieve_pm',
     )
 )
 
@@ -117,9 +116,11 @@ _TOOL_DISPLAY_NAMES: dict[str, str] = {
     'mcp_get_project': 'Get Project',
     'mcp_get_tasks': 'List Tasks',
     'mcp_get_task': 'Get Task',
+    'mcp_list_sections': 'List Sections',
+    'mcp_list_task_comments': 'List Task Comments',
+    'mcp_list_project_members': 'List Project Members',
     'mcp_retrieve_internal': 'Search Documents',
     'mcp_retrieve_external': 'Search Tax Library',
-    'mcp_retrieve_pm': 'Search Projects',
 }
 
 # Words that should always be fully uppercased in auto-generated display names.

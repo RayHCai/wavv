@@ -1069,7 +1069,6 @@ def process_response_blocks(
                 if _rc_inner in (
                     'retrieve_internal',
                     'retrieve_external',
-                    'retrieve_pm',
                 ):
                     _rc_query = block.input.get('query', '').strip().lower()
                     if _rc_query and _rc_query in _retrieval_cache:
@@ -1651,7 +1650,6 @@ def process_mcp_batch(
         if _inner_name in (
             'retrieve_internal',
             'retrieve_external',
-            'retrieve_pm',
         ):
             # Count new vs already-known chunks before indexing
             _pre_registry_size = len(_chunk_registry)
@@ -1765,7 +1763,6 @@ def process_mcp_batch(
             in (
                 'retrieve_internal',
                 'retrieve_external',
-                'retrieve_pm',
             )
             and scratch_pad is not None
         ):

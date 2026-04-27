@@ -93,6 +93,7 @@ _DEFAULT_ALLOWED_TOOLS: list[str] = [
     ToolName.MCP_CLIENT,
     ToolName.DOWNLOAD,
     ToolName.SPAWN_SUB_AGENT,
+    ToolName.UPLOAD_DOCUMENT,
     ToolName.WEB_SEARCH,
     ToolName.WEB_FETCH,
     ToolName.SITE_TRAVERSE,

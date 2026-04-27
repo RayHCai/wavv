@@ -20,6 +20,7 @@ def _stream_llm_call(  # noqa: PLR0915
     tools: list[dict[str, Any]],
     messages: list[dict[str, Any]],
     task: TaskRequest,
+    round_num: int = 0,
 ) -> Any:
     """Call ``client.messages.stream`` and forward events to core-api.
 
@@ -46,7 +47,37 @@ def _stream_llm_call(  # noqa: PLR0915
     reasoning_buffer: list[str] = []
     reasoning_buffer_len = 0
 
+    # For rounds > 0, suppress intermediate thinking text that appears
+    # before tool calls.  We buffer text and only flush it to the frontend
+    # if the response turns out to contain NO tool_use blocks (i.e. it is
+    # the final answer).  The full Message object is still returned intact.
+    _suppress_text = round_num > 0
+    _saw_tool_use = False
+
     def _flush_text() -> None:
+        nonlocal text_buffer_len
+        if not text_buffer:
+            return
+        # When suppressing, accumulate but don't send to frontend yet.
+        if _suppress_text and not _saw_tool_use:
+            # We haven't seen a tool_use yet — keep buffering in case
+            # this turns out to be a final-answer-only round.
+            return
+        if _suppress_text and _saw_tool_use:
+            # Intermediate thinking text before/between tool calls — discard.
+            text_buffer.clear()
+            text_buffer_len = 0
+            return
+        chunk = ''.join(text_buffer)
+        text_buffer.clear()
+        text_buffer_len = 0
+        core_api.push_stream_event(
+            agent_task_id, auth_token, 'content_delta', {'text': chunk}
+        )
+
+    def _force_flush_text() -> None:
+        """Unconditionally flush text buffer to frontend (used at stream end
+        for final-answer rounds that had no tool calls)."""
         nonlocal text_buffer_len
         if not text_buffer:
             return
@@ -86,6 +117,7 @@ def _stream_llm_call(  # noqa: PLR0915
                 # done event submitted at task end.
                 block = getattr(event, 'content_block', None)
                 if block is not None and getattr(block, 'type', None) == 'tool_use':
+                    _saw_tool_use = True
                     # Flush any pending text before announcing a tool call
                     _flush_text()
                     tool_name = getattr(block, 'name', None) or ''
@@ -136,7 +168,12 @@ def _stream_llm_call(  # noqa: PLR0915
                 _flush_reasoning()
 
         # Make sure any trailing buffered text/reasoning is sent.
-        _flush_text()
+        # If suppression was active but no tool_use was seen, this is a
+        # final-answer round — force-flush text to the frontend.
+        if _suppress_text and not _saw_tool_use:
+            _force_flush_text()
+        else:
+            _flush_text()
         _flush_reasoning()
 
         # get_final_message() returns the same Message structure that

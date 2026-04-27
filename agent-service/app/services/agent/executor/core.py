@@ -567,6 +567,7 @@ def execute(  # noqa: PLR0915
                     tools=tool_schemas,
                     messages=messages,
                     task=task,
+                    round_num=round_num,
                 )
             else:
                 response = get_client().messages.create(
