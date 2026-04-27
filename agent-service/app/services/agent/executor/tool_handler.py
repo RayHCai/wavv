@@ -6,6 +6,7 @@ pad, MCP, sub-agent, etc.), the MCP batch processor, and output finalization.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import logging
@@ -63,6 +64,135 @@ from .recovery import (
 from .types import ExecutionContext, ExecutionState
 
 logger = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# ID fields that the harness auto-captures from MCP results.
+# Any key matching these patterns (case-insensitive suffix) will be stored
+# in a dedicated scratch pad section so the agent never loses them.
+# ---------------------------------------------------------------------------
+
+_ID_FIELD_SUFFIXES = (
+    '_id',
+    'Id',
+    '_ids',
+    'Ids',
+)
+_ID_FIELD_EXACT = frozenset(
+    {
+        'id',
+        'document_id',
+        'documentId',
+        'task_id',
+        'taskId',
+        'project_id',
+        'projectId',
+        'comment_id',
+        'commentId',
+        'chunk_id',
+        'chunkId',
+        'conversation_id',
+        'conversationId',
+        'section_id',
+        'sectionId',
+        'org_id',
+        'orgId',
+        'member_id',
+        'memberId',
+        'parent_id',
+        'parentId',
+        'original_filename',
+        'originalFilename',
+        's3Key',
+        's3_key',
+    }
+)
+_MAX_ID_VALUE_LEN = 200
+
+
+def _extract_ids_from_value(value: Any, prefix: str = '') -> dict[str, Any]:
+    """Recursively extract ID-like fields from a nested dict/list.
+
+    Returns a flat dict of ``dotted.key → value`` pairs.
+    """
+    ids: dict[str, Any] = {}
+    if isinstance(value, dict):
+        for k, v in value.items():
+            dotted = f'{prefix}.{k}' if prefix else k
+            if (
+                (k in _ID_FIELD_EXACT or any(k.endswith(s) for s in _ID_FIELD_SUFFIXES))
+                and v is not None
+                and v not in ('', [])
+            ):
+                ids[dotted] = v
+            # Recurse one level into dicts (avoid deep recursion on chunks)
+            if isinstance(v, dict) and not prefix:
+                ids.update(_extract_ids_from_value(v, dotted))
+    elif isinstance(value, list):
+        for i, item in enumerate(value[:5]):  # cap to first 5 items
+            ids.update(_extract_ids_from_value(item, f'{prefix}[{i}]'))
+    return ids
+
+
+def _auto_store_ids(
+    tool_name: str,
+    raw_output: Any,
+    scratch_pad: Any | None,
+    round_num: int,
+) -> None:
+    """Extract ID-like fields from an MCP result and persist them.
+
+    Writes a ``_resource_ids`` scratch pad section with all discovered IDs
+    so the agent never needs to re-fetch them.  The section is append-only
+    and persists across retry attempts.
+    """
+    if scratch_pad is None:
+        return
+
+    # Parse the output into a dict
+    data = raw_output
+    if isinstance(data, str):
+        try:
+            data = json.loads(data)
+        except (json.JSONDecodeError, ValueError):
+            return
+    if isinstance(data, list):
+        # MCP list-of-content-blocks format
+        for item in data:
+            if isinstance(item, dict) and item.get('type') == 'text':
+                with contextlib.suppress(json.JSONDecodeError, ValueError):
+                    data = json.loads(item['text'])
+                break
+
+    if not isinstance(data, dict):
+        return
+
+    ids = _extract_ids_from_value(data)
+    if not ids:
+        return
+
+    # Format as compact lines and append to scratch pad
+    inner_name = (
+        mcp_client.strip_mcp_prefix(tool_name)
+        if mcp_client.is_mcp_tool(tool_name)
+        else tool_name
+    )
+    lines: list[str] = [f'[{inner_name} @ round {round_num}]']
+    for key, val in ids.items():
+        # Skip overly long values (e.g. content fields that matched)
+        val_str = str(val)
+        if len(val_str) > _MAX_ID_VALUE_LEN:
+            continue
+        lines.append(f'  {key}: {val_str}')
+
+    if len(lines) <= 1:
+        return  # only header, no useful IDs
+
+    scratch_pad.append_section('_resource_ids', '\n'.join(lines), round_num)
+    logger.info(
+        'Auto-stored %d IDs from %s into scratch pad _resource_ids',
+        len(lines) - 1,
+        tool_name,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -839,15 +969,27 @@ def process_response_blocks(
             if mcp_client.is_mcp_tool(block.name):
                 _mcp_calls += 1
                 if _mcp_calls > max_mcp_calls:
+                    _sp_ev_count_mcp = (
+                        scratch_pad.extracted_values_count()
+                        if scratch_pad is not None
+                        else 0
+                    )
                     tool_results.append(
                         {
                             'type': 'tool_result',
                             'tool_use_id': block.id,
                             'content': (
                                 f'MCP CALL LIMIT: You have made {max_mcp_calls} '
-                                'MCP calls. Proceed with the information '
-                                'you already have. Set requires_human_review: true for '
-                                'any gaps.'
+                                'MCP calls — no more MCP tools can be called. '
+                                'You MUST call submit_output NOW with the data '
+                                'you already have'
+                                + (
+                                    f' ({_sp_ev_count_mcp} extracted values in '
+                                    'your scratch pad).'
+                                    if _sp_ev_count_mcp > 0
+                                    else '.'
+                                )
+                                + ' Set requires_human_review: true for any gaps.'
                             ),
                             'is_error': True,
                         }
@@ -1178,7 +1320,11 @@ def process_response_blocks(
                     )
                     continue
 
-            # --- Scratch-pad sufficiency guard (advisory) ---
+            # --- Scratch-pad sufficiency guard (advisory, non-blocking) ---
+            # The hint is appended to the tool result AFTER execution — it
+            # never blocks the tool call.  Previous behavior skipped the
+            # call entirely (continue), which prevented the agent from
+            # legitimately reading files or running python3.
             _sp_cost_tier = get_tool_cost_tier(block.name)
             _sp_guard_msg = _check_scratch_pad_sufficiency_guard(
                 block.name,
@@ -1186,21 +1332,6 @@ def process_response_blocks(
                 plan,
                 _sp_cost_tier,
             )
-            if _sp_guard_msg:
-                tool_results.append(
-                    {
-                        'type': 'tool_result',
-                        'tool_use_id': block.id,
-                        'content': _sp_guard_msg,
-                    }
-                )
-                tool_calls_summary.append(
-                    {
-                        'tool': block.name,
-                        'result': 'SUFFICIENCY_HINT: consider submit_output',
-                    }
-                )
-                continue
 
             # --- Dispatch non-MCP tools immediately (sequential) ---
             try:
@@ -1247,6 +1378,12 @@ def process_response_blocks(
                     round_num,
                     detail=block.name,
                 )
+
+                # Auto-store IDs from non-MCP tool results (download, etc.)
+                if block.name in (ToolName.DOWNLOAD,) and not is_empty_tool_output(
+                    output
+                ):
+                    _auto_store_ids(block.name, output, scratch_pad, round_num)
 
                 # Store result in download cache
                 if block.name == ToolName.DOWNLOAD:
@@ -1399,6 +1536,10 @@ def process_response_blocks(
                         '"extracted_values") so they survive context '
                         'truncation.'
                     )
+
+                # Append advisory sufficiency hint (non-blocking) if present
+                if _sp_guard_msg:
+                    tool_results[-1]['content'] += f'\n\n{_sp_guard_msg}'
 
                 # Success — reset error trackers for this tool
                 _tool_error_streak.pop(block.name, None)
@@ -1727,6 +1868,10 @@ def process_mcp_batch(
             output=output,
             parent=parent_span,
         )
+
+        # Auto-store all IDs from the result so the agent never forgets them
+        if not is_empty_tool_output(output):
+            _auto_store_ids(blk.name, output, scratch_pad, round_num)
 
         # Don't cache empty MCP results — allows retry/polling
         if not is_empty_tool_output(output):

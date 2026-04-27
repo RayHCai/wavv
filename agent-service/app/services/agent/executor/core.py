@@ -545,9 +545,9 @@ def execute(  # noqa: PLR0915
                 dynamic_parts.append(
                     f'BUDGET WARNING: You have {call_budget.remaining} LLM calls '
                     f'remaining (cheap tools: {_cheap_remaining}, expensive tools: '
-                    f'{_expensive_remaining}). Produce output with available information '
-                    'rather than performing additional searches. Set '
-                    'requires_human_review: true for any gaps.'
+                    f'{_expensive_remaining}). Call submit_output NOW with '
+                    'available information rather than performing additional '
+                    'searches. Set requires_human_review: true for any gaps.'
                 )
             if dynamic_parts:
                 _dynamic_msg = '\n\n'.join(dynamic_parts)

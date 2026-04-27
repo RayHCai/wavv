@@ -542,7 +542,10 @@ def materialize_tool_result(
                     'topics. Format as a bullet list of "field: value" pairs. '
                     'IMPORTANT: If any value appears under a [N] citation '
                     'header (e.g. [1], [2]), include that marker next to the '
-                    'value so the source is preserved.'
+                    'value so the source is preserved.\n'
+                    'IMPORTANT: Always include document_id, task_id, '
+                    'project_id, chunk_id, original_filename, and any other '
+                    'identifier fields found in the content.'
                     '\n\n'
                     f'Content (first 6000 chars):\n{summary_content[:6000]}'
                 )
@@ -556,7 +559,10 @@ def materialize_tool_result(
                     'describe the document structure. '
                     'IMPORTANT: If any value appears under a [N] citation '
                     'header (e.g. [1], [2]), include that marker next to the '
-                    'value so the source is preserved.'
+                    'value so the source is preserved.\n'
+                    'IMPORTANT: Always include document_id, task_id, '
+                    'project_id, chunk_id, original_filename, and any other '
+                    'identifier fields found in the content.'
                     '\n\n'
                     f'Content (first 6000 chars):\n{summary_content[:6000]}'
                 )
