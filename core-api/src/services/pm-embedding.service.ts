@@ -163,6 +163,61 @@ export class PmEmbeddingService {
     }
 
     /**
+     * Send multiple entities to the batch endpoint in one HTTP call.
+     * Used by admin re-embed to avoid N individual round-trips.
+     */
+    static async fireBatch(
+        entities: Array<{
+            entityId: string;
+            entityType: 'project' | 'task' | 'comment';
+            data: Record<string, unknown>;
+        }>,
+        organizationId: string,
+    ): Promise<void> {
+        const url = `${_workerBaseUrl()}api/v1/tasks/pm-embed-batch`;
+        try {
+            const response = await fetch(url, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-Service-Secret': config.auth.workerServiceSecret,
+                },
+                body: JSON.stringify({
+                    organization_id: organizationId,
+                    entities: entities.map((e) => ({
+                        entity_id: e.entityId,
+                        entity_type: e.entityType,
+                        data: e.data,
+                    })),
+                }),
+            });
+
+            if (!response.ok) {
+                const text = await response.text();
+                logger.error('PM embed batch request failed', {
+                    organizationId,
+                    entityCount: entities.length,
+                    status: response.status,
+                    body: text,
+                });
+            }
+            else {
+                logger.info('PM embed batch dispatched', {
+                    organizationId,
+                    entityCount: entities.length,
+                });
+            }
+        }
+        catch (error) {
+            logger.error('PM embed batch request error', {
+                organizationId,
+                entityCount: entities.length,
+                error: error instanceof Error ? error.message : String(error),
+            });
+        }
+    }
+
+    /**
      * Immediately dispatch a deletion (no debounce needed for deletes).
      */
     static scheduleDelete(

@@ -186,71 +186,76 @@ export class SuperAdminController {
                 },
             });
 
-            // Dispatch project embeds
-            for (const project of projects) {
-                const sections = await SectionService.getSectionsByProject(
-                    project.id,
-                );
-                PmEmbeddingService.fireImmediate(
-                    project.id,
-                    'project',
-                    organizationId,
-                    {
-                        id: project.id,
-                        name: project.name,
-                        description: (project as any).description ?? '',
-                        organizationId,
-                        sections: sections.map((s: any) => ({ name: s.name })),
-                        members: (project.memberships ?? []).map((m: any) => ({
-                            name: getFullName(m.user),
-                        })),
-                    },
-                );
-            }
+            // Build project embed payloads (need sections per project)
+            const projectEntities = await Promise.all(
+                projects.map(async (project) => {
+                    const sections = await SectionService.getSectionsByProject(
+                        project.id,
+                    );
+                    return {
+                        entityId: project.id,
+                        entityType: 'project' as const,
+                        data: {
+                            id: project.id,
+                            name: project.name,
+                            description: (project as any).description ?? '',
+                            organizationId,
+                            sections: sections.map((s: any) => ({
+                                name: s.name,
+                            })),
+                            members: (project.memberships ?? []).map(
+                                (m: any) => ({
+                                    name: getFullName(m.user),
+                                }),
+                            ),
+                        },
+                    };
+                }),
+            );
 
-            // Dispatch task embeds
-            for (const task of tasks) {
-                PmEmbeddingService.fireImmediate(
-                    task.id,
-                    'task',
+            const taskEntities = tasks.map((task) => ({
+                entityId: task.id,
+                entityType: 'task' as const,
+                data: {
+                    id: task.id,
+                    name: task.name,
+                    description: (task as any).description ?? '',
+                    projectId: task.projectId,
+                    projectName: task.project.name,
                     organizationId,
-                    {
-                        id: task.id,
-                        name: task.name,
-                        description: (task as any).description ?? '',
-                        projectId: task.projectId,
-                        projectName: task.project.name,
-                        organizationId,
-                        createdById: task.createdBy.id,
-                        createdByName: getFullName(task.createdBy),
-                        ...(task.dueAt
-                            ? { dueAt: task.dueAt.toISOString() }
-                            : {}),
-                    },
-                );
-            }
+                    createdById: task.createdBy.id,
+                    createdByName: getFullName(task.createdBy),
+                    ...(task.dueAt ? { dueAt: task.dueAt.toISOString() } : {}),
+                },
+            }));
 
-            // Dispatch comment embeds
-            for (const comment of comments) {
-                PmEmbeddingService.fireImmediate(
-                    comment.id,
-                    'comment',
+            const commentEntities = comments.map((comment) => ({
+                entityId: comment.id,
+                entityType: 'comment' as const,
+                data: {
+                    id: comment.id,
+                    comment: comment.comment,
+                    parentTaskId: comment.parentTaskId,
+                    taskName: comment.parentTask.name,
+                    projectName: comment.parentTask.project.name,
+                    projectId: comment.parentTask.project.id,
                     organizationId,
-                    {
-                        id: comment.id,
-                        comment: comment.comment,
-                        parentTaskId: comment.parentTaskId,
-                        taskName: comment.parentTask.name,
-                        projectName: comment.parentTask.project.name,
-                        projectId: comment.parentTask.project.id,
-                        organizationId,
-                        createdById: comment.createdBy.id,
-                        createdByName: getFullName(comment.createdBy),
-                        ...(comment.resolved !== null
-                            ? { isResolved: comment.resolved }
-                            : {}),
-                    },
-                );
+                    createdById: comment.createdBy.id,
+                    createdByName: getFullName(comment.createdBy),
+                    ...(comment.resolved !== null
+                        ? { isResolved: comment.resolved }
+                        : {}),
+                },
+            }));
+
+            // Dispatch all entity types via batch endpoint
+            const allEntities = [
+                ...projectEntities,
+                ...taskEntities,
+                ...commentEntities,
+            ];
+            if (allEntities.length > 0) {
+                await PmEmbeddingService.fireBatch(allEntities, organizationId);
             }
 
             logger.info('Admin: PM re-embed dispatched', {
