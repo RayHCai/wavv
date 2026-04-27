@@ -697,29 +697,41 @@ def build_tool_schemas(
     Tool descriptions are annotated with cost tiers for cost-aware selection.
     """
     schemas: list[dict] = []
+    _seen_names: set[str] = set()
+
+    def _add_unique(new_schemas: list[dict]) -> None:
+        for s in new_schemas:
+            name = s.get('name', '')
+            if name and name not in _seen_names:
+                _seen_names.add(name)
+                schemas.append(s)
 
     # 1. Walk the registry for direct tool-name matches
     for tool_name, schema_provider in _TOOL_SCHEMA_REGISTRY.items():
         if tool_name in allowed_tools:
-            schemas.extend(schema_provider())
+            _add_unique(schema_provider())
 
     # 2. file_tools: any tool starting with "file_" triggers inclusion
     if any(t.startswith('file_') for t in allowed_tools):
-        schemas.extend(file_tools.ALL_SCHEMAS)
+        _add_unique(file_tools.ALL_SCHEMAS)
 
     # 3. MCP tools
     if ToolName.MCP_CLIENT in allowed_tools and mcp_tools:
-        schemas.extend(mcp_client.mcp_tools_to_anthropic_schemas(mcp_tools))
+        _add_unique(mcp_client.mcp_tools_to_anthropic_schemas(mcp_tools))
 
     # 4. Always-present internal tools (scratch pad, history search, skill
     #    lookup, evidence ledger, and human-in-the-loop)
-    schemas.append(_SCRATCH_PAD_TOOL_SCHEMA)
-    schemas.append(_SEARCH_HISTORY_TOOL_SCHEMA)
-    schemas.append(_INSPECT_RETRIEVALS_TOOL_SCHEMA)
-    schemas.append(_LOOKUP_SKILL_TOOL_SCHEMA)
-    schemas.append(_EVIDENCE_TOOL_SCHEMA)
-    schemas.append(_HUMAN_INPUT_TOOL_SCHEMA)
-    schemas.append(_SUBMIT_OUTPUT_TOOL_SCHEMA)
+    _add_unique(
+        [
+            _SCRATCH_PAD_TOOL_SCHEMA,
+            _SEARCH_HISTORY_TOOL_SCHEMA,
+            _INSPECT_RETRIEVALS_TOOL_SCHEMA,
+            _LOOKUP_SKILL_TOOL_SCHEMA,
+            _EVIDENCE_TOOL_SCHEMA,
+            _HUMAN_INPUT_TOOL_SCHEMA,
+            _SUBMIT_OUTPUT_TOOL_SCHEMA,
+        ]
+    )
 
     # 5. Annotate each tool description with its cost tier
     for schema in schemas:
