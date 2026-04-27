@@ -76,6 +76,10 @@ celery_app.conf.update(
         'tasks.embed_chunk_batch': {'queue': 'default'},
         'tasks.embedding_complete_callback': {'queue': 'default'},
         'tasks.embedding_chord_error_handler': {'queue': 'default'},
+        # PM embedding → default queue (calls VoyageAI API, no GPU needed)
+        'tasks.pm_embed': {'queue': 'default'},
+        'tasks.pm_embed_flush': {'queue': 'default'},
+        'tasks.pm_delete': {'queue': 'default'},
     },
     task_default_queue='default',
 )

@@ -188,6 +188,28 @@ class PmEmbedRequest(BaseModel):
     )
 
 
+class PmEmbedBatchItem(BaseModel):
+    """A single entity within a batch embed request."""
+
+    entity_id: str = Field(..., description='CUID of the PM entity')
+    entity_type: str = Field(..., description="One of 'project', 'task', or 'comment'")
+    data: dict[str, Any] = Field(
+        ...,
+        description='Full PM entity payload (project/task/comment fields)',
+    )
+
+
+class PmEmbedBatchRequest(BaseModel):
+    """Request schema for batch PM entity embedding."""
+
+    organization_id: str = Field(..., description='Organization ID (Weaviate tenant)')
+    entities: list[PmEmbedBatchItem] = Field(
+        ...,
+        description='List of PM entities to embed',
+        max_length=500,
+    )
+
+
 class PmDeleteRequest(BaseModel):
     """Request schema for PM entity deletion from Weaviate."""
 
