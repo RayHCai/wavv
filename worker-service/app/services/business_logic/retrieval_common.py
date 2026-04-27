@@ -1,9 +1,8 @@
 """
 Shared retrieval primitives — cached embedding, hybrid search, reranking.
 
-Both ``rag_retrieval.py`` (TaxDocuments) and ``pm_retrieval.py``
-(ProjectManagement) import from here so the underlying Weaviate +
-VoyageAI mechanics are defined once.
+``rag_retrieval.py`` (TaxDocuments) imports from here so the underlying
+Weaviate + VoyageAI mechanics are defined once.
 """
 
 import contextlib
@@ -52,7 +51,7 @@ async def cached_query_embedding(
         VoyageAI model name (e.g. ``voyage-finance-2``, ``voyage-3-large``).
     cache_prefix:
         Redis key prefix — use a distinct value per collection so hashes
-        don't collide (e.g. ``"query_embedding"`` vs ``"pm_query_embedding"``).
+        don't collide across collections.
     """
     if not settings.VOYAGE_AI_API_KEY:
         msg = 'VOYAGE_AI_API_KEY not configured'
@@ -152,7 +151,7 @@ async def hybrid_search[T](
         Which properties to include in the response objects.
     converter:
         Callable that turns a Weaviate response object into the caller's
-        domain dataclass (``ChunkCandidate``, ``PmCandidate``, …).
+        domain dataclass (e.g. ``ChunkCandidate``).
     tenant_collection:
         Pre-connected tenant collection.  When ``None`` (default) a fresh
         client is created and closed within this call.

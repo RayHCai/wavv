@@ -227,7 +227,6 @@ class WeaviateGUI:
             settings.WEAVIATE_CLIENT_DOCS_COLLECTION_NAME,
             settings.WEAVIATE_TAX_RESEARCH_COLLECTION_NAME,
             settings.WEAVIATE_TAX_LAW_COLLECTION_NAME,
-            settings.WEAVIATE_PM_COLLECTION_NAME,
         ]
         self.current_collection = self.collections[0]
 
