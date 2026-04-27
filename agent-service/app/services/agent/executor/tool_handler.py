@@ -1310,6 +1310,7 @@ def process_response_blocks(
                 output_str = str(output)
 
                 # Materialize large results to workspace files
+                _mat_summary = ''
                 if (
                     workspace_dir
                     and len(output_str) > _MATERIALIZATION_THRESHOLD
@@ -1339,6 +1340,30 @@ def process_response_blocks(
                             f'[TRUNCATED: tool response was {len(output_str):,} chars, '
                             f'showing first {tool_result_limit:,}]\n' + result_content
                         )
+
+                # Auto-populate scratch pad from any materialized summary
+                # so extracted values survive context truncation.
+                if (
+                    _mat_summary
+                    and scratch_pad is not None
+                    and block.name
+                    not in (
+                        _SCRATCH_PAD_TOOL_NAME,
+                        _SEARCH_HISTORY_TOOL_NAME,
+                    )
+                ):
+                    scratch_pad.append_section(
+                        'extracted_values',
+                        _mat_summary,
+                        round_num,
+                    )
+                    state.calls.retrievals_since_last_write = 0
+                    logger.info(
+                        'Auto-populated scratch pad extracted_values '
+                        'from materialized %s summary (%d chars)',
+                        block.name,
+                        len(_mat_summary),
+                    )
 
                 tool_results.append(
                     {

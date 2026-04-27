@@ -28,7 +28,11 @@ from app.services.agent.llm_utils import (
     traced_llm_call,
 )
 from app.services.agent.tools import bash, download, file_tools, mcp_client, python_tool
-from app.services.agent.tools.docling_utils import extract_docling_text, is_docling_json
+from app.services.agent.tools.docling_utils import (
+    extract_docling_text,
+    is_docling_json,
+    try_extract_text_from_json_string,
+)
 
 from .constants import (
     _EVIDENCE_TOOL_SCHEMA,
@@ -442,6 +446,39 @@ def summarize_large_output(output_str: str, limit: int) -> str:
     )
 
 
+def _extract_readable_for_summary(content: str) -> str:
+    """Extract readable text from *content* before summarization truncation.
+
+    If the content is (or wraps) a Docling JSON document, extract just the
+    text fields so the 6000-char summary window contains real document
+    content rather than schema metadata.  Falls back to the original string
+    when detection fails.
+    """
+    import ast as _ast_mod
+
+    # Direct Docling JSON string
+    extracted = try_extract_text_from_json_string(content)
+    if extracted:
+        return extracted
+
+    # Python tool output: {'exit_code': ..., 'stdout': '<docling json>', ...}
+    try:
+        parsed = _ast_mod.literal_eval(content)
+        if isinstance(parsed, dict) and 'stdout' in parsed:
+            stdout = parsed['stdout']
+            extracted = try_extract_text_from_json_string(stdout)
+            if extracted:
+                stderr = parsed.get('stderr', '')
+                prefix = f'exit_code={parsed.get("exit_code", 0)}'
+                if stderr and stderr.strip():
+                    prefix += f'  stderr={stderr.strip()[:200]}'
+                return f'{prefix}\n\n{extracted}'
+    except (ValueError, SyntaxError):
+        pass
+
+    return content
+
+
 # ---------------------------------------------------------------------------
 # Tool result materialization
 # ---------------------------------------------------------------------------
@@ -492,6 +529,9 @@ def materialize_tool_result(
         # Attempt Haiku summary
         summary = ''
         if has_budget(call_budget, 10):
+            # Pre-process: extract readable text from Docling JSON so that
+            # the 6000-char window contains actual content, not schema metadata.
+            summary_content = _extract_readable_for_summary(content)
             if task_description:
                 summary_prompt = (
                     f'Given the question: "{task_description}"\n\n'
@@ -504,7 +544,7 @@ def materialize_tool_result(
                     'header (e.g. [1], [2]), include that marker next to the '
                     'value so the source is preserved.'
                     '\n\n'
-                    f'Content (first 6000 chars):\n{content[:6000]}'
+                    f'Content (first 6000 chars):\n{summary_content[:6000]}'
                 )
             else:
                 summary_prompt = (
@@ -518,7 +558,7 @@ def materialize_tool_result(
                     'header (e.g. [1], [2]), include that marker next to the '
                     'value so the source is preserved.'
                     '\n\n'
-                    f'Content (first 6000 chars):\n{content[:6000]}'
+                    f'Content (first 6000 chars):\n{summary_content[:6000]}'
                 )
             try:
                 mat_response = traced_llm_call(

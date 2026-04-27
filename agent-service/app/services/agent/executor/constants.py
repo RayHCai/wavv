@@ -207,7 +207,7 @@ _ASYNC_MAX_POLLS = 2
 _SPIRAL_REPEAT_THRESHOLD = 3
 
 # Retrieval-rate spiral — retrievals without a scratch_pad write
-_RETRIEVAL_WITHOUT_WRITE_THRESHOLD = 4
+_RETRIEVAL_WITHOUT_WRITE_THRESHOLD = 2
 
 # Max total chars of pinned skills injected into dynamic context.
 # Beyond this limit, older skills are dropped to prevent context bloat
