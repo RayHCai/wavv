@@ -386,7 +386,7 @@ export class AgentTaskController {
      */
     static async updateStatus(req: ServiceAuthRequest, res: Response) {
         const { id } = req.params;
-        const { status } = req.body;
+        const { status, reason } = req.body;
 
         // Verify the agent can only operate on its own task
         if (!req.agentTask || req.agentTask.id !== id) {
@@ -421,11 +421,17 @@ export class AgentTaskController {
         // see the stream close.
         if (status === 'FAILED') {
             hilManager.cancelForTask(id);
+            const errorReason =
+                typeof reason === 'string' && reason ? reason : 'Task failed';
             await AgentTaskEventService.append({
                 agentTaskId: id,
                 eventId: randomUUID(),
                 type: AgentTaskEventType.ERROR,
-                data: { agentTaskId: id, reason: 'Task failed' },
+                data: {
+                    agentTaskId: id,
+                    message: errorReason,
+                    reason: errorReason,
+                },
             });
         }
 
