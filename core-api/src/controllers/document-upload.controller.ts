@@ -151,17 +151,36 @@ export class DocumentUploadController {
             return;
         }
 
-        // Enforce single-document-per-task constraint
+        // Enforce single-document-per-task constraint.
+        // If a previous attempt left a document in UPLOADING status (the
+        // agent never confirmed it), delete the orphaned record so this
+        // attempt can create a fresh one.  Documents that already reached
+        // READY or later are genuinely complete — block with 409.
         const existingDoc = await prisma.document.findUnique({
             where: { agentTaskId: agentTask.id },
         });
         if (existingDoc) {
-            ResponseUtil.error(
-                res,
-                'Agent task already has an output document',
-                409,
-            );
-            return;
+            if (existingDoc.status === 'UPLOADING') {
+                logger.info(
+                    'Replacing orphaned UPLOADING document for agent task',
+                    {
+                        documentId: existingDoc.id,
+                        agentTaskId: agentTask.id,
+                        s3Key: existingDoc.s3Key,
+                    },
+                );
+                await prisma.document.delete({
+                    where: { id: existingDoc.id },
+                });
+            }
+            else {
+                ResponseUtil.error(
+                    res,
+                    'Agent task already has a completed output document',
+                    409,
+                );
+                return;
+            }
         }
 
         const organizationId = req.authContext.organizationId;
