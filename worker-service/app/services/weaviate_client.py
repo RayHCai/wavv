@@ -351,7 +351,7 @@ def _background_warmup(collection_name: str, tenant_id: str) -> None:
         client = create_weaviate_client()
         try:
             coll = client.collections.get(collection_name)
-            ensure_tenant_active(coll, tenant_id)
+            ensure_tenant_exists(coll, tenant_id)
             if wait_for_shard_ready(coll, tenant_id, max_attempts=10):
                 _warmed_tenants[tenant_id] = time.monotonic()
                 logger.info('background_warmup_complete', tenant_id=tenant_id)
@@ -384,7 +384,7 @@ def ensure_tenant_ready_fast(
     if last_warm is not None and (now - last_warm) < _WARMUP_CACHE_TTL:
         return
 
-    ensure_tenant_active(collection, tenant_id)
+    ensure_tenant_exists(collection, tenant_id)
 
     if _probe_shard(collection, tenant_id, max_attempts=2, auto_repair=False):
         _warmed_tenants[tenant_id] = now
