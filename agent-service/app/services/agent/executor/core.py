@@ -226,12 +226,14 @@ def _build_initial_messages(
     elif prior_attempt_output is not None:
         sp_count = scratch_pad.extracted_values_count() if scratch_pad else 0
         user_parts.append(
-            '## RETRY ATTEMPT — SKIP RESEARCH\n\n'
-            '**This is a retry attempt.** You already have substantial data '
-            f'from the prior attempt ({sp_count} extracted values). '
-            'Do NOT repeat research.\n\n'
-            'Proceed DIRECTLY to assembling and emitting your final JSON output '
-            'using the scratch pad as your data source.'
+            '## RETRY ATTEMPT\n\n'
+            '**This is a retry attempt.** You have data from the prior '
+            f'attempt ({sp_count} extracted values in the scratch pad). '
+            'Do NOT repeat research that already produced results in the '
+            'scratch pad. However, if the plan includes retrieval phases '
+            'for data NOT yet in the scratch pad (e.g., workpapers, '
+            'returns, supporting documents), execute those phases.\n\n'
+            'When you have all needed data, produce your final JSON output.'
         )
 
     # Output schema requirement
@@ -361,10 +363,21 @@ def execute(  # noqa: PLR0915
 
     python_opened_paths = state.cache.python_opened_paths
 
-    # Pre-register document IDs from input context into the citation registry
-    _doc_ids = task.input_context.get('document_ids', [])
+    # Pre-register document IDs from input context into the citation registry.
+    # Also include documents known from the download manifest so that retry
+    # attempts (which may skip MCP calls) still have citation markers.
+    _doc_ids = list(task.input_context.get('document_ids', []))
+    _doc_names: dict[str, str] = {}
+    if download_manifest is not None:
+        _seen = set(_doc_ids)
+        for _entry in download_manifest.entries.values():
+            if _entry.document_id:
+                _doc_names[_entry.document_id] = _entry.filename
+                if _entry.document_id not in _seen:
+                    _doc_ids.append(_entry.document_id)
+                    _seen.add(_entry.document_id)
     _doc_citations_text = _seed_context_document_citations(
-        _doc_ids, state.evidence.citation_registry
+        _doc_ids, state.evidence.citation_registry, doc_names=_doc_names
     )
 
     messages = _build_initial_messages(

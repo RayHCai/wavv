@@ -184,9 +184,23 @@ Checkpoints inject course-correction suggestions when the agent drifts off track
 
 When prior run context is provided, you are re-planning after a failed attempt. Focus on:
 1. What went wrong (check failure_mode and failure_reasons)
-2. What the scratch pad already contains (don't re-gather existing data)
+2. What the scratch pad already contains — and what is MISSING
 3. What specific changes to the strategy will address the failures
 4. Whether the skill load order needs adjustment
+
+**Critical: distinguish metadata from supporting data.** The scratch pad may contain
+notice/document metadata (issuing authority, dates, amounts mentioned in a notice)
+without containing the supporting data needed to fulfill the task (workpapers, returns,
+calculation breakdowns that explain those amounts). Check the `_resource_ids` section
+to see which MCP tools were actually called:
+- If `retrieve_internal` was never called, the agent never searched for supporting
+  documents — do NOT assume retrieval is complete.
+- If the task requires explaining, responding to, or breaking down a dollar amount,
+  and the scratch pad has only the amount (from the notice) but not its components
+  (from workpapers/returns), retrieval is NOT complete. Keep retrieval skills in
+  `skill_load_order` and budget sufficient MCP calls.
+- Only skip retrieval when the scratch pad contains the actual data needed for the
+  final deliverable, not just the data describing what the task is about.
 
 When revising, focus on changing the **plan** (what to retrieve, what to extract).
 Eval criteria from the first plan carry forward by default, but may be amended if

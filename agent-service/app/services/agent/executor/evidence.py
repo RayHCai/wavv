@@ -347,24 +347,34 @@ def _register_web_source(
 def _seed_context_document_citations(
     document_ids: list[str],
     citation_registry: CitationRegistry,
+    doc_names: dict[str, str] | None = None,
 ) -> str:
     """Pre-register document IDs from input context into the citation registry.
 
-    Called at execution start when ``input_context['document_ids']`` is present.
+    Called at execution start when ``input_context['document_ids']`` is present
+    or when the download manifest carries forward document IDs from a prior
+    attempt.
+
+    *doc_names* is an optional mapping of document_id → filename for display.
+
     Returns a prompt annotation string telling the LLM which ``[N]`` markers
     correspond to which document IDs.
     """
     if not document_ids:
         return ''
 
+    names = doc_names or {}
     annotations: list[str] = []
     for doc_id in document_ids:
+        fname = names.get(doc_id, '')
         n = citation_registry.register(
             source_id=doc_id,
             source_type='manual',
             document_id=doc_id,
+            original_filename=fname,
         )
-        annotations.append(f'- {doc_id} → cite as [{n}]')
+        label = f'{fname} ({doc_id})' if fname else doc_id
+        annotations.append(f'- {label} → cite as [{n}]')
 
     return (
         '## Document citation markers\n\n'
@@ -390,6 +400,12 @@ def _register_linked_documents(
     try:
         data = _parse_raw_output(raw_output)
         linked_files = data.get('linkedFiles', []) if data is not None else []
+        # MCP tools commonly wrap responses in {"data": {...}} — traverse
+        # into the wrapper to find linkedFiles nested one level deeper.
+        if not linked_files and isinstance(data, dict):
+            inner = data.get('data')
+            if isinstance(inner, dict):
+                linked_files = inner.get('linkedFiles', [])
         if not linked_files:
             return raw_output
 
