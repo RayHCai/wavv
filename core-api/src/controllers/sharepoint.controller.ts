@@ -278,6 +278,7 @@ export class SharePointController {
                         ocrS3Key: doc.ocrS3Key,
                     },
                     queueUrl: config.aws.sqs.deletionQueueUrl,
+                    messageGroupId: doc.id,
                 }).catch((sqsErr) => {
                     logger.error(
                         'Failed to publish deletion SQS message for SharePoint doc',

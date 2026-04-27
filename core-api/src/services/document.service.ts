@@ -1015,6 +1015,7 @@ export class DocumentService {
                 ocrS3Key: document.ocrS3Key,
             },
             queueUrl: config.aws.sqs.deletionQueueUrl,
+            messageGroupId: document.id,
         });
 
         logger.info('Document deletion initiated successfully', {

@@ -4,9 +4,13 @@ const prisma = new PrismaClient();
 
 const CRAWL_SOURCES = [
     {
-        name: 'Michigan Business Taxes - CIT',
+        name: 'Michigan Business Taxes',
         domain: 'www.michigan.gov',
-        seedUrls: ['https://www.michigan.gov/taxes/business-taxes/cit'],
+        seedUrls: [
+            'https://www.michigan.gov/taxes/business-taxes',
+            'https://www.michigan.gov/taxes/business-taxes/cit',
+            'https://www.michigan.gov/taxes/business-taxes/rdcredit',
+        ],
         deniedPathPatterns: ['/login', '/search', '/calendar'],
         crawlTier: CrawlTier.WEEKLY,
         rateLimitRps: 1.0,
