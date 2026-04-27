@@ -54,7 +54,12 @@ export function getFullName(user: {
  * Usage: const user = await requireUser(req, res); if (!user) return;
  */
 export async function requireUser(req: ServiceAuthRequest, res: Response) {
-    const user = await UserService.findUserByClerkId(req.clerkUserId!);
+    const clerkUserId = req.clerkUserId ?? req.authContext?.clerkUserId;
+    if (!clerkUserId) {
+        ResponseUtil.error(res, 'User not found', 404, ErrorCode.NOT_FOUND);
+        return null;
+    }
+    const user = await UserService.findUserByClerkId(clerkUserId);
     if (!user) {
         ResponseUtil.error(res, 'User not found', 404, ErrorCode.NOT_FOUND);
         return null;
