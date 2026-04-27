@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
+import { s3Service } from '@/services/s3.service';
 import { logger } from '@/utils/logger';
 
 /**
@@ -150,6 +151,59 @@ export class ChatService {
     }
 
     static async deleteConversation(id: string) {
+        // Clean up agent output documents (S3 files + DB) before cascade
+        const documents = await prisma.document.findMany({
+            where: { agentTask: { conversationId: id } },
+            select: { id: true, s3Key: true, ocrS3Key: true },
+        });
+
+        if (documents.length > 0) {
+            const s3Deletions: Promise<void>[] = [];
+            for (const doc of documents) {
+                if (doc.s3Key) {
+                    s3Deletions.push(
+                        s3Service.deleteFile(doc.s3Key).catch((error) => {
+                            logger.error(
+                                'Failed to delete S3 file during chat deletion',
+                                {
+                                    error,
+                                    s3Key: doc.s3Key,
+                                    documentId: doc.id,
+                                    conversationId: id,
+                                },
+                            );
+                        }),
+                    );
+                }
+                if (doc.ocrS3Key) {
+                    s3Deletions.push(
+                        s3Service.deleteFile(doc.ocrS3Key).catch((error) => {
+                            logger.error(
+                                'Failed to delete OCR S3 file during chat deletion',
+                                {
+                                    error,
+                                    ocrS3Key: doc.ocrS3Key,
+                                    documentId: doc.id,
+                                    conversationId: id,
+                                },
+                            );
+                        }),
+                    );
+                }
+            }
+            await Promise.all(s3Deletions);
+
+            await prisma.document.updateMany({
+                where: { id: { in: documents.map((d) => d.id) } },
+                data: { status: 'DELETED', deletedAt: new Date() },
+            });
+
+            logger.info('Cleaned up agent output documents', {
+                conversationId: id,
+                documentCount: documents.length,
+            });
+        }
+
         await prisma.chatConversation.delete({ where: { id } });
         logger.info('Deleted chat conversation', { conversationId: id });
     }
