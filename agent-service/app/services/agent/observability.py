@@ -95,10 +95,13 @@ _DETECTORS = [
 
 
 def _sanitize_string(text: str) -> str:
-    """Scrub known credential patterns from a string using detect-secrets."""
+    """Scrub known credential patterns from a string using detect-secrets.
+
+    ``BasePlugin.analyze_string`` yields raw secret-value strings (not
+    ``PotentialSecret`` objects — that's ``analyze_line``).
+    """
     for detector in _DETECTORS:
-        for potential_secret in detector.analyze_string(text):
-            raw = potential_secret.secret_value
+        for raw in detector.analyze_string(text):
             if raw and raw in text:
                 label = detector.secret_type.upper().replace(' ', '_')
                 text = text.replace(raw, f'[{label}_REDACTED]')
@@ -270,16 +273,25 @@ class AgentTracer:
             node = _node(self._trace, parent)
             child = node.span(name=f'tool:{tool}', input=_sanitize_value(inputs))
             yield handle
-            child.end(output=_sanitize_value(handle.output))
         except Exception as exc:
             if child:
                 with suppress(Exception):
                     child.update(level='ERROR')
-                # Always close the span independently so endTime is
-                # recorded even if update() fails.
                 with suppress(Exception):
                     child.end(output={'error': str(exc)})
             raise
+        else:
+            # Tool dispatch succeeded — close the span.  Sanitization
+            # failures must never propagate back to the caller.
+            if child:
+                try:
+                    child.end(output=_sanitize_value(handle.output))
+                except Exception:
+                    logger.debug(
+                        'Langfuse sanitization error on tool_span end', exc_info=True
+                    )
+                    with suppress(Exception):
+                        child.end(output=handle.output)
 
     @contextmanager
     def span(
