@@ -45,6 +45,9 @@ def run_python(
     if workdir is None:
         workdir = tempfile.mkdtemp(prefix='agent_python_')
 
+    # Ensure the workspace directory exists before writing the script
+    Path(workdir).mkdir(parents=True, exist_ok=True)
+
     # Write code to a temp file so we avoid shell-injection via -c
     script_path = Path(workdir) / '_agent_script.py'
     script_path.write_text(code, encoding='utf-8')
