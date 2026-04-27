@@ -344,6 +344,101 @@ def _register_web_source(
     )
 
 
+def _seed_context_document_citations(
+    document_ids: list[str],
+    citation_registry: CitationRegistry,
+) -> str:
+    """Pre-register document IDs from input context into the citation registry.
+
+    Called at execution start when ``input_context['document_ids']`` is present.
+    Returns a prompt annotation string telling the LLM which ``[N]`` markers
+    correspond to which document IDs.
+    """
+    if not document_ids:
+        return ''
+
+    annotations: list[str] = []
+    for doc_id in document_ids:
+        n = citation_registry.register(
+            source_id=doc_id,
+            source_type='manual',
+            document_id=doc_id,
+        )
+        annotations.append(f'- {doc_id} → cite as [{n}]')
+
+    return (
+        '## Document citation markers\n\n'
+        'The following documents are attached to this task. Use the '
+        'citation markers shown when referencing them in your output:\n'
+        + '\n'.join(annotations)
+    )
+
+
+def _register_linked_documents(
+    raw_output: Any,
+    citation_registry: CitationRegistry,
+) -> Any:
+    """Detect ``linkedFiles`` in MCP tool output and register as citations.
+
+    When an MCP tool (e.g. ``get_task``) returns a response containing a
+    ``linkedFiles`` array, each document is registered in the citation
+    registry and a header is prepended to the result so the LLM sees the
+    ``[N]`` markers alongside the document references.
+
+    Returns the (possibly annotated) output.
+    """
+    try:
+        data = _parse_raw_output(raw_output)
+        linked_files = data.get('linkedFiles', []) if data is not None else []
+        if not linked_files:
+            return raw_output
+
+        annotations: list[str] = []
+        for doc in linked_files:
+            doc_id = doc.get('id', '')
+            if not doc_id:
+                continue
+            doc_name = doc.get('originalName') or doc.get('filename') or doc_id
+            n = citation_registry.register(
+                source_id=doc_id,
+                source_type='manual',
+                document_id=doc_id,
+                original_filename=doc_name,
+            )
+            annotations.append(f'[{n}] {doc_name}')
+
+        if not annotations:
+            return raw_output
+
+        header = (
+            '[Citation markers for linked documents — use these markers '
+            'in your output when referencing these documents:\n'
+            + '\n'.join(annotations)
+            + ']\n\n'
+        )
+
+        # Prepend annotation to the serialized output
+        if isinstance(raw_output, str):
+            return header + raw_output
+        if isinstance(raw_output, list):
+            # MCP content blocks — inject into first text block or prepend
+            injected = False
+            for block in raw_output:
+                if isinstance(block, dict) and block.get('type') == 'text':
+                    block['text'] = header + block.get('text', '')
+                    injected = True
+                    break
+            return (
+                raw_output
+                if injected
+                else [{'type': 'text', 'text': header}, *raw_output]
+            )
+        # Dict: serialize with header
+        return header + json.dumps(data, indent=2, default=str)
+    except Exception:
+        return raw_output  # best-effort — don't break execution
+
+
 def _finalize_citations_from_registry(
     output: dict[str, Any],
     citation_registry: CitationRegistry,

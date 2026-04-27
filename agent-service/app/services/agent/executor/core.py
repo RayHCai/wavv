@@ -59,6 +59,7 @@ from .context import (
     _truncate_conversation_messages,
 )
 from .dispatch import build_tool_schemas
+from .evidence import _seed_context_document_citations
 from .history import _save_step_conversation
 from .streaming import _stream_llm_call
 from .tool_handler import (
@@ -127,6 +128,7 @@ def _build_initial_messages(
     prior_attempt_output: Any | None,
     evaluator_feedback: str | None,
     python_opened_paths: set[str],
+    doc_citations_text: str = '',
 ) -> list[dict[str, Any]]:
     """Build the initial conversation messages for the executor."""
     plan = ctx.plan
@@ -190,6 +192,10 @@ def _build_initial_messages(
     resource_id_text = _format_resource_ids(task.input_context)
     if resource_id_text:
         user_parts.append(resource_id_text)
+
+    # Pre-registered document citation markers
+    if doc_citations_text:
+        user_parts.append(doc_citations_text)
 
     # Scratch pad
     if scratch_pad is not None:
@@ -353,8 +359,19 @@ def execute(  # noqa: PLR0915
     deadline = ctx.deadline
 
     python_opened_paths = state.cache.python_opened_paths
+
+    # Pre-register document IDs from input context into the citation registry
+    _doc_ids = task.input_context.get('document_ids', [])
+    _doc_citations_text = _seed_context_document_citations(
+        _doc_ids, state.evidence.citation_registry
+    )
+
     messages = _build_initial_messages(
-        ctx, prior_attempt_output, evaluator_feedback, python_opened_paths
+        ctx,
+        prior_attempt_output,
+        evaluator_feedback,
+        python_opened_paths,
+        doc_citations_text=_doc_citations_text,
     )
 
     final_output: Any = None

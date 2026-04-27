@@ -51,6 +51,7 @@ from .evidence import (
     _finalize_citations_from_registry,
     _process_evidence_action,
     _register_and_inject_chunk_headers,
+    _register_linked_documents,
     _register_web_source,
 )
 from .history import _search_conversation_history
@@ -1669,6 +1670,11 @@ def process_mcp_batch(
 
             # Track retrieval rate for spiral detection
             state.calls.retrievals_since_last_write += 1
+
+        else:
+            # Non-retrieval MCP tools: detect linked documents and register
+            # them in the citation registry so the LLM uses [N] markers.
+            output = _register_linked_documents(output, _citation_registry)
 
         tracer.tool_call(
             tool=blk.name,
