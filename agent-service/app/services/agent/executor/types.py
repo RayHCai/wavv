@@ -80,6 +80,11 @@ class CallTrackingState:
     sub_agent_counter: dict = field(default_factory=lambda: {'count': 0})
     metadata_leak_rejections: int = 0
     citation_rejections: int = 0
+    # Track whether the agent has called task-level data tools before doing
+    # retrieval searches.  Prevents the common anti-pattern of burning MCP
+    # budget on broad RAG searches when the answer is in task comments.
+    has_checked_task_data: bool = False
+    task_data_nudge_sent: bool = False
 
 
 @dataclass

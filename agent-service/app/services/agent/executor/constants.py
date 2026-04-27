@@ -160,7 +160,20 @@ _COST_AWARENESS_PROMPT = (
     '- Prefer excel_inspect before excel_read_range (inspect is cheaper, gives structure)\n'
     '- Prefer single MCP calls over sub-agent spawns for simple lookups\n'
     '- Use sub-agents only when genuinely parallel independent work is needed\n'
-    '- Track your remaining budget — when running low, skip expensive tools entirely'
+    '- Track your remaining budget — when running low, skip expensive tools entirely\n\n'
+    '## CRITICAL: Task-First Data Strategy\n\n'
+    'When your input context references a task_id, project_id, or section_id, '
+    'ALWAYS check task-level data BEFORE doing broad retrieval searches:\n'
+    '1. Call mcp_get_task to see the task details, linked files, and OTP code\n'
+    '2. Call mcp_list_task_comments to read comments — they often contain the '
+    'answer or critical context (rules, references, prior analysis)\n'
+    '3. Open any linked files (download + read) since they are directly relevant\n'
+    '4. ONLY THEN do retrieval searches (retrieve_internal/retrieve_external) if '
+    'the task data and comments did not already answer the question\n\n'
+    'Task comments and linked files are the HIGHEST-VALUE data sources because '
+    'they were specifically attached to this task by a human. Retrieval searches '
+    'are broad and may return irrelevant results. Do not waste MCP budget on '
+    'retrieval when the answer is sitting in the task comments.'
 )
 
 # ---------------------------------------------------------------------------

@@ -507,10 +507,105 @@ _NAVIGATION_TOOLS: frozenset[str] = frozenset(
         'list_sections',
         'get_project',
         'get_projects',
-        'list_task_comments',
         'list_project_members',
     }
 )
+
+# Task comment tools get a DIFFERENT materialization prompt that preserves
+# the full comment text bodies — comments often contain the direct answer.
+_COMMENT_TOOLS: frozenset[str] = frozenset(
+    {
+        'list_task_comments',
+    }
+)
+
+
+def _build_summary_prompt(
+    tool_name: str,
+    task_description: str,
+    summary_content: str,
+) -> str:
+    """Build the Haiku summary prompt for materialization."""
+    _inner = (
+        mcp_client.strip_mcp_prefix(tool_name)
+        if mcp_client.is_mcp_tool(tool_name)
+        else tool_name
+    )
+    _is_nav = _inner in _NAVIGATION_TOOLS
+    _is_comment = _inner in _COMMENT_TOOLS
+
+    if _is_comment:
+        return (
+            f'Given the question: "{task_description}"\n\n'
+            'This content contains TASK COMMENTS from a project '
+            'management tool. Comments often contain the direct '
+            'answer, analysis, rules, regulatory references, or '
+            'critical context provided by team members.\n\n'
+            'Extract ALL comment text bodies IN FULL, preserving:\n'
+            '- The complete text of each comment (do NOT summarize '
+            'or truncate comment bodies — they are primary data)\n'
+            '- Author name for each comment\n'
+            '- Any regulatory references, section numbers, rules, '
+            'or amounts mentioned\n'
+            '- Any linked file names and IDs mentioned in comments\n\n'
+            'Flag comments whose content appears to directly answer '
+            'the question with "** ANSWER CANDIDATE **".\n\n'
+            'Format each comment as:\n'
+            '- [Author]: <full comment text>\n\n'
+            f'Content (first 6000 chars):\n{summary_content[:6000]}'
+        )
+    if _is_nav:
+        return (
+            f'Given the question: "{task_description}"\n\n'
+            'This content is NAVIGATION METADATA from a project '
+            'management tool (task lists, sections, project structure). '
+            'It does NOT contain the answer directly — it contains '
+            'pointers to WHERE the answer might be found.\n\n'
+            'Extract a compact index of ALL items, preserving for each:\n'
+            '- task/item name and ID\n'
+            '- section name and ID\n'
+            '- status, OTP code, or other classification fields\n'
+            '- linked file names and IDs\n'
+            '- any fields whose name relates to the question above\n\n'
+            'Flag items whose name or description appears relevant to '
+            'the question with "** RELEVANT **" so the agent knows '
+            'which to follow up on with get_task or document download.\n\n'
+            'Format as a bullet list. Include ALL IDs verbatim.\n\n'
+            f'Content (first 6000 chars):\n{summary_content[:6000]}'
+        )
+    if task_description:
+        return (
+            f'Given the question: "{task_description}"\n\n'
+            'Extract ONLY values from this content that directly '
+            'support answering the question above. For each value, '
+            'include the entity name, jurisdiction, metric, amount, '
+            'and currency. Skip values about other jurisdictions or '
+            'topics. Format as a bullet list of "field: value" pairs. '
+            'IMPORTANT: If any value appears under a [N] citation '
+            'header (e.g. [1], [2]), include that marker next to the '
+            'value so the source is preserved.\n'
+            'IMPORTANT: Always include document_id, task_id, '
+            'project_id, chunk_id, original_filename, and any other '
+            'identifier fields found in the content.'
+            '\n\n'
+            f'Content (first 6000 chars):\n{summary_content[:6000]}'
+        )
+    return (
+        'Extract and list the key data values from this content: '
+        'identifiers (EIN, SSN, account numbers), dollar amounts, '
+        'dates, names, form numbers/types, and any other concrete '
+        'values that a downstream task might need. Format as a '
+        'bullet list of "field: value" pairs. Then in one sentence '
+        'describe the document structure. '
+        'IMPORTANT: If any value appears under a [N] citation '
+        'header (e.g. [1], [2]), include that marker next to the '
+        'value so the source is preserved.\n'
+        'IMPORTANT: Always include document_id, task_id, '
+        'project_id, chunk_id, original_filename, and any other '
+        'identifier fields found in the content.'
+        '\n\n'
+        f'Content (first 6000 chars):\n{summary_content[:6000]}'
+    )
 
 
 def materialize_tool_result(
@@ -561,72 +656,11 @@ def materialize_tool_result(
             # Pre-process: extract readable text from Docling JSON so that
             # the 6000-char window contains actual content, not schema metadata.
             summary_content = _extract_readable_for_summary(content)
-
-            # Determine if this is a navigation tool whose output contains
-            # structural metadata (task lists, sections, project info) rather
-            # than raw document content.  Navigation tools need a prompt that
-            # preserves task names, IDs, linked files, and section structure
-            # as actionable signals for follow-up tool calls.
-            _inner = (
-                mcp_client.strip_mcp_prefix(tool_name)
-                if mcp_client.is_mcp_tool(tool_name)
-                else tool_name
+            summary_prompt = _build_summary_prompt(
+                tool_name,
+                task_description,
+                summary_content,
             )
-            _is_nav = _inner in _NAVIGATION_TOOLS
-
-            if _is_nav:
-                summary_prompt = (
-                    f'Given the question: "{task_description}"\n\n'
-                    'This content is NAVIGATION METADATA from a project '
-                    'management tool (task lists, sections, project structure). '
-                    'It does NOT contain the answer directly — it contains '
-                    'pointers to WHERE the answer might be found.\n\n'
-                    'Extract a compact index of ALL items, preserving for each:\n'
-                    '- task/item name and ID\n'
-                    '- section name and ID\n'
-                    '- status, OTP code, or other classification fields\n'
-                    '- linked file names and IDs\n'
-                    '- any fields whose name relates to the question above\n\n'
-                    'Flag items whose name or description appears relevant to '
-                    'the question with "** RELEVANT **" so the agent knows '
-                    'which to follow up on with get_task or document download.\n\n'
-                    'Format as a bullet list. Include ALL IDs verbatim.\n\n'
-                    f'Content (first 6000 chars):\n{summary_content[:6000]}'
-                )
-            elif task_description:
-                summary_prompt = (
-                    f'Given the question: "{task_description}"\n\n'
-                    'Extract ONLY values from this content that directly '
-                    'support answering the question above. For each value, '
-                    'include the entity name, jurisdiction, metric, amount, '
-                    'and currency. Skip values about other jurisdictions or '
-                    'topics. Format as a bullet list of "field: value" pairs. '
-                    'IMPORTANT: If any value appears under a [N] citation '
-                    'header (e.g. [1], [2]), include that marker next to the '
-                    'value so the source is preserved.\n'
-                    'IMPORTANT: Always include document_id, task_id, '
-                    'project_id, chunk_id, original_filename, and any other '
-                    'identifier fields found in the content.'
-                    '\n\n'
-                    f'Content (first 6000 chars):\n{summary_content[:6000]}'
-                )
-            else:
-                summary_prompt = (
-                    'Extract and list the key data values from this content: '
-                    'identifiers (EIN, SSN, account numbers), dollar amounts, '
-                    'dates, names, form numbers/types, and any other concrete '
-                    'values that a downstream task might need. Format as a '
-                    'bullet list of "field: value" pairs. Then in one sentence '
-                    'describe the document structure. '
-                    'IMPORTANT: If any value appears under a [N] citation '
-                    'header (e.g. [1], [2]), include that marker next to the '
-                    'value so the source is preserved.\n'
-                    'IMPORTANT: Always include document_id, task_id, '
-                    'project_id, chunk_id, original_filename, and any other '
-                    'identifier fields found in the content.'
-                    '\n\n'
-                    f'Content (first 6000 chars):\n{summary_content[:6000]}'
-                )
             try:
                 mat_response = traced_llm_call(
                     model=_MATERIALIZATION_MODEL,

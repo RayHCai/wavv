@@ -127,6 +127,13 @@ _CONTEXT_FIELD_EXACT = frozenset(
 _MAX_ID_VALUE_LEN = 200
 _MAX_ID_EXTRACT_DEPTH = 3
 
+# MCP inner tool names whose results carry high-value text content
+# (comments, descriptions) that should be auto-persisted to scratch pad
+# beyond just IDs.  This prevents the answer from being lost when the
+# full tool result is evicted during context truncation.
+_COMMENT_TOOLS: frozenset[str] = frozenset({'list_task_comments'})
+_TASK_DETAIL_TOOLS: frozenset[str] = frozenset({'get_task'})
+
 
 def _extract_ids_from_value(
     value: Any,
@@ -222,6 +229,172 @@ def _auto_store_ids(
     logger.info(
         'Auto-stored %d IDs from %s into scratch pad _resource_ids',
         len(lines) - 1,
+        tool_name,
+    )
+
+
+def _auto_extract_comment_text(
+    tool_name: str,
+    raw_output: Any,
+    scratch_pad: Any | None,
+    round_num: int,
+) -> None:
+    """Extract comment text bodies from list_task_comments results.
+
+    Task comments are a high-value data source — they often contain the
+    direct answer, rules, references, or prior analysis.  This function
+    persists comment bodies to a dedicated scratch pad section so they
+    survive context truncation.
+    """
+    if scratch_pad is None:
+        return
+
+    inner_name = (
+        mcp_client.strip_mcp_prefix(tool_name)
+        if mcp_client.is_mcp_tool(tool_name)
+        else tool_name
+    )
+    if inner_name not in _COMMENT_TOOLS:
+        return
+
+    # Parse the output
+    data = raw_output
+    if isinstance(data, str):
+        try:
+            data = json.loads(data)
+        except (json.JSONDecodeError, ValueError):
+            return
+    if isinstance(data, list):
+        for item in data:
+            if isinstance(item, dict) and item.get('type') == 'text':
+                with contextlib.suppress(json.JSONDecodeError, ValueError):
+                    data = json.loads(item['text'])
+                break
+
+    if not isinstance(data, dict):
+        return
+
+    # Extract comments from various response shapes
+    comments = data.get('comments', data.get('data', []))
+    if isinstance(comments, dict):
+        comments = comments.get('comments', [])
+    if not isinstance(comments, list):
+        return
+
+    lines: list[str] = []
+    for comment in comments[:20]:  # cap to avoid bloat
+        if not isinstance(comment, dict):
+            continue
+        # Extract author and text
+        _author_field = comment.get('author')
+        if isinstance(_author_field, dict):
+            author = (
+                comment.get('authorName')
+                or comment.get('author_name')
+                or _author_field.get('name', '')
+            )
+        else:
+            author = (
+                comment.get('authorName')
+                or comment.get('author_name')
+                or (str(_author_field) if _author_field else '')
+            )
+        text = comment.get('text', comment.get('content', comment.get('body', '')))
+        if not text or not isinstance(text, str):
+            continue
+        # Truncate very long comments but keep substance
+        text_clean = text.strip()[:1000]
+        author_str = f' ({author})' if author else ''
+        lines.append(f'- Comment{author_str}: {text_clean}')
+
+    if not lines:
+        return
+
+    section_content = f'[task comments @ round {round_num}]\n' + '\n'.join(lines)
+    scratch_pad.append_section('_task_comments', section_content, round_num)
+    # Also flag in extracted_values so it's visible in the authoritative section
+    scratch_pad.append_section(
+        'extracted_values',
+        f'[task comments — {len(lines)} comment(s) found, see _task_comments section]',
+        round_num,
+    )
+    logger.info(
+        'Auto-extracted %d comment text(s) from %s into scratch pad',
+        len(lines),
+        tool_name,
+    )
+
+
+def _auto_extract_task_description(
+    tool_name: str,
+    raw_output: Any,
+    scratch_pad: Any | None,
+    round_num: int,
+) -> None:
+    """Extract task description and linked files from get_task results.
+
+    Persists the task description and linked file names to scratch pad
+    so they survive context truncation.
+    """
+    if scratch_pad is None:
+        return
+
+    inner_name = (
+        mcp_client.strip_mcp_prefix(tool_name)
+        if mcp_client.is_mcp_tool(tool_name)
+        else tool_name
+    )
+    if inner_name not in _TASK_DETAIL_TOOLS:
+        return
+
+    data = raw_output
+    if isinstance(data, str):
+        try:
+            data = json.loads(data)
+        except (json.JSONDecodeError, ValueError):
+            return
+    if isinstance(data, list):
+        for item in data:
+            if isinstance(item, dict) and item.get('type') == 'text':
+                with contextlib.suppress(json.JSONDecodeError, ValueError):
+                    data = json.loads(item['text'])
+                break
+
+    if not isinstance(data, dict):
+        return
+
+    # Navigate into wrapper if present
+    task_data = data.get('data', data)
+    if not isinstance(task_data, dict):
+        return
+
+    parts: list[str] = []
+    name = task_data.get('name', '')
+    desc = task_data.get('description', '')
+    if name:
+        parts.append(f'Task name: {name}')
+    if desc:
+        parts.append(f'Description: {str(desc).strip()[:500]}')
+
+    # Extract linked files
+    linked = task_data.get('linkedFiles', [])
+    if linked:
+        file_lines = []
+        for f in linked[:10]:
+            if isinstance(f, dict):
+                fname = f.get('originalName') or f.get('filename') or f.get('id', '')
+                fid = f.get('id', '')
+                file_lines.append(f'  - {fname} (id: {fid})')
+        if file_lines:
+            parts.append('Linked files:\n' + '\n'.join(file_lines))
+
+    if not parts:
+        return
+
+    section_content = f'[get_task @ round {round_num}]\n' + '\n'.join(parts)
+    scratch_pad.append_section('_task_details', section_content, round_num)
+    logger.info(
+        'Auto-extracted task details from %s into scratch pad',
         tool_name,
     )
 
@@ -1277,8 +1450,43 @@ def process_response_blocks(
 
                         _async_poll_counts[_poll_key] = _poll_count + 1
 
-                # --- Retrieval cache: deduplicate by query text ---
+                # --- Task-data-first nudge: if retrieving before checking
+                # task data, tell the agent to check task comments first ---
                 _rc_inner = mcp_client.strip_mcp_prefix(block.name)
+
+                # Track task-data tool calls
+                if _rc_inner in ('get_task', 'list_task_comments'):
+                    state.calls.has_checked_task_data = True
+
+                if (
+                    _rc_inner in ('retrieve_internal', 'retrieve_external')
+                    and not state.calls.has_checked_task_data
+                    and not state.calls.task_data_nudge_sent
+                    and task.input_context.get('task_id')
+                ):
+                    state.calls.task_data_nudge_sent = True
+                    _nudge_content = (
+                        'TASK DATA FIRST: You are about to run a broad '
+                        'retrieval search, but you have NOT yet checked '
+                        'the task-level data. Your input context contains '
+                        'a task_id — call mcp_get_task and '
+                        'mcp_list_task_comments FIRST. Task comments '
+                        'often contain the direct answer or critical '
+                        'references. Only use retrieval after checking '
+                        'task data.\n\n'
+                        'Your retrieval call will still proceed, but '
+                        'check task data as your next action.'
+                    )
+                    # Don't block the call — just append the nudge as an
+                    # extra user message after the results come back.
+                    # We inject it via the tool result content suffix.
+                    logger.info(
+                        'Task-data-first nudge: agent doing retrieval '
+                        'before checking task_id=%s',
+                        task.input_context.get('task_id'),
+                    )
+
+                # --- Retrieval cache: deduplicate by query text ---
                 if _rc_inner in (
                     'retrieve_internal',
                     'retrieve_external',
@@ -1550,6 +1758,9 @@ def process_response_blocks(
 
                 # Auto-populate scratch pad from any materialized summary
                 # so extracted values survive context truncation.
+                # NOTE: Do NOT reset retrievals_since_last_write here —
+                # only explicit agent scratch_pad writes should reset the
+                # retrieval spiral counter (see MCP batch equivalent).
                 if (
                     _mat_summary
                     and scratch_pad is not None
@@ -1564,7 +1775,6 @@ def process_response_blocks(
                         _mat_summary,
                         round_num,
                     )
-                    state.calls.retrievals_since_last_write = 0
                     logger.info(
                         'Auto-populated scratch pad extracted_values '
                         'from materialized %s summary (%d chars)',
@@ -1901,8 +2111,12 @@ def process_mcp_batch(
         # Post-dispatch processing: caching
         output = raw_output
 
-        # Index retrieval chunks + register in citation registry
+        # Track task-data tool completion
         _inner_name = mcp_client.strip_mcp_prefix(blk.name)
+        if _inner_name in ('get_task', 'list_task_comments'):
+            state.calls.has_checked_task_data = True
+
+        # Index retrieval chunks + register in citation registry
         _skip_materialize = False
         if _inner_name in (
             'retrieve_internal',
@@ -1942,6 +2156,9 @@ def process_mcp_batch(
         # Auto-store all IDs from the result so the agent never forgets them
         if not is_empty_tool_output(output):
             _auto_store_ids(blk.name, output, scratch_pad, round_num)
+            # Auto-extract high-value text content from task-level tools
+            _auto_extract_comment_text(blk.name, output, scratch_pad, round_num)
+            _auto_extract_task_description(blk.name, output, scratch_pad, round_num)
 
         # Don't cache empty MCP results — allows retry/polling
         if not is_empty_tool_output(output):
@@ -2027,19 +2244,37 @@ def process_mcp_batch(
         # survive context truncation.  Previously gated to retrieval tools
         # only, which caused non-retrieval tools (list_tasks, get_task, etc.)
         # to lose their materialized summaries after truncation.
+        #
+        # NOTE: We intentionally do NOT reset retrievals_since_last_write
+        # here.  Only explicit agent scratch_pad writes should reset the
+        # retrieval spiral counter.  Harness auto-populates are invisible
+        # to the agent and resetting the counter here masks spirals where
+        # the agent keeps retrieving without ever reviewing what it found.
         if _mat_summary and scratch_pad is not None:
             scratch_pad.append_section(
                 'extracted_values',
                 _mat_summary,
                 round_num,
             )
-            if _inner_name in ('retrieve_internal', 'retrieve_external'):
-                state.calls.retrievals_since_last_write = 0
             logger.info(
                 'Auto-populated scratch pad extracted_values '
                 'from materialized %s summary (%d chars)',
                 blk.name,
                 len(_mat_summary),
+            )
+
+        # Task-data-first nudge: append to retrieval results when the
+        # agent hasn't checked task data yet.
+        if (
+            _inner_name in ('retrieve_internal', 'retrieve_external')
+            and state.calls.task_data_nudge_sent
+            and not state.calls.has_checked_task_data
+        ):
+            result_content += (
+                '\n\nIMPORTANT: You have NOT yet checked the task-level '
+                'data (mcp_get_task, mcp_list_task_comments). Task comments '
+                'often contain the answer directly. Call these BEFORE doing '
+                'more retrieval searches.'
             )
 
         tool_results.append(

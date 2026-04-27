@@ -464,12 +464,43 @@ def _finalize_citations_from_registry(
     Replaces the old ``normalize_citations`` + ``_enrich_citations`` pipeline
     with a purely structural approach: compact numbering, drop unused
     citations, group by page — no regex format detection.
+
+    After processing ``[N]`` markers from the output text, also checks
+    ``output_docs`` for document IDs that have registry entries but were
+    not explicitly cited via markers.  These are appended as implicit
+    citations so that documents the agent *used* are always traceable.
     """
     output_text = output.get('output_text', '')
     if not isinstance(output_text, str):
         return output
 
     rewritten, citations, payload = citation_registry.finalize(output_text)
+
+    # --- Include output_docs not already covered by [N] markers -----------
+    output_docs = output.get('output_docs', [])
+    if output_docs and isinstance(output_docs, list):
+        # Collect document IDs already represented in the citations
+        covered_doc_ids: set[str] = set()
+        for cid in citations:
+            if cid:
+                covered_doc_ids.add(cid)
+        for p in payload:
+            did = p.get('documentId')
+            if did:
+                covered_doc_ids.add(did)
+
+        for doc_id in output_docs:
+            if not isinstance(doc_id, str) or not doc_id:
+                continue
+            if doc_id in covered_doc_ids:
+                continue
+            entries = citation_registry.entries_for_document(doc_id)
+            if entries:
+                # Use the first matching entry as representative
+                entry = entries[0]
+                payload.append(citation_registry._build_payload(entry))
+                citations.append(entry.source_id)
+                covered_doc_ids.add(doc_id)
 
     output = dict(output)  # shallow copy
     output['output_text'] = rewritten

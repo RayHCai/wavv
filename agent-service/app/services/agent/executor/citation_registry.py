@@ -128,6 +128,14 @@ class CitationRegistry:
         """Look up the ``[N]`` number for a *source_id*."""
         return self._source_index.get(source_id)
 
+    def entries_for_document(self, document_id: str) -> list[CitationEntry]:
+        """Return all entries whose ``document_id`` or ``source_id`` matches."""
+        return [
+            e
+            for e in self._entries.values()
+            if document_id in (e.document_id, e.source_id)
+        ]
+
     @property
     def count(self) -> int:
         return len(self._entries)
