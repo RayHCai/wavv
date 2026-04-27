@@ -17,8 +17,10 @@ def read_excel(path: str, sheet: str | None = None) -> dict:
 
     headers: list[str] = []
     rows: list[dict] = []
+    raw_rows: list[list] = []
 
     for i, row in enumerate(ws.iter_rows(values_only=True)):
+        raw_rows.append(list(row))
         if i == 0:
             headers = [
                 str(c) if c is not None else f'col_{j}' for j, c in enumerate(row)
@@ -27,7 +29,14 @@ def read_excel(path: str, sheet: str | None = None) -> dict:
             rows.append(dict(zip(headers, row, strict=False)))
 
     wb.close()
-    return {'sheet': ws.title, 'headers': headers, 'rows': rows, 'row_count': len(rows)}
+    return {
+        'sheet': ws.title,
+        'headers': headers,
+        'rows': rows,
+        'row_count': len(rows),
+        'raw_rows': raw_rows,
+        'total_rows': len(raw_rows),
+    }
 
 
 def write_excel(path: str, data: list[dict]) -> dict:

@@ -9,7 +9,7 @@ logger = logging.getLogger(__name__)
 
 MAX_CONTEXT_FIELD_LENGTH = 4_096
 
-_scanner = PromptInjection(threshold=0.5, match_type=MatchType.FULL)
+_scanner = PromptInjection(threshold=0.9, match_type=MatchType.FULL)
 
 
 class SanitizationError(ValueError):

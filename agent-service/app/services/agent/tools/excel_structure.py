@@ -208,7 +208,7 @@ def named_ranges(path: str) -> list[dict]:
 
     wb = openpyxl.load_workbook(path, data_only=True)
     items: list[dict] = []
-    for dn in wb.defined_names.definedNameList:
+    for dn in wb.defined_names.values():
         destinations = list(dn.destinations)
         if destinations:
             for sheet_title, cell_range_str in destinations:
@@ -384,7 +384,7 @@ def inspect_workbook(path: str, *, sample_rows: int = 10) -> dict:
 
     # Workbook-level metadata
     nr = []
-    for dn in wb.defined_names.definedNameList:
+    for dn in wb.defined_names.values():
         destinations = list(dn.destinations)
         if destinations:
             for sheet_title, cr in destinations:
