@@ -134,7 +134,7 @@ Do NOT add Statement of Facts, Legal Basis, entity background, or Combined Group
 
 For every factual assertion in the letter:
 1. Check that it traces to a scratch pad `extracted_values` entry
-2. Include the source reference (document ID, cell reference)
+2. Include the `[N]` citation marker from the source where the value was found (e.g. "$290,929,708 [1]")
 3. If no evidence exists, mark as `[DRAFT — REQUIRES REVIEW]`
 
 For dollar amounts:
@@ -159,7 +159,7 @@ Assemble `output_text` containing the full response letter. Embed the analysis, 
 
 - **Tone**: Precise, authoritative, professionally formal
 - **Voice**: Third person for the entity ("The taxpayer"), first person plural for the firm ("We respectfully disagree")
-- **Citations**: Only include statutory references returned by research tools
+- **Citations**: Use `[N]` citation markers for all sourced claims (dollar amounts, dates, entity details). Only include statutory references (IRC sections) when returned by research tools
 - **Numbers**: Always include exact dollar amounts with two decimal places
 - **Dates**: Always use specific dates, never "recently" or "currently"
 - **Brevity**: For simple explanations, every sentence must earn its place. If a sentence doesn't add information the authority needs to resolve the inquiry, cut it. Do not pad with background the authority already knows (they sent the notice — they know what it says)

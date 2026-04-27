@@ -79,6 +79,7 @@ class CallTrackingState:
     expensive_calls_used: int = 0
     sub_agent_counter: dict = field(default_factory=lambda: {'count': 0})
     metadata_leak_rejections: int = 0
+    citation_rejections: int = 0
 
 
 @dataclass

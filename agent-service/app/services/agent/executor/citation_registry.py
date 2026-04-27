@@ -55,6 +55,9 @@ class CitationRegistry:
         self._source_index: dict[str, int] = {}  # source_id -> N (dedup)
         self._next_number: int = 1
 
+    def __len__(self) -> int:
+        return len(self._entries)
+
     # ------------------------------------------------------------------
     # Registration
     # ------------------------------------------------------------------

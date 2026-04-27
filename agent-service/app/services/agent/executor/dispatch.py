@@ -155,14 +155,14 @@ def _dispatch_spawn_sub_agent(
 def _dispatch_upload_document(
     inputs: dict,
     *,
+    task: Any = None,
     _dispatch_ctx: dict[str, Any] | None = None,
     **_kw: Any,
 ) -> Any:
-    """Record an upload intent without performing the actual upload.
+    """Upload a workspace file synchronously and return the document ID.
 
-    The real S3 upload is deferred until after evaluation passes.
-    The dispatcher validates the file exists and appends the intent
-    to the shared ``pending_uploads`` list in the dispatch context.
+    Performs the full upload flow (request signed URL -> PUT to S3 -> confirm)
+    during tool execution so the agent receives the document ID immediately.
     """
     from pathlib import Path
 
@@ -179,31 +179,43 @@ def _dispatch_upload_document(
     filename = inputs.get('filename') or file_path.name
     mime_type = inputs.get('mime_type') or 'application/octet-stream'
 
+    # Enforce single-document-per-task constraint.
     _dispatch_ctx = _dispatch_ctx or {}
     pending: list[dict] = _dispatch_ctx.get('pending_uploads', [])
     if pending:
         return {
             'error': 'Only one document upload is allowed per agent task. '
-            'A document is already queued for upload.',
+            'A document has already been uploaded.',
         }
 
-    pending.append(
-        {
-            'path': str(file_path),
-            'filename': filename,
-            'mime_type': mime_type,
-        }
+    if (
+        not task
+        or not getattr(task, 'agent_task_id', None)
+        or not getattr(task, 'auth_token', None)
+    ):
+        return {'error': 'Upload unavailable: missing agent task context.'}
+
+    from app.services.agent.tools.upload_document import upload_document
+
+    result = upload_document(
+        path=str(file_path),
+        agent_task_id=task.agent_task_id,
+        auth_token=task.auth_token,
+        filename=filename,
+        mime_type=mime_type,
     )
 
-    return {
-        'status': 'queued',
-        'filename': filename,
-        'size_bytes': file_path.stat().st_size,
-        'message': (
-            'Document queued for upload. It will be uploaded automatically '
-            'after the task output passes evaluation.'
-        ),
-    }
+    # Track successful uploads so subsequent calls are rejected.
+    if 'error' not in result:
+        pending.append(
+            {
+                'path': str(file_path),
+                'filename': filename,
+                'mime_type': mime_type,
+            }
+        )
+
+    return result
 
 
 def _dispatch_spawn_sub_agents(
@@ -483,6 +495,23 @@ def _extract_readable_for_summary(content: str) -> str:
 # Tool result materialization
 # ---------------------------------------------------------------------------
 
+# MCP tool inner names whose output is *navigation metadata* (task lists,
+# section structures, project overviews) rather than raw document content.
+# The materializer uses a specialised prompt for these so that task names,
+# IDs, linked files, and section structures are preserved instead of being
+# dismissed as "irrelevant metadata."
+_NAVIGATION_TOOLS: frozenset[str] = frozenset(
+    {
+        'get_tasks',
+        'get_task',
+        'list_sections',
+        'get_project',
+        'get_projects',
+        'list_task_comments',
+        'list_project_members',
+    }
+)
+
 
 def materialize_tool_result(
     content: str,
@@ -532,7 +561,39 @@ def materialize_tool_result(
             # Pre-process: extract readable text from Docling JSON so that
             # the 6000-char window contains actual content, not schema metadata.
             summary_content = _extract_readable_for_summary(content)
-            if task_description:
+
+            # Determine if this is a navigation tool whose output contains
+            # structural metadata (task lists, sections, project info) rather
+            # than raw document content.  Navigation tools need a prompt that
+            # preserves task names, IDs, linked files, and section structure
+            # as actionable signals for follow-up tool calls.
+            _inner = (
+                mcp_client.strip_mcp_prefix(tool_name)
+                if mcp_client.is_mcp_tool(tool_name)
+                else tool_name
+            )
+            _is_nav = _inner in _NAVIGATION_TOOLS
+
+            if _is_nav:
+                summary_prompt = (
+                    f'Given the question: "{task_description}"\n\n'
+                    'This content is NAVIGATION METADATA from a project '
+                    'management tool (task lists, sections, project structure). '
+                    'It does NOT contain the answer directly — it contains '
+                    'pointers to WHERE the answer might be found.\n\n'
+                    'Extract a compact index of ALL items, preserving for each:\n'
+                    '- task/item name and ID\n'
+                    '- section name and ID\n'
+                    '- status, OTP code, or other classification fields\n'
+                    '- linked file names and IDs\n'
+                    '- any fields whose name relates to the question above\n\n'
+                    'Flag items whose name or description appears relevant to '
+                    'the question with "** RELEVANT **" so the agent knows '
+                    'which to follow up on with get_task or document download.\n\n'
+                    'Format as a bullet list. Include ALL IDs verbatim.\n\n'
+                    f'Content (first 6000 chars):\n{summary_content[:6000]}'
+                )
+            elif task_description:
                 summary_prompt = (
                     f'Given the question: "{task_description}"\n\n'
                     'Extract ONLY values from this content that directly '

@@ -83,67 +83,6 @@ _AGENT_OUTPUT_SCHEMA: dict[str, Any] = AgentOutput.model_json_schema()
 # ---------------------------------------------------------------------------
 
 
-def _process_pending_uploads(
-    task: TaskRequest,
-    pending_uploads: list[dict],
-    _tracer: Any,
-) -> None:
-    """Execute deferred document uploads after evaluation passes.
-
-    Each entry in *pending_uploads* is ``{path, filename, mime_type}``
-    recorded by the dispatcher during execution.  The actual S3 upload
-    (request signed URL → PUT → confirm) runs here.  Core-api links the
-    resulting Document to the AgentTask automatically via the agent-upload
-    endpoint, so no extra response-payload fields are needed.
-    """
-    if not task.agent_task_id or not task.auth_token:
-        logger.warning(
-            '_process_pending_uploads: missing agent_task_id or auth_token — skipping'
-        )
-        return
-
-    from app.services.agent.tools.upload_document import upload_document
-
-    for entry in pending_uploads[:1]:  # max 1 per core-api constraint
-        path = entry.get('path', '')
-        filename = entry.get('filename', '')
-        mime_type = entry.get('mime_type', 'application/octet-stream')
-
-        logger.info(
-            'Processing deferred upload | task=%s file=%s',
-            task.agent_task_id,
-            filename,
-        )
-
-        try:
-            result = upload_document(
-                path=path,
-                agent_task_id=task.agent_task_id,
-                auth_token=task.auth_token,
-                filename=filename,
-                mime_type=mime_type,
-            )
-
-            if 'error' in result:
-                logger.warning(
-                    'Deferred upload failed | task=%s error=%s',
-                    task.agent_task_id,
-                    result['error'],
-                )
-            else:
-                logger.info(
-                    'Deferred upload succeeded | task=%s doc=%s',
-                    task.agent_task_id,
-                    result.get('document_id'),
-                )
-        except Exception:
-            logger.warning(
-                'Deferred upload raised an exception | task=%s',
-                task.agent_task_id,
-                exc_info=True,
-            )
-
-
 def _cleanup_task_workspace(task_workspace: str, task_id: str) -> None:
     """Remove the task workspace directory.
 
@@ -1095,16 +1034,6 @@ def _run_task_inner(task: TaskRequest) -> TaskResult:  # noqa: PLR0911, PLR0915
 
             if evaluation.passed:
                 logger.info('Task %s | evaluation passed — finishing', task.task_id)
-
-                # Process deferred document uploads now that eval passed
-                _uploads = (
-                    final_output.pop('_pending_uploads', None)
-                    if isinstance(final_output, dict)
-                    else None
-                )
-                if _uploads:
-                    _process_pending_uploads(task, _uploads, tracer)
-
                 break
 
             # -- FAILURE ROUTING --------------------------------------------

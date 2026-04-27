@@ -32,6 +32,7 @@ from .constants import (
     _INSPECT_RETRIEVALS_TOOL_NAME,
     _LOOKUP_SKILL_TOOL_NAME,
     _MATERIALIZATION_THRESHOLD,
+    _MAX_CITATION_REJECTIONS,
     _MAX_METADATA_LEAK_REJECTIONS,
     _RETRIEVAL_TOOL_NAMES,
     _SCRATCH_PAD_TOOL_NAME,
@@ -106,30 +107,60 @@ _ID_FIELD_EXACT = frozenset(
         's3_key',
     }
 )
+
+# Fields that provide semantic context for IDs (e.g. a task's name, a file's
+# original filename).  Captured alongside IDs so the agent knows *what* each
+# ID refers to after context truncation.
+_CONTEXT_FIELD_EXACT = frozenset(
+    {
+        'name',
+        'title',
+        'filename',
+        'originalName',
+        'original_name',
+        'otpCode',
+        'otp_code',
+        'status',
+    }
+)
+
 _MAX_ID_VALUE_LEN = 200
+_MAX_ID_EXTRACT_DEPTH = 3
 
 
-def _extract_ids_from_value(value: Any, prefix: str = '') -> dict[str, Any]:
-    """Recursively extract ID-like fields from a nested dict/list.
+def _extract_ids_from_value(
+    value: Any,
+    prefix: str = '',
+    _depth: int = 0,
+) -> dict[str, Any]:
+    """Recursively extract ID-like and context fields from a nested dict/list.
 
-    Returns a flat dict of ``dotted.key → value`` pairs.
+    Returns a flat dict of ``dotted.key → value`` pairs.  Captures both ID
+    fields and contextual name/title fields so the agent retains enough
+    information to decide which resources to follow up on.
     """
+    if _depth > _MAX_ID_EXTRACT_DEPTH:
+        return {}  # guard against deeply nested structures
     ids: dict[str, Any] = {}
     if isinstance(value, dict):
         for k, v in value.items():
             dotted = f'{prefix}.{k}' if prefix else k
             if (
-                (k in _ID_FIELD_EXACT or any(k.endswith(s) for s in _ID_FIELD_SUFFIXES))
-                and v is not None
-                and v not in ('', [])
+                (
+                    k in _ID_FIELD_EXACT
+                    or k in _CONTEXT_FIELD_EXACT
+                    or any(k.endswith(s) for s in _ID_FIELD_SUFFIXES)
+                )
+                and isinstance(v, str | int | float | bool)
+                and v not in ('', None)
             ):
                 ids[dotted] = v
-            # Recurse one level into dicts (avoid deep recursion on chunks)
-            if isinstance(v, dict) and not prefix:
-                ids.update(_extract_ids_from_value(v, dotted))
+            # Recurse into nested dicts and lists (with depth guard)
+            if isinstance(v, (dict, list)):
+                ids.update(_extract_ids_from_value(v, dotted, _depth + 1))
     elif isinstance(value, list):
-        for i, item in enumerate(value[:5]):  # cap to first 5 items
-            ids.update(_extract_ids_from_value(item, f'{prefix}[{i}]'))
+        for i, item in enumerate(value[:10]):  # cap to first 10 items
+            ids.update(_extract_ids_from_value(item, f'{prefix}[{i}]', _depth + 1))
     return ids
 
 
@@ -478,6 +509,45 @@ def process_response_blocks(
                             '(attempt %d/%d)',
                             state.calls.metadata_leak_rejections,
                             _MAX_METADATA_LEAK_REJECTIONS,
+                        )
+                        continue
+
+                    # Reject output missing [N] citation markers when
+                    # the citation registry has registered sources.
+                    _has_markers = bool(_re.search(r'\[\d+\]', _validated.output_text))
+                    if (
+                        not _has_markers
+                        and len(_citation_registry) > 0
+                        and state.calls.citation_rejections < _MAX_CITATION_REJECTIONS
+                    ):
+                        state.calls.citation_rejections += 1
+                        _cite_msg = (
+                            'VALIDATION_ERROR: output_text contains no [N] '
+                            'citation markers but you retrieved sources with '
+                            'pre-assigned markers. Re-read your scratch pad '
+                            '— each extracted value has a [N] marker from '
+                            'its source. Add these markers after each sourced '
+                            'claim (e.g. "$290,929,708 [1]").'
+                        )
+                        tool_results.append(
+                            {
+                                'type': 'tool_result',
+                                'tool_use_id': block.id,
+                                'content': _cite_msg,
+                                'is_error': True,
+                            }
+                        )
+                        tool_calls_summary.append(
+                            {
+                                'tool': block.name,
+                                'result': 'VALIDATION_ERROR (missing citations)',
+                            }
+                        )
+                        logger.info(
+                            'submit_output rejected for missing citations '
+                            '(attempt %d/%d)',
+                            state.calls.citation_rejections,
+                            _MAX_CITATION_REJECTIONS,
                         )
                         continue
 
@@ -1952,22 +2022,19 @@ def process_mcp_batch(
                     f'showing first {tool_result_limit:,}]\n' + result_content
                 )
 
-        # Auto-populate scratch pad from materialized retrieval
-        if (
-            _mat_summary
-            and _inner_name
-            in (
-                'retrieve_internal',
-                'retrieve_external',
-            )
-            and scratch_pad is not None
-        ):
+        # Auto-populate scratch pad from ANY materialized MCP result so
+        # extracted values (and navigation metadata like task names/IDs)
+        # survive context truncation.  Previously gated to retrieval tools
+        # only, which caused non-retrieval tools (list_tasks, get_task, etc.)
+        # to lose their materialized summaries after truncation.
+        if _mat_summary and scratch_pad is not None:
             scratch_pad.append_section(
                 'extracted_values',
                 _mat_summary,
                 round_num,
             )
-            state.calls.retrievals_since_last_write = 0
+            if _inner_name in ('retrieve_internal', 'retrieve_external'):
+                state.calls.retrievals_since_last_write = 0
             logger.info(
                 'Auto-populated scratch pad extracted_values '
                 'from materialized %s summary (%d chars)',

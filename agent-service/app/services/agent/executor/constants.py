@@ -47,6 +47,10 @@ _MAX_SUFFICIENCY_BOUNCES = 2
 # chunk metadata before accepting and relying on post-loop normalization
 _MAX_METADATA_LEAK_REJECTIONS = 2
 
+# Citation gate — max times we reject submit_output for missing [N]
+# citation markers when the citation registry has registered sources
+_MAX_CITATION_REJECTIONS = 2
+
 # Plan amendment — max lightweight plan revisions per execution
 _MAX_PLAN_AMENDMENTS = 3
 
