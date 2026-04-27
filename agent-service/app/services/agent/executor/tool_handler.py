@@ -1440,6 +1440,35 @@ def process_response_blocks(
 
 
 # ---------------------------------------------------------------------------
+# Upload state helpers
+# ---------------------------------------------------------------------------
+
+
+def _extract_upload_state(output: Any) -> dict[str, str] | None:
+    """Extract documentId and s3Key from an agent_upload_document result.
+
+    The output can be a dict or a JSON string.  Returns ``None`` if the
+    required ``documentId`` field is not present.
+    """
+    data = output
+    if isinstance(output, str):
+        try:
+            data = json.loads(output)
+        except (json.JSONDecodeError, ValueError):
+            return None
+    if not isinstance(data, dict):
+        return None
+
+    doc_id = data.get('documentId')
+    if not doc_id:
+        return None
+    return {
+        'documentId': str(doc_id),
+        's3Key': str(data.get('s3Key') or data.get('s3_key') or ''),
+    }
+
+
+# ---------------------------------------------------------------------------
 # process_mcp_batch() — flush deferred MCP calls in parallel
 # ---------------------------------------------------------------------------
 
@@ -1679,6 +1708,29 @@ def process_mcp_batch(
                 _async_create_rounds[str(_created_id)] = round_num
         state.output.last_tool_output = output
         output_str = str(output)
+
+        # Auto-persist upload state to scratch pad so it survives context
+        # truncation.  The documentId and s3Key are critical for the
+        # subsequent confirm step; losing them forces a full retry cycle.
+        if (
+            _inner_name == 'agent_upload_document'
+            and scratch_pad is not None
+            and not is_empty_tool_output(output)
+        ):
+            _upload_fields = _extract_upload_state(output)
+            if _upload_fields:
+                scratch_pad.write_section(
+                    '_upload_state',
+                    (
+                        f'documentId={_upload_fields["documentId"]} '
+                        f's3Key={_upload_fields["s3Key"]}'
+                    ),
+                    round_num,
+                )
+                logger.info(
+                    'Auto-persisted upload state to scratch pad: doc=%s',
+                    _upload_fields['documentId'],
+                )
 
         # Materialize large MCP results to workspace files.
         _mat_summary = ''
