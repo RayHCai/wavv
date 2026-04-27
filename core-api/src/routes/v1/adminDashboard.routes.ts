@@ -132,13 +132,6 @@ router.delete(
     asyncHandler(AccessLinkController.archiveMemberAccessLink),
 );
 
-// ── Per-org PM Re-embed ─────────────────────────────────────────────
-router.post(
-    '/organizations/:organizationId/re-embed-pm',
-    guard,
-    asyncHandler(SuperAdminController.reEmbedPmEntities),
-);
-
 // ── Per-org Agent Tasks & Chats ──────────────────────────────────────
 router.get(
     '/organizations/:organizationId/agent-tasks',

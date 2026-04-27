@@ -27,20 +27,10 @@ export class RetrievalController {
         return RetrievalController.handleRetrieve(req, res, 'external');
     }
 
-    /**
-     * POST /api/v1/retrieve/pm
-     *
-     * Agent-auth only. Forwards a retrieval query to the Worker Service's
-     * ProjectManagement collection (projects, tasks, comments).
-     */
-    static async retrievePm(req: ServiceAuthRequest, res: Response) {
-        return RetrievalController.handleRetrieve(req, res, 'pm');
-    }
-
     private static async handleRetrieve(
         req: ServiceAuthRequest,
         res: Response,
-        collection: 'internal' | 'external' | 'pm',
+        collection: 'internal' | 'external',
     ) {
         const {
             query,
@@ -86,9 +76,7 @@ export class RetrievalController {
             const result =
                 collection === 'internal'
                     ? await WorkerService.retrieveInternal(params)
-                    : collection === 'pm'
-                        ? await WorkerService.retrievePm(params)
-                        : await WorkerService.retrieveExternal(params);
+                    : await WorkerService.retrieveExternal(params);
 
             // Return the worker payload verbatim so callers see the exact
             // chunks/metadata contract the worker documents.

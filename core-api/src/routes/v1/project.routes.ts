@@ -89,7 +89,7 @@ router.post(
 router.get(
     '/:id/members',
     authenticate,
-    requireAuth('user'),
+    requireAuth('user', 'agent'),
     loadAuthContext,
     resolveProjectParam('id'),
     requireProjectAccess('guest', 'id'),

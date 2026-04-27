@@ -15,8 +15,6 @@ import {
     requireBelongsTo,
     getFullName,
 } from '@/utils/controller-helpers';
-import { PmEmbeddingService } from '@/services/pm-embedding.service';
-
 export class TaskCommentController {
     /**
      * Create a new comment (including replies)
@@ -119,23 +117,6 @@ export class TaskCommentController {
                     );
                 }
             }
-
-            PmEmbeddingService.scheduleEmbed(
-                newComment.id,
-                'comment',
-                user.organizationId!,
-                {
-                    id: newComment.id,
-                    comment,
-                    parentTaskId: taskId,
-                    taskName: task.name,
-                    projectName: proj?.name ?? '',
-                    projectId,
-                    organizationId: user.organizationId!,
-                    createdById: user.id,
-                    createdByName: getFullName(user),
-                },
-            );
 
             return ResponseUtil.success(res, newComment, 201);
         }
@@ -299,25 +280,6 @@ export class TaskCommentController {
                 { userId: user.id, organizationId: user.organizationId! },
             );
 
-            const proj = await ProjectService.getProjectById(projectId);
-
-            PmEmbeddingService.scheduleEmbed(
-                id,
-                'comment',
-                user.organizationId!,
-                {
-                    id,
-                    comment,
-                    parentTaskId: taskId,
-                    taskName: task.name,
-                    projectName: proj?.name ?? '',
-                    projectId,
-                    organizationId: user.organizationId!,
-                    createdById: user.id,
-                    createdByName: getFullName(user),
-                },
-            );
-
             return ResponseUtil.success(res, updatedComment);
         }
         catch (error) {
@@ -379,12 +341,6 @@ export class TaskCommentController {
                 userId: user.id,
                 organizationId: user.organizationId!,
             });
-
-            PmEmbeddingService.scheduleDelete(
-                id,
-                'comment',
-                user.organizationId!,
-            );
 
             return ResponseUtil.success(res, {
                 message: 'Comment deleted successfully',
@@ -454,26 +410,6 @@ export class TaskCommentController {
                 resolved,
                 user.id,
                 { userId: user.id, organizationId: user.organizationId! },
-            );
-
-            const proj = await ProjectService.getProjectById(projectId);
-
-            PmEmbeddingService.scheduleEmbed(
-                id,
-                'comment',
-                user.organizationId!,
-                {
-                    id,
-                    comment: (updatedComment as any).comment ?? '',
-                    isResolved: resolved,
-                    parentTaskId: taskId,
-                    taskName: task.name,
-                    projectName: proj?.name ?? '',
-                    projectId,
-                    organizationId: user.organizationId!,
-                    createdById: user.id,
-                    createdByName: getFullName(user),
-                },
             );
 
             return ResponseUtil.success(res, updatedComment);

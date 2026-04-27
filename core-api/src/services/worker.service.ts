@@ -52,37 +52,6 @@ interface RetrieveResponse {
     metadata: RetrieveMetadata;
 }
 
-/**
- * Single item returned by the PM retrieval pipeline.
- * Mirrors the PmRetrievedItem schema from the worker service.
- */
-interface PmRetrievedItem {
-    entity_id: string;
-    entity_type: string;
-    content: string;
-    score: number;
-    project_id?: string;
-    project_name?: string;
-    task_id?: string;
-    task_name?: string;
-    task_number?: number;
-    section_name?: string;
-    approval_status?: string;
-    due_date?: string;
-    created_by?: string;
-    created_by_name?: string;
-    assignees?: string[];
-    is_resolved?: boolean;
-    created_at?: string;
-    updated_at?: string;
-}
-
-interface PmRetrieveResponse {
-    query: string;
-    items: PmRetrievedItem[];
-    metadata: RetrieveMetadata;
-}
-
 interface RetrieveParams {
     query: string;
     organizationId: string;
@@ -115,18 +84,8 @@ export class WorkerService {
         return this.doRetrieve('retrieve-external', params);
     }
 
-    /**
-     * POST a RAG retrieval query to the Worker Service's PM collection
-     * (ProjectManagement — projects, tasks, comments).
-     */
-    static async retrievePm(
-        params: RetrieveParams,
-    ): Promise<PmRetrieveResponse> {
-        return this.doRetrieve<PmRetrieveResponse>('retrieve-pm', params);
-    }
-
     private static async doRetrieve<T = RetrieveResponse>(
-        endpoint: 'retrieve-internal' | 'retrieve-external' | 'retrieve-pm',
+        endpoint: 'retrieve-internal' | 'retrieve-external',
         params: RetrieveParams,
     ): Promise<T> {
         const url = `${this.baseUrl}api/v1/tasks/${endpoint}`;

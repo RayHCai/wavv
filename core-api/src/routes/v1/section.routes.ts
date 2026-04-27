@@ -15,7 +15,7 @@ const router = Router();
 router.get(
     '/:projectId/sections',
     authenticate,
-    requireAuth('user'),
+    requireAuth('user', 'agent'),
     loadAuthContext,
     requireProjectAccess('guest', 'projectId'),
     asyncHandler(SectionController.getSections),

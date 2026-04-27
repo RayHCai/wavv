@@ -14,7 +14,7 @@ const router = Router();
 router.get(
     '/:projectId/tasks/:taskId/comments',
     authenticate,
-    requireAuth('user'),
+    requireAuth('user', 'agent'),
     loadAuthContext,
     requireProjectAccess('guest', 'projectId'),
     asyncHandler(TaskCommentController.getCommentsByTask),

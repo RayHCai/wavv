@@ -17,8 +17,6 @@ import {
     notifyMembers,
     getFullName,
 } from '@/utils/controller-helpers';
-import { PmEmbeddingService } from '@/services/pm-embedding.service';
-
 /**
  * Parse a date-only string (YYYY-MM-DD) or ISO datetime string into a Date at noon UTC.
  * Using noon UTC prevents timezone-related off-by-one errors when clients display the date.
@@ -129,22 +127,6 @@ export class TaskController {
                     name: getFullName(user),
                 },
                 { taskName: task.name, projectName: project.name },
-            );
-
-            PmEmbeddingService.scheduleEmbed(
-                task.id,
-                'task',
-                user.organizationId!,
-                {
-                    id: task.id,
-                    name: task.name,
-                    description: (task as any).description ?? '',
-                    projectId,
-                    projectName: project.name,
-                    organizationId: user.organizationId!,
-                    createdById: user.id,
-                    createdByName: getFullName(user),
-                },
             );
 
             return ResponseUtil.success(res, task, 201);
@@ -317,17 +299,6 @@ export class TaskController {
                 );
             }
 
-            PmEmbeddingService.scheduleEmbed(id, 'task', user.organizationId!, {
-                id,
-                name: task.name,
-                description: (task as any).description ?? '',
-                projectId,
-                projectName: proj?.name ?? '',
-                organizationId: user.organizationId!,
-                createdById: user.id,
-                createdByName: getFullName(user),
-            });
-
             return ResponseUtil.success(res, task);
         }
         catch (error) {
@@ -374,8 +345,6 @@ export class TaskController {
                 userId: user.id,
                 organizationId: user.organizationId,
             });
-
-            PmEmbeddingService.scheduleDelete(id, 'task', user.organizationId!);
 
             if (proj) {
                 notifyMembers(
@@ -569,20 +538,6 @@ export class TaskController {
                 dueAt ? parseDateToNoonUTC(dueAt) : null,
                 { userId: user.id, organizationId: user.organizationId! },
             );
-
-            const proj = await ProjectService.getProjectById(projectId);
-
-            PmEmbeddingService.scheduleEmbed(id, 'task', user.organizationId!, {
-                id,
-                name: task.name,
-                description: (task as any).description ?? '',
-                projectId,
-                projectName: proj?.name ?? '',
-                dueAt: dueAt ?? '',
-                organizationId: user.organizationId!,
-                createdById: user.id,
-                createdByName: getFullName(user),
-            });
 
             return ResponseUtil.success(res, task);
         }
