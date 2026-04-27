@@ -7,7 +7,6 @@ const CRAWL_SOURCES = [
         name: 'Michigan Business Taxes - CIT',
         domain: 'www.michigan.gov',
         seedUrls: ['https://www.michigan.gov/taxes/business-taxes/cit'],
-        allowedPathPatterns: ['/taxes/business-taxes/cit/*'],
         deniedPathPatterns: ['/login', '/search', '/calendar'],
         crawlTier: CrawlTier.WEEKLY,
         rateLimitRps: 1.0,
@@ -22,7 +21,6 @@ const CRAWL_SOURCES = [
     name: string;
     domain: string;
     seedUrls: string[];
-    allowedPathPatterns: string[];
     deniedPathPatterns: string[];
     crawlTier: CrawlTier;
     rateLimitRps: number;

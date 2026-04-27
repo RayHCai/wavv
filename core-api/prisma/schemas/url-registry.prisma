@@ -117,8 +117,7 @@ model CrawlSource {
   seedUrls String[]
 
   // ── Scope ─────────────────────────────────────────────────────────────
-  allowedPathPatterns String[] // ["/pub/irs-irbs/*", "/newsroom/*"]
-  deniedPathPatterns  String[] // ["/login", "/search", "/calendar"]
+  deniedPathPatterns String[] // ["/login", "/search", "/calendar"]
 
   // ── Crawl behavior ────────────────────────────────────────────────────
   crawlTier           CrawlTier  @default(MONTHLY)

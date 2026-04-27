@@ -115,7 +115,6 @@ const CRAWL_SOURCE_UPDATE_FIELDS = [
     'userAgentPool',
     // Scope
     'seedUrls',
-    'allowedPathPatterns',
     'deniedPathPatterns',
     // Feeds
     'feedUrls',
