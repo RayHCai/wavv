@@ -152,49 +152,6 @@ async def get_document_ocr_download_url(document_id: str) -> str:
     """
 
 
-@_mcp_tool()
-async def agent_upload_document(
-    filename: str,
-    mime_type: str = 'application/octet-stream',
-    filesize: int = 0,
-) -> str:
-    """Request a signed S3 upload URL to create an agent output document.
-
-    Call this to obtain a pre-signed URL that allows uploading a file as the
-    agent's output document for the current task. Each agent task can produce
-    at most one output document. After uploading the file to the returned URL
-    via HTTP PUT, call agent_confirm_upload to finalize the document.
-
-    Returns { documentId, uploadUrl, s3Key }. The uploadUrl expires in 1 hour.
-
-    Args:
-        filename: Display name for the document (e.g. 'analysis.xlsx').
-        mime_type: MIME type of the file (default application/octet-stream).
-        filesize: File size in bytes (informational, used for metadata).
-    """
-
-
-@_mcp_tool()
-async def agent_confirm_upload(
-    document_id: str,
-    filesize: int | None = None,
-    mime_type: str | None = None,
-    file_hash: str | None = None,
-) -> str:
-    """Confirm that an agent output document has been uploaded to S3.
-
-    Call this after successfully uploading the file to the signed URL
-    obtained from agent_upload_document. This transitions the document
-    from UPLOADING to READY status.
-
-    Args:
-        document_id: The document ID returned by agent_upload_document.
-        filesize: Actual file size in bytes (updates the record).
-        mime_type: Actual MIME type (updates the record if provided).
-        file_hash: SHA-256 hash of the file contents (updates the record).
-    """
-
-
 # ── Project Management Tools ────────────────────────────────────────────
 
 
@@ -223,6 +180,36 @@ async def list_tasks(project_id: str) -> str:
 async def get_task(project_id: str, task_id: str) -> str:
     """Get full details for a task, including its title, description, status,
     assignee, due date, and linked documents."""
+
+
+# ── Section Tools ──────────────────────────────────────────────────
+
+
+@_mcp_tool('get_sections')
+async def list_sections(project_id: str) -> str:
+    """List all sections (columns) in a project. Returns section IDs, names,
+    colors, and ordering. Use this to understand how tasks are organized
+    within a project."""
+
+
+# ── Comment Tools ──────────────────────────────────────────────────
+
+
+@_mcp_tool('get_task_comments')
+async def list_task_comments(project_id: str, task_id: str) -> str:
+    """List all comments on a task, including replies and reactions.
+    Returns comment text, author, timestamps, resolved status, and
+    linked files. Use this to review discussion threads on a task."""
+
+
+# ── Member Tools ───────────────────────────────────────────────────
+
+
+@_mcp_tool('get_project_members')
+async def list_project_members(project_id: str) -> str:
+    """List all members of a project with their roles. Returns user IDs,
+    names, and membership roles (OWNER, MEMBER, GUEST). Use this to see
+    who has access to a project and their permission levels."""
 
 
 # ── RAG Retrieval ───────────────────────────────────────────────────────
@@ -304,45 +291,4 @@ async def retrieve_external(query: str, top_k: int | None = None) -> str:
     Args:
         query: Natural-language question to search for.
         top_k: Number of chunks to return (optional).
-    """
-
-
-@_retrieval_tool('pm')
-async def retrieve_pm(query: str, top_k: int | None = None) -> str:
-    """Search the ProjectManagement collection for **projects, tasks,
-    comments, and assignments** tracked in the platform's project
-    management system (e.g. Asana, Monday, or similar).
-
-    ONLY use this tool when the query is specifically about one of:
-      ✓ Tasks — status, assignees, due dates, descriptions, sections
-      ✓ Projects — names, timelines, approval status
-      ✓ Comments — discussion threads on tasks or projects
-      ✓ Assignments — who is assigned to what, workload
-
-    DO NOT use this tool for:
-      ✗ Financial data, balances, transactions, invoices, or payments
-      ✗ Tax returns, filings, compliance, or regulatory questions
-      ✗ Client/account information, entity details, or org settings
-      ✗ Documents, policies, memos, or general knowledge questions
-
-    Example in-scope queries:
-      • "What tasks are assigned to John?"
-      • "Show open tasks in the Q4 close project"
-      • "Find comments on the federal return project"
-    Example out-of-scope queries (use retrieve_internal instead):
-      • "Why was the deferred balance removed?"
-      • "What is the client's EIN?"
-      • "Show the depreciation schedule"
-
-    Returns { query, items, metadata }. Each item includes entity_id,
-    entity_type ('project'|'task'|'comment'), content, score,
-    project_id, project_name, task_id, task_name, task_number,
-    section_name, approval_status, due_date, created_by,
-    created_by_name, assignees, is_resolved, created_at, and
-    updated_at.
-
-    Args:
-        query: Natural-language question about tasks, projects,
-            comments, or assignments.
-        top_k: Number of items to return (optional, default 10).
     """

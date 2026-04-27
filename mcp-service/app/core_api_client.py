@@ -145,37 +145,6 @@ class CoreAPIClient:
     async def get_document_ocr_download_url(self, document_id: str) -> dict[str, Any]:
         return await self._get(f'documents/{document_id}/ocr-download-url')
 
-    # ── Agent Document Output ────────────────────────────────────────────
-
-    async def agent_upload_document(
-        self,
-        filename: str,
-        mime_type: str = 'application/octet-stream',
-        filesize: int = 0,
-    ) -> dict[str, Any]:
-        """Request a signed S3 upload URL for an agent output document."""
-        return await self._post(
-            'documents/agent-upload',
-            {'filename': filename, 'mimeType': mime_type, 'filesize': filesize},
-        )
-
-    async def agent_confirm_upload(
-        self,
-        document_id: str,
-        filesize: int | None = None,
-        mime_type: str | None = None,
-        file_hash: str | None = None,
-    ) -> dict[str, Any]:
-        """Confirm agent document upload is complete (UPLOADING → READY)."""
-        body: dict[str, Any] = {}
-        if filesize is not None:
-            body['filesize'] = filesize
-        if mime_type is not None:
-            body['mimeType'] = mime_type
-        if file_hash is not None:
-            body['fileHash'] = file_hash
-        return await self._post(f'documents/{document_id}/agent-confirm', body)
-
     # ── Projects ────────────────────────────────────────────────────────
 
     async def get_projects(self, workspace_id: str) -> dict[str, Any]:
@@ -191,6 +160,21 @@ class CoreAPIClient:
 
     async def get_task(self, project_id: str, task_id: str) -> dict[str, Any]:
         return await self._get(f'projects/{project_id}/tasks/{task_id}')
+
+    # ── Sections ─────────────────────────────────────────────────────────
+
+    async def get_sections(self, project_id: str) -> dict[str, Any]:
+        return await self._get(f'projects/{project_id}/sections')
+
+    # ── Task Comments ────────────────────────────────────────────────────
+
+    async def get_task_comments(self, project_id: str, task_id: str) -> dict[str, Any]:
+        return await self._get(f'projects/{project_id}/tasks/{task_id}/comments')
+
+    # ── Project Members ──────────────────────────────────────────────────
+
+    async def get_project_members(self, project_id: str) -> dict[str, Any]:
+        return await self._get(f'projects/{project_id}/members')
 
     # ── RAG Retrieval ────────────────────────────────────────────────────
 
