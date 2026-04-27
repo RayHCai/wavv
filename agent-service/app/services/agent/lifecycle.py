@@ -271,7 +271,12 @@ def _submit_or_fail(
                 is_partial,
                 bool(output_str),
             )
-            core_api.update_status(task.agent_task_id, task.auth_token, 'FAILED')
+            core_api.update_status(
+                task.agent_task_id,
+                task.auth_token,
+                'FAILED',
+                reason=result.error or 'Task failed',
+            )
     except Exception:
         logger.warning('Failed to submit final response to core-api', exc_info=True)
 

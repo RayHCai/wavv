@@ -624,6 +624,8 @@ class CoreAPIClient:
         agent_task_id: str,
         auth_token: str,
         status: str,
+        *,
+        reason: str | None = None,
     ) -> bool:
         """PATCH the agent task status (only IN_PROGRESS or FAILED are valid).
 
@@ -639,12 +641,15 @@ class CoreAPIClient:
             return False
 
         url = self._url(agent_task_id, '/status')
+        body: dict[str, str] = {'status': status}
+        if reason:
+            body['reason'] = reason
         try:
             resp = self._request_with_retry(
                 'PATCH',
                 url,
                 headers=self._headers(auth_token),
-                json={'status': status},
+                json=body,
             )
         except httpx.HTTPError as exc:
             logger.warning(
