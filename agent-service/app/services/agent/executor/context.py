@@ -277,10 +277,12 @@ def _build_eviction_stubs(dropped_rounds: list[list[dict]]) -> str:
                 ):
                     stubs.append(
                         f'  - {name}({args_str}) — result evicted. '
-                        f'Data already captured in scratch_pad '
-                        f'extracted_values and citation registry. '
-                        f'Use scratch_pad(action="read_all") to access. '
-                        f'Do NOT re-retrieve or search_conversation_history.'
+                        f'Check scratch_pad(action="read_section", '
+                        f'section="extracted_values") to see if you '
+                        f'already captured relevant data. If the data '
+                        f'you need is NOT in extracted_values, you may '
+                        f'need to re-retrieve it and write it to '
+                        f'scratch_pad immediately this time.'
                     )
                 else:
                     stubs.append(

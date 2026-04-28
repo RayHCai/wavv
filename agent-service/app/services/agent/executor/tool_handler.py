@@ -132,6 +132,34 @@ _CONTEXT_FIELD_EXACT = frozenset(
 _MAX_ID_VALUE_LEN = 200
 _MAX_ID_EXTRACT_DEPTH = 3
 
+# Patterns indicating a materialization summary found nothing useful.
+# Auto-capture should skip these to avoid polluting extracted_values.
+_NEGATIVE_SUMMARY_PATTERNS = (
+    'no relevant content',
+    'no relevant data',
+    'no relevant information',
+    'nothing relevant',
+    'no data found',
+    'no matching',
+    'does not contain',
+    'not relevant to',
+    'no useful content',
+)
+
+
+def _is_negative_summary(summary: str) -> bool:
+    """Return True if a materialization summary indicates no relevant data."""
+    if not summary or not summary.strip():
+        return True
+    lower = summary.lower().strip()
+    # Short summaries that are entirely negative signals
+    if len(lower) < 120:  # noqa: PLR2004
+        return any(pat in lower for pat in _NEGATIVE_SUMMARY_PATTERNS)
+    # Longer summaries: only reject if the first sentence is negative
+    first_sentence = lower.split('.')[0]
+    return any(pat in first_sentence for pat in _NEGATIVE_SUMMARY_PATTERNS)
+
+
 # MCP inner tool names whose results carry high-value text content
 # (comments, descriptions) that should be auto-persisted to scratch pad
 # beyond just IDs.  This prevents the answer from being lost when the
@@ -465,6 +493,74 @@ def _count_retrieval_chunks(raw_output: Any) -> int:
         return len(data.get('chunks', [])) if isinstance(data, dict) else 0
     except Exception:
         return 0
+
+
+_SUB_THRESHOLD_CAPTURE_MAX = 1500  # max chars for compact scratch pad capture
+_SUB_THRESHOLD_MIN_SCORE = 0.30  # only capture chunks above this score
+
+
+def _compact_retrieval_for_scratch_pad(
+    raw_output: Any,
+    query: str,
+) -> str:
+    """Build a compact text summary of retrieval chunks for scratch pad.
+
+    Extracts text content from chunks scoring above the minimum threshold,
+    truncated to _SUB_THRESHOLD_CAPTURE_MAX chars total.  Returns empty
+    string if no relevant chunks found.
+    """
+    try:
+        data = raw_output
+        if isinstance(data, list):
+            for item in data:
+                if isinstance(item, dict) and item.get('type') == 'text':
+                    data = json.loads(item['text'])
+                    break
+        elif isinstance(data, str):
+            data = json.loads(data)
+        if not isinstance(data, dict):
+            return ''
+
+        chunks = data.get('chunks', [])
+        if not chunks:
+            return ''
+
+        # Filter to chunks with reasonable relevance
+        relevant: list[tuple[float, str]] = []
+        for chunk in chunks:
+            score = 0.0
+            raw_score = chunk.get('score', chunk.get('relevance_score'))
+            if raw_score is not None:
+                with contextlib.suppress(ValueError, TypeError):
+                    score = float(raw_score)
+            if score < _SUB_THRESHOLD_MIN_SCORE:
+                continue
+            text = chunk.get('text', chunk.get('content', ''))
+            if isinstance(text, str) and text.strip():
+                relevant.append((score, text.strip()))
+
+        if not relevant:
+            return ''
+
+        # Sort by score descending, take top chunks within char budget
+        relevant.sort(key=lambda x: x[0], reverse=True)
+        parts: list[str] = []
+        if query:
+            parts.append(f'[query: {query[:80]}]')
+        total = 0
+        for _score, text in relevant:
+            snippet = text[:600]
+            if total + len(snippet) > _SUB_THRESHOLD_CAPTURE_MAX:
+                remaining = _SUB_THRESHOLD_CAPTURE_MAX - total
+                if remaining > 100:  # noqa: PLR2004
+                    parts.append(snippet[:remaining] + '...')
+                break
+            parts.append(snippet)
+            total += len(snippet)
+
+        return '\n'.join(parts)
+    except Exception:
+        return ''
 
 
 def _extract_chunk_scores(raw_output: Any) -> list[float]:
@@ -836,13 +932,12 @@ def process_response_blocks(
                                 '\n\nWARNING: You wrote a negative finding '
                                 '("nothing found") to extracted_values. '
                                 'Before concluding nothing was found, review '
-                                'the ACTUAL text content you retrieved — '
-                                'workpaper memos, task comments, regulatory '
-                                'references, and methodology descriptions '
-                                'ARE relevant data even if they are not '
-                                'dollar amounts. If any retrieved content '
-                                'relates to the question, write that content '
-                                'here instead.'
+                                'the text you retrieved. If any of it '
+                                'directly answers the task question (specific '
+                                'values, facts, or conclusions asked for), '
+                                'write those findings as concise entries. '
+                                'Do not dump entire paragraphs — extract '
+                                'only the relevant data points.'
                             )
 
                     tracer.tool_call(
@@ -1865,9 +1960,12 @@ def process_response_blocks(
                 # NOTE: Do NOT reset retrievals_since_last_write here —
                 # only explicit agent scratch_pad writes should reset the
                 # retrieval spiral counter (see MCP batch equivalent).
+                # Gate: skip negative summaries to avoid polluting
+                # extracted_values with "no relevant content" noise.
                 if (
                     _mat_summary
                     and scratch_pad is not None
+                    and not _is_negative_summary(_mat_summary)
                     and block.name
                     not in (
                         _SCRATCH_PAD_TOOL_NAME,
@@ -1884,6 +1982,12 @@ def process_response_blocks(
                         'from materialized %s summary (%d chars)',
                         block.name,
                         len(_mat_summary),
+                    )
+                elif _mat_summary and _is_negative_summary(_mat_summary):
+                    logger.info(
+                        'Skipped auto-capture of negative summary from %s: %s',
+                        block.name,
+                        _mat_summary[:80],
                     )
 
                 tool_results.append(
@@ -2401,7 +2505,13 @@ def process_mcp_batch(
         # retrieval spiral counter.  Harness auto-populates are invisible
         # to the agent and resetting the counter here masks spirals where
         # the agent keeps retrieving without ever reviewing what it found.
-        if _mat_summary and scratch_pad is not None:
+        # Gate: skip negative summaries to avoid polluting
+        # extracted_values with "no relevant content" noise.
+        if (
+            _mat_summary
+            and scratch_pad is not None
+            and not _is_negative_summary(_mat_summary)
+        ):
             scratch_pad.append_section(
                 'extracted_values',
                 _mat_summary,
@@ -2413,6 +2523,40 @@ def process_mcp_batch(
                 blk.name,
                 len(_mat_summary),
             )
+        elif _mat_summary and _is_negative_summary(_mat_summary):
+            logger.info(
+                'Skipped auto-capture of negative summary from %s: %s',
+                blk.name,
+                _mat_summary[:80],
+            )
+
+        # Sub-threshold auto-capture: for retrieval results under the
+        # materialization threshold (no Haiku summary), capture a compact
+        # version of relevant chunks directly to extracted_values.  This
+        # ensures data survives context eviction even when the agent
+        # doesn't manually write to scratch pad.
+        if (
+            not _mat_summary
+            and scratch_pad is not None
+            and _inner_name in ('retrieve_internal', 'retrieve_external')
+            and not is_empty_tool_output(output)
+            and not _skip_materialize
+        ):
+            _compact = _compact_retrieval_for_scratch_pad(
+                raw_output,
+                blk.input.get('query', ''),
+            )
+            if _compact:
+                scratch_pad.append_section(
+                    'extracted_values',
+                    _compact,
+                    round_num,
+                )
+                logger.info(
+                    'Sub-threshold auto-capture from %s (%d chars)',
+                    blk.name,
+                    len(_compact),
+                )
 
         # Task-data-first nudge: append to retrieval results when the
         # agent hasn't checked task data yet.  Escalates in severity

@@ -553,10 +553,12 @@ def execute(  # noqa: PLR0915
                             're-retrieve):\n' + _ev_text[:2000]
                         )
                     notice_parts.append(
-                        'For evicted RETRIEVAL results: data is already '
-                        'captured in scratch_pad extracted_values and the '
-                        'citation registry — use it directly, do NOT '
-                        're-retrieve or loop on search_conversation_history. '
+                        'For evicted RETRIEVAL results: check '
+                        'scratch_pad(action="read_section", '
+                        'section="extracted_values") first. If the data '
+                        'you need is already there, use it directly. If '
+                        'NOT, re-retrieve the specific data and write it '
+                        'to extracted_values immediately. '
                         'For other evicted tools: use '
                         'search_conversation_history to recover results.'
                     )
@@ -868,12 +870,11 @@ def execute(  # noqa: PLR0915
                     f'REQUIRED ACTIONS (in order):\n'
                     f'1. Call scratch_pad(action="read_all") to review what '
                     f'you already have.\n'
-                    f'2. If you retrieved ANY text content — rules, '
-                    f'descriptions, methodology notes, regulatory '
-                    f'references, comments, or data values — write the '
-                    f'ACTUAL CONTENT to extracted_values NOW. Do not write '
-                    f'"nothing found" or "no relevant data" if you saw '
-                    f'any substantive text.\n'
+                    f'2. If you retrieved content that DIRECTLY answers the '
+                    f'task question — specific values, dates, amounts, or '
+                    f'key facts asked for — write ONLY those findings to '
+                    f'extracted_values as concise one-line entries. Do not '
+                    f'dump tangential text or raw document content.\n'
                     f'3. If extracted_values already answers the question, '
                     f'produce your final output immediately.\n'
                     f'4. If it genuinely does not, write SPECIFICALLY what '
@@ -881,7 +882,14 @@ def execute(  # noqa: PLR0915
                     f'DIFFERENT strategy (different keywords, different '
                     f'tool, different document).'
                 )
-                state.calls.retrievals_since_last_write = 0
+                # Don't fully reset — each subsequent cycle fires faster,
+                # catching true spirals earlier (3 → 2 → 1 nudge gap).
+                state.calls.retrievals_since_last_write = max(
+                    0,
+                    state.calls.retrievals_since_last_write
+                    - _RETRIEVAL_WITHOUT_WRITE_THRESHOLD
+                    + 1,
+                )
 
             # Priority 2: Fruitless retrieval pivot — the agent keeps
             # reformulating queries (bypassing exact-match dedup) but
@@ -1030,14 +1038,16 @@ def execute(  # noqa: PLR0915
                             {
                                 'role': 'user',
                                 'content': (
-                                    f'EARLY ANSWER DETECTED (round {round_num + 1}): '
-                                    f'A checkpoint review confirms your extracted data '
-                                    f'already answers the task. {_ea_result[1]} '
-                                    f'Call submit_output NOW. You have '
-                                    f'{_EARLY_ANSWER_CAP_MARGIN} rounds remaining. '
-                                    f'Do NOT search for additional documents unless '
-                                    f'the question explicitly asks for calculations '
-                                    f'or numerical details not yet in your scratch pad.'
+                                    f'EARLY ANSWER CHECKPOINT (round {round_num + 1}): '
+                                    f'A review suggests your extracted data may answer '
+                                    f'the core question. {_ea_result[1]} '
+                                    f'You have {_EARLY_ANSWER_CAP_MARGIN} rounds '
+                                    f'remaining. Focus on: (1) write key findings to '
+                                    f'scratch_pad extracted_values if not done yet, '
+                                    f'(2) if the task requires composing output '
+                                    f'(drafting, summarizing, explaining), do that now, '
+                                    f'(3) call submit_output when ready. '
+                                    f'Avoid redundant retrievals for data you already have.'
                                 ),
                             }
                         )

@@ -40,7 +40,7 @@ _TRANSIENT_CIRCUIT_BREAKER_THRESHOLD = 6
 _EARLY_ANSWER_MAX_PROGRESS = 0.50
 
 # Dynamic budget cap margins (extra rounds allowed after cap triggers)
-_EARLY_ANSWER_CAP_MARGIN = 3  # after Haiku confirms answer complete
+_EARLY_ANSWER_CAP_MARGIN = 5  # after Haiku confirms answer complete
 _INTERVAL_CAP_MARGIN = 5  # after interval-based reclassification
 _RECLASS_CHECK_INTERVAL = 5  # check reclassification every N rounds
 
@@ -249,7 +249,7 @@ _ASYNC_MAX_POLLS = 2
 _SPIRAL_REPEAT_THRESHOLD = 3
 
 # Retrieval-rate spiral — retrievals without a scratch_pad write
-_RETRIEVAL_WITHOUT_WRITE_THRESHOLD = 4
+_RETRIEVAL_WITHOUT_WRITE_THRESHOLD = 3
 
 # Fruitless-retrieval detection — score-based pivot triggers.
 # A retrieval is "low relevance" when ALL returned chunk scores fall below
@@ -453,10 +453,11 @@ _SCRATCH_PAD_TOOL_SCHEMA: dict = {
     'name': _SCRATCH_PAD_TOOL_NAME,
     'description': (
         'A structured key-value scratch pad with predefined sections. '
-        'Sections: "extracted_values" (data found during execution), '
+        'Sections: "extracted_values" (concise, task-relevant data points only), '
         '"open_questions" (unresolved questions), "current_hypothesis" '
         '(working theory about the answer). You can also create custom sections. '
-        'Persists across all re-plan attempts within a task run.'
+        'Keep entries brief — one line per data point. Do NOT store raw document '
+        'text or tangential findings. Persists across all re-plan attempts.'
     ),
     'input_schema': {
         'type': 'object',
@@ -491,7 +492,10 @@ _SCRATCH_PAD_TOOL_SCHEMA: dict = {
             'content': {
                 'type': 'string',
                 'description': (
-                    'Content to write or append. For extracted_values, use format: '
+                    'Content to write or append. ONLY record data directly '
+                    'relevant to answering the task question — do not dump '
+                    'tangential findings or raw document text. '
+                    'For extracted_values, use concise one-line format: '
                     '"field_name: value (source: document_id)". '
                     'Required for write_section and append_section actions.'
                 ),

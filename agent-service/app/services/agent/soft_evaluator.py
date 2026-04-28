@@ -162,12 +162,13 @@ def evaluate_soft_metrics(
         'Rules marked as breakable_with_reasoning can be bypassed if the '
         "agent's scratch pad shows sufficient justification for why the "
         'criterion could not be met.\n\n'
-        'IMPORTANT: Check the scratch pad sections carefully — including '
-        '_task_comments and _resource_ids sections. These contain data the '
-        'agent actually retrieved. If the scratch pad contains relevant data '
-        'that the agent failed to synthesize into the output, classify as '
-        'bad_execution (the agent had the data but did not use it), NOT '
-        'insufficient_tools.'
+        'IMPORTANT: Check the scratch pad "extracted_values" section. '
+        'If extracted_values contains substantive data directly relevant to '
+        'the task that the agent failed to synthesize into the output, '
+        'classify as bad_execution (the agent had the data but did not '
+        'use it). Do NOT classify as bad_execution based solely on '
+        '_task_comments or _resource_ids — those are auto-captured metadata '
+        'and do not prove the agent successfully extracted usable data.'
     )
 
     # Use Haiku for simple evaluations, Sonnet for complex ones
@@ -222,6 +223,11 @@ def _parse_evaluation(
     """Parse the LLM's submit_evaluation tool call into typed results."""
     metric_results: list[SoftMetricResult] = []
     for mr in tool_input.get('metric_results', []):
+        if not isinstance(mr, dict):
+            logger.warning(
+                'Skipping non-dict metric_result entry: %s', type(mr).__name__
+            )
+            continue
         metric_results.append(
             SoftMetricResult(
                 metric_id=mr.get('metric_id', ''),
