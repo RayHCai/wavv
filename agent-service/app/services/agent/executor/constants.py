@@ -240,7 +240,7 @@ _ASYNC_MAX_POLLS = 2
 _SPIRAL_REPEAT_THRESHOLD = 3
 
 # Retrieval-rate spiral — retrievals without a scratch_pad write
-_RETRIEVAL_WITHOUT_WRITE_THRESHOLD = 2
+_RETRIEVAL_WITHOUT_WRITE_THRESHOLD = 4
 
 # Fruitless-retrieval detection — score-based pivot triggers.
 # A retrieval is "low relevance" when ALL returned chunk scores fall below
