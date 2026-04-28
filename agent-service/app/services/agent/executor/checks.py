@@ -473,6 +473,13 @@ _EARLY_ANSWER_SYSTEM = system_with_cache(
     'cross-referenced unless the task explicitly requires that. '
     'Task comments and descriptions that explain a concept, cite a regulation, '
     'or state a rule ARE complete answers to "how/why" questions. '
+    'IMPORTANT: If the task asks for a BREAKDOWN, DECOMPOSITION, or '
+    'LINE-ITEM DETAIL of a total amount, a single summary total is NOT '
+    'a complete answer — the agent must have the individual component '
+    'values that sum to the total. Data sourced only from retrieval/RAG '
+    'chunk summaries may lack the granularity needed; the agent should '
+    'download and parse source documents before the answer is considered '
+    'complete for breakdown questions. '
     'Be conservative: only mark answer_complete=true when the extracted data '
     'clearly and fully answers the question.'
 )
@@ -549,7 +556,11 @@ def check_early_answer(
         'or methodology description in task comments IS a complete answer to '
         '"how is X calculated/determined" questions. The agent does NOT need '
         'to find dollar amounts or spreadsheet calculations unless the task '
-        'explicitly asks for them.'
+        'explicitly asks for them.\n\n'
+        'However, if the task asks for specific values, breakdowns, or '
+        'component details, check whether the extracted data includes ALL '
+        'required components — not just a summary total. A single aggregate '
+        'number does not satisfy a request for its constituent parts.'
     )
 
     try:

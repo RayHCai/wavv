@@ -519,6 +519,16 @@ _COMMENT_TOOLS: frozenset[str] = frozenset(
     }
 )
 
+# Retrieval tools return RAG chunks — discovery data that points to source
+# documents.  The materializer uses a prompt that flags document IDs the
+# agent should download for full detail.
+_RETRIEVAL_TOOLS: frozenset[str] = frozenset(
+    {
+        'retrieve_internal',
+        'retrieve_external',
+    }
+)
+
 
 def _build_summary_prompt(
     tool_name: str,
@@ -533,7 +543,28 @@ def _build_summary_prompt(
     )
     _is_nav = _inner in _NAVIGATION_TOOLS
     _is_comment = _inner in _COMMENT_TOOLS
+    _is_retrieval = _inner in _RETRIEVAL_TOOLS
 
+    if _is_retrieval:
+        return (
+            f'Given the question: "{task_description}"\n\n'
+            'This content contains RETRIEVAL RESULTS (RAG chunks) from a '
+            'document search. These chunks are DISCOVERY data — they show '
+            'which documents exist and what they contain at a high level, '
+            'but may not include the full detail needed to answer the '
+            'question.\n\n'
+            'Extract:\n'
+            '1. ALL relevant data values (amounts, dates, names, references)\n'
+            '2. ALL document_id and chunk_id identifiers\n'
+            '3. For each document referenced, note its filename/form type\n\n'
+            'CRITICAL: End your summary with a section:\n'
+            '** DOCUMENTS TO DOWNLOAD FOR FULL DATA **\n'
+            'List each unique document_id + filename that may contain '
+            'detailed breakdowns, line items, or supporting schedules '
+            'needed to fully answer the question. These documents should '
+            'be downloaded and parsed for authoritative values.\n\n'
+            f'Content (first 6000 chars):\n{summary_content[:6000]}'
+        )
     if _is_comment:
         return (
             f'Given the question: "{task_description}"\n\n'
@@ -725,13 +756,35 @@ def materialize_tool_result(
     )
 
     _summary = summary.strip()
-    result_content = (
-        f'[Materialized to file: {file_path}]\n\n'
-        f'Summary: {_summary}\n\n'
-        'Record these values in your scratch pad extracted_values section, '
-        'then produce your final output. Use python3 to read the file '
-        'only if the summary above is missing specific values you need.'
+
+    # Detect retrieval tools — their results are discovery data, not final.
+    _inner = (
+        mcp_client.strip_mcp_prefix(tool_name)
+        if mcp_client.is_mcp_tool(tool_name)
+        else tool_name
     )
+    _is_retrieval = _inner in _RETRIEVAL_TOOLS
+
+    if _is_retrieval:
+        result_content = (
+            f'[Materialized to file: {file_path}]\n\n'
+            f'Summary: {_summary}\n\n'
+            'These are RETRIEVAL (RAG) results — discovery data only. '
+            'Record key findings in your scratch pad extracted_values, '
+            'then DOWNLOAD the source documents identified above to get '
+            'the full data (line-item breakdowns, schedules, supporting '
+            'details). Use mcp_get_document_ocr_download_url + download_file '
+            'to retrieve the actual documents. Do NOT produce final output '
+            'from retrieval summaries alone when detailed breakdowns are needed.'
+        )
+    else:
+        result_content = (
+            f'[Materialized to file: {file_path}]\n\n'
+            f'Summary: {_summary}\n\n'
+            'Record these values in your scratch pad extracted_values section. '
+            'Use python3 to read the file only if the summary above is '
+            'missing specific values you need.'
+        )
     return result_content, _summary
 
 

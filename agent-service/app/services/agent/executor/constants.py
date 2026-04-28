@@ -278,7 +278,9 @@ _PLAN_ALIGNMENT_INTERVAL = 3  # inject every N rounds
 # ---------------------------------------------------------------------------
 
 _PLACEHOLDER_PATTERNS = re.compile(
-    r'\b(TBD|TODO|PLACEHOLDER|N/?A|unknown|not\s+found|pending)\b', re.IGNORECASE
+    r'\b(TBD|TODO|PLACEHOLDER|N/?A|unknown|not\s+found|pending)\b|'
+    r'\[DRAFT\b',
+    re.IGNORECASE,
 )
 
 # ---------------------------------------------------------------------------
