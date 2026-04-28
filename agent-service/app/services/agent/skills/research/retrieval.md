@@ -68,24 +68,39 @@ If an async search response returns `"response": null`:
 
 Do not burn multiple rounds polling the same call.
 
-## Retry Strategy
+## Retrieval Protocol: Read → Gap → Pivot (max 3 rounds)
 
-Every query MUST be meaningfully different — vary at least one search axis (entity name form, document type, jurisdiction, time range, specificity level). Synonym swaps do not count as a new query.
+Each information need gets at most **3 retrieval rounds**. Each round follows the same discipline:
 
-**Max attempts scale with task complexity:**
-- `easy` → 1–2 attempts
-- `medium` → 3 attempts
-- `hard` / `complex` → 5 attempts
+### After every retrieval, immediately do:
+1. **Read every returned chunk** — do not skim or skip low-scored chunks
+2. **Record in scratch pad** what data was found (values, document names, form references)
+3. **Identify the gap** — what specific information is still missing?
+4. **Diagnose the gap source** — where does the missing data likely live? (different document type, different entity, federal vs state, workpaper vs filed return)
 
-Choose the most promising axis to vary at each step based on what prior results revealed — there is no required order. Start targeted and broaden progressively when narrow queries fail.
+### Formulate the next query to target the GAP, not rephrase the original question
 
-**Stop early when:**
-- You found the information you need
-- The system explicitly states no matching documents exist
-- Two consecutive responses return the same irrelevant chunks
-- Further query variations are unlikely to surface new results
+The most common failure mode: the agent finds the *question* (e.g., a state form showing "Other Deductions: $290M" on Line 18) but not the *answer* (the breakdown of that $290M into component deductions like FDII, Section 250, Section 78). These live in completely different documents.
 
-Record any unresolved gaps in `open_questions` and move on.
+**Scope pivot examples:**
+| Round | Found | Missing | Next query targets |
+|-------|-------|---------|--------------------|
+| 1 | CT-1120CU showing $290M "Other Deductions" | Breakdown of the $290M | Federal compliance workpapers, Schedule C deductions |
+| 2 | Federal return with FDII deduction line | Section 78 gross-up component | State compliance workpapers, foreign tax workpapers |
+| 3 | Workpaper with full breakdown | Nothing — data complete | Stop |
+
+### Exact value extraction
+When retrieval results are materialized to a workspace JSON file, use Python to read the full chunk content for exact dollar amounts, line references, or form field values. The chunk digest shows snippets — Python gives you the complete text.
+
+### Stop conditions
+- All required data is found
+- 3 rounds exhausted — record remaining gaps in `open_questions` and proceed
+- Two consecutive rounds return the same documents (index doesn't have the data)
+
+### Anti-patterns (will waste rounds)
+- Rephrasing the same question with synonyms ("CT other deductions" → "Connecticut additional deductions")
+- Adding/removing entity name variants without changing the document type scope
+- Querying for more detail from a document you already found chunks from — download it instead
 
 ## Domain-Specific Retrieval
 

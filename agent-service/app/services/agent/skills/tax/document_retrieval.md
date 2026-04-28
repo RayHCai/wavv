@@ -95,6 +95,23 @@ Chunk retrieval is for **discovery** — finding which documents exist and where
 
 **Anti-pattern to avoid:** Firing 2–3 retrieval queries that all ask "what is the breakdown of $X" or "what are the specific line items in [schedule]" with slightly different phrasing. If the first query found the document but returned truncated chunk data, download the file instead.
 
+## Scope Pivot: Question vs Answer Documents
+
+Tax data frequently spans multiple document types. The document containing the *question* (e.g., a state notice referencing a disputed deduction) is rarely the same as the document containing the *answer* (e.g., a compliance workpaper with the deduction breakdown).
+
+After each retrieval round, explicitly classify what you found:
+- **Found the question document** — you can see the line item or total but not its components → pivot to workpapers, supporting schedules, or federal returns
+- **Found the answer document** — you have the breakdown or source data → extract and stop
+- **Found neither** — broaden: try a different entity name form, remove jurisdiction filter, or search by dollar amount
+
+Common source-answer document pairs:
+| Question document | Answer likely in |
+|-------------------|-----------------|
+| State return (form line item) | State compliance workpapers, federal return |
+| Federal return (schedule total) | Supporting workpapers, subsidiary schedules |
+| Tax notice (disputed amount) | Filed return showing the reported figure |
+| Apportionment schedule (factor) | Entity-level revenue/payroll/property detail |
+
 ## Guardrails
 
 - Never assert a value was "not filed" or "does not exist" based on search failure alone. State: "The document was not located in the document store using [N] query variations."

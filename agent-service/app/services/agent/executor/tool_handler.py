@@ -10,7 +10,9 @@ import contextlib
 import hashlib
 import json
 import logging
+import re as _re_mod
 from dataclasses import dataclass
+from pathlib import Path as _Path
 from typing import Any
 
 from app.core.constants import ToolName
@@ -34,6 +36,7 @@ from .constants import (
     _LOOKUP_SKILL_TOOL_NAME,
     _LOW_RELEVANCE_REFIRE_THRESHOLD,
     _LOW_RELEVANCE_SCORE_THRESHOLD,
+    _MATERIALIZATION_SUBDIR,
     _MATERIALIZATION_THRESHOLD,
     _MAX_CITATION_REJECTIONS,
     _MAX_METADATA_LEAK_REJECTIONS,
@@ -461,6 +464,129 @@ def _compact_retrieval_for_scratch_pad(
         return '\n'.join(parts)
     except Exception:
         return ''
+
+
+_DIGEST_CONTENT_SNIPPET_LEN = 300  # chars of chunk content in per-chunk digest
+
+
+def _parse_retrieval_json(raw_output: Any) -> dict:
+    """Parse raw MCP output into a retrieval result dict.
+
+    Handles the three formats used by the MCP transport layer:
+    list-of-content-blocks, raw JSON string, or already-parsed dict.
+    Returns an empty dict on parse failure.
+    """
+    try:
+        data = raw_output
+        if isinstance(data, list):
+            for item in data:
+                if isinstance(item, dict) and item.get('type') == 'text':
+                    data = json.loads(item['text'])
+                    break
+        elif isinstance(data, str):
+            data = json.loads(data)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _materialize_retrieval_digest(
+    raw_output: Any,
+    output_str: str,
+    tool_name: str,
+    round_num: int,
+    workspace_dir: str,
+    query: str,
+) -> tuple[str, str]:
+    """Write retrieval results to a workspace file and build a per-chunk digest.
+
+    Unlike the generic ``materialize_tool_result`` (which calls Haiku to
+    summarize), this function produces a **programmatic** per-chunk digest
+    that preserves key metadata and a content snippet for each chunk.  This
+    avoids the lossy Haiku summary that drops specific dollar amounts, line
+    references, and form field values.
+
+    The full JSON is written to the workspace file so the agent can use
+    Python to extract exact values when needed.
+
+    Returns ``(result_content, digest_text)`` — the replacement string
+    for the conversation content and the digest text for scratch-pad
+    auto-population.
+    """
+    # ---- Write full JSON to workspace file ----
+    content_hash = hashlib.sha256(output_str.encode()).hexdigest()[:8]
+    safe_name = _re_mod.sub(r'[^a-zA-Z0-9_-]', '_', tool_name)
+    filename = f'{safe_name}_{round_num}_{content_hash}.json'
+    context_dir = _Path(workspace_dir) / _MATERIALIZATION_SUBDIR
+    context_dir.mkdir(parents=True, exist_ok=True)
+    file_path = str(context_dir / filename)
+
+    with _Path(file_path).open('w', encoding='utf-8') as f:
+        f.write(output_str)
+
+    logger.info(
+        'Materialized retrieval digest %s (%d chars) to %s',
+        tool_name,
+        len(output_str),
+        file_path,
+    )
+
+    # ---- Parse chunks and build per-chunk digest ----
+    data = _parse_retrieval_json(raw_output)
+    chunks = data.get('chunks', [])
+
+    lines: list[str] = [
+        f'Retrieved {len(chunks)} chunks for: "{query[:100]}"',
+        f'Full JSON: {file_path}',
+        '',
+    ]
+
+    for i, chunk in enumerate(chunks):
+        # Score
+        score = 0.0
+        raw_score = chunk.get('score', chunk.get('relevance_score'))
+        if raw_score is not None:
+            with contextlib.suppress(ValueError, TypeError):
+                score = float(raw_score)
+
+        # Metadata fields
+        fname = chunk.get('original_filename', 'unknown')
+        page = chunk.get('page_number')
+        doc_cat = chunk.get('document_category', '')
+        jurisdiction = chunk.get('jurisdiction', '')
+        tax_year = chunk.get('tax_year', '')
+        content = chunk.get('content', chunk.get('text', ''))
+
+        # Build header: [N] (score) filename | page | category | jurisdiction year
+        header_parts = [f'({score:.2f})', str(fname)]
+        if page is not None:
+            header_parts.append(f'p.{page}')
+        if doc_cat:
+            header_parts.append(str(doc_cat))
+        if jurisdiction:
+            header_parts.append(str(jurisdiction))
+        if tax_year:
+            header_parts.append(str(tax_year))
+        header = ' | '.join(header_parts)
+        lines.append(f'[{i + 1}] {header}')
+
+        # Content snippet
+        if isinstance(content, str) and content.strip():
+            snippet = content[:_DIGEST_CONTENT_SNIPPET_LEN].replace('\n', ' ').strip()
+            if len(content) > _DIGEST_CONTENT_SNIPPET_LEN:
+                snippet += '...'
+            lines.append(f'    "{snippet}"')
+
+        lines.append('')
+
+    lines.append(
+        'Use Python to read the full JSON for exact values. '
+        'Record findings in scratch pad before the next retrieval.'
+    )
+
+    digest = '\n'.join(lines)
+    result_content = digest
+    return result_content, digest
 
 
 def _extract_chunk_scores(raw_output: Any) -> list[float]:
@@ -2439,8 +2565,24 @@ def process_mcp_batch(
         output_str = str(output)
 
         # Materialize large MCP results to workspace files.
+        # Retrieval tools get a per-chunk digest instead of a lossy Haiku
+        # summary — preserves dollar amounts, line refs, and form fields.
         _mat_summary = ''
         if (
+            _inner_name in ('retrieve_internal', 'retrieve_external')
+            and workspace_dir
+            and len(output_str) > _MATERIALIZATION_THRESHOLD
+            and not _skip_materialize
+        ):
+            result_content, _mat_summary = _materialize_retrieval_digest(
+                raw_output=raw_output,
+                output_str=output_str,
+                tool_name=blk.name,
+                round_num=round_num,
+                workspace_dir=workspace_dir,
+                query=blk.input.get('query', ''),
+            )
+        elif (
             workspace_dir
             and len(output_str) > _MATERIALIZATION_THRESHOLD
             and not _skip_materialize
