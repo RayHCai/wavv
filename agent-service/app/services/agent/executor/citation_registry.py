@@ -282,6 +282,10 @@ class CitationRegistry:
             payload['snippet'] = entry.snippet
         if entry.score is not None:
             payload['score'] = entry.score
+        # URL-type citations: propagate the URL as sourceUrl so the
+        # frontend can open it in a new tab.
+        if entry.source_type == 'url':
+            payload['sourceUrl'] = entry.source_id
 
         meta: dict[str, Any] = {}
         for attr in ('section_header', 'jurisdiction', 'entity_name'):

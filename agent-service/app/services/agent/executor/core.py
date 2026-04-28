@@ -52,7 +52,9 @@ from .constants import (
     _PINNED_SKILLS_MAX_CHARS,
     _PLAN_ALIGNMENT_INTERVAL,
     _RETRIEVAL_WITHOUT_WRITE_THRESHOLD,
+    _SYNTHESIS_GUARD_THRESHOLD,
     _TOTAL_RETRIEVAL_PIVOT_THRESHOLD,
+    _URGENT_CHECKPOINT_THRESHOLD,
 )
 from .context import (
     _build_eviction_stubs,
@@ -582,6 +584,24 @@ def execute(  # noqa: PLR0915
                     'available information rather than performing additional '
                     'searches. Set requires_human_review: true for any gaps.'
                 )
+            # MCP budget exhaustion — redundant signal that survives context
+            # truncation.  The per-tool_result error may be evicted but this
+            # dynamic-context injection is rebuilt every round.
+            _mcp_used = state.calls.mcp_calls
+            if ctx.max_mcp_calls > 0 and _mcp_used >= ctx.max_mcp_calls:
+                _sp_ev = (
+                    scratch_pad.extracted_values_count()
+                    if scratch_pad is not None
+                    else 0
+                )
+                dynamic_parts.append(
+                    f'MCP BUDGET EXHAUSTED: You have used all '
+                    f'{ctx.max_mcp_calls} MCP calls — no more MCP '
+                    f'tools can be called. You have {_sp_ev} extracted '
+                    f'values in your scratch pad. Call submit_output NOW '
+                    f'with available data. Do NOT attempt any mcp_* tool '
+                    f'calls — they will be blocked.'
+                )
             if dynamic_parts:
                 _dynamic_msg = '\n\n'.join(dynamic_parts)
                 _dyn_tag = '[Dynamic context]'
@@ -902,6 +922,34 @@ def execute(  # noqa: PLR0915
                     _sp_ev,
                 )
 
+            # Priority 3: Final-round synthesis guard — fires once when the
+            # agent is deep into its budget without having produced output.
+            if (
+                nudge_msg is None
+                and final_output is None
+                and not _last_nudge_rounds.get('_synthesis_guard_fired')
+                and max_tool_rounds > 0
+                and (round_num + 1) / max_tool_rounds >= _SYNTHESIS_GUARD_THRESHOLD
+            ):
+                _remaining = max_tool_rounds - round_num - 1
+                nudge_msg = (
+                    f'SYNTHESIS REQUIRED: You have used {round_num + 1} of '
+                    f'{max_tool_rounds} rounds ({_remaining} remaining) and '
+                    f'have NOT called submit_output yet. You MUST produce '
+                    f'your final output NOW using the data already in your '
+                    f'scratch pad. Do NOT perform additional retrievals. '
+                    f'Call submit_output on your next turn. If some data is '
+                    f'missing, mark those sections as [DRAFT — REQUIRES '
+                    f'REVIEW] and submit anyway — a partial output is '
+                    f'always better than no output.'
+                )
+                _last_nudge_rounds['_synthesis_guard_fired'] = True
+                logger.info(
+                    'Synthesis guard fired at round %d/%d',
+                    round_num + 1,
+                    max_tool_rounds,
+                )
+
             # Consolidated progress nudge (idle stagnation OR sparse midpoint)
             if nudge_msg is None and (
                 _last_nudge_rounds.get('progress', -_NUDGE_COOLDOWN) + _NUDGE_COOLDOWN
@@ -953,6 +1001,7 @@ def execute(  # noqa: PLR0915
                     max_tool_rounds,
                     call_budget,
                     tracer,
+                    output_produced=final_output is not None,
                 )
                 if _checkpoint and not _checkpoint.on_track:
                     _concerns = (
@@ -961,11 +1010,18 @@ def execute(  # noqa: PLR0915
                         else 'trajectory unclear'
                     )
                     _suggestion = _checkpoint.suggestion or 'Reassess your approach.'
+                    # Escalate severity when off-track in the final third
+                    _progress_frac = (round_num + 1) / max(max_tool_rounds, 1)
+                    _severity = (
+                        'URGENT CHECKPOINT'
+                        if _progress_frac >= _URGENT_CHECKPOINT_THRESHOLD
+                        else 'CHECKPOINT'
+                    )
                     messages.append(
                         {
                             'role': 'user',
                             'content': (
-                                f'CHECKPOINT (round {round_num + 1}/{max_tool_rounds}): '
+                                f'{_severity} (round {round_num + 1}/{max_tool_rounds}): '
                                 f'Concerns: {_concerns}. Suggestion: {_suggestion}'
                             ),
                         }

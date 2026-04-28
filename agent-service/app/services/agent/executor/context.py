@@ -99,6 +99,43 @@ def _extract_plan_phase(plan_text: str, round_num: int, max_rounds: int) -> str:
 # ---------------------------------------------------------------------------
 
 
+def _truncate_first_message(first_msg: dict, budget: int) -> dict:
+    """Truncate the first message to fit within *budget* characters.
+
+    Handles both string and list-of-blocks content formats.  For list
+    content (e.g. ``[{"type": "text", "text": "...", "cache_control": ...}]``),
+    the ``text`` field of the first text block is trimmed.
+    """
+    truncated = dict(first_msg)
+    content = truncated.get('content', '')
+    target = max(budget - 200, 1000)  # leave room for the truncation marker
+
+    if isinstance(content, str):
+        if len(content) > target:
+            truncated['content'] = content[:target] + '\n... [truncated]'
+    elif isinstance(content, list):
+        # Find the first text block and truncate its text field.
+        new_blocks: list = []
+        _truncated_one = False
+        for blk in content:
+            if (
+                not _truncated_one
+                and isinstance(blk, dict)
+                and blk.get('type') == 'text'
+                and isinstance(blk.get('text'), str)
+                and len(blk['text']) > target
+            ):
+                new_blocks.append(
+                    {**blk, 'text': blk['text'][:target] + '\n... [truncated]'}
+                )
+                _truncated_one = True
+            else:
+                new_blocks.append(blk)
+        truncated['content'] = new_blocks
+
+    return truncated
+
+
 def _truncate_conversation_messages(
     messages: list[dict],
     budget: int,
@@ -107,6 +144,9 @@ def _truncate_conversation_messages(
 
     Strategy:
     - ALWAYS keep the first user message (the step instruction).
+    - ALWAYS keep the most recent round (latest tool results) — dropping
+      it causes context-reset loops where the model never sees its own
+      tool results and repeats the same calls indefinitely.
     - Group remaining messages into rounds (assistant + following user).
     - Keep most-recent complete rounds that fit.
     - Cutting at round boundaries avoids orphaned tool_use/tool_result pairs.
@@ -120,15 +160,6 @@ def _truncate_conversation_messages(
     first_msg = messages[0]
     first_len = len(_json_mod.dumps(first_msg, default=str))
 
-    if first_len >= budget:
-        truncated_first = dict(first_msg)
-        content = truncated_first.get('content', '')
-        if isinstance(content, str) and len(content) > budget - 100:
-            truncated_first['content'] = content[: budget - 100] + '\n... [truncated]'
-        return [truncated_first], budget, []
-
-    remaining_budget = budget - first_len
-
     # Group remaining messages into rounds (assistant + following user = atomic unit).
     # This ensures tool_use blocks always stay paired with their tool_result responses.
     rounds: list[list[dict]] = []
@@ -141,9 +172,36 @@ def _truncate_conversation_messages(
     if current_round:
         rounds.append(current_round)
 
-    # Keep most-recent complete rounds that fit
+    # No conversation history — nothing to truncate.
+    if not rounds:
+        if first_len >= budget:
+            return [_truncate_first_message(first_msg, budget)], budget, []
+        return [first_msg], first_len, []
+
+    # Always reserve space for the last round — it contains the most
+    # recent tool results the model needs to continue coherently.
+    last_round = rounds[-1]
+    last_round_len = sum(len(_json_mod.dumps(m, default=str)) for m in last_round)
+    older_rounds = rounds[:-1]
+
+    # Compute remaining budget after first message + last round.
+    remaining_budget = budget - first_len - last_round_len
+
+    # If even first_msg + last_round exceeds the budget, truncate the
+    # first message but ALWAYS keep the last round.
+    if remaining_budget < 0:
+        # Shrink first message to make room for the last round.  Reserve
+        # at least half the budget for the last round.
+        first_budget = max(budget - last_round_len, budget // 2)
+        truncated_first = _truncate_first_message(first_msg, first_budget)
+        chars_used = len(_json_mod.dumps(truncated_first, default=str)) + last_round_len
+        result = [truncated_first]
+        result.extend(last_round)
+        return result, chars_used, older_rounds
+
+    # Fill from most-recent older rounds that fit.
     kept_rounds: list[list[dict]] = []
-    for rnd in reversed(rounds):
+    for rnd in reversed(older_rounds):
         rnd_len = sum(len(_json_mod.dumps(m, default=str)) for m in rnd)
         if rnd_len <= remaining_budget:
             kept_rounds.append(rnd)
@@ -153,15 +211,18 @@ def _truncate_conversation_messages(
 
     kept_rounds.reverse()
 
-    # Dropped rounds are those not in the kept set (oldest rounds first).
+    # Dropped rounds are older rounds not in the kept set.
     kept_count = len(kept_rounds)
     dropped_rounds = (
-        rounds[: len(rounds) - kept_count] if kept_count < len(rounds) else []
+        older_rounds[: len(older_rounds) - kept_count]
+        if kept_count < len(older_rounds)
+        else []
     )
 
     result = [first_msg]
     for rnd in kept_rounds:
         result.extend(rnd)
+    result.extend(last_round)
 
     chars_used = budget - remaining_budget
     return result, chars_used, dropped_rounds

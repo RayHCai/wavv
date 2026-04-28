@@ -36,6 +36,15 @@ _PLACEHOLDER_RE = re.compile(
     r'\b(TBD|TODO|PLACEHOLDER|N/?A|unknown|not\s+found|pending)\b', re.IGNORECASE
 )
 
+# Detect monetary amounts ($1,234 / $1,234.56 / $1M etc.) and large bare numbers.
+# Outputs with multiple distinct amounts have higher internal-inconsistency risk
+# and should not skip critique.
+_MONETARY_RE = re.compile(
+    r'\$[\d,]+(?:\.\d+)?(?:\s*[MBKmk](?:illion|illion)?)?'
+    r'|\b\d{1,3}(?:,\d{3})+(?:\.\d+)?\b'
+)
+_NUMERIC_CRITIQUE_THRESHOLD = 3  # distinct amounts → force critique
+
 _CRITIQUE_MODEL = ModelName.HAIKU
 _REVISE_MODEL = ModelName.SONNET
 
@@ -43,6 +52,11 @@ _CRITIQUE_SYSTEM = system_with_cache(
     'You are a quality reviewer. Review the agent output against the task '
     'and success criteria. List specific issues where the output falls short, '
     'is incomplete, or contains errors.\n\n'
+    '**Arithmetic self-consistency check:** If the output states that a total '
+    'is composed of specific components (e.g. "X consists of A + B + C"), '
+    'verify the components actually sum to the stated total. Similarly, check '
+    'that percentages sum to 100% when they should, and that subtotals match '
+    'their parent totals. Flag any arithmetic mismatches as critical issues.\n\n'
     '**Citation format check:** Sources MUST be cited as inline [N] markers '
     '(e.g. "The rate is 21% [1]."). Raw chunk metadata (chunk_id=, score=, '
     'document filenames as inline attribution) must never appear in '
@@ -261,4 +275,6 @@ def _output_looks_clean(
         if open_qs and len(open_qs.strip().split('\n')) > 1:
             return False
 
-    return True
+    # Multiple distinct monetary/numeric values → needs arithmetic critique
+    amounts = set(_MONETARY_RE.findall(output_str))
+    return not len(amounts) >= _NUMERIC_CRITIQUE_THRESHOLD

@@ -74,10 +74,17 @@ def run_checkpoint(
     max_rounds: int,
     call_budget: CallBudget | None,
     tracer: Any | None = None,
+    *,
+    output_produced: bool = False,
 ) -> CheckpointResult | None:
     """Run a lightweight checkpoint evaluation.
 
     Returns a CheckpointResult, or None if skipped or failed.
+
+    *output_produced* tells the checkpoint whether ``submit_output`` has
+    been called at least once during the current execution.  This lets the
+    evaluator flag runs that are still in pure-retrieval mode late in the
+    budget.
     """
     # Guard: preserve budget for execution
     if not has_budget(call_budget, 10):
@@ -91,14 +98,48 @@ def run_checkpoint(
     hypothesis = scratch_pad.read_section('current_hypothesis')
     progress_pct = round((round_num + 1) / max(max_rounds, 1) * 100)
 
+    output_status = (
+        'yes' if output_produced else 'NO — submit_output has NOT been called yet'
+    )
+
+    # Include a sample of actual extracted values so the checkpoint can
+    # assess RELEVANCE, not just count.  A high count of irrelevant values
+    # is not real progress.
+    ev_sample = scratch_pad.read_section('extracted_values')
+    ev_sample_text = ''
+    if ev_sample:
+        ev_sample_text = (
+            f'\n- Extracted values sample (first 500 chars):\n  {ev_sample[:500]}'
+        )
+
+    # Include required fields from eval criteria so the checkpoint can
+    # assess coverage against what's actually needed.
+    required_fields_text = ''
+    for hm in plan.eval_criteria.hard_metrics:
+        if hm.metric_type == 'form_completeness':
+            fields = hm.check_params.get('required_fields', [])
+            if fields:
+                required_fields_text = (
+                    f'\n\n**Required output fields:** {", ".join(fields[:15])}'
+                )
+                break
+
     prompt = (
         f'## Checkpoint — Round {round_num + 1}/{max_rounds} ({progress_pct}% through)\n\n'
         f'**Task:** {task_desc}\n\n'
         f'**Success criteria:** {task_summary}\n\n'
         f'**Progress:**\n'
         f'- Extracted values: {ev_count}\n'
+        f'- Output produced: {output_status}\n'
         f'- Open questions: {open_qs[: TruncationLimit.CHECKPOINT_FIELD] if open_qs else "(none)"}\n'
         f'- Current hypothesis: {hypothesis[: TruncationLimit.CHECKPOINT_FIELD] if hypothesis else "(none)"}'
+        + ev_sample_text
+        + required_fields_text
+        + '\n\nIMPORTANT: The agent is on_track ONLY if the extracted '
+        'values actually address the success criteria and required '
+        'fields. Having many extracted values from irrelevant documents '
+        'is NOT progress. If extracted values do not match what the task '
+        'is asking for, report on_track=false.'
     )
 
     try:
