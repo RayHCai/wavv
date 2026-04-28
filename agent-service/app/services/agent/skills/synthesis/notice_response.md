@@ -51,7 +51,7 @@ After classifying as SUBSTANTIVE, determine the **response complexity**:
 - The taxpayer's position is not being contested — the authority just needs documentation or clarification
 - No penalties are at issue
 
-A simple explanation response is **one page or less**. It identifies the components, cites the supporting schedule already on file, and closes. No Statement of Facts, no Legal Basis, no entity background narrative. Think: "The $290M consists of Section 78 Gross-up ($56M) + Section 250 Deduction ($234M). See the Federal Schedule C you already have on file."
+A simple explanation response is **one page or less**. It identifies the components, cites the supporting schedule already on file, and closes. No Statement of Facts, no Legal Basis, no entity background narrative.
 
 **Contested position** — Use when ANY of these are true:
 - The authority proposes an adjustment the taxpayer disagrees with
@@ -84,10 +84,6 @@ Choose the structure that matches your Step 1.5 sub-classification.
    - State the total amount
    - List each component with its dollar amount and IRC section (if applicable)
    - Cite the specific schedule, form, or workpaper where each component appears
-   - Example: "The $290,929,708 reported on Line X consists of:
-     (a) Section 78 Gross-up: $56,467,018
-     (b) Section 250 Deduction: $234,462,690
-     These amounts are reflected on the Federal Schedule C filed with the return."
 
 4. Closing (1–2 sentences)
    - Offer to provide additional documentation if needed
@@ -134,7 +130,7 @@ Do NOT add Statement of Facts, Legal Basis, entity background, or Combined Group
 
 For every factual assertion in the letter:
 1. Check that it traces to a scratch pad `extracted_values` entry
-2. Include the `[N]` citation marker from the source where the value was found (e.g. "$290,929,708 [1]")
+2. Include the `[N]` citation marker from the source where the value was found (e.g. "$123,456 [1]")
 3. If no evidence exists, mark as `[DRAFT — REQUIRES REVIEW]`
 
 For dollar amounts:

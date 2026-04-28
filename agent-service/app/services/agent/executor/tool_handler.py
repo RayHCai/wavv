@@ -613,7 +613,7 @@ def process_response_blocks(
                             'pre-assigned markers. Re-read your scratch pad '
                             '— each extracted value has a [N] marker from '
                             'its source. Add these markers after each sourced '
-                            'claim (e.g. "$290,929,708 [1]").'
+                            'claim (e.g. "$123,456 [1]").'
                         )
                         tool_results.append(
                             {
