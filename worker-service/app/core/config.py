@@ -143,7 +143,7 @@ class Settings(BaseSettings):
     STRUCTURED_CONTENT_ALPHA: float = 0.35
     RELAXATION_FALLBACK_ALPHA: float = 0.0
     RELAXATION_MID_ALPHA: float = 0.5  # Intermediate alpha for unfiltered relaxation
-    HYBRID_SEARCH_TOP_K: int = 30
+    HYBRID_SEARCH_TOP_K: int = 5
     RERANK_TOP_K: int = 10
 
     # Response Parameters

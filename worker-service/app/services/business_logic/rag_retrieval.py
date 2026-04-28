@@ -541,13 +541,11 @@ async def _dispatch_query(query: str) -> QueryIntent:
     # Step 4: Structured search routing — triggered by kv_reference presence
     should_search_structured = search_params.kv_reference is not None
 
-    # Step 5: Per-query-type top_k
-    if query_type == 'document_discovery':
-        suggested_top_k = 50
-    elif query_type == 'exact_lookup':
-        suggested_top_k = 20
-    else:
-        suggested_top_k = settings.HYBRID_SEARCH_TOP_K
+    # Step 5: Unified top_k — all query types use the same default.
+    # Keeping results small (default 5) avoids materialization in the
+    # agent harness and forces scope-diverse follow-up queries instead
+    # of returning many low-relevance chunks from a single document.
+    suggested_top_k = settings.HYBRID_SEARCH_TOP_K
 
     intent = QueryIntent(
         query_type=query_type,
@@ -2186,6 +2184,14 @@ async def retrieve_chunks(
                     reranked = reranked + expansion_reranked
     finally:
         wv_client.close()
+
+    # Final cap: re-sort combined results by score and truncate to
+    # requested_top_k.  Broadening/expansion may have added higher-scoring
+    # chunks from other documents — re-sorting ensures the best chunks
+    # from all sources make the cut.
+    if len(reranked) > requested_top_k:
+        reranked.sort(key=lambda c: c.score, reverse=True)
+        reranked = reranked[:requested_top_k]
 
     chunks_payload = [
         {
