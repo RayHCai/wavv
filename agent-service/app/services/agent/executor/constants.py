@@ -35,6 +35,15 @@ _ERROR_CIRCUIT_BREAKER_THRESHOLD = 5
 # breaker after this many cumulative transient errors per tool.
 _TRANSIENT_CIRCUIT_BREAKER_THRESHOLD = 6
 
+# Early-answer checkpoint — fires once in the first half of execution
+# when extracted_values increase, to detect answer-complete states early.
+_EARLY_ANSWER_MAX_PROGRESS = 0.50
+
+# Dynamic budget cap margins (extra rounds allowed after cap triggers)
+_EARLY_ANSWER_CAP_MARGIN = 3  # after Haiku confirms answer complete
+_INTERVAL_CAP_MARGIN = 5  # after interval-based reclassification
+_RECLASS_CHECK_INTERVAL = 5  # check reclassification every N rounds
+
 # Heuristic thresholds for tool-handler nudges
 _NEGATIVE_FINDING_MAX_LEN = 200
 _SMALL_FILE_MAX_ROWS = 5

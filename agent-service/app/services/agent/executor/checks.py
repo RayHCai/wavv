@@ -3,8 +3,15 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from app.schemas.types import CallBudget, PlanOutput, StructuredScratchPad
-from app.services.agent.llm_utils import extract_text, llm_tool_call, traced_llm_call
+from app.core.constants import ModelName, TruncationLimit
+from app.schemas.types import CallBudget, PlanOutput, StructuredScratchPad, TaskRequest
+from app.services.agent.llm_utils import (
+    extract_text,
+    has_budget,
+    llm_tool_call,
+    system_with_cache,
+    traced_llm_call,
+)
 
 from .constants import (
     _ALIGNMENT_CHECK_TOOL,
@@ -449,3 +456,132 @@ def _check_scratch_pad_sufficiency_guard(
         f'{cost_tier}-cost tool calls. If you still need specific missing '
         f'data, proceed — but avoid redundant retrievals.'
     )
+
+
+# ---------------------------------------------------------------------------
+# Early answer detection — Haiku checkpoint for answer completeness
+# ---------------------------------------------------------------------------
+
+_EARLY_ANSWER_MODEL = ModelName.HAIKU
+
+_EARLY_ANSWER_SYSTEM = system_with_cache(
+    'You are an early answer detector for an AI agent execution pipeline. '
+    'Given the original task question and the data the agent has extracted so '
+    'far, determine whether the agent already has a COMPLETE answer. '
+    'A complete answer means the extracted data directly addresses what the '
+    'task is asking — it does not need to come from multiple sources or be '
+    'cross-referenced unless the task explicitly requires that. '
+    'Task comments and descriptions that explain a concept, cite a regulation, '
+    'or state a rule ARE complete answers to "how/why" questions. '
+    'Be conservative: only mark answer_complete=true when the extracted data '
+    'clearly and fully answers the question.'
+)
+
+_EARLY_ANSWER_TOOL = {
+    'name': 'submit_early_answer',
+    'description': 'Submit early answer completeness assessment.',
+    'input_schema': {
+        'type': 'object',
+        'required': ['answer_complete', 'confidence', 'reasoning'],
+        'properties': {
+            'answer_complete': {
+                'type': 'boolean',
+                'description': (
+                    'True if the extracted data already constitutes a complete '
+                    'answer to the task question.'
+                ),
+            },
+            'confidence': {
+                'type': 'string',
+                'enum': ['high', 'medium', 'low'],
+                'description': 'How confident is this assessment.',
+            },
+            'reasoning': {
+                'type': 'string',
+                'description': (
+                    'Brief explanation of why the answer is or is not complete.'
+                ),
+            },
+        },
+    },
+}
+
+
+def check_early_answer(
+    task: TaskRequest,
+    plan: PlanOutput,
+    scratch_pad: StructuredScratchPad,
+    call_budget: CallBudget | None,
+    tracer: Any | None = None,
+) -> tuple[bool, str] | None:
+    """Check whether the agent's extracted data already answers the task.
+
+    Returns ``(answer_complete, reasoning)`` or *None* if skipped/failed.
+    Only fires when budget allows (≥10 remaining).  Non-fatal.
+    """
+    if not has_budget(call_budget, 10):
+        return None
+
+    task_desc = task.task_description[: TruncationLimit.TASK_DESC_CHECKPOINT]
+    task_summary = plan.eval_criteria.task_summary
+    ev_sample = scratch_pad.read_section('extracted_values')
+    hypothesis = scratch_pad.read_section('current_hypothesis')
+    open_qs = scratch_pad.read_section('open_questions')
+    comments = scratch_pad.read_section('_task_comments')
+
+    prompt = (
+        f'## Task Question\n\n{task_desc}\n\n'
+        f'## Success Criteria\n\n{task_summary}\n\n'
+        f"## Agent's Extracted Data So Far\n\n"
+    )
+    if comments:
+        prompt += f'**Task comments:**\n{comments[:1000]}\n\n'
+    if ev_sample:
+        prompt += f'**Extracted values:**\n{ev_sample[:800]}\n\n'
+    if hypothesis:
+        prompt += f'**Current hypothesis:**\n{hypothesis[:500]}\n\n'
+    if open_qs:
+        prompt += f'**Open questions:**\n{open_qs[:500]}\n\n'
+
+    prompt += (
+        'Does the extracted data above already provide a COMPLETE answer to '
+        'the task question? Remember: a regulatory citation, rule explanation, '
+        'or methodology description in task comments IS a complete answer to '
+        '"how is X calculated/determined" questions. The agent does NOT need '
+        'to find dollar amounts or spreadsheet calculations unless the task '
+        'explicitly asks for them.'
+    )
+
+    try:
+        tool_input = llm_tool_call(
+            model=_EARLY_ANSWER_MODEL,
+            max_tokens=512,
+            messages=[{'role': 'user', 'content': prompt}],
+            system=_EARLY_ANSWER_SYSTEM,
+            tool_schema=_EARLY_ANSWER_TOOL,
+            tool_name='submit_early_answer',
+            call_budget=call_budget,
+            tracer=tracer,
+            trace_name='early_answer_check',
+        )
+        if tool_input is None:
+            return None
+
+        answer_complete = tool_input.get('answer_complete', False)
+        confidence = tool_input.get('confidence', 'low')
+        reasoning = tool_input.get('reasoning', '')
+
+        logger.info(
+            'Early answer check: complete=%s confidence=%s',
+            answer_complete,
+            confidence,
+        )
+
+        # Only trust high/medium confidence positive results
+        if answer_complete and confidence in ('high', 'medium'):
+            return (True, reasoning)
+        return None  # noqa: TRY300
+
+    except Exception:
+        logger.warning('Early answer check failed — continuing', exc_info=True)
+        return None

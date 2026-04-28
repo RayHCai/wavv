@@ -39,18 +39,23 @@ from .checks import (
     _check_replan_triggers,
     _check_sufficiency,
     _maybe_amend_plan,
+    check_early_answer,
 )
 from .citation_registry import CitationRegistry
 from .constants import (
     _CHECKPOINT_INTERVAL,
     _COST_AWARENESS_PROMPT,
+    _EARLY_ANSWER_CAP_MARGIN,
+    _EARLY_ANSWER_MAX_PROGRESS,
     _ERROR_CIRCUIT_BREAKER_THRESHOLD,
+    _INTERVAL_CAP_MARGIN,
     _LOW_RELEVANCE_CONSECUTIVE_THRESHOLD,
     _MAX_PLAN_AMENDMENTS,
     _NUDGE_COOLDOWN,
     _NUDGE_IDLE_ROUNDS,
     _PINNED_SKILLS_MAX_CHARS,
     _PLAN_ALIGNMENT_INTERVAL,
+    _RECLASS_CHECK_INTERVAL,
     _RETRIEVAL_WITHOUT_WRITE_THRESHOLD,
     _SYNTHESIS_GUARD_THRESHOLD,
     _TOTAL_RETRIEVAL_PIVOT_THRESHOLD,
@@ -436,6 +441,16 @@ def execute(  # noqa: PLR0915
                 logger.warning(
                     'Execution exceeded wall-clock timeout (%.0fs) — returning partial result',
                     execution_timeout,
+                )
+                break
+
+            # Dynamic budget cap enforcement (range() is evaluated once, so
+            # reassigning max_tool_rounds mid-loop needs an explicit guard).
+            if state.calls.budget_capped and round_num >= max_tool_rounds:
+                logger.info(
+                    'Dynamic budget cap reached at round %d (cap=%d)',
+                    round_num + 1,
+                    max_tool_rounds,
                 )
                 break
 
@@ -973,6 +988,90 @@ def execute(  # noqa: PLR0915
                     nudge_msg[:100],
                 )
                 messages.append({'role': 'user', 'content': nudge_msg})
+
+            # ---- Early answer detection + dynamic budget cap ----
+            if (
+                scratch_pad is not None
+                and final_output is None
+                and not state.calls.budget_capped
+            ):
+                _current_ev = scratch_pad.extracted_values_count()
+
+                # Fix 1: Haiku early-answer checkpoint (one-shot, first 50%)
+                if (
+                    not state.calls.early_answer_fired
+                    and _current_ev > state.calls.prev_extracted_count
+                    and _current_ev > 0
+                    and (round_num + 1) / max_tool_rounds <= _EARLY_ANSWER_MAX_PROGRESS
+                ):
+                    state.calls.early_answer_fired = True
+                    state.calls.prev_extracted_count = _current_ev
+                    _ea_result = check_early_answer(
+                        task,
+                        plan,
+                        scratch_pad,
+                        call_budget,
+                        tracer,
+                    )
+                    if _ea_result and _ea_result[0]:  # answer_complete=True
+                        max_tool_rounds = min(
+                            max_tool_rounds,
+                            round_num + 1 + _EARLY_ANSWER_CAP_MARGIN,
+                        )
+                        state.calls.budget_capped = True
+                        logger.info(
+                            'Early answer detected at round %d — capping to %d rounds. '
+                            'Reason: %s',
+                            round_num + 1,
+                            max_tool_rounds,
+                            _ea_result[1],
+                        )
+                        messages.append(
+                            {
+                                'role': 'user',
+                                'content': (
+                                    f'EARLY ANSWER DETECTED (round {round_num + 1}): '
+                                    f'A checkpoint review confirms your extracted data '
+                                    f'already answers the task. {_ea_result[1]} '
+                                    f'Call submit_output NOW. You have '
+                                    f'{_EARLY_ANSWER_CAP_MARGIN} rounds remaining. '
+                                    f'Do NOT search for additional documents unless '
+                                    f'the question explicitly asks for calculations '
+                                    f'or numerical details not yet in your scratch pad.'
+                                ),
+                            }
+                        )
+                else:
+                    state.calls.prev_extracted_count = _current_ev
+
+                # Fix 2: Interval-based reclassification (no LLM cost)
+                if (
+                    not state.calls.budget_capped
+                    and round_num > 0
+                    and (round_num + 1) % _RECLASS_CHECK_INTERVAL == 0
+                    and _current_ev > 0
+                ):
+                    _open_qs = scratch_pad.read_section('open_questions')
+                    _has_open = bool(
+                        _open_qs
+                        and any(
+                            line.strip() and line.strip() != '-'
+                            for line in _open_qs.strip().split('\n')
+                        )
+                    )
+                    if not _has_open:
+                        max_tool_rounds = min(
+                            max_tool_rounds,
+                            round_num + 1 + _INTERVAL_CAP_MARGIN,
+                        )
+                        state.calls.budget_capped = True
+                        logger.info(
+                            'Interval reclassification at round %d — capping to '
+                            '%d rounds (ev_count=%d, no open questions)',
+                            round_num + 1,
+                            max_tool_rounds,
+                            _current_ev,
+                        )
 
             # ---- Progress tracking (feeds the progress nudge detector) -----
             _made_progress = (

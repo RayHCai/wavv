@@ -115,6 +115,41 @@ def _validate_citation_markers(output: AgentOutput) -> None:
             )
 
 
+def _coerce_uncertainty_items(instance: Any) -> Any:
+    """Convert plain-string uncertainty_items to UncertaintyItem-compatible dicts.
+
+    The LLM sometimes emits ``uncertainty_items`` as a flat list of strings
+    instead of structured objects.  We normalise them so Pydantic validation
+    doesn't reject an otherwise-valid output.
+    """
+    if not isinstance(instance, dict):
+        return instance
+    items = instance.get('uncertainty_items')
+    if not isinstance(items, list):
+        return instance
+    coerced: list[Any] = []
+    changed = False
+    for item in items:
+        if isinstance(item, str):
+            coerced.append(
+                {
+                    'location': 'output_text',
+                    'reason': 'low_confidence',
+                    'description': item,
+                }
+            )
+            changed = True
+        else:
+            coerced.append(item)
+    if changed:
+        instance = dict(instance, uncertainty_items=coerced)
+        logger.info(
+            'Coerced %d plain-string uncertainty_items to structured dicts',
+            sum(1 for i in coerced if isinstance(i, dict) and 'description' in i),
+        )
+    return instance
+
+
 def validate_output(output: Any) -> AgentOutput:
     """Validate *output* against the fixed :class:`AgentOutput` Pydantic model.
 
@@ -125,6 +160,8 @@ def validate_output(output: Any) -> AgentOutput:
     if instance is None:
         msg = 'Output is None — agent produced no result.'
         raise OutputValidationError(msg)
+
+    instance = _coerce_uncertainty_items(instance)
 
     try:
         validated = AgentOutput.model_validate(instance)

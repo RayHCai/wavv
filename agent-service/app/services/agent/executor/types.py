@@ -91,6 +91,11 @@ class CallTrackingState:
     # low-scoring results.
     total_retrieval_calls: int = 0
     consecutive_low_relevance: int = 0
+    # Early-answer checkpoint: fires at most once per execution.
+    early_answer_fired: bool = False
+    prev_extracted_count: int = 0
+    # Dynamic budget cap: once True, max_tool_rounds has been reduced.
+    budget_capped: bool = False
 
 
 @dataclass

@@ -234,6 +234,9 @@ def _parse_evaluation(
     failure_mode: FailureMode | None = None
     fm_data = tool_input.get('failure_mode')
     if fm_data and not tool_input.get('overall_passed', True):
+        # LLM sometimes returns failure_mode as a bare string instead of dict
+        if isinstance(fm_data, str):
+            fm_data = {'mode': 'bad_execution', 'reasoning': fm_data}
         failure_mode = FailureMode(
             mode=fm_data.get('mode', 'bad_execution'),
             reasoning=fm_data.get('reasoning', ''),
