@@ -18,7 +18,12 @@ from typing import Any
 from app.core.constants import ToolName
 from app.services.agent.core_api_client import get_core_api_client
 from app.services.agent.json_utils import extract_json_object
-from app.services.agent.llm_utils import _strip_parsed, has_budget
+from app.services.agent.llm_utils import (
+    _strip_parsed,
+    extract_text,
+    has_budget,
+    traced_llm_call,
+)
 from app.services.agent.tools import mcp_client
 
 from .checks import (
@@ -36,6 +41,7 @@ from .constants import (
     _LOOKUP_SKILL_TOOL_NAME,
     _LOW_RELEVANCE_REFIRE_THRESHOLD,
     _LOW_RELEVANCE_SCORE_THRESHOLD,
+    _MATERIALIZATION_MODEL,
     _MATERIALIZATION_SUBDIR,
     _MATERIALIZATION_THRESHOLD,
     _MAX_CITATION_REJECTIONS,
@@ -398,7 +404,7 @@ def _count_retrieval_chunks(raw_output: Any) -> int:
         return 0
 
 
-_SUB_THRESHOLD_CAPTURE_MAX = 1500  # max chars for compact scratch pad capture
+_SUB_THRESHOLD_CAPTURE_MAX = 3000  # max chars for compact scratch pad capture
 _SUB_THRESHOLD_MIN_SCORE = 0.30  # only capture chunks above this score
 
 
@@ -466,7 +472,7 @@ def _compact_retrieval_for_scratch_pad(
         return ''
 
 
-_DIGEST_CONTENT_SNIPPET_LEN = 300  # chars of chunk content in per-chunk digest
+_DIGEST_CONTENT_SNIPPET_LEN = 800  # chars of chunk content in per-chunk digest
 
 
 def _parse_retrieval_json(raw_output: Any) -> dict:
@@ -490,6 +496,81 @@ def _parse_retrieval_json(raw_output: Any) -> dict:
         return {}
 
 
+def _summarize_chunk_content(
+    content: str,
+    task_description: str,
+    chunk_index: int,
+    total_chunks: int,
+    call_budget: Any | None,
+    tracer: Any | None,
+    parent_span: Any | None,
+) -> str:
+    """Summarize a single retrieval chunk's content via Haiku.
+
+    Extracts ALL relevant information (values, references, entities,
+    methodology descriptions) from the chunk, not just the first N chars.
+    Falls back to snippet truncation when budget is exhausted.
+    """
+    if not content or not content.strip():
+        return ''
+
+    # Budget-constrained fallback: return expanded snippet
+    if not has_budget(call_budget, 5):
+        snippet = content[:_DIGEST_CONTENT_SNIPPET_LEN].replace('\n', ' ').strip()
+        if len(content) > _DIGEST_CONTENT_SNIPPET_LEN:
+            snippet += '...'
+        return snippet
+
+    # Short content doesn't need summarization
+    if len(content) <= _DIGEST_CONTENT_SNIPPET_LEN:
+        return content.replace('\n', ' ').strip()
+
+    prompt = (
+        f'Given the question: "{task_description}"\n\n'
+        f'This is retrieval chunk {chunk_index}/{total_chunks} from a '
+        'document search. Extract ALL information from this chunk that '
+        'could be relevant:\n'
+        '- ALL dollar amounts with their labels/line references\n'
+        '- ALL percentages, ratios, dates, and numeric values\n'
+        '- Entity names, EINs, jurisdictions, tax years\n'
+        '- Form/schedule/section/line references\n'
+        '- Calculation breakdowns, methodology descriptions\n'
+        '- Category names, adjustment types, deduction types\n\n'
+        'CRITICAL: Preserve EXACT numeric values — do NOT round or '
+        'summarize amounts. If the chunk contains a table or list, '
+        'reproduce every row with its label and value.\n'
+        'If the chunk has no relevant content, reply with '
+        '"[no relevant content]".\n\n'
+        f'Chunk content:\n{content[:6000]}'
+    )
+    try:
+        resp = traced_llm_call(
+            model=_MATERIALIZATION_MODEL,
+            max_tokens=400,
+            messages=[{'role': 'user', 'content': prompt}],
+            call_budget=call_budget,
+            tracer=tracer,
+            trace_name=f'chunk_summary_{chunk_index}',
+            parent_span=parent_span,
+        )
+        summary = extract_text(resp).strip()
+        if summary and 'no relevant content' not in summary.lower():
+            return summary
+    except Exception:
+        logger.debug(
+            'Haiku chunk summary %d/%d failed — using snippet',
+            chunk_index,
+            total_chunks,
+            exc_info=True,
+        )
+
+    # Fallback: expanded snippet
+    snippet = content[:_DIGEST_CONTENT_SNIPPET_LEN].replace('\n', ' ').strip()
+    if len(content) > _DIGEST_CONTENT_SNIPPET_LEN:
+        snippet += '...'
+    return snippet
+
+
 def _materialize_retrieval_digest(
     raw_output: Any,
     output_str: str,
@@ -497,14 +578,17 @@ def _materialize_retrieval_digest(
     round_num: int,
     workspace_dir: str,
     query: str,
+    call_budget: Any | None = None,
+    tracer: Any | None = None,
+    parent_span: Any | None = None,
+    task_description: str = '',
 ) -> tuple[str, str]:
     """Write retrieval results to a workspace file and build a per-chunk digest.
 
-    Unlike the generic ``materialize_tool_result`` (which calls Haiku to
-    summarize), this function produces a **programmatic** per-chunk digest
-    that preserves key metadata and a content snippet for each chunk.  This
-    avoids the lossy Haiku summary that drops specific dollar amounts, line
-    references, and form field values.
+    Each chunk is summarized by Haiku to extract ALL relevant information
+    (dollar amounts, references, entities, methodology) from the full chunk
+    content — not just a blind 300-char truncation.  Falls back to snippet
+    truncation when Haiku budget is exhausted.
 
     The full JSON is written to the workspace file so the agent can use
     Python to extract exact values when needed.
@@ -570,18 +654,26 @@ def _materialize_retrieval_digest(
         header = ' | '.join(header_parts)
         lines.append(f'[{i + 1}] {header}')
 
-        # Content snippet
+        # Per-chunk Haiku summary (extracts all relevant info from full
+        # content) with fallback to snippet truncation.
         if isinstance(content, str) and content.strip():
-            snippet = content[:_DIGEST_CONTENT_SNIPPET_LEN].replace('\n', ' ').strip()
-            if len(content) > _DIGEST_CONTENT_SNIPPET_LEN:
-                snippet += '...'
-            lines.append(f'    "{snippet}"')
+            chunk_summary = _summarize_chunk_content(
+                content=content,
+                task_description=task_description,
+                chunk_index=i + 1,
+                total_chunks=len(chunks),
+                call_budget=call_budget,
+                tracer=tracer,
+                parent_span=parent_span,
+            )
+            if chunk_summary:
+                lines.append(f'    {chunk_summary}')
 
         lines.append('')
 
     lines.append(
-        'Use Python to read the full JSON for exact values. '
-        'Record findings in scratch pad before the next retrieval.'
+        'Record findings in scratch pad before the next retrieval. '
+        'Use Python to read the full JSON if you need additional detail.'
     )
 
     digest = '\n'.join(lines)
@@ -2581,6 +2673,10 @@ def process_mcp_batch(
                 round_num=round_num,
                 workspace_dir=workspace_dir,
                 query=blk.input.get('query', ''),
+                call_budget=call_budget,
+                tracer=tracer,
+                parent_span=parent_span,
+                task_description=task.task_description,
             )
         elif (
             workspace_dir
