@@ -11,14 +11,11 @@ import {
     RotateCcw,
 } from 'lucide-react';
 import { useState, useEffect, useRef, useCallback } from 'react';
-import {
-    useDocumentViewer,
-    type CitationLocation,
-} from '@/contexts/DocumentViewerContext';
-import { type DocumentSource } from '@/lib/api';
+import { useDocumentViewer } from '@/contexts/DocumentViewerContext';
 import { Button } from '@/components/ui/button';
 import { DocxViewer } from './DocxViewer';
 import { SpreadsheetViewer } from './SpreadsheetViewer';
+import { PdfViewer } from './PdfViewer';
 import {
     Tooltip,
     TooltipContent,
@@ -80,43 +77,9 @@ function getFileCategory(
     return 'other';
 }
 
-const SOURCE_LABELS: Record<DocumentSource, string> = {
-    TAX_LIBRARY: 'Tax Library',
-    USER_UPLOAD: 'Uploaded',
-    AGENT: 'Agent Created',
-    SHAREPOINT: 'SharePoint',
-    WAVV: 'Wavv',
-};
-
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 5;
 const ZOOM_STEPS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 5];
-
-function SourceBadge({
-    source,
-    citationLocation,
-}: {
-    source: DocumentSource | null;
-    citationLocation: CitationLocation | null;
-}) {
-    if (!source && !citationLocation?.pageNumber) return null;
-
-    return (
-        <div className="flex items-center gap-1.5 px-2 pb-1.5 -mt-0.5">
-            {source && (
-                <span className="rounded-full bg-gray-100 text-gray-600 text-[10px] px-2 py-0.5 font-medium">
-                    {SOURCE_LABELS[source]}
-                </span>
-            )}
-            {citationLocation?.pageNumber !== null &&
-                citationLocation?.pageNumber !== undefined && (
-                    <span className="text-[10px] text-gray-500">
-                        p.{citationLocation.pageNumber}
-                    </span>
-                )}
-        </div>
-    );
-}
 
 /** Map file extension → MIME so we can force the correct type on the blob. */
 const EXT_TO_MIME: Record<string, string> = {
@@ -224,7 +187,6 @@ export function DocumentViewerPanel() {
         documentId,
         documentName,
         documentUrl,
-        source,
         citationLocation,
         sharepointWebUrl,
         mimeType,
@@ -236,9 +198,9 @@ export function DocumentViewerPanel() {
 
     const category = getFileCategory(documentName, mimeType);
 
-    // Fetch PDFs and images as blobs so Content-Disposition: attachment
-    // doesn't trigger a browser download inside the iframe.
-    const needsBlob = category === 'pdf' || category === 'image';
+    // Fetch images as blobs so Content-Disposition: attachment
+    // doesn't trigger a browser download. PDFs use pdf.js canvas rendering.
+    const needsBlob = category === 'image';
     const resolvedMime = inferMimeType(documentName, mimeType ?? null);
     const { blobUrl, isLoading: blobLoading } = useBlobUrl(
         documentUrl,
@@ -324,27 +286,14 @@ export function DocumentViewerPanel() {
 
     const renderContent = () => {
         switch (category) {
-            case 'pdf': {
-                if (blobLoading || !blobUrl) {
-                    return (
-                        <div className="w-full h-full flex items-center justify-center text-white/70">
-                            <Loader2 className="h-6 w-6 animate-spin" />
-                        </div>
-                    );
-                }
-                const pdfUrl =
-                    citationLocation?.pageNumber !== null &&
-                    citationLocation?.pageNumber !== undefined
-                        ? `${blobUrl}#page=${citationLocation.pageNumber}`
-                        : blobUrl;
+            case 'pdf':
                 return (
-                    <iframe
-                        src={pdfUrl}
-                        className="w-full h-full border-0"
-                        title={documentName ?? 'Document viewer'}
+                    <PdfViewer
+                        url={documentUrl}
+                        pageNumber={citationLocation?.pageNumber}
+                        zoom={zoom}
                     />
                 );
-            }
             case 'image': {
                 if (blobLoading || !blobUrl) {
                     return (
@@ -494,11 +443,6 @@ export function DocumentViewerPanel() {
                         </div>
                     </TooltipProvider>
                 </div>
-
-                <SourceBadge
-                    source={source}
-                    citationLocation={citationLocation}
-                />
             </div>
 
             {/* Document content */}
@@ -571,15 +515,19 @@ export function DocumentViewerPanel() {
                     ref={contentRef}
                     className="flex-1 min-h-0 overflow-auto overscroll-contain"
                 >
-                    <div
-                        style={{
-                            zoom,
-                            width: '100%',
-                            height: '100%',
-                        }}
-                    >
-                        {renderContent()}
-                    </div>
+                    {category === 'pdf' ? (
+                        renderContent()
+                    ) : (
+                        <div
+                            style={{
+                                zoom,
+                                width: '100%',
+                                height: '100%',
+                            }}
+                        >
+                            {renderContent()}
+                        </div>
+                    )}
                 </div>
             </div>
         </div>

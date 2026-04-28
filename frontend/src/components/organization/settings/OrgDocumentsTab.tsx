@@ -30,6 +30,7 @@ import {
     DocumentDetail,
     jobsApi,
 } from '@/lib/api';
+import { getErrorMessage } from '@/lib/errorUtils';
 import {
     Popover,
     PopoverContent,
@@ -103,7 +104,7 @@ function getSourceLabel(source?: string, sharepointSiteName?: string) {
         case 'SHAREPOINT':
             return 'SharePoint';
         case 'WAVV':
-            return 'Wavv';
+            return 'WAVV';
         default:
             return 'Upload';
     }
@@ -196,9 +197,7 @@ export function DocumentsTab({
             }
         } catch (err) {
             console.error('Error loading documents:', err);
-            toast.error(
-                err instanceof Error ? err.message : 'Failed to load documents',
-            );
+            toast.error(getErrorMessage(err, 'Failed to load documents'));
         } finally {
             setIsLoading(false);
         }
@@ -347,7 +346,7 @@ export function DocumentsTab({
                             { value: 'SHAREPOINT', label: 'SharePoint' },
                             { value: 'TAX_LIBRARY', label: 'Tax Library' },
                             { value: 'USER_UPLOAD', label: 'Upload' },
-                            { value: 'WAVV', label: 'Wavv' },
+                            { value: 'WAVV', label: 'WAVV' },
                         ].map((opt) => (
                             <button
                                 key={opt.label}
@@ -749,8 +748,10 @@ export function DocumentDetailView({
             }
         } catch (err) {
             console.error('Error loading document:', err);
-            const errorMessage =
-                err instanceof Error ? err.message : 'Failed to load document';
+            const errorMessage = getErrorMessage(
+                err,
+                'Failed to load document',
+            );
             toast.error(errorMessage);
         } finally {
             setIsLoadingDocument(false);
@@ -771,8 +772,7 @@ export function DocumentDetailView({
             }
         } catch (err) {
             console.error('Error loading jobs:', err);
-            const errorMessage =
-                err instanceof Error ? err.message : 'Failed to load jobs';
+            const errorMessage = getErrorMessage(err, 'Failed to load jobs');
             toast.error(errorMessage);
         } finally {
             setIsLoadingJobs(false);

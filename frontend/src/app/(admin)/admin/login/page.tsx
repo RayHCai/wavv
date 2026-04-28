@@ -14,8 +14,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Lock } from 'lucide-react';
-
-const EASING = [0.22, 0.8, 0.26, 1] as const;
+import { EASING } from '@/lib/animation';
 
 export default function AdminLoginPage() {
     const { login, isAuthenticated } = useAdminAuth();

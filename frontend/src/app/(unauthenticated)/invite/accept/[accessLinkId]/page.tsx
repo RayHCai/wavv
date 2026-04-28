@@ -1,174 +1,24 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { useParams, useRouter } from 'next/navigation';
-import { useAuth, useUser, SignUp } from '@clerk/nextjs';
+import { useParams } from 'next/navigation';
+import { SignUp } from '@clerk/nextjs';
 import { motion } from 'framer-motion';
 import { AlertCircle, CheckCircle2, Mail, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import Link from 'next/link';
-import { accessLinkApi, AccessLink } from '@/lib/api';
-import { toast } from 'sonner';
 import { RetroWaterAnimation } from '@/components/landing/RetroWaterAnimation';
 import { AppBar } from '@/components/AppBar';
-
-const EASING = [0.22, 0.8, 0.26, 1] as const;
-
-type InviteStatus =
-    | 'loading'
-    | 'valid'
-    | 'invalid'
-    | 'expired'
-    | 'already_used'
-    | 'error';
+import { EASING } from '@/lib/animation';
+import { CLERK_INVITE_APPEARANCE } from '@/lib/clerk-theme';
+import { useInviteValidation } from '@/hooks/useInviteValidation';
 
 export default function InviteAcceptPage() {
     const params = useParams();
-    const router = useRouter();
-    const { isLoaded, isSignedIn, getToken, userId } = useAuth();
-    const { user } = useUser();
-
     const accessLinkId = params.accessLinkId as string;
 
-    const [status, setStatus] = useState<InviteStatus>('loading');
-    const [accessLink, setAccessLink] = useState<AccessLink | null>(null);
-    const [errorMessage, setErrorMessage] = useState<string>('');
-    const [isAccepting, setIsAccepting] = useState(false);
+    const { status, accessLink, errorMessage, isAccepting, isSignedIn, user } =
+        useInviteValidation({ accessLinkId, type: 'member' });
 
-    // Validate access link on mount
-    useEffect(() => {
-        const validateAccessLink = async () => {
-            try {
-                const response =
-                    await accessLinkApi.getAccessLink(accessLinkId);
-
-                if (!response.data) {
-                    setStatus('invalid');
-                    setErrorMessage('This invite link is invalid.');
-                    return;
-                }
-
-                const link = response.data;
-                setAccessLink(link);
-
-                // Check if link is active
-                if (!link.active) {
-                    setStatus('already_used');
-                    setErrorMessage('This invite link has already been used.');
-                    return;
-                }
-
-                // Check if link has expired
-                if (link.expiresAt && new Date(link.expiresAt) < new Date()) {
-                    setStatus('expired');
-                    setErrorMessage('This invite link has expired.');
-                    return;
-                }
-
-                // Route guest links to the dedicated guest acceptance page
-                if (link.type === 'GUEST') {
-                    router.replace(`/invite/guest/${accessLinkId}`);
-                    return;
-                }
-
-                setStatus('valid');
-
-                // Store accessLinkId for the callback to use
-                sessionStorage.setItem('pendingAccessLinkId', accessLinkId);
-                sessionStorage.setItem('pendingAccessLinkEmail', link.email);
-            } catch (err) {
-                console.error('❌ GET /api/v1/access-links - Error:', err);
-                setStatus('error');
-                setErrorMessage(
-                    err instanceof Error
-                        ? err.message
-                        : 'Failed to validate invite link.',
-                );
-            }
-        };
-
-        validateAccessLink();
-    }, [accessLinkId]);
-
-    // Handle case where user is already signed in
-    useEffect(() => {
-        if (
-            !isLoaded ||
-            !isSignedIn ||
-            !user ||
-            status !== 'valid' ||
-            !accessLink
-        ) {
-            return;
-        }
-
-        // Check if the signed-in user's email matches the invite email
-        const userEmail = user.primaryEmailAddress?.emailAddress?.toLowerCase();
-        const inviteEmail = accessLink.email.toLowerCase();
-
-        if (userEmail !== inviteEmail) {
-            toast.error(
-                `You must sign in with ${accessLink.email} to accept this invite.`,
-            );
-            return;
-        }
-
-        // Auto-accept the invite for already signed-in users
-        const acceptInvite = async () => {
-            setIsAccepting(true);
-            try {
-                const token = await getToken();
-                if (!token) {
-                    throw new Error('Failed to get authentication token');
-                }
-
-                const requestData = {
-                    email: user.primaryEmailAddress?.emailAddress || '',
-                    firstName: user.firstName || '',
-                    lastName: user.lastName || '',
-                    clerkId: userId!,
-                };
-
-                await accessLinkApi.acceptAccessLink(
-                    token,
-                    accessLinkId,
-                    requestData,
-                );
-
-                // Clear the stored access link data
-                sessionStorage.removeItem('pendingAccessLinkId');
-                sessionStorage.removeItem('pendingAccessLinkEmail');
-
-                toast.success('Invite accepted successfully!');
-                router.push('/home');
-            } catch (err) {
-                console.error(
-                    '❌ POST /api/v1/access-links/accept - Error:',
-                    err,
-                );
-                toast.error(
-                    err instanceof Error
-                        ? err.message
-                        : 'Failed to accept invite',
-                );
-                setIsAccepting(false);
-            }
-        };
-
-        acceptInvite();
-    }, [
-        isLoaded,
-        isSignedIn,
-        user,
-        status,
-        accessLink,
-        accessLinkId,
-        getToken,
-        router,
-        userId,
-    ]);
-
-    // Loading state
     if (status === 'loading' || (isSignedIn && isAccepting)) {
         return null;
     }
@@ -345,81 +195,7 @@ export default function InviteAcceptPage() {
                             initialValues={{
                                 emailAddress: accessLink?.email || '',
                             }}
-                            appearance={{
-                                elements: {
-                                    rootBox: 'w-full flex justify-center',
-                                    card: '!shadow-none !border-none !bg-transparent !w-full !max-w-none !p-0',
-                                    cardBox:
-                                        '!bg-transparent w-full flex justify-center',
-                                    header: 'hidden',
-                                    headerTitle: 'hidden',
-                                    headerSubtitle: 'hidden',
-                                    main: '!bg-transparent w-full flex justify-center',
-                                    main__body:
-                                        '!bg-transparent w-full flex flex-col items-center !mt-0',
-                                    formButtonPrimary:
-                                        '!bg-primary hover:!bg-primary/90 text-primary-foreground shadow-lg hover:shadow-xl transition-all !border-none w-full !rounded-lg !h-11',
-                                    socialButtonsBlockButton:
-                                        'border-border hover:bg-muted/30 transition-colors !bg-card/50 w-full !mt-0 !rounded-lg !h-11',
-                                    socialButtonsBlockButton__google: '!hidden',
-                                    socialButtonsBlockButton__apple: '!hidden',
-                                    socialButtonsBlockButton__github: '!hidden',
-                                    socialButtonsBlockButton__facebook:
-                                        '!hidden',
-                                    socialButtonsBlockButton__twitter:
-                                        '!hidden',
-                                    socialButtonsBlockButton__linkedin:
-                                        '!hidden',
-                                    socialButtons: '!mt-0 w-full',
-                                    socialButtonsBlockButtonText:
-                                        'text-foreground',
-                                    formFieldInput:
-                                        'border-border focus:border-primary focus:ring-primary !bg-card/50 w-full !rounded-lg',
-                                    formFieldLabel:
-                                        'text-foreground font-medium',
-                                    formField: 'w-full',
-                                    form: 'w-full flex flex-col items-center',
-                                    identityPreview:
-                                        '!bg-transparent border-border w-full',
-                                    identityPreviewText: 'text-foreground',
-                                    identityPreviewEditButton:
-                                        'text-primary hover:text-primary/80',
-                                    footerAction: 'hidden',
-                                    footerActionLink: 'hidden',
-                                    footerActionText: 'hidden',
-                                    dividerLine: 'bg-border',
-                                    dividerText:
-                                        'text-muted-foreground text-xs',
-                                    formResendCodeLink:
-                                        'text-primary hover:text-primary/80',
-                                    alertText: 'text-foreground',
-                                    formHeaderTitle:
-                                        'text-2xl font-bold text-foreground',
-                                    formHeaderSubtitle:
-                                        'text-sm text-muted-foreground',
-                                    footer: 'hidden',
-                                    footerPages: 'hidden',
-                                    footerPagesLink: 'hidden',
-                                    formFieldInputShowPasswordButton:
-                                        'text-primary hover:text-primary/80',
-                                },
-                                layout: {
-                                    socialButtonsPlacement: 'top',
-                                    showOptionalFields: false,
-                                },
-                                variables: {
-                                    colorPrimary: '#0c4a6e',
-                                    colorText: '#1a1a18',
-                                    colorTextSecondary: '#8a8578',
-                                    colorBackground: 'rgba(248, 247, 244, 0.5)',
-                                    colorInputBackground:
-                                        'rgba(250, 249, 246, 0.5)',
-                                    colorInputText: '#1a1a18',
-                                    borderRadius: '0.5rem',
-                                    fontFamily: 'inherit',
-                                    fontSize: '0.875rem',
-                                },
-                            }}
+                            appearance={CLERK_INVITE_APPEARANCE}
                         />
                     </div>
                 </div>

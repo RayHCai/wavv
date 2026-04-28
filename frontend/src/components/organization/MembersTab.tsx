@@ -26,6 +26,8 @@ import {
     ChevronRight,
 } from 'lucide-react';
 import { InviteStatusBadge } from '@/components/shared/InviteStatusBadge';
+import { formatRelativeTime } from '@/lib/dateUtils';
+import { getErrorMessage } from '@/lib/errorUtils';
 import {
     organizationApi,
     OrganizationMember,
@@ -114,25 +116,6 @@ function getMemberStatus(member: OrganizationMember): 'active' | 'inactive' {
     return 'active';
 }
 
-function formatRelativeTime(dateStr: string | undefined): string {
-    if (!dateStr) return '-';
-    const date = new Date(dateStr);
-    const now = new Date();
-    const diffMs = now.getTime() - date.getTime();
-    const diffSec = Math.floor(diffMs / 1000);
-    const diffMin = Math.floor(diffSec / 60);
-    const diffHr = Math.floor(diffMin / 60);
-    const diffDays = Math.floor(diffHr / 24);
-
-    if (diffSec < 60) return 'just now';
-    if (diffMin < 60) return `${diffMin}m ago`;
-    if (diffHr < 24) return `${diffHr}h ago`;
-    if (diffDays === 1) return 'yesterday';
-    if (diffDays < 30) return `${diffDays} days ago`;
-    if (diffDays < 365) return `${Math.floor(diffDays / 30)} months ago`;
-    return date.toLocaleDateString();
-}
-
 // ─── Component ───────────────────────────────────────────────────────────────
 
 interface MembersTabProps {
@@ -202,9 +185,7 @@ export function MembersTab({ organizationId }: MembersTabProps) {
             }
         } catch (err) {
             console.error('Error loading members:', err);
-            toast.error(
-                err instanceof Error ? err.message : 'Failed to load members',
-            );
+            toast.error(getErrorMessage(err, 'Failed to load members'));
         } finally {
             setIsLoadingMembers(false);
         }
@@ -223,9 +204,7 @@ export function MembersTab({ organizationId }: MembersTabProps) {
             setInvites(response.data || []);
         } catch (err) {
             console.error('Error loading invites:', err);
-            toast.error(
-                err instanceof Error ? err.message : 'Failed to load invites',
-            );
+            toast.error(getErrorMessage(err, 'Failed to load invites'));
         } finally {
             setIsLoadingInvites(false);
         }
@@ -341,9 +320,7 @@ export function MembersTab({ organizationId }: MembersTabProps) {
             await loadMembers();
         } catch (err) {
             console.error('Error removing member:', err);
-            toast.error(
-                err instanceof Error ? err.message : 'Failed to remove member',
-            );
+            toast.error(getErrorMessage(err, 'Failed to remove member'));
         } finally {
             setIsRemovingMember(false);
         }
@@ -619,8 +596,10 @@ export function MembersTab({ organizationId }: MembersTabProps) {
                                                 <TableCell className="py-3">
                                                     <span className="text-xs text-gray-500 tabular-nums">
                                                         {formatRelativeTime(
-                                                            member.updatedAt ??
-                                                                member.createdAt,
+                                                            new Date(
+                                                                member.updatedAt ??
+                                                                    member.createdAt,
+                                                            ),
                                                         )}
                                                     </span>
                                                 </TableCell>

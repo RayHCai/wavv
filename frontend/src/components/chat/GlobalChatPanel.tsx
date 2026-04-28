@@ -1,17 +1,9 @@
 'use client';
 
-import {
-    MessageSquare,
-    X,
-    Loader2,
-    Pencil,
-    Maximize2,
-    MoreHorizontal,
-} from 'lucide-react';
+import { MessageSquare, X, Loader2, Maximize2, Plus } from 'lucide-react';
 import { useChatPanel } from '@/contexts/ChatPanelContext';
 import { useChatConversation } from '@/hooks/useChatConversation';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import {
     Tooltip,
@@ -83,7 +75,7 @@ export function GlobalChatFab() {
  *     `citations`, so a re-fetch mirrors them onto the local Turn.
  */
 export function GlobalChatPanel() {
-    const { isOpen, closeChat, navigateToExpanded } = useChatPanel();
+    const { isOpen, closeChat, navigateToExpanded, openChat } = useChatPanel();
 
     const chat = useChatConversation();
     const {
@@ -96,7 +88,6 @@ export function GlobalChatPanel() {
         isSubmitting,
         isLoadingConversation,
         streamedText,
-        reasoningText,
         isThinking,
         isStreaming,
         isInterrupted,
@@ -104,8 +95,6 @@ export function GlobalChatPanel() {
         toolUses,
         pendingHil,
         thinkingStartedAt,
-        reasoningComplete,
-        thinkingDuration,
         questionsCount,
         sourcesCount,
         scopeTags,
@@ -116,12 +105,12 @@ export function GlobalChatPanel() {
         handleStop,
         handleContinueFromInterrupted,
         handleHilSubmit,
-        handleNewChat,
-        handleDeleteConversation,
         handleKeyDown,
+        attachedDocuments,
+        handleAttachDocument,
+        handleRemoveDocument,
         scrollRef,
         textareaRef,
-        fileInputRef,
     } = chat;
 
     if (!isOpen) return null;
@@ -130,30 +119,50 @@ export function GlobalChatPanel() {
         <div className="flex flex-col h-full bg-white border-l border-gray-200">
             {/* ── Header ── */}
             <div className="px-4 pt-3 pb-2 border-b border-gray-100 bg-white shrink-0">
-                <div className="flex items-center justify-between mb-1">
-                    <span className="eyebrow text-gray-400">
-                        RESEARCH THREAD
-                    </span>
-                    <div className="flex items-center gap-0.5">
-                        {conversationId && (
-                            <TooltipProvider delayDuration={300}>
-                                <Tooltip>
-                                    <TooltipTrigger asChild>
-                                        <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-6 w-6 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-md"
-                                            onClick={handleNewChat}
-                                        >
-                                            <Pencil className="h-3 w-3" />
-                                        </Button>
-                                    </TooltipTrigger>
-                                    <TooltipContent>
-                                        <p>New chat</p>
-                                    </TooltipContent>
-                                </Tooltip>
-                            </TooltipProvider>
+                <div className="flex items-center justify-between">
+                    {/* Stats bar */}
+                    <div className="flex items-center gap-1.5 text-[11px] text-gray-400 font-medium">
+                        {turns.length > 0 && (
+                            <>
+                                <span>
+                                    {questionsCount}{' '}
+                                    {questionsCount === 1
+                                        ? 'question'
+                                        : 'questions'}
+                                </span>
+                                {sourcesCount > 0 && (
+                                    <>
+                                        <span>·</span>
+                                        <span>
+                                            {sourcesCount}{' '}
+                                            {sourcesCount === 1
+                                                ? 'source'
+                                                : 'sources'}
+                                        </span>
+                                    </>
+                                )}
+                            </>
                         )}
+                    </div>
+                    <div className="flex items-center gap-0.5">
+                        <TooltipProvider delayDuration={300}>
+                            <Tooltip>
+                                <TooltipTrigger asChild>
+                                    <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        className="h-6 w-6 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-md"
+                                        onClick={() => openChat()}
+                                        aria-label="New chat"
+                                    >
+                                        <Plus className="h-3 w-3" />
+                                    </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                    <p>New chat</p>
+                                </TooltipContent>
+                            </Tooltip>
+                        </TooltipProvider>
                         <TooltipProvider delayDuration={300}>
                             <Tooltip>
                                 <TooltipTrigger asChild>
@@ -175,25 +184,6 @@ export function GlobalChatPanel() {
                                 </TooltipContent>
                             </Tooltip>
                         </TooltipProvider>
-                        {conversationId && (
-                            <TooltipProvider delayDuration={300}>
-                                <Tooltip>
-                                    <TooltipTrigger asChild>
-                                        <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-6 w-6 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-md"
-                                            onClick={handleDeleteConversation}
-                                        >
-                                            <MoreHorizontal className="h-3 w-3" />
-                                        </Button>
-                                    </TooltipTrigger>
-                                    <TooltipContent>
-                                        <p>More options</p>
-                                    </TooltipContent>
-                                </Tooltip>
-                            </TooltipProvider>
-                        )}
                         <Button
                             variant="ghost"
                             size="icon"
@@ -208,40 +198,9 @@ export function GlobalChatPanel() {
 
                 {/* Conversation title */}
                 {conversationTitle && (
-                    <h2 className="font-serif text-base font-normal text-gray-900 tracking-tight leading-snug mb-1.5">
+                    <h2 className="font-serif text-base font-normal text-gray-900 tracking-tight leading-snug mt-1.5">
                         {conversationTitle}
                     </h2>
-                )}
-
-                {/* Stats bar */}
-                {turns.length > 0 && (
-                    <div className="flex items-center gap-1.5 text-[11px] text-gray-400 font-medium">
-                        <span>
-                            {questionsCount}{' '}
-                            {questionsCount === 1 ? 'question' : 'questions'}
-                        </span>
-                        {sourcesCount > 0 && (
-                            <>
-                                <span>·</span>
-                                <span>
-                                    {sourcesCount}{' '}
-                                    {sourcesCount === 1 ? 'source' : 'sources'}
-                                </span>
-                            </>
-                        )}
-                        {pageContext.label && (
-                            <>
-                                <span>·</span>
-                                <Badge
-                                    variant="outline"
-                                    className="font-sans text-[10px] font-medium gap-1 text-gray-600 bg-gray-50 border-gray-200 px-1.5 py-0 h-auto rounded-sm"
-                                >
-                                    <span className="h-1.5 w-1.5 rounded-full bg-red-500 shrink-0" />
-                                    {pageContext.label}
-                                </Badge>
-                            </>
-                        )}
-                    </div>
                 )}
             </div>
 
@@ -287,13 +246,10 @@ export function GlobalChatPanel() {
                                     hasActiveTask={Boolean(activeTaskId)}
                                     hasConversation={Boolean(conversationId)}
                                     streamedText={streamedText}
-                                    reasoningText={reasoningText}
                                     isThinking={isThinking}
                                     isStreaming={isStreaming}
                                     isInterrupted={isInterrupted}
                                     thinkingStartedAt={thinkingStartedAt}
-                                    reasoningComplete={reasoningComplete}
-                                    thinkingDuration={thinkingDuration}
                                     toolUses={toolUses}
                                     pendingHil={pendingHil}
                                     error={error}
@@ -314,7 +270,6 @@ export function GlobalChatPanel() {
                     input={input}
                     setInput={setInput}
                     textareaRef={textareaRef}
-                    fileInputRef={fileInputRef}
                     onKeyDown={handleKeyDown}
                     onSend={handleSend}
                     onStop={handleStop}
@@ -322,6 +277,9 @@ export function GlobalChatPanel() {
                     disabled={isSubmitting || Boolean(activeTaskId)}
                     placeholder={inputPlaceholder}
                     scopeTags={scopeTags}
+                    attachedDocuments={attachedDocuments}
+                    onAttachDocument={handleAttachDocument}
+                    onRemoveDocument={handleRemoveDocument}
                 />
             </div>
         </div>

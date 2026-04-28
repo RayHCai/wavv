@@ -68,7 +68,10 @@ export function ChatPanelProvider({ children }: { children: ReactNode }) {
         setIsOpen(true);
     }, []);
 
-    const closeChat = useCallback(() => setIsOpen(false), []);
+    const closeChat = useCallback(() => {
+        setIsOpen(false);
+        setActiveConversationId(null);
+    }, []);
 
     const toggleChat = useCallback(() => setIsOpen((v) => !v), []);
 

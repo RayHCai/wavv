@@ -17,9 +17,11 @@ import {
 } from '@/contexts/ChatPanelContext';
 import { useSidebarRefresh } from '@/contexts/SidebarContext';
 import { enrichTurnsWithEvents } from '@/lib/chat/reconstruct-events';
+import { getErrorMessage } from '@/lib/errorUtils';
 import { useAgentTaskSSE, type DoneSnapshot } from '@/hooks/useAgentTaskSSE';
 import { type Turn } from '@/components/chat/ChatTurn';
 import { type ScopeTag } from '@/components/chat/InputBar';
+import { type AttachedDocument } from '@/components/documents/DocumentAttachment';
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -41,6 +43,29 @@ export function extractOutputText(raw: string): string {
 
 export function turnFromAgentTask(task: ChatAgentTask): Turn {
     const rawOutput = task.response?.output ?? null;
+    let errorStr: string | undefined;
+
+    if (task.status === 'FAILED') {
+        errorStr = 'Something went wrong';
+        if (rawOutput) {
+            try {
+                const obj = JSON.parse(rawOutput);
+                if (obj?.error?.message) errorStr = obj.error.message;
+                else if (typeof obj?.error === 'string' && obj.error)
+                    errorStr = obj.error;
+            } catch {
+                /* not JSON */
+            }
+        }
+    }
+
+    // Extract input document IDs from the persisted context JSON.
+    const ctxDocIds = task.context?.documentIds;
+    const inputDocumentIds =
+        Array.isArray(ctxDocIds) && ctxDocIds.length > 0
+            ? (ctxDocIds as string[])
+            : undefined;
+
     return {
         id: task.id,
         agentTaskId: task.id,
@@ -50,6 +75,8 @@ export function turnFromAgentTask(task: ChatAgentTask): Turn {
         createdAt: task.createdAt,
         interrupted: task.status === 'INTERRUPTED',
         outputDocument: task.outputDocument ?? null,
+        inputDocumentIds,
+        error: errorStr,
     };
 }
 
@@ -99,11 +126,23 @@ export function useChatConversation(options?: UseChatConversationOptions) {
     const [input, setInput] = useState('');
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [isLoadingConversation, setIsLoadingConversation] = useState(false);
+    const [attachedDocuments, setAttachedDocuments] = useState<
+        AttachedDocument[]
+    >([]);
 
     const userInitial = dbUser?.firstName?.charAt(0).toUpperCase() || 'U';
-    const fileInputRef = useRef<HTMLInputElement>(null);
     const scrollRef = useRef<HTMLDivElement>(null);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+    // SSE snapshot ref — stores tool/reasoning data keyed by agentTaskId
+    // so refreshActiveConversation can always find it, regardless of
+    // whether React has flushed the preceding setTurns yet.
+    const sseSnapshotsRef = useRef<
+        Map<
+            string,
+            Pick<Turn, 'toolUses' | 'reasoningText' | 'thinkingDuration'>
+        >
+    >(new Map());
 
     // Auto-resize textarea
     useEffect(() => {
@@ -112,6 +151,17 @@ export function useChatConversation(options?: UseChatConversationOptions) {
             textareaRef.current.style.height = `${textareaRef.current.scrollHeight}px`;
         }
     }, [input]);
+
+    // Reset to empty state when the target conversation is cleared (new chat).
+    useEffect(() => {
+        if (!targetConversationId && conversationId) {
+            setTurns([]);
+            setConversationId(null);
+            setConversationTitle(null);
+            setActiveTaskId(null);
+            setInput('');
+        }
+    }, [targetConversationId, conversationId]);
 
     // Load an existing conversation when the target conversation changes.
     useEffect(() => {
@@ -137,8 +187,13 @@ export function useChatConversation(options?: UseChatConversationOptions) {
 
                 // Enrich completed turns with reasoning chain data
                 // from persisted events (non-blocking background fetch).
+                // NOTE: We intentionally don't gate on `cancelled` here.
+                // The setTurns updater matches by agentTaskId, so enrichment
+                // from a stale load naturally no-ops against a different
+                // conversation's turns. Gating on `cancelled` was wrong
+                // because setConversationId() above triggers the effect
+                // cleanup (setting cancelled=true) before this resolves.
                 enrichTurnsWithEvents(loaded, getToken).then((enriched) => {
-                    if (cancelled) return;
                     setTurns((prev) => {
                         const enrichMap = new Map(
                             enriched
@@ -199,6 +254,13 @@ export function useChatConversation(options?: UseChatConversationOptions) {
                             'toolUses' | 'reasoningText' | 'thinkingDuration'
                         >
                     >();
+                    // Seed from SSE snapshots ref first — these are
+                    // written synchronously in onDone and are always
+                    // available even if React hasn't flushed the
+                    // preceding setTurns yet.
+                    for (const [id, snap] of sseSnapshotsRef.current) {
+                        enrichedMap.set(id, snap);
+                    }
                     for (const t of prev) {
                         if (t.agentTaskId && (t.toolUses || t.reasoningText)) {
                             enrichedMap.set(t.agentTaskId, {
@@ -240,6 +302,16 @@ export function useChatConversation(options?: UseChatConversationOptions) {
         enabled: Boolean(activeTaskId),
         onDone: (output, snapshot: DoneSnapshot) => {
             const cleaned = extractOutputText(output);
+            // Persist the snapshot in a ref so refreshActiveConversation
+            // can always find it, even if React hasn't flushed the
+            // setTurns below yet.
+            if (activeTaskId) {
+                sseSnapshotsRef.current.set(activeTaskId, {
+                    toolUses: snapshot.toolUses,
+                    reasoningText: snapshot.reasoningText,
+                    thinkingDuration: snapshot.thinkingDuration,
+                });
+            }
             setTurns((prev) =>
                 prev.map((t) =>
                     t.agentTaskId === activeTaskId
@@ -257,13 +329,20 @@ export function useChatConversation(options?: UseChatConversationOptions) {
             setActiveTaskId(null);
         },
         onError: (err) => {
+            // Preserve any partial streamed text alongside the error.
             setTurns((prev) =>
                 prev.map((t) =>
-                    t.agentTaskId === activeTaskId ? { ...t, error: err } : t,
+                    t.agentTaskId === activeTaskId
+                        ? {
+                              ...t,
+                              error: err,
+                              response: streamedText || t.response,
+                          }
+                        : t,
                 ),
             );
             setActiveTaskId(null);
-            toast.error('Agent task failed');
+            toast.error(err || 'Agent task failed');
         },
         onInterrupted: () => {
             setTurns((prev) =>
@@ -315,10 +394,37 @@ export function useChatConversation(options?: UseChatConversationOptions) {
                         ),
                     );
                 } else if (task.status === 'FAILED') {
+                    // Try to extract a meaningful error from the
+                    // response output (the agent may have produced a
+                    // partial answer or error description).
+                    let failError = 'Something went wrong';
+                    let failResponse: string | null = null;
+                    if (task.response?.output) {
+                        const parsed = extractOutputText(task.response.output);
+                        if (parsed) failResponse = parsed;
+                        // If the raw output is JSON with an error field, use that.
+                        try {
+                            const obj = JSON.parse(task.response.output);
+                            if (obj?.error?.message) {
+                                failError = obj.error.message;
+                            } else if (
+                                typeof obj?.error === 'string' &&
+                                obj.error
+                            ) {
+                                failError = obj.error;
+                            }
+                        } catch {
+                            /* not JSON */
+                        }
+                    }
                     setTurns((prev) =>
                         prev.map((t) =>
                             t.agentTaskId === activeTaskId
-                                ? { ...t, error: 'Task failed' }
+                                ? {
+                                      ...t,
+                                      error: failError,
+                                      response: failResponse || t.response,
+                                  }
                                 : t,
                         ),
                     );
@@ -347,8 +453,33 @@ export function useChatConversation(options?: UseChatConversationOptions) {
         };
     }, [activeTaskId, getToken, refreshActiveConversation]);
 
-    // Auto-scroll to bottom when content changes
+    // Track whether the user is near the bottom of the scroll area.
+    // We only auto-scroll when they haven't deliberately scrolled up.
+    const isNearBottomRef = useRef(true);
+
     useEffect(() => {
+        if (!scrollRef.current) return;
+        const viewport = scrollRef.current.querySelector(
+            '[data-slot="scroll-area-viewport"]',
+        ) as HTMLElement | null;
+        if (!viewport) return;
+
+        const handleScroll = () => {
+            const threshold = 80; // px from bottom
+            const distanceFromBottom =
+                viewport.scrollHeight -
+                viewport.scrollTop -
+                viewport.clientHeight;
+            isNearBottomRef.current = distanceFromBottom <= threshold;
+        };
+
+        viewport.addEventListener('scroll', handleScroll, { passive: true });
+        return () => viewport.removeEventListener('scroll', handleScroll);
+    }, []);
+
+    // Auto-scroll to bottom when content changes, but only if user is near bottom
+    useEffect(() => {
+        if (!isNearBottomRef.current) return;
         if (scrollRef.current) {
             const viewport = scrollRef.current.querySelector(
                 '[data-slot="scroll-area-viewport"]',
@@ -368,8 +499,7 @@ export function useChatConversation(options?: UseChatConversationOptions) {
             if (!token) return;
             await agentTaskApi.interruptTask(token, activeTaskId);
         } catch (err) {
-            const msg =
-                err instanceof Error ? err.message : 'Failed to stop task';
+            const msg = getErrorMessage(err, 'Failed to stop task');
             toast.error(msg);
         }
     }, [activeTaskId, getToken]);
@@ -407,8 +537,7 @@ export function useChatConversation(options?: UseChatConversationOptions) {
                 setTurns((prev) => [...prev, turnFromAgentTask(agentTask)]);
                 setActiveTaskId(agentTask.id);
             } catch (err) {
-                const msg =
-                    err instanceof Error ? err.message : 'Failed to continue';
+                const msg = getErrorMessage(err, 'Failed to continue');
                 toast.error(msg);
             } finally {
                 setIsSubmitting(false);
@@ -437,6 +566,10 @@ export function useChatConversation(options?: UseChatConversationOptions) {
         const prompt = input.trim();
         setInput('');
 
+        // Snapshot attached docs and clear them immediately
+        const docsToSend = [...attachedDocuments];
+        if (docsToSend.length > 0) setAttachedDocuments([]);
+
         // Optimistic Turn
         const localId = `local-${Date.now()}`;
         const optimisticTurn: Turn = {
@@ -446,6 +579,8 @@ export function useChatConversation(options?: UseChatConversationOptions) {
             response: null,
             citations: [],
             createdAt: new Date().toISOString(),
+            inputDocumentIds:
+                docsToSend.length > 0 ? docsToSend.map((d) => d.id) : undefined,
         };
         setTurns((prev) => [...prev, optimisticTurn]);
 
@@ -463,6 +598,8 @@ export function useChatConversation(options?: UseChatConversationOptions) {
             if (pageContext.projectId)
                 context.projectId = pageContext.projectId;
             if (pageContext.taskId) context.taskId = pageContext.taskId;
+            if (docsToSend.length > 0)
+                context.documentIds = docsToSend.map((d) => d.id);
 
             if (!conversationId) {
                 const response = await chatApi.createConversation(token, {
@@ -473,6 +610,7 @@ export function useChatConversation(options?: UseChatConversationOptions) {
 
                 const { conversation, agentTask } = response.data;
                 setConversationId(conversation.id);
+                openChat(conversation.id);
                 setConversationTitle(conversation.title ?? null);
                 setTurns((prev) =>
                     prev.map((t) =>
@@ -498,11 +636,12 @@ export function useChatConversation(options?: UseChatConversationOptions) {
                 setActiveTaskId(agentTask.id);
             }
         } catch (err) {
-            const errMsg =
-                err instanceof Error ? err.message : 'Failed to send message';
+            const errMsg = getErrorMessage(err, 'Failed to send message');
             toast.error(errMsg);
             setTurns((prev) => prev.filter((t) => t.id !== localId));
             setInput(prompt);
+            // Restore attached docs on failure
+            if (docsToSend.length > 0) setAttachedDocuments(docsToSend);
         } finally {
             setIsSubmitting(false);
         }
@@ -510,6 +649,7 @@ export function useChatConversation(options?: UseChatConversationOptions) {
         input,
         isSubmitting,
         activeTaskId,
+        attachedDocuments,
         conversationId,
         pageContext,
         getToken,
@@ -529,8 +669,20 @@ export function useChatConversation(options?: UseChatConversationOptions) {
         setConversationTitle(null);
         setActiveTaskId(null);
         setInput('');
+        setAttachedDocuments([]);
         openChat();
     }, [openChat]);
+
+    const handleAttachDocument = useCallback((doc: AttachedDocument) => {
+        setAttachedDocuments((prev) => {
+            if (prev.some((d) => d.id === doc.id)) return prev;
+            return [...prev, doc];
+        });
+    }, []);
+
+    const handleRemoveDocument = useCallback((documentId: string) => {
+        setAttachedDocuments((prev) => prev.filter((d) => d.id !== documentId));
+    }, []);
 
     const handleDeleteConversation = useCallback(async () => {
         if (!conversationId) return;
@@ -623,6 +775,7 @@ export function useChatConversation(options?: UseChatConversationOptions) {
         setInput,
         isSubmitting,
         isLoadingConversation,
+        attachedDocuments,
 
         // SSE state
         streamedText,
@@ -654,10 +807,11 @@ export function useChatConversation(options?: UseChatConversationOptions) {
         handleNewChat,
         handleDeleteConversation,
         handleKeyDown,
+        handleAttachDocument,
+        handleRemoveDocument,
 
         // Refs
         scrollRef,
         textareaRef,
-        fileInputRef,
     };
 }

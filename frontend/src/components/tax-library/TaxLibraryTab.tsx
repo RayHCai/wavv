@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Loader2, Search, Trash2, Upload, X, Check } from 'lucide-react';
 import { taxLibraryApi, TaxLibraryDocument } from '@/lib/api';
+import { getErrorMessage } from '@/lib/errorUtils';
 import { toast } from 'sonner';
 import {
     Dialog,
@@ -14,8 +15,8 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 import { motion } from 'framer-motion';
-
-const EASING = [0.22, 0.8, 0.26, 1] as const;
+import { EASING } from '@/lib/animation';
+import { formatShortDate } from '@/lib/dateUtils';
 
 interface TaxDocument {
     id: string;
@@ -115,9 +116,7 @@ export function TaxLibraryTab({
             setTaxDocs(docs);
         } catch (err) {
             console.error('Error loading tax library documents:', err);
-            toast.error(
-                err instanceof Error ? err.message : 'Failed to load documents',
-            );
+            toast.error(getErrorMessage(err, 'Failed to load documents'));
         } finally {
             setIsLoading(false);
         }
@@ -193,15 +192,6 @@ export function TaxLibraryTab({
         const sizes = ['Bytes', 'KB', 'MB', 'GB'];
         const i = Math.floor(Math.log(bytes) / Math.log(k));
         return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
-    };
-
-    const formatDate = (dateStr: string) => {
-        const date = new Date(dateStr);
-        return date.toLocaleDateString('en-US', {
-            month: 'short',
-            day: 'numeric',
-            year: 'numeric',
-        });
     };
 
     const toggleDocSelect = (docId: string) => {
@@ -679,7 +669,9 @@ export function TaxLibraryTab({
                                                         {doc.size}
                                                     </div>
                                                     <div className="text-[9px] text-gray-500 font-medium text-right tabular-nums">
-                                                        {formatDate(doc.date)}
+                                                        {formatShortDate(
+                                                            doc.date,
+                                                        )}
                                                     </div>
                                                     <div className="flex justify-end">
                                                         <button

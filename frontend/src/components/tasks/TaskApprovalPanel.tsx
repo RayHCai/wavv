@@ -82,7 +82,7 @@ export function TaskApprovalPanel({
             {canSubmit && (
                 <div className="flex flex-wrap items-center gap-3 rounded-lg border border-[#e4e4e7] bg-[#fafafa] px-4 py-3">
                     <Send className="h-4 w-4 text-[var(--accent-500)] shrink-0" />
-                    <span className="text-[13px] text-[#52525b] flex-1 whitespace-nowrap">
+                    <span className="text-[13px] text-[#52525b] flex-1">
                         Ready to submit this task for review?
                     </span>
                     <Button

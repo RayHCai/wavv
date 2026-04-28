@@ -20,14 +20,11 @@ export type {
     Organization,
     OrganizationDetails,
     MeResponse,
-    WorkspaceProject,
-    WorkspaceAccessType,
     Workspace,
     Project,
     DocumentSource,
     Document,
     ApprovalStatus,
-    ApprovalRole,
     DataType,
     ApprovalChainEntry,
     ApprovalWorkflowStep,
@@ -36,7 +33,6 @@ export type {
     CustomField,
     TaskCommentReaction,
     Comment,
-    TaskAttachment,
     Task,
     OrganizationMember,
     PaginatedMembersResponse,
@@ -57,7 +53,7 @@ export {
     brandingApi,
     guestRequestApi,
 } from './users';
-export type { GuestRequestStatus, GuestRequest } from './users';
+export type { GuestRequest } from './users';
 
 // Workspaces
 export { workspaceApi } from './workspaces';
@@ -77,44 +73,29 @@ export { taskApi, taskCommentApi } from './tasks';
 export { documentsApi, documentApi, taxLibraryApi, jobsApi } from './documents';
 export type {
     OrganizationDocument,
-    OrganizationDocumentsResponse,
     PaginatedDocumentsResponse,
     DocumentListParams,
     DocumentDetail,
     DocumentSearchResult,
-    ChunkDetail,
     ServiceJobStatus,
-    DocumentStatusPhase,
-    ServiceJobChild,
     ServiceJob,
     TaxLibraryDocument,
-    TaxLibraryDocumentsResponse,
 } from './documents';
 
 // Chat / Agent Tasks / Dashboard
 export { chatApi, agentTaskApi, dashboardApi } from './chat';
 export type {
     Citation,
-    AgentTaskStatus,
-    AgentTaskResponse,
     AgentTask,
     ChatAgentTask,
     ChatConversation,
-    CreateChatConversationResult,
-    SendChatMessageResult,
     ChatTurnContext,
-    RecentItem,
     DashboardTask,
-    DashboardStats,
 } from './chat';
 
 // Admin
-export { adminApi, adminDashboardApi } from './admin';
+export { adminDashboardApi } from './admin';
 export type {
-    AdminStats,
-    AdminOrganization,
-    AdminOrganizationDetail,
-    AdminUser,
     AdminDocument,
     AdminDashboardStats,
     AdminDashboardOrg,

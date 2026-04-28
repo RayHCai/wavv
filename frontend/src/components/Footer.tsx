@@ -10,7 +10,7 @@ export function Footer() {
                         <div className="w-6 h-6 rounded-md flex items-center justify-center bg-primary">
                             <span className="text-white italic text-sm">w</span>
                         </div>
-                        <span className="font-medium text-gray-900">wavv</span>
+                        <span className="font-medium text-gray-900">WAVV</span>
                     </div>
 
                     {/* Links */}
@@ -31,7 +31,7 @@ export function Footer() {
 
                     {/* Copyright */}
                     <p className="text-sm text-gray-400">
-                        &copy; 2026 Wavv AI LLC.
+                        &copy; 2026 WAVV LLC.
                     </p>
                 </div>
             </div>

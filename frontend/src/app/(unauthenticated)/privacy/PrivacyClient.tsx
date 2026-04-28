@@ -13,8 +13,7 @@ import {
 } from 'lucide-react';
 import { AppBar } from '@/components/AppBar';
 import { Footer } from '@/components/Footer';
-
-const EASING = [0.22, 0.8, 0.26, 1] as const;
+import { EASING } from '@/lib/animation';
 
 const sections = [
     {
@@ -40,7 +39,7 @@ const sections = [
     {
         icon: <Lock className="w-5 h-5" />,
         title: 'Your Rights',
-        content: `You have the right to access, correct, or delete your personal information at any time. You may also opt out of receiving marketing communications from us. To exercise these rights, please contact us at privacy@wavv.ai.`,
+        content: `You have the right to access, correct, or delete your personal information at any time. You may also opt out of receiving marketing communications from us. To exercise these rights, please contact us through our contact page.`,
     },
     {
         icon: <Bell className="w-5 h-5" />,
@@ -79,10 +78,10 @@ export default function PrivacyClient() {
 
                     <div className="prose prose-neutral max-w-none">
                         <p className="text-[17px] leading-body mb-10 text-gray-500">
-                            At Wavv, we take your privacy seriously. This
+                            At WAVV, we take your privacy seriously. This
                             Privacy Policy describes how we collect, use, and
                             share information about you when you use our
-                            services. By using Wavv, you agree to the collection
+                            services. By using WAVV, you agree to the collection
                             and use of information in accordance with this
                             policy.
                         </p>
@@ -140,13 +139,14 @@ export default function PrivacyClient() {
                             </h2>
                             <p className="text-[15px] leading-body text-gray-500">
                                 If you have any questions about this Privacy
-                                Policy, please contact us at{' '}
+                                Policy, please contact us through our{' '}
                                 <a
-                                    href="mailto:privacy@wavv.ai"
+                                    href="/contact"
                                     className="underline hover:no-underline text-accent-500"
                                 >
-                                    privacy@wavv.ai
+                                    contact page
                                 </a>
+                                .
                             </p>
                         </motion.div>
                     </div>

@@ -14,8 +14,7 @@ const TaxLibraryTab = dynamic(
 );
 import { usePageChatContext } from '@/hooks/usePageChatContext';
 import { motion } from 'framer-motion';
-
-const EASING = [0.22, 0.8, 0.26, 1] as const;
+import { EASING } from '@/lib/animation';
 
 export default function TaxLibraryPage() {
     const { isLoaded, getToken } = useAuth();

@@ -27,22 +27,15 @@ import {
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { toast } from 'sonner';
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from '@/components/ui/dialog';
+import { ConfirmDeleteDialog } from '@/components/dialogs/ConfirmDeleteDialog';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Progress } from '@/components/ui/progress';
 import { motion } from 'framer-motion';
+import { formatShortDate } from '@/lib/dateUtils';
+import { EASING } from '@/lib/animation';
 
 const CACHE_KEY = 'workspaces';
-const EASING = [0.22, 0.8, 0.26, 1] as const;
 
 export default function WorkspacesPage() {
     const { getToken } = useAuth();
@@ -54,7 +47,6 @@ export default function WorkspacesPage() {
     const [showCreateDialog, setShowCreateDialog] = useState(false);
     const [workspaceToDelete, setWorkspaceToDelete] =
         useState<Workspace | null>(null);
-    const [deleteConfirmation, setDeleteConfirmation] = useState('');
     const [isDeleting, setIsDeleting] = useState(false);
 
     const fetchWorkspaces = async () => {
@@ -91,20 +83,11 @@ export default function WorkspacesPage() {
             toast.error("Cannot delete 'My Workspace'");
             return;
         }
-        setDeleteConfirmation('');
         setWorkspaceToDelete(workspace);
     };
 
     const handleConfirmDelete = async () => {
         if (!workspaceToDelete) return;
-        if (workspaceToDelete.name === 'My Workspace') {
-            toast.error("Cannot delete 'My Workspace'");
-            return;
-        }
-        if (deleteConfirmation !== workspaceToDelete.name) {
-            toast.error('Please type the workspace name exactly to confirm');
-            return;
-        }
 
         try {
             setIsDeleting(true);
@@ -127,7 +110,6 @@ export default function WorkspacesPage() {
             );
         } finally {
             setIsDeleting(false);
-            setDeleteConfirmation('');
         }
     };
 
@@ -213,14 +195,7 @@ export default function WorkspacesPage() {
 
                         {/* Created date */}
                         <div className="w-24 text-[12px] text-gray-500 tabular-nums shrink-0">
-                            {new Date(workspace.createdAt).toLocaleDateString(
-                                'en-US',
-                                {
-                                    month: 'short',
-                                    day: 'numeric',
-                                    year: 'numeric',
-                                },
-                            )}
+                            {formatShortDate(workspace.createdAt)}
                         </div>
 
                         {/* More menu — only for owned */}
@@ -415,59 +390,16 @@ export default function WorkspacesPage() {
                 onSuccess={handleCreateSuccess}
             />
 
-            {/* Delete Workspace Dialog */}
-            <Dialog
+            <ConfirmDeleteDialog
                 open={!!workspaceToDelete}
                 onOpenChange={(open) => !open && setWorkspaceToDelete(null)}
-            >
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>Delete Workspace</DialogTitle>
-                        <DialogDescription>
-                            Are you sure you want to delete this workspace? All
-                            projects in this workspace will be moved to your
-                            &quot;My Workspace&quot;. This action cannot be
-                            undone.
-                        </DialogDescription>
-                    </DialogHeader>
-                    <div className="py-3 space-y-3">
-                        <Label>
-                            Type{' '}
-                            <span className="font-bold">
-                                {workspaceToDelete?.name}
-                            </span>{' '}
-                            to confirm
-                        </Label>
-                        <Input
-                            value={deleteConfirmation}
-                            onChange={(e) =>
-                                setDeleteConfirmation(e.target.value)
-                            }
-                            placeholder="Enter workspace name"
-                            autoFocus
-                        />
-                    </div>
-                    <DialogFooter>
-                        <Button
-                            variant="outline"
-                            onClick={() => setWorkspaceToDelete(null)}
-                            disabled={isDeleting}
-                        >
-                            Cancel
-                        </Button>
-                        <Button
-                            variant="destructive"
-                            onClick={handleConfirmDelete}
-                            disabled={
-                                isDeleting ||
-                                deleteConfirmation !== workspaceToDelete?.name
-                            }
-                        >
-                            {isDeleting ? 'Deleting...' : 'Delete Workspace'}
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
+                title="Delete Workspace"
+                description='Are you sure you want to delete this workspace? All projects in this workspace will be moved to your "My Workspace". This action cannot be undone.'
+                confirmValue={workspaceToDelete?.name ?? ''}
+                onConfirm={handleConfirmDelete}
+                isDeleting={isDeleting}
+                deleteLabel="Delete Workspace"
+            />
         </>
     );
 }

@@ -2,8 +2,7 @@
 
 import { UserProfile } from '@clerk/nextjs';
 import { motion } from 'framer-motion';
-
-const EASING = [0.22, 0.8, 0.26, 1] as const;
+import { EASING } from '@/lib/animation';
 
 const clerkAppearance = {
     variables: {

@@ -2,14 +2,13 @@
 
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ChevronRight, Brain, Wrench } from 'lucide-react';
+import { ChevronRight, Wrench } from 'lucide-react';
 import { type Citation, type Document } from '@/lib/api';
 import {
     type ToolUseEvent,
     type PendingHilRequest,
 } from '@/hooks/useAgentTaskSSE';
 import { ThinkingIndicator } from './ThinkingIndicator';
-import { ReasoningBlock } from './ReasoningBlock';
 import { ToolUseList } from './ToolUseList';
 import { HilPrompt } from './HilPrompt';
 import { StreamingContent } from './StreamingContent';
@@ -21,12 +20,9 @@ import { getToolDisplayName } from './tool-display-names';
 
 interface AssistantResponseProps {
     streamedText: string;
-    reasoningText: string;
     isThinking: boolean;
     isStreaming: boolean;
     thinkingStartedAt: number | null;
-    reasoningComplete: boolean;
-    thinkingDuration: number;
     toolUses: ToolUseEvent[];
     pendingHil: PendingHilRequest | null;
     error: string | null;
@@ -43,45 +39,29 @@ interface AssistantResponseProps {
 }
 
 /** Build a short summary string for the collapsed toolchain toggle. */
-function toolchainSummary(
-    reasoningText: string,
-    toolUses: ToolUseEvent[],
-    thinkingDuration: number,
-): string {
-    const parts: string[] = [];
-    if (reasoningText.length > 0 && thinkingDuration > 0) {
-        parts.push(`Thought for ${thinkingDuration}s`);
-    }
-    if (toolUses.length > 0) {
-        // List unique tool display names (up to 3)
-        const seen = new Set<string>();
-        const names: string[] = [];
-        for (const t of toolUses) {
-            const dn = getToolDisplayName(t.tool, t.displayName);
-            if (!seen.has(dn)) {
-                seen.add(dn);
-                names.push(dn);
-            }
+function toolchainSummary(toolUses: ToolUseEvent[]): string {
+    if (toolUses.length === 0) return '';
+    const seen = new Set<string>();
+    const names: string[] = [];
+    for (const t of toolUses) {
+        const dn = getToolDisplayName(t.tool, t.displayName);
+        if (!seen.has(dn)) {
+            seen.add(dn);
+            names.push(dn);
         }
-        const toolLabel =
-            names.length <= 3
-                ? names.join(', ')
-                : `${names.slice(0, 3).join(', ')} +${names.length - 3} more`;
-        parts.push(
-            `${toolUses.length} tool${toolUses.length !== 1 ? 's' : ''} used (${toolLabel})`,
-        );
     }
-    return parts.join(' · ');
+    const toolLabel =
+        names.length <= 3
+            ? names.join(', ')
+            : `${names.slice(0, 3).join(', ')} +${names.length - 3} more`;
+    return `${toolUses.length} tool${toolUses.length !== 1 ? 's' : ''} used (${toolLabel})`;
 }
 
 export function AssistantResponse({
     streamedText,
-    reasoningText,
     isThinking,
     isStreaming,
     thinkingStartedAt,
-    reasoningComplete,
-    thinkingDuration,
     toolUses,
     pendingHil,
     error,
@@ -99,7 +79,6 @@ export function AssistantResponse({
     const [toolchainExpanded, setToolchainExpanded] = useState(false);
 
     const showThinking = isThinking && !streamedText;
-    const showReasoning = reasoningText.length > 0;
     const showTools = toolUses.length > 0;
     const showContent = Boolean(streamedText) || Boolean(error);
     const showCitations = citations.length > 0 && !isStreaming && !isThinking;
@@ -107,19 +86,15 @@ export function AssistantResponse({
 
     // The response is "done" when we have content and are no longer streaming/thinking.
     const isDone = showContent && !isStreaming && !isThinking;
-    // Toolchain exists if there's reasoning or tool activity to show.
-    const hasToolchain = showReasoning || showTools;
 
-    // When the response is complete, reasoning + tools collapse into an
-    // expandable summary above the response text. During streaming they
-    // render inline as normal.
-    const showToolchainCollapsed = isDone && hasToolchain;
-    const showToolchainInline = !isDone && hasToolchain;
+    // When the response is complete, tools collapse into an expandable
+    // summary above the response text. During streaming they render inline.
+    const showToolchainCollapsed = isDone && showTools;
+    const showToolchainInline = !isDone && showTools;
 
     // If nothing to show, render nothing
     if (
         !showThinking &&
-        !showReasoning &&
         !showTools &&
         !showContent &&
         !pendingHil &&
@@ -165,16 +140,9 @@ export function AssistantResponse({
                                 'bg-gray-50 hover:bg-gray-100 border border-gray-200/80',
                             )}
                         >
-                            <div className="flex items-center gap-1 text-gray-500">
-                                {showReasoning && <Brain className="h-3 w-3" />}
-                                {showTools && <Wrench className="h-3 w-3" />}
-                            </div>
+                            <Wrench className="h-3 w-3 text-gray-500" />
                             <span className="font-sans text-[10px] font-medium text-gray-500 truncate">
-                                {toolchainSummary(
-                                    reasoningText,
-                                    toolUses,
-                                    thinkingDuration,
-                                )}
+                                {toolchainSummary(toolUses)}
                             </span>
                             <motion.span
                                 animate={{
@@ -204,22 +172,10 @@ export function AssistantResponse({
                                     style={{ overflow: 'hidden' }}
                                 >
                                     <div className="mt-2 space-y-2 pl-1 border-l-2 border-gray-200 ml-1 min-w-0">
-                                        {showReasoning && (
-                                            <ReasoningBlock
-                                                text={reasoningText}
-                                                isComplete={true}
-                                                thinkingDuration={
-                                                    thinkingDuration
-                                                }
-                                                reduceMotion={reduceMotion}
-                                            />
-                                        )}
-                                        {showTools && (
-                                            <ToolUseList
-                                                tools={toolUses}
-                                                reduceMotion={reduceMotion}
-                                            />
-                                        )}
+                                        <ToolUseList
+                                            tools={toolUses}
+                                            reduceMotion={reduceMotion}
+                                        />
                                     </div>
                                 </motion.div>
                             )}
@@ -237,18 +193,7 @@ export function AssistantResponse({
                         />
                     )}
 
-                    {/* 2. Reasoning block (inline during streaming) */}
-                    {showToolchainInline && showReasoning && (
-                        <ReasoningBlock
-                            key="reasoning"
-                            text={reasoningText}
-                            isComplete={reasoningComplete}
-                            thinkingDuration={thinkingDuration}
-                            reduceMotion={reduceMotion}
-                        />
-                    )}
-
-                    {/* 3. Tool activity (inline during streaming) */}
+                    {/* 2. Tool activity (inline during streaming) */}
                     {showToolchainInline && showTools && (
                         <ToolUseList
                             key="tools"

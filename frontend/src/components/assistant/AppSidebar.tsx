@@ -80,6 +80,7 @@ import {
 import { toast } from 'sonner';
 import { useSidebarRefresh } from '@/contexts/SidebarContext';
 import { useChatPanel } from '@/contexts/ChatPanelContext';
+import { useDocumentViewer } from '@/contexts/DocumentViewerContext';
 import {
     workspaceApi,
     projectApi,
@@ -284,7 +285,11 @@ export function AppSidebar() {
         isOpen: isChatOpen,
         activeConversationId,
     } = useChatPanel();
-    const handleNewChat = () => openChat();
+    const { closeDocument } = useDocumentViewer();
+    const handleNewChat = () => {
+        closeDocument();
+        openChat();
+    };
     const handleOpenConversation = (id: string) => openChat(id);
 
     useEffect(() => {
@@ -845,7 +850,7 @@ export function AppSidebar() {
                     </div>
                     <div className="flex flex-col min-w-0 flex-1">
                         <span className="text-sm font-semibold text-sidebar-foreground truncate leading-tight tracking-tight">
-                            {organization?.name || 'Wavv'}
+                            {organization?.name || 'WAVV'}
                         </span>
                         <span className="text-[11px] text-[#9C9C95] truncate leading-tight">
                             {userDisplayName}

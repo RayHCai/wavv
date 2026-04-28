@@ -2,7 +2,7 @@
 
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, Loader2, Pencil, Minimize2, Trash2 } from 'lucide-react';
+import { ArrowLeft, Loader2, Minimize2, Trash2 } from 'lucide-react';
 import { useChatPanel } from '@/contexts/ChatPanelContext';
 import { useChatConversation } from '@/hooks/useChatConversation';
 import { Button } from '@/components/ui/button';
@@ -46,7 +46,6 @@ export function ExpandedChatView({
         isSubmitting,
         isLoadingConversation,
         streamedText,
-        reasoningText,
         isThinking,
         isStreaming,
         isInterrupted,
@@ -54,8 +53,6 @@ export function ExpandedChatView({
         toolUses,
         pendingHil,
         thinkingStartedAt,
-        reasoningComplete,
-        thinkingDuration,
         questionsCount,
         sourcesCount,
         aggregatedSources,
@@ -67,12 +64,13 @@ export function ExpandedChatView({
         handleStop,
         handleContinueFromInterrupted,
         handleHilSubmit,
-        handleNewChat,
         handleDeleteConversation,
         handleKeyDown,
+        attachedDocuments,
+        handleAttachDocument,
+        handleRemoveDocument,
         scrollRef,
         textareaRef,
-        fileInputRef,
     } = chat;
 
     const handleCollapseToPanel = () => {
@@ -83,52 +81,70 @@ export function ExpandedChatView({
     return (
         <div className="flex flex-col h-full bg-white">
             {/* ── Header ── */}
-            <div className="px-6 md:px-10 pt-6 pb-4 border-b border-gray-100 bg-white shrink-0">
-                {/* Top row: nav + actions */}
-                <div className="flex items-center justify-between mb-3">
-                    <div className="flex items-center gap-3">
-                        <TooltipProvider delayDuration={300}>
-                            <Tooltip>
-                                <TooltipTrigger asChild>
-                                    <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        className="h-8 w-8 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-md"
-                                        onClick={() => router.back()}
-                                    >
-                                        <ArrowLeft className="h-4 w-4" />
-                                    </Button>
-                                </TooltipTrigger>
-                                <TooltipContent>
-                                    <p>Go back</p>
-                                </TooltipContent>
-                            </Tooltip>
-                        </TooltipProvider>
-                        <span className="eyebrow text-gray-400">
-                            RESEARCH THREAD
-                        </span>
-                    </div>
+            <div className="pl-3 pr-6 md:pl-5 md:pr-10 py-4 border-b border-gray-100 bg-white shrink-0">
+                <div className="flex items-center gap-3">
+                    <TooltipProvider delayDuration={300}>
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-8 w-8 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-md shrink-0"
+                                    onClick={() => router.back()}
+                                >
+                                    <ArrowLeft className="h-4 w-4" />
+                                </Button>
+                            </TooltipTrigger>
+                            <TooltipContent>
+                                <p>Go back</p>
+                            </TooltipContent>
+                        </Tooltip>
+                    </TooltipProvider>
 
-                    <div className="flex items-center gap-1">
-                        {conversationId && (
-                            <TooltipProvider delayDuration={300}>
-                                <Tooltip>
-                                    <TooltipTrigger asChild>
-                                        <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-7 w-7 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-md"
-                                            onClick={handleNewChat}
-                                        >
-                                            <Pencil className="h-3.5 w-3.5" />
-                                        </Button>
-                                    </TooltipTrigger>
-                                    <TooltipContent>
-                                        <p>New chat</p>
-                                    </TooltipContent>
-                                </Tooltip>
-                            </TooltipProvider>
-                        )}
+                    {conversationTitle && (
+                        <h1 className="font-serif text-xl md:text-2xl font-normal text-gray-900 tracking-tight leading-none truncate">
+                            {conversationTitle}
+                        </h1>
+                    )}
+
+                    {turns.length > 0 && (
+                        <div className="flex items-center flex-wrap gap-1.5 text-[12px] text-gray-400 font-medium shrink-0">
+                            <span>
+                                {questionsCount}{' '}
+                                {questionsCount === 1
+                                    ? 'question'
+                                    : 'questions'}
+                            </span>
+                            {sourcesCount > 0 && (
+                                <>
+                                    <span>·</span>
+                                    <span>
+                                        {sourcesCount}{' '}
+                                        {sourcesCount === 1
+                                            ? 'source cited'
+                                            : 'sources cited'}
+                                    </span>
+                                </>
+                            )}
+                            {pageContext.label && (
+                                <>
+                                    <span>·</span>
+                                    <span className="text-gray-500">
+                                        scope:
+                                    </span>
+                                    <Badge
+                                        variant="outline"
+                                        className="font-sans text-[10px] font-medium gap-1 text-gray-600 bg-gray-50 border-gray-200 px-1.5 py-0 h-auto rounded-sm"
+                                    >
+                                        <span className="h-1.5 w-1.5 rounded-full bg-red-500 shrink-0" />
+                                        {pageContext.label}
+                                    </Badge>
+                                </>
+                            )}
+                        </div>
+                    )}
+
+                    <div className="flex items-center gap-1 ml-auto shrink-0">
                         <TooltipProvider delayDuration={300}>
                             <Tooltip>
                                 <TooltipTrigger asChild>
@@ -167,47 +183,6 @@ export function ExpandedChatView({
                         )}
                     </div>
                 </div>
-
-                {/* Title */}
-                {conversationTitle && (
-                    <h1 className="font-serif text-2xl md:text-3xl font-normal text-gray-900 tracking-tight leading-snug mb-2">
-                        {conversationTitle}
-                    </h1>
-                )}
-
-                {/* Stats bar */}
-                {turns.length > 0 && (
-                    <div className="flex items-center flex-wrap gap-1.5 text-[12px] text-gray-400 font-medium">
-                        <span>
-                            {questionsCount}{' '}
-                            {questionsCount === 1 ? 'question' : 'questions'}
-                        </span>
-                        {sourcesCount > 0 && (
-                            <>
-                                <span>·</span>
-                                <span>
-                                    {sourcesCount}{' '}
-                                    {sourcesCount === 1
-                                        ? 'source cited'
-                                        : 'sources cited'}
-                                </span>
-                            </>
-                        )}
-                        {pageContext.label && (
-                            <>
-                                <span>·</span>
-                                <span className="text-gray-500">scope:</span>
-                                <Badge
-                                    variant="outline"
-                                    className="font-sans text-[10px] font-medium gap-1 text-gray-600 bg-gray-50 border-gray-200 px-1.5 py-0 h-auto rounded-sm"
-                                >
-                                    <span className="h-1.5 w-1.5 rounded-full bg-red-500 shrink-0" />
-                                    {pageContext.label}
-                                </Badge>
-                            </>
-                        )}
-                    </div>
-                )}
             </div>
 
             {/* ── Two-column body ── */}
@@ -241,13 +216,10 @@ export function ExpandedChatView({
                                             conversationId,
                                         )}
                                         streamedText={streamedText}
-                                        reasoningText={reasoningText}
                                         isThinking={isThinking}
                                         isStreaming={isStreaming}
                                         isInterrupted={isInterrupted}
                                         thinkingStartedAt={thinkingStartedAt}
-                                        reasoningComplete={reasoningComplete}
-                                        thinkingDuration={thinkingDuration}
                                         toolUses={toolUses}
                                         pendingHil={pendingHil}
                                         error={error}
@@ -270,7 +242,6 @@ export function ExpandedChatView({
                                 input={input}
                                 setInput={setInput}
                                 textareaRef={textareaRef}
-                                fileInputRef={fileInputRef}
                                 onKeyDown={handleKeyDown}
                                 onSend={handleSend}
                                 onStop={handleStop}
@@ -278,6 +249,9 @@ export function ExpandedChatView({
                                 disabled={isSubmitting || Boolean(activeTaskId)}
                                 placeholder={inputPlaceholder}
                                 scopeTags={scopeTags}
+                                attachedDocuments={attachedDocuments}
+                                onAttachDocument={handleAttachDocument}
+                                onRemoveDocument={handleRemoveDocument}
                             />
                         </div>
                     </div>

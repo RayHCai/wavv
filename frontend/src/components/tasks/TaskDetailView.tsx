@@ -26,14 +26,12 @@ import {
     Search,
     Activity,
     UserCheck,
-    Bot,
     PanelRightClose,
     PanelRightOpen,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { EditTaskDialog } from '@/components/dialogs/EditTaskDialog';
-import { AgentTaskPanel } from '@/components/tasks/AgentTaskPanel';
 import {
     RichCommentEditor,
     CommentThread,
@@ -73,14 +71,9 @@ import {
 } from '@/components/ui/dialog';
 import Link from 'next/link';
 import { Input } from '@/components/ui/input';
-import {
-    Sheet,
-    SheetContent,
-    SheetHeader,
-    SheetTitle,
-} from '@/components/ui/sheet';
 import { useDocumentViewer } from '@/contexts/DocumentViewerContext';
 import { useDialogState } from '@/hooks/useDialogState';
+import { usePageChatContext } from '@/hooks/usePageChatContext';
 import { formatRelativeTime, ordinal } from '@/lib/dateUtils';
 
 function approvalStatusLabel(
@@ -138,6 +131,15 @@ export function TaskDetailView({
     const { getToken } = useAuth();
     const { user } = useUser();
     const { openDocument, getOrFetchDownloadUrl } = useDocumentViewer();
+
+    // Register task-level chat context so the chat panel passes task/project
+    // IDs to the agent when the user sends a message from this view.
+    usePageChatContext({
+        type: 'task',
+        taskId: task.id,
+        projectId,
+        label: task.name,
+    });
     const orgPrefix = user?.organization?.name
         ? user.organization.name
               .replace(/[^a-zA-Z]/g, '')
@@ -1045,13 +1047,6 @@ export function TaskDetailView({
                             )}
                             <DropdownMenuSeparator />
                             <DropdownMenuItem
-                                onClick={() => dialogs.openAgentPanel()}
-                            >
-                                <Bot className="h-4 w-4 mr-2" />
-                                Run Agent
-                            </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem
                                 onClick={() => {
                                     const url = `${window.location.origin}${window.location.pathname}?task=${task.slug ?? task.id}`;
                                     navigator.clipboard
@@ -1106,7 +1101,7 @@ export function TaskDetailView({
             {/* ── Two-column layout ──────────────────────────────────────────── */}
             <div className="flex flex-1 min-h-0 overflow-hidden">
                 {/* Main scrollable content */}
-                <div className="flex-1 min-w-0 overflow-y-auto flex flex-col">
+                <div className="flex-1 min-w-0 overflow-y-auto flex flex-col bg-white">
                     {/* ── Title — Linear large title ────────────────────── */}
                     <div className="px-8 pt-6 pb-2">
                         <div className="flex items-center gap-3">
@@ -1213,7 +1208,7 @@ export function TaskDetailView({
                                     }
                                 }}
                                 className="w-full text-[11px] leading-relaxed text-[#27272a] bg-transparent border-none outline-none resize-none p-0"
-                                placeholder="Add a description…"
+                                placeholder="Add a description"
                             />
                         ) : (
                             <div
@@ -1233,7 +1228,7 @@ export function TaskDetailView({
                                         'cursor-text hover:bg-[#f4f4f5]/50 rounded-md -mx-2 px-2 py-1 transition-colors',
                                 )}
                             >
-                                {descValue || 'Add a description…'}
+                                {descValue || 'Add a description'}
                             </div>
                         )}
                     </div>
@@ -1379,7 +1374,7 @@ export function TaskDetailView({
                                         newThreadInputRef.current?.clear();
                                         setIsCreatingThread(false);
                                     }}
-                                    placeholder="Leave a comment…"
+                                    placeholder="Leave a comment"
                                     showToolbar={isCreatingThread}
                                     mentionableUsers={mentionableUsers}
                                     toolbarActions={
@@ -1994,25 +1989,6 @@ export function TaskDetailView({
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
-
-            {/* ── Agent Workflows Sheet ────────────────────────────────── */}
-            <Sheet
-                open={dialogs.agentPanelOpen}
-                onOpenChange={dialogs.setAgentPanelOpen}
-            >
-                <SheetContent className="sm:max-w-lg overflow-y-auto">
-                    <SheetHeader>
-                        <SheetTitle>Agent Workflows</SheetTitle>
-                    </SheetHeader>
-                    <div className="pt-4">
-                        <AgentTaskPanel
-                            taskId={task.id}
-                            taskName={task.name}
-                            projectId={task.projectId}
-                        />
-                    </div>
-                </SheetContent>
-            </Sheet>
         </div>
     );
 }

@@ -27,6 +27,8 @@ export interface Turn {
     thinkingDuration?: number;
     /** Document produced by the agent for this turn. */
     outputDocument?: Document | null;
+    /** Document IDs the user attached when sending this turn (from context). */
+    inputDocumentIds?: string[];
 }
 
 interface ChatTurnProps {
@@ -41,13 +43,10 @@ interface ChatTurnProps {
     hasConversation: boolean;
     // Live SSE state
     streamedText: string;
-    reasoningText: string;
     isThinking: boolean;
     isStreaming: boolean;
     isInterrupted: boolean;
     thinkingStartedAt: number | null;
-    reasoningComplete: boolean;
-    thinkingDuration: number;
     toolUses: ToolUseEvent[];
     pendingHil: PendingHilRequest | null;
     error: string | null;
@@ -78,13 +77,10 @@ export function ChatTurn({
     hasActiveTask,
     hasConversation,
     streamedText,
-    reasoningText,
     isThinking,
     isStreaming,
     isInterrupted,
     thinkingStartedAt,
-    reasoningComplete,
-    thinkingDuration,
     toolUses,
     pendingHil,
     error,
@@ -101,14 +97,9 @@ export function ChatTurn({
     const liveThinking = isActive && isThinking;
     const liveStreaming = isActive && isStreaming;
     const liveError = turn.error ?? (isActive ? error : null);
-    const liveReasoning = isActive ? reasoningText : (turn.reasoningText ?? '');
     const liveTools = isActive ? toolUses : (turn.toolUses ?? []);
     const livePendingHil = isActive ? pendingHil : null;
     const liveThinkingStartedAt = isActive ? thinkingStartedAt : null;
-    const liveReasoningComplete = isActive ? reasoningComplete : true;
-    const liveThinkingDuration = isActive
-        ? thinkingDuration
-        : (turn.thinkingDuration ?? 0);
     const showInterrupted =
         turn.interrupted === true || (isActive && isInterrupted);
     const canContinue =
@@ -123,7 +114,6 @@ export function ChatTurn({
     // Determine if we should show the assistant response area
     const showAssistant =
         liveThinking ||
-        liveReasoning.length > 0 ||
         liveTools.length > 0 ||
         Boolean(liveText) ||
         Boolean(liveError) ||
@@ -140,6 +130,7 @@ export function ChatTurn({
                 text={turn.prompt}
                 userInitial={userInitial}
                 timestamp={timestamp}
+                inputDocumentIds={turn.inputDocumentIds}
                 reduceMotion={reduceMotion}
             />
 
@@ -147,12 +138,9 @@ export function ChatTurn({
             {showAssistant && (
                 <AssistantResponse
                     streamedText={liveText}
-                    reasoningText={liveReasoning}
                     isThinking={liveThinking || turn.agentTaskId === null}
                     isStreaming={liveStreaming}
                     thinkingStartedAt={liveThinkingStartedAt}
-                    reasoningComplete={liveReasoningComplete}
-                    thinkingDuration={liveThinkingDuration}
                     toolUses={liveTools}
                     pendingHil={livePendingHil}
                     error={liveError}
@@ -167,7 +155,6 @@ export function ChatTurn({
                     isSubmitting={isSubmitting}
                     reduceMotion={reduceMotion}
                     timestamp={timestamp}
-                    responseDuration={liveThinkingDuration}
                 />
             )}
         </motion.div>

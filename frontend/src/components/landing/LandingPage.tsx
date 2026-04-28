@@ -778,7 +778,7 @@ function SolutionSection() {
             icon: Layers,
             title: 'Semantic Understanding',
             description:
-                'Not just keywords — Wavv understands tax concepts and connects related documents intelligently.',
+                'Not just keywords — WAVV understands tax concepts and connects related documents intelligently.',
             tooltip: 'Deep semantic indexing beyond keyword matching',
         },
         {
@@ -810,7 +810,7 @@ function SolutionSection() {
                         One Hub. All Answers.
                     </h2>
                     <p className="text-[11px] max-w-xl mx-auto leading-body text-gray-500">
-                        Stop switching between twelve tabs. Wavv unifies your
+                        Stop switching between twelve tabs. WAVV unifies your
                         internal knowledge with external tax authority in a
                         single, intelligent search.
                     </p>
@@ -1101,7 +1101,7 @@ function FeaturesSection() {
                         Built for How You Work
                     </h2>
                     <p className="text-[11px] max-w-xl mx-auto leading-body text-gray-500">
-                        From task creation to multi-level review approval, Wavv
+                        From task creation to multi-level review approval, WAVV
                         streamlines your entire workflow.
                     </p>
                 </motion.div>
@@ -1233,7 +1233,7 @@ function TestimonialSection() {
                                 Big 4 firms, Fortune 500 treasury departments.
                                 The inefficiencies in tax workflows have been a
                                 persistent pain point throughout my entire
-                                career. Wavv is the first platform I've seen
+                                career. WAVV is the first platform I've seen
                                 that genuinely addresses how modern tax teams
                                 actually operate. This will change the industry.
                             </blockquote>
@@ -1297,26 +1297,26 @@ function FAQSection() {
     const faqs = [
         {
             value: 'faq-1',
-            question: 'How does Wavv integrate with our existing firm tools?',
-            answer: 'Wavv connects directly to your existing SharePoint environment, internal document stores, and client file systems through secure OAuth integrations. Setup typically takes less than a day and requires no changes to your current workflows. Your data stays in your existing infrastructure — Wavv indexes it without copying it to external servers.',
+            question: 'How does WAVV integrate with our existing firm tools?',
+            answer: 'WAVV connects directly to your existing SharePoint environment, internal document stores, and client file systems through secure OAuth integrations. Setup typically takes less than a day and requires no changes to your current workflows. Your data stays in your existing infrastructure — WAVV indexes it without copying it to external servers.',
         },
         {
             value: 'faq-2',
             question:
                 'Is our client data safe and compliant with data protection regulations?',
-            answer: 'Absolutely. Wavv is built with enterprise-grade security from the ground up. All data is encrypted at rest and in transit. Role-based access controls ensure each team member only sees what they are authorized to see. We are actively pursuing SOC 2 Type II certification, and our architecture is designed for compliance with IRS data security standards and client confidentiality obligations.',
+            answer: 'Absolutely. WAVV is built with enterprise-grade security from the ground up. All data is encrypted at rest and in transit. Role-based access controls ensure each team member only sees what they are authorized to see. We are actively pursuing SOC 2 Type II certification, and our architecture is designed for compliance with IRS data security standards and client confidentiality obligations.',
         },
         {
             value: 'faq-3',
             question:
                 'How accurate is the AI when answering tax research questions?',
-            answer: 'Wavv answers questions grounded in your own firm documents and verified tax authority — not hallucinated general knowledge. Every answer is accompanied by citations to the underlying source documents so your team can verify the reasoning. Wavv surfaces what exists in your knowledge base; it does not fabricate statutes or create unsupported conclusions.',
+            answer: 'WAVV answers questions grounded in your own firm documents and verified tax authority — not hallucinated general knowledge. Every answer is accompanied by citations to the underlying source documents so your team can verify the reasoning. WAVV surfaces what exists in your knowledge base; it does not fabricate statutes or create unsupported conclusions.',
         },
         {
             value: 'faq-4',
             question:
                 'What does onboarding look like and how quickly can our team get up to speed?',
-            answer: 'Most firms are fully operational within one to two weeks. We provide a dedicated onboarding specialist who configures your integrations, helps curate your initial document index, and trains your team on search and review workflows. Because Wavv is designed to feel familiar — it works like a smart search bar — the learning curve is minimal even for non-technical staff.',
+            answer: 'Most firms are fully operational within one to two weeks. We provide a dedicated onboarding specialist who configures your integrations, helps curate your initial document index, and trains your team on search and review workflows. Because WAVV is designed to feel familiar — it works like a smart search bar — the learning curve is minimal even for non-technical staff.',
         },
     ];
 
@@ -1336,7 +1336,7 @@ function FAQSection() {
                         Common Questions
                     </h2>
                     <p className="text-[15px] max-w-xl mx-auto leading-body text-gray-500">
-                        Everything you need to know before bringing Wavv to your
+                        Everything you need to know before bringing WAVV to your
                         firm.
                     </p>
                 </motion.div>
@@ -1406,7 +1406,7 @@ function CTASection() {
                     </h2>
 
                     <p className="text-[17px] mb-10 max-w-2xl mx-auto leading-body text-gray-500">
-                        See how Wavv transforms tax practice. Schedule a
+                        See how WAVV transforms tax practice. Schedule a
                         personalized demo with our team.
                     </p>
 

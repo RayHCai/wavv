@@ -5,7 +5,7 @@ import { motion } from 'framer-motion';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useAuth } from '@clerk/nextjs';
-import { Loader2 } from 'lucide-react';
+import { AlertTriangle, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
     Tooltip,
@@ -213,21 +213,32 @@ export function StreamingContent({
         };
     }, [citations]);
 
-    if (error) {
+    if (error && !text) {
         return (
             <motion.div {...entrance}>
-                <span className="font-sans text-[9px] text-destructive">
-                    {error}
-                </span>
+                <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/5 px-3 py-2.5">
+                    <AlertTriangle className="h-3.5 w-3.5 text-destructive shrink-0 mt-0.5" />
+                    <p className="font-sans text-xs text-destructive leading-relaxed">
+                        {error}
+                    </p>
+                </div>
             </motion.div>
         );
     }
 
-    if (!text) return null;
+    if (!text && !error) return null;
 
     return (
         <motion.div {...entrance}>
-            <div className="flex-1 min-w-0">
+            <div className="flex-1 min-w-0 space-y-2">
+                {error && (
+                    <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/5 px-3 py-2.5">
+                        <AlertTriangle className="h-3.5 w-3.5 text-destructive shrink-0 mt-0.5" />
+                        <p className="font-sans text-xs text-destructive leading-relaxed">
+                            {error}
+                        </p>
+                    </div>
+                )}
                 <div className="prose prose-sm max-w-none font-serif text-xs leading-relaxed text-gray-800 [&_p]:mb-2.5 [&_p:last-child]:mb-0 [&_ul]:my-2 [&_li]:my-0.5 prose-code:text-[11px] prose-code:font-mono prose-code:bg-gray-50 prose-code:border prose-code:border-gray-200 prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded-md prose-code:text-gray-800 prose-pre:bg-gray-50 prose-pre:border prose-pre:border-gray-200 prose-pre:rounded-md prose-pre:p-2 prose-pre:text-[11px] prose-a:text-(--accent) prose-strong:text-gray-900 prose-strong:font-semibold">
                     <ReactMarkdown
                         remarkPlugins={[remarkGfm]}

@@ -9,7 +9,6 @@ export interface DialogState {
     rejectDialogOpen: boolean;
     rejectNote: string;
     activityLogOpen: boolean;
-    agentPanelOpen: boolean;
 }
 
 type DialogAction =
@@ -24,7 +23,6 @@ const initialState: DialogState = {
     rejectDialogOpen: false,
     rejectNote: '',
     activityLogOpen: false,
-    agentPanelOpen: false,
 };
 
 function dialogReducer(state: DialogState, action: DialogAction): DialogState {
@@ -71,9 +69,6 @@ export interface UseDialogStateReturn extends DialogState {
     openActivityLog: () => void;
     closeActivityLog: () => void;
     setActivityLogOpen: (open: boolean) => void;
-    openAgentPanel: () => void;
-    closeAgentPanel: () => void;
-    setAgentPanelOpen: (open: boolean) => void;
 }
 
 // ─── Hook ───────────────────────────────────────────────────────────────────────
@@ -101,11 +96,6 @@ export function useDialogState(): UseDialogStateReturn {
         () => makeDialogActions(dispatch, 'activityLogOpen'),
         [dispatch],
     );
-    const agentPanel = useMemo(
-        () => makeDialogActions(dispatch, 'agentPanelOpen'),
-        [dispatch],
-    );
-
     // Reject has special close behavior: resets rejectNote
     const openReject = useCallback(
         () => dispatch({ type: 'SET', key: 'rejectDialogOpen', value: true }),
@@ -153,8 +143,5 @@ export function useDialogState(): UseDialogStateReturn {
         openActivityLog: activityLog.open,
         closeActivityLog: activityLog.close,
         setActivityLogOpen: activityLog.set,
-        openAgentPanel: agentPanel.open,
-        closeAgentPanel: agentPanel.close,
-        setAgentPanelOpen: agentPanel.set,
     };
 }

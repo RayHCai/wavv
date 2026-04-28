@@ -23,7 +23,6 @@ import {
     PopoverTrigger,
 } from '@/components/ui/popover';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 
@@ -51,6 +50,8 @@ interface DocumentAttachmentProps {
     /** Disable the component */
     disabled?: boolean;
 }
+
+const PAGE_SIZE = 20;
 
 function formatFileSize(bytes: number): string {
     if (bytes < 1024) return `${bytes} B`;
@@ -86,7 +87,10 @@ export function DocumentAttachment({
         [],
     );
     const [isSearching, setIsSearching] = useState(false);
+    const [isLoadingMore, setIsLoadingMore] = useState(false);
+    const [hasMore, setHasMore] = useState(true);
     const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+    const scrollContainerRef = useRef<HTMLDivElement>(null);
 
     // Upload state
     const [isUploading, setIsUploading] = useState(false);
@@ -94,20 +98,26 @@ export function DocumentAttachment({
 
     const attachedIds = new Set(attachedDocuments.map((d) => d.id));
 
-    // Debounced search
+    // Search (initial page)
     const performSearch = useCallback(
         async (query: string) => {
-            if (!query.trim()) {
-                setSearchResults([]);
-                return;
-            }
             setIsSearching(true);
+            setHasMore(true);
             try {
                 const token = await getToken();
                 if (!token) return;
-                const response = await documentApi.search(token, query);
+                const response = await documentApi.search(
+                    token,
+                    query,
+                    PAGE_SIZE,
+                    0,
+                );
                 if (response.data) {
                     setSearchResults(response.data);
+                    setHasMore(response.data.length >= PAGE_SIZE);
+                } else {
+                    setSearchResults([]);
+                    setHasMore(false);
                 }
             } catch {
                 // Silently fail search
@@ -118,6 +128,33 @@ export function DocumentAttachment({
         [getToken],
     );
 
+    // Load more (next page)
+    const loadMore = useCallback(async () => {
+        if (isLoadingMore || !hasMore) return;
+        setIsLoadingMore(true);
+        try {
+            const token = await getToken();
+            if (!token) return;
+            const response = await documentApi.search(
+                token,
+                searchQuery,
+                PAGE_SIZE,
+                searchResults.length,
+            );
+            if (response.data) {
+                setSearchResults((prev) => [...prev, ...response.data!]);
+                setHasMore(response.data.length >= PAGE_SIZE);
+            } else {
+                setHasMore(false);
+            }
+        } catch {
+            // Silently fail
+        } finally {
+            setIsLoadingMore(false);
+        }
+    }, [getToken, searchQuery, searchResults.length, isLoadingMore, hasMore]);
+
+    // Debounced search on query change
     useEffect(() => {
         if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
         searchTimeoutRef.current = setTimeout(() => {
@@ -131,41 +168,69 @@ export function DocumentAttachment({
 
     // Load recent documents when opening search tab with empty query
     useEffect(() => {
-        if (open && activeTab === 'search' && !searchQuery) {
-            performSearch('');
+        if (open && activeTab === 'search') {
+            performSearch(searchQuery);
         }
     }, [open, activeTab]);
+
+    // Infinite scroll: load more when near bottom
+    const handleScroll = useCallback(() => {
+        const el = scrollContainerRef.current;
+        if (!el || isLoadingMore || !hasMore || isSearching) return;
+        const { scrollTop, scrollHeight, clientHeight } = el;
+        if (scrollHeight - scrollTop - clientHeight < 60) {
+            loadMore();
+        }
+    }, [loadMore, isLoadingMore, hasMore, isSearching]);
 
     const handleFileUpload = async (
         event: React.ChangeEvent<HTMLInputElement>,
     ) => {
-        const file = event.target.files?.[0];
-        if (!file || !user?.organizationId) return;
+        const files = event.target.files;
+        if (!files || files.length === 0 || !user?.organizationId) return;
 
         setIsUploading(true);
+        let successCount = 0;
+        let failCount = 0;
         try {
             const token = await getToken();
             if (!token) {
                 toast.error('Authentication required');
                 return;
             }
-            const documentId = await documentApi.uploadForTask(
-                token,
-                user.organizationId,
-                file,
-            );
-            onAttach({
-                id: documentId,
-                filename: file.name,
-                originalName: file.name,
-                mimeType: file.type || 'application/octet-stream',
-                filesize: file.size,
-            });
-            toast.success(`Uploaded ${file.name}`);
-            setOpen(false);
-        } catch (error) {
-            console.error('Upload failed:', error);
-            toast.error('Failed to upload file');
+            for (const file of Array.from(files)) {
+                try {
+                    const documentId = await documentApi.uploadForTask(
+                        token,
+                        user.organizationId,
+                        file,
+                    );
+                    onAttach({
+                        id: documentId,
+                        filename: file.name,
+                        originalName: file.name,
+                        mimeType: file.type || 'application/octet-stream',
+                        filesize: file.size,
+                    });
+                    successCount++;
+                } catch (error) {
+                    console.error(`Upload failed for ${file.name}:`, error);
+                    failCount++;
+                }
+            }
+            if (successCount > 0) {
+                toast.success(
+                    successCount === 1
+                        ? `Uploaded ${files[0].name}`
+                        : `Uploaded ${successCount} files`,
+                );
+            }
+            if (failCount > 0) {
+                toast.error(
+                    `Failed to upload ${failCount} file${failCount > 1 ? 's' : ''}`,
+                );
+            }
+            if (successCount > 0) setOpen(false);
         } finally {
             setIsUploading(false);
             if (fileInputRef.current) fileInputRef.current.value = '';
@@ -252,7 +317,11 @@ export function DocumentAttachment({
                                     />
                                 </div>
                             </div>
-                            <ScrollArea className="max-h-56">
+                            <div
+                                ref={scrollContainerRef}
+                                onScroll={handleScroll}
+                                className="max-h-56 overflow-y-auto"
+                            >
                                 <div className="px-2 pb-2 space-y-0.5">
                                     {isSearching && (
                                         <div className="flex items-center justify-center py-6 text-muted-foreground">
@@ -287,7 +356,7 @@ export function DocumentAttachment({
                                                     }
                                                     disabled={isAttached}
                                                     className={cn(
-                                                        'w-full flex items-center gap-2 px-2.5 py-1.5 rounded-sm text-left transition-colors',
+                                                        'group w-full flex items-center gap-2 px-2.5 py-1.5 rounded-sm text-left transition-colors',
                                                         isAttached
                                                             ? 'bg-muted/50 cursor-default'
                                                             : 'hover:bg-accent/50 cursor-pointer',
@@ -300,7 +369,7 @@ export function DocumentAttachment({
                                                         <p className="text-xs font-medium truncate">
                                                             {doc.originalName}
                                                         </p>
-                                                        <p className="text-[10px] text-muted-foreground">
+                                                        <p className="text-[10px] text-muted-foreground group-hover:text-white">
                                                             {formatFileSize(
                                                                 doc.filesize,
                                                             )}{' '}
@@ -319,8 +388,16 @@ export function DocumentAttachment({
                                                 </button>
                                             );
                                         })}
+                                    {isLoadingMore && (
+                                        <div className="flex items-center justify-center py-3 text-muted-foreground">
+                                            <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />
+                                            <span className="text-[11px]">
+                                                Loading more...
+                                            </span>
+                                        </div>
+                                    )}
                                 </div>
-                            </ScrollArea>
+                            </div>
                         </TabsContent>
 
                         <TabsContent value="upload" className="mt-0">
@@ -328,6 +405,7 @@ export function DocumentAttachment({
                                 <input
                                     ref={fileInputRef}
                                     type="file"
+                                    multiple
                                     className="hidden"
                                     onChange={handleFileUpload}
                                     disabled={isUploading}
@@ -354,7 +432,8 @@ export function DocumentAttachment({
                                                     Click to upload
                                                 </p>
                                                 <p className="text-[10px] text-muted-foreground mt-0.5">
-                                                    PDF, XLSX, DOCX, or any file
+                                                    PDF, XLSX, DOCX, or any
+                                                    files
                                                 </p>
                                             </div>
                                         </>

@@ -6,8 +6,7 @@ import { motion } from 'framer-motion';
 import { RetroWaterAnimation } from '@/components/landing/RetroWaterAnimation';
 import { AppBar } from '@/components/AppBar';
 import { Footer } from '@/components/Footer';
-
-const EASING = [0.22, 0.8, 0.26, 1] as const;
+import { EASING } from '@/lib/animation';
 
 export default function SignInClient() {
     return (

@@ -4,11 +4,11 @@ import PrivacyClient from './PrivacyClient';
 export const metadata: Metadata = {
     title: 'Privacy Policy',
     description:
-        'Learn how Wavv protects your data. Our privacy policy covers data collection, usage, and your rights as a user.',
+        'Learn how WAVV protects your data. Our privacy policy covers data collection, usage, and your rights as a user.',
     openGraph: {
-        title: 'Privacy Policy | Wavv',
+        title: 'Privacy Policy | WAVV',
         description:
-            'Learn how Wavv protects your data. Our privacy policy covers data collection, usage, and your rights as a user.',
+            'Learn how WAVV protects your data. Our privacy policy covers data collection, usage, and your rights as a user.',
     },
 };
 

@@ -8,6 +8,7 @@ import { Loader2, X, Check, Pencil } from 'lucide-react';
 import { organizationApi, OrganizationDetails } from '@/lib/api';
 import { useUser } from '@/contexts/UserContext';
 import { toast } from 'sonner';
+import { formatShortDate } from '@/lib/dateUtils';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -300,14 +301,7 @@ export function OrganizationTab({ organizationId }: OrganizationTabProps) {
                                     Created
                                 </span>
                                 <span className="text-[11px] text-gray-900 tabular-nums">
-                                    {new Date(createdAt).toLocaleDateString(
-                                        'en-US',
-                                        {
-                                            year: 'numeric',
-                                            month: 'long',
-                                            day: 'numeric',
-                                        },
-                                    )}
+                                    {formatShortDate(createdAt)}
                                 </span>
                             </div>
                         )}

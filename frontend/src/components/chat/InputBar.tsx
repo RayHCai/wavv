@@ -3,13 +3,19 @@
 import {
     ArrowUp,
     CornerDownLeft,
+    FileText,
     Loader2,
     Plus,
     Square,
     X,
 } from 'lucide-react';
-import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import {
+    DocumentAttachment,
+    type AttachedDocument,
+} from '@/components/documents/DocumentAttachment';
+
+export type { AttachedDocument } from '@/components/documents/DocumentAttachment';
 
 export interface ScopeTag {
     id: string;
@@ -24,7 +30,6 @@ export interface InputBarProps {
     input: string;
     setInput: (v: string) => void;
     textareaRef: React.RefObject<HTMLTextAreaElement | null>;
-    fileInputRef: React.RefObject<HTMLInputElement | null>;
     onKeyDown: (e: React.KeyboardEvent<HTMLTextAreaElement>) => void;
     onSend: () => void;
     /** Interrupt the currently running task. Shown as a Stop button when `isRunning`. */
@@ -37,16 +42,19 @@ export interface InputBarProps {
     scopeTags?: ScopeTag[];
     onRemoveScopeTag?: (id: string) => void;
     onAddScope?: () => void;
+    /** Attached documents for the current message */
+    attachedDocuments?: AttachedDocument[];
+    onAttachDocument?: (doc: AttachedDocument) => void;
+    onRemoveDocument?: (documentId: string) => void;
 }
 
 /**
- * Shared input row with scope pills, input field, and action hints.
+ * Shared input row with scope pills, document attachment, input field, and action hints.
  */
 export function InputBar({
     input,
     setInput,
     textareaRef,
-    fileInputRef,
     onKeyDown,
     onSend,
     onStop,
@@ -56,6 +64,9 @@ export function InputBar({
     scopeTags = [],
     onRemoveScopeTag,
     onAddScope,
+    attachedDocuments = [],
+    onAttachDocument,
+    onRemoveDocument,
 }: InputBarProps) {
     return (
         <div className="space-y-2">
@@ -103,17 +114,58 @@ export function InputBar({
                 </div>
             )}
 
+            {/* Attached document pills */}
+            {attachedDocuments.length > 0 && onRemoveDocument && (
+                <div className="flex flex-wrap gap-1.5">
+                    {attachedDocuments.map((doc) => (
+                        <div
+                            key={doc.id}
+                            className="flex items-center gap-1.5 px-2 py-1 rounded-sm bg-muted/60 border border-border/50 text-xs group"
+                        >
+                            <FileText className="h-3 w-3 text-muted-foreground shrink-0" />
+                            <span className="truncate max-w-32">
+                                {doc.originalName}
+                            </span>
+                            <button
+                                onClick={() => onRemoveDocument(doc.id)}
+                                className="ml-0.5 h-3.5 w-3.5 flex items-center justify-center rounded-sm opacity-50 group-hover:opacity-100 hover:bg-destructive/10 hover:text-destructive transition-all"
+                            >
+                                <X className="h-2.5 w-2.5" />
+                            </button>
+                        </div>
+                    ))}
+                </div>
+            )}
+
             {/* Input field */}
             <div className="bg-white border border-gray-200 rounded-md px-2 py-1 focus-within:border-gray-300 transition-all">
                 <div className="flex items-end gap-2">
-                    {/* Plus button for file attachment */}
-                    <button
-                        type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                        className="shrink-0 h-6 w-6 rounded-sm flex items-center justify-center text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-colors mb-0.5 cursor-pointer"
-                    >
-                        <Plus className="h-4 w-4" />
-                    </button>
+                    {/* Document attachment button */}
+                    {onAttachDocument && onRemoveDocument ? (
+                        <DocumentAttachment
+                            attachedDocuments={attachedDocuments}
+                            onAttach={onAttachDocument}
+                            onRemove={onRemoveDocument}
+                            showAttachedList={false}
+                            disabled={disabled}
+                            trigger={
+                                <button
+                                    type="button"
+                                    className="shrink-0 h-6 w-6 rounded-sm flex items-center justify-center text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-colors mb-0.5 cursor-pointer"
+                                >
+                                    <Plus className="h-4 w-4" />
+                                </button>
+                            }
+                        />
+                    ) : (
+                        <button
+                            type="button"
+                            disabled
+                            className="shrink-0 h-6 w-6 rounded-sm flex items-center justify-center text-gray-400 mb-0.5 opacity-30"
+                        >
+                            <Plus className="h-4 w-4" />
+                        </button>
+                    )}
                     <textarea
                         ref={textareaRef}
                         value={input}
@@ -148,21 +200,6 @@ export function InputBar({
                         </Button>
                     )}
                 </div>
-                <input
-                    ref={fileInputRef}
-                    type="file"
-                    className="hidden"
-                    accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.txt"
-                    onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file) {
-                            toast.info(
-                                `File "${file.name}" selected — file upload coming soon`,
-                            );
-                        }
-                        e.target.value = '';
-                    }}
-                />
             </div>
 
             {/* Action hints */}

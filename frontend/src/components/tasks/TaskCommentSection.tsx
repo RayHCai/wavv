@@ -56,7 +56,7 @@ import {
 import { formatRelativeTime } from '@/lib/dateUtils';
 
 // ─── Comment formatting helpers ────────────────────────────────────────────────
-export function sanitizeCommentHtml(html: string): string {
+function sanitizeCommentHtml(html: string): string {
     return DOMPurify.sanitize(html, {
         ALLOWED_TAGS: [
             'p',
@@ -562,7 +562,7 @@ export const RichCommentEditor = forwardRef<
 // ─── CommentBubble ─────────────────────────────────────────────────────────────
 // Renders a single comment (reply) inside a CommentThread card row.
 // Uses named-group (group/bubble) to scope hover actions.
-export function CommentBubble({
+function CommentBubble({
     comment,
     isResolutionTarget = false,
     onUpdate,
@@ -796,14 +796,14 @@ export function CommentBubble({
                     >
                         <div className="flex gap-0.5">
                             {[
-                                '\u{1F44D}',
-                                '\u{1F44E}',
-                                '\u{1F604}',
-                                '\u{1F389}',
-                                '\u{1F615}',
-                                '\u2764\uFE0F',
-                                '\u{1F680}',
-                                '\u{1F440}',
+                                '👍',
+                                '👎',
+                                '😄',
+                                '🎉',
+                                '😕',
+                                '❤️',
+                                '🚀',
+                                '👀',
                             ].map((emoji) => (
                                 <button
                                     key={emoji}
@@ -1151,8 +1151,8 @@ export function CommentThread({
                             {isCollapsed && !isResolved && (
                                 <span className="text-xs text-muted-foreground/60">
                                     {replies.length > 0
-                                        ? `\u00B7 ${replies.length} ${replies.length === 1 ? 'reply' : 'replies'}`
-                                        : '\u00B7 no replies'}
+                                        ? `· ${replies.length} ${replies.length === 1 ? 'reply' : 'replies'}`
+                                        : '· no replies'}
                                 </span>
                             )}
                         </div>
@@ -1274,14 +1274,14 @@ export function CommentThread({
                             >
                                 <div className="flex gap-0.5">
                                     {[
-                                        '\u{1F44D}',
-                                        '\u{1F44E}',
-                                        '\u{1F604}',
-                                        '\u{1F389}',
-                                        '\u{1F615}',
-                                        '\u2764\uFE0F',
-                                        '\u{1F680}',
-                                        '\u{1F440}',
+                                        '👍',
+                                        '👎',
+                                        '😄',
+                                        '🎉',
+                                        '😕',
+                                        '❤️',
+                                        '🚀',
+                                        '👀',
                                     ].map((emoji) => (
                                         <button
                                             key={emoji}
@@ -1453,7 +1453,7 @@ export function CommentThread({
                                             replyInputRef.current?.clear();
                                             setIsReplyFocused(false);
                                         }}
-                                        placeholder="Leave a reply\u2026"
+                                        placeholder="Leave a reply"
                                         showToolbar={isReplyFocused}
                                         mentionableUsers={mentionableUsers}
                                     />
@@ -1483,7 +1483,7 @@ export function CommentThread({
                                                 ? 'bg-muted text-muted-foreground cursor-not-allowed'
                                                 : 'bg-[var(--accent-500)] text-white hover:bg-[#4a6f8a] cursor-pointer',
                                         )}
-                                        title="Send reply (\u2318\u21B5)"
+                                        title="Send reply (⌘↵)"
                                     >
                                         <ArrowUp className="h-3 w-3" />
                                     </button>

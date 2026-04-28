@@ -3,6 +3,7 @@
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Globe, Loader2, RefreshCw, Settings } from 'lucide-react';
+import { formatShortDate } from '@/lib/dateUtils';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -72,12 +73,7 @@ function SharePointSiteIcon() {
 function formatConnectedDate(dateStr: string | null): string {
     if (!dateStr) return '';
     try {
-        const d = new Date(dateStr);
-        return d.toLocaleDateString('en-US', {
-            month: 'short',
-            day: 'numeric',
-            year: 'numeric',
-        });
+        return formatShortDate(dateStr);
     } catch {
         return '';
     }
@@ -200,8 +196,8 @@ export function SharePointTab({
                             Available sites
                         </h3>
                         <p className="text-[12px] text-gray-500">
-                            Select which SharePoint sites Wavv can audit and
-                            ingest. Wavv re-syncs selected sites every 6 hours.
+                            Select which SharePoint sites WAVV can audit and
+                            ingest. WAVV re-syncs selected sites every 6 hours.
                         </p>
                     </div>
                     <Button

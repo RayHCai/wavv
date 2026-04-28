@@ -22,10 +22,10 @@ import {
 } from '@/components/organization/settings/OrgSharePointTab';
 import { useUser } from '@/contexts/UserContext';
 import { PermissionGuard } from '@/components/auth/PermissionGuard';
+import { getErrorMessage } from '@/lib/errorUtils';
 import { toast } from 'sonner';
 import { motion } from 'framer-motion';
-
-const EASING = [0.22, 0.8, 0.26, 1] as const;
+import { EASING } from '@/lib/animation';
 
 interface SelectedSite {
     id: string;
@@ -110,8 +110,10 @@ export default function SettingsPage() {
             toast.success('Document processing restarted successfully');
         } catch (err) {
             console.error('Error retrying document:', err);
-            const errorMessage =
-                err instanceof Error ? err.message : 'Failed to retry document';
+            const errorMessage = getErrorMessage(
+                err,
+                'Failed to retry document',
+            );
             toast.error(errorMessage);
         } finally {
             setRetryingDocumentId(null);

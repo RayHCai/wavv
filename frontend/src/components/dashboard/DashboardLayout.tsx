@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useCallback } from 'react';
+import { useState, useRef, useCallback, useEffect } from 'react';
 import { usePathname } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import { GripVertical } from 'lucide-react';
@@ -116,9 +116,20 @@ function useResizable(
 function DashboardShell({ children }: { children: React.ReactNode }) {
     const pathname = usePathname();
     const isExpandedChat = pathname.startsWith('/chats/');
-    const { isOpen: chatOpen } = useChatPanel();
-    const { isOpen: docOpen } = useDocumentViewer();
+    const { isOpen: chatOpen, closeChat } = useChatPanel();
+    const { isOpen: docOpen, closeDocument } = useDocumentViewer();
     const { isImpersonating } = useImpersonation();
+
+    useEffect(() => {
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                if (chatOpen) closeChat();
+                if (docOpen) closeDocument();
+            }
+        };
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [chatOpen, docOpen, closeChat, closeDocument]);
 
     const chat = useResizable(
         CHAT_DEFAULT_WIDTH,
@@ -141,7 +152,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
             {/* Desktop layout */}
             <div className="hidden md:flex flex-1 min-h-0 min-w-0 w-full overflow-hidden">
                 <div className="flex-1 min-w-0 h-full overflow-auto">
-                    <div className="min-w-[600px] min-h-full">{children}</div>
+                    <div className="min-w-[600px] h-full">{children}</div>
                 </div>
 
                 {/* Chat panel (suppressed on expanded chat route) */}

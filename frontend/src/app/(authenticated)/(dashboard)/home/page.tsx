@@ -35,15 +35,12 @@ const CACHE_KEY = 'dashboard';
 
 const MOCK_NEXT_MEETING: UpNextMeeting = {
     id: '1',
-    title: 'Drive Capital \u00B7 pre-seed conversation',
-    time: '6:00',
-    duration: '30 minutes',
+    title: 'Demo of AI tool',
+    time: '2:00',
+    duration: '1 hr 30 min',
     minutesUntil: 18,
-    attendees: 'with Andy Jenks',
-    platform: 'Zoom',
-    linkedDocument: 'Wavv pitch deck v3',
-    joinUrl: '#',
-    deckUrl: '#',
+    attendees: '5 guests (3 yes, 2 awaiting)',
+    platform: '[4C] Accounting East / [3L-1] Conference Room',
 };
 
 const MOCK_AGENDA: AgendaItem[] = [
@@ -65,7 +62,7 @@ const MOCK_NEWS: NewsItem[] = [
         timeAgo: '2 hours ago',
         title: 'Notice 2026-18 issued on \u00A7174 capitalization transition rules',
         summary:
-            "Three of your entities are subject to the new transition timing. Wavv has prepared a run-ready analysis you can review before tomorrow's filings.",
+            "Three of your entities are subject to the new transition timing. WAVV has prepared a run-ready analysis you can review before tomorrow's filings.",
         affectsYou: true,
         url: 'https://www.irs.gov/newsroom',
     },

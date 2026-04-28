@@ -19,6 +19,7 @@ import {
     ArrowRight,
 } from 'lucide-react';
 import { sharepointApi, userApi, organizationApi } from '@/lib/api';
+import { getErrorMessage } from '@/lib/errorUtils';
 import { Textarea } from '@/components/ui/textarea';
 import {
     Select,
@@ -38,6 +39,7 @@ import {
 import { Progress } from '@/components/ui/progress';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Spinner } from '@/components/ui/spinner';
+import { EASING } from '@/lib/animation';
 
 interface SharePointSite {
     id: string;
@@ -62,7 +64,7 @@ const STEP_HEADINGS = [
     },
     {
         title: 'Create your organization',
-        description: 'Set up your organization to get started with Wavv.',
+        description: 'Set up your organization to get started with WAVV.',
     },
     {
         title: 'Connect SharePoint sites',
@@ -90,8 +92,6 @@ const INDUSTRY_OPTIONS = [
 ];
 
 const SIZE_OPTIONS = ['1–10', '11–50', '51–200', '201–500', '500+'];
-
-const EASING = [0.22, 0.8, 0.26, 1] as const;
 
 export default function OnboardingPage() {
     const { isLoaded, isSignedIn, getToken } = useAuth();
@@ -396,9 +396,7 @@ export default function OnboardingPage() {
             router.push('/');
         } catch (err) {
             console.error('Error abandoning onboarding:', err);
-            toast.error(
-                err instanceof Error ? err.message : 'Failed to exit setup',
-            );
+            toast.error(getErrorMessage(err, 'Failed to exit setup'));
             setIsExiting(false);
             setShowExitDialog(false);
         }
@@ -776,11 +774,11 @@ export default function OnboardingPage() {
     };
 
     return (
-        <div className="min-h-screen bg-background flex items-center justify-center py-12 px-4 overflow-auto">
-            <div className="w-full max-w-[680px] space-y-10">
+        <div className="min-h-screen bg-background flex items-center justify-center py-6 px-4 overflow-auto">
+            <div className="w-full max-w-[680px] space-y-5">
                 {/* Header */}
                 <motion.div
-                    className="text-center space-y-3"
+                    className="text-center space-y-1.5"
                     initial={{ opacity: 0, y: 14 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{
@@ -790,9 +788,9 @@ export default function OnboardingPage() {
                     }}
                 >
                     <p className="eyebrow text-gray-500">Getting started</p>
-                    <h1 className="text-[36px] font-normal tracking-[-0.02em] leading-[1.15] text-gray-900">
+                    <h1 className="text-[28px] font-normal tracking-[-0.02em] leading-[1.15] text-gray-900">
                         Welcome to{' '}
-                        <span className="font-serif italic">Wavv</span>
+                        <span className="font-serif italic">WAVV</span>
                     </h1>
                     <p className="text-[15px] text-gray-500 mt-1">
                         Let&apos;s get you set up in just a few steps.
@@ -818,9 +816,9 @@ export default function OnboardingPage() {
 
                         return (
                             <div key={step.id} className="flex items-center">
-                                <div className="flex flex-col items-center gap-2">
+                                <div className="flex flex-col items-center gap-1.5">
                                     <div
-                                        className={`w-11 h-11 rounded-full flex items-center justify-center transition-all duration-300 ${
+                                        className={`w-9 h-9 rounded-full flex items-center justify-center transition-all duration-300 ${
                                             isActive
                                                 ? 'bg-primary text-white'
                                                 : isCompleted
@@ -829,9 +827,9 @@ export default function OnboardingPage() {
                                         }`}
                                     >
                                         {isCompleted ? (
-                                            <CheckCircle2 className="h-5 w-5" />
+                                            <CheckCircle2 className="h-4 w-4" />
                                         ) : (
-                                            <StepIcon className="h-5 w-5" />
+                                            <StepIcon className="h-4 w-4" />
                                         )}
                                     </div>
                                     <div className="text-center">
@@ -857,7 +855,7 @@ export default function OnboardingPage() {
                                 </div>
                                 {index < STEPS.length - 1 && (
                                     <div
-                                        className={`w-14 h-px mx-3 mb-8 border-t border-dashed transition-all duration-300 ${
+                                        className={`w-12 h-px mx-2.5 mb-6 border-t border-dashed transition-all duration-300 ${
                                             isCompleted
                                                 ? 'border-gray-400'
                                                 : 'border-gray-200'
@@ -893,7 +891,7 @@ export default function OnboardingPage() {
                 >
                     <div className="bg-card border border-gray-200 rounded-xl overflow-hidden">
                         {/* Card Header */}
-                        <div className="px-8 pt-7 pb-5">
+                        <div className="px-8 pt-5 pb-4">
                             <div className="flex items-start justify-between">
                                 <div className="space-y-2">
                                     <p className="eyebrow text-gray-500">
@@ -921,13 +919,13 @@ export default function OnboardingPage() {
                         <div className="mx-8 border-t border-gray-200" />
 
                         {/* Card Content */}
-                        <div className="px-8 py-6">{renderStepContent()}</div>
+                        <div className="px-8 py-5">{renderStepContent()}</div>
 
                         {/* Divider */}
                         <div className="mx-8 border-t border-gray-200" />
 
                         {/* Card Footer */}
-                        <div className="px-8 py-5 flex items-center justify-between">
+                        <div className="px-8 py-4 flex items-center justify-between">
                             <div className="flex items-center gap-4">
                                 {currentStep > 0 && (
                                     <Button

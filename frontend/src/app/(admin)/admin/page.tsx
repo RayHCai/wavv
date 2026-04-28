@@ -30,8 +30,7 @@ import {
     Briefcase,
     Globe,
 } from 'lucide-react';
-
-const EASING = [0.22, 0.8, 0.26, 1] as const;
+import { EASING } from '@/lib/animation';
 
 export default function AdminDashboardPage() {
     const { token, logout } = useAdminAuth();

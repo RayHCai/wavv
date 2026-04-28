@@ -4,11 +4,11 @@ import SignInClient from './SignInClient';
 export const metadata: Metadata = {
     title: 'Sign In',
     description:
-        'Sign in to your Wavv account to access your AI-powered tax workspace.',
+        'Sign in to your WAVV account to access your AI-powered tax workspace.',
     openGraph: {
-        title: 'Sign In | Wavv',
+        title: 'Sign In | WAVV',
         description:
-            'Sign in to your Wavv account to access your AI-powered tax workspace.',
+            'Sign in to your WAVV account to access your AI-powered tax workspace.',
     },
 };
 

@@ -11,8 +11,8 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import { Layers, Search, Folder, Clock } from 'lucide-react';
 import { motion } from 'framer-motion';
-
-const EASING = [0.22, 0.8, 0.26, 1] as const;
+import { formatShortDate } from '@/lib/dateUtils';
+import { EASING } from '@/lib/animation';
 
 type FilterValue = 'all' | 'active' | 'archived';
 
@@ -68,14 +68,6 @@ export default function AllProjectsPage() {
 
     const handleProjectClick = (project: Project) => {
         router.push(`/projects/${project.slug ?? project.id}`);
-    };
-
-    const formatDate = (dateStr: string) => {
-        return new Date(dateStr).toLocaleDateString('en-US', {
-            year: 'numeric',
-            month: 'short',
-            day: 'numeric',
-        });
     };
 
     return (
@@ -230,8 +222,8 @@ export default function AllProjectsPage() {
                                             <Clock className="h-3 w-3" />
                                             <span className="tabular-nums">
                                                 {project.isArchived
-                                                    ? `Archived ${formatDate(project.updatedAt)}`
-                                                    : `Created ${formatDate(project.createdAt)}`}
+                                                    ? `Archived ${formatShortDate(project.updatedAt)}`
+                                                    : `Created ${formatShortDate(project.createdAt)}`}
                                             </span>
                                         </span>
                                     </div>

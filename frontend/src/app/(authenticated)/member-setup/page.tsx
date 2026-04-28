@@ -20,8 +20,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { User } from 'lucide-react';
 import { userApi } from '@/lib/api';
 import { toast } from 'sonner';
-
-const EASING = [0.22, 0.8, 0.26, 1] as const;
+import { EASING } from '@/lib/animation';
 
 export default function MemberSetupPage() {
     const { isLoaded, isSignedIn, getToken, userId } = useAuth();
@@ -113,7 +112,7 @@ export default function MemberSetupPage() {
                         <span className="text-white italic text-base">w</span>
                     </div>
                     <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">
-                        wavv
+                        WAVV
                     </p>
                 </motion.div>
 

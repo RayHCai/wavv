@@ -15,6 +15,7 @@ import {
 } from '@/lib/api';
 import { toast } from 'sonner';
 import { getErrorMessage } from '@/lib/errorUtils';
+import { formatShortDate } from '@/lib/dateUtils';
 
 interface ProjectGuestsTabProps {
     project: Project;
@@ -249,9 +250,7 @@ export function ProjectGuestsTab({ project }: ProjectGuestsTabProps) {
                                         )}
                                         <div className="text-[11px] text-gray-500 mt-1 tabular-nums">
                                             Requested{' '}
-                                            {new Date(
-                                                request.createdAt,
-                                            ).toLocaleDateString()}
+                                            {formatShortDate(request.createdAt)}
                                         </div>
                                     </div>
                                 </div>
@@ -376,17 +375,13 @@ function GuestInviteRow({
                     </div>
                     <div className="flex items-center gap-2 mt-1">
                         <span className="text-[11px] text-gray-500 tabular-nums">
-                            Sent{' '}
-                            {new Date(invite.createdAt).toLocaleDateString()}
+                            Sent {formatShortDate(invite.createdAt)}
                         </span>
                         {invite.expiresAt && (
                             <>
                                 <span className="text-gray-200">&bull;</span>
                                 <span className="text-[11px] text-gray-500 tabular-nums">
-                                    Expires{' '}
-                                    {new Date(
-                                        invite.expiresAt,
-                                    ).toLocaleDateString()}
+                                    Expires {formatShortDate(invite.expiresAt)}
                                 </span>
                             </>
                         )}

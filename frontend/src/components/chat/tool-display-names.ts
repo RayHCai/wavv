@@ -7,7 +7,7 @@
  */
 
 /** Hard-coded map of built-in (agent-native) tool names → display labels. */
-export const TOOL_DISPLAY_NAMES: Record<string, string> = {
+const TOOL_DISPLAY_NAMES: Record<string, string> = {
     // Core execution tools
     bash: 'Bash',
     python3: 'Python',

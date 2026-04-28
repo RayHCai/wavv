@@ -28,6 +28,7 @@ import {
 } from '@/components/ui/table';
 import { Skeleton } from '@/components/ui/skeleton';
 import { RotateCcw, Trash2, Pencil, Plus, Play, Loader2 } from 'lucide-react';
+import { EASING } from '@/lib/animation';
 
 function statusVariant(
     status: string,
@@ -58,8 +59,6 @@ function formatBytes(bytes: number | string): string {
     const i = Math.floor(Math.log(n) / Math.log(k));
     return `${parseFloat((n / Math.pow(k, i)).toFixed(1))} ${sizes[i]}`;
 }
-
-const EASING = [0.22, 0.8, 0.26, 1] as const;
 
 export default function SystemPage() {
     const { token } = useAdminAuth();

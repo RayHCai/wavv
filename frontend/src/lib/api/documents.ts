@@ -177,6 +177,43 @@ export interface TaxLibraryDocumentsResponse {
     taxLibraryDocuments: TaxLibraryDocument[];
 }
 
+// ─── Shared S3 Upload ────────────────────────────────────────────────────────
+
+/** POST for a signed URL, then PUT the file directly to S3. */
+async function uploadDocumentToS3(
+    token: string,
+    organizationId: string,
+    file: File,
+    source: 'library' | 'task',
+) {
+    const res = await fetch(`${API_BASE_URL}/api/v1/documents/upload`, {
+        method: 'POST',
+        headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+            files: [file.name],
+            organizationId,
+            source,
+        }),
+    });
+    if (!res.ok) throw new Error('Failed to get upload URL');
+
+    const json = await res.json();
+    const uploadInfo = json.data.uploadUrls?.[0];
+    if (!uploadInfo?.url) throw new Error('No signed URL returned');
+
+    const s3Res = await fetch(uploadInfo.url, {
+        method: 'PUT',
+        headers: { 'Content-Type': file.type || 'application/octet-stream' },
+        body: file,
+    });
+    if (!s3Res.ok) throw new Error('Failed to upload file to S3');
+
+    return { json, uploadInfo };
+}
+
 // ─── API Objects ─────────────────────────────────────────────────────────────
 
 export const documentsApi = {
@@ -274,48 +311,13 @@ export const taxLibraryApi = {
         organizationId: string,
         file: File,
     ) => {
-        const uploadUrlResponse = await fetch(
-            `${API_BASE_URL}/api/v1/documents/upload`,
-            {
-                method: 'POST',
-                headers: {
-                    Authorization: `Bearer ${token}`,
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({
-                    files: [file.name],
-                    organizationId,
-                    source: 'library',
-                }),
-            },
+        const { json } = await uploadDocumentToS3(
+            token,
+            organizationId,
+            file,
+            'library',
         );
-
-        if (!uploadUrlResponse.ok) {
-            throw new Error('Failed to get upload URL');
-        }
-
-        const uploadUrlData = await uploadUrlResponse.json();
-        const uploadInfo = uploadUrlData.data.uploadUrls?.[0];
-
-        if (!uploadInfo?.url) {
-            throw new Error('No signed URL returned from server');
-        }
-
-        const signedUrl = uploadInfo.url;
-
-        const s3Response = await fetch(signedUrl, {
-            method: 'PUT',
-            headers: {
-                'Content-Type': file.type || 'application/octet-stream',
-            },
-            body: file,
-        });
-
-        if (!s3Response.ok) {
-            throw new Error('Failed to upload file to S3');
-        }
-
-        return uploadUrlData;
+        return json;
     },
 
     deleteDocument: async (token: string, documentId: string) => {
@@ -330,9 +332,9 @@ export const taxLibraryApi = {
 };
 
 export const documentApi = {
-    search: async (token: string, query: string, limit = 20) => {
+    search: async (token: string, query: string, limit = 20, offset = 0) => {
         return apiRequest<DocumentSearchResult[]>(
-            `/api/v1/documents/search?q=${encodeURIComponent(query)}&limit=${limit}`,
+            `/api/v1/documents/search?q=${encodeURIComponent(query)}&limit=${limit}&offset=${offset}`,
             { method: 'GET', token },
         );
     },
@@ -342,32 +344,12 @@ export const documentApi = {
         organizationId: string,
         file: File,
     ): Promise<string> => {
-        const res = await fetch(`${API_BASE_URL}/api/v1/documents/upload`, {
-            method: 'POST',
-            headers: {
-                Authorization: `Bearer ${token}`,
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-                files: [file.name],
-                organizationId,
-                source: 'task',
-            }),
-        });
-        if (!res.ok) throw new Error('Failed to get upload URL');
-        const json = await res.json();
-        const uploadInfo = json.data.uploadUrls?.[0];
-        if (!uploadInfo?.url) throw new Error('No signed URL returned');
-
-        const s3Res = await fetch(uploadInfo.url, {
-            method: 'PUT',
-            headers: {
-                'Content-Type': file.type || 'application/octet-stream',
-            },
-            body: file,
-        });
-        if (!s3Res.ok) throw new Error('Failed to upload file to S3');
-
+        const { uploadInfo } = await uploadDocumentToS3(
+            token,
+            organizationId,
+            file,
+            'task',
+        );
         return uploadInfo.documentId as string;
     },
 

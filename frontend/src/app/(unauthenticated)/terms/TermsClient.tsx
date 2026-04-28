@@ -14,14 +14,13 @@ import {
 } from 'lucide-react';
 import { AppBar } from '@/components/AppBar';
 import { Footer } from '@/components/Footer';
-
-const EASING = [0.22, 0.8, 0.26, 1] as const;
+import { EASING } from '@/lib/animation';
 
 const sections = [
     {
         icon: <FileText className="w-5 h-5" />,
         title: 'Acceptance of Terms',
-        content: `By accessing or using Wavv's services, you agree to be bound by these Terms of Service and all applicable laws and regulations. If you do not agree with any of these terms, you are prohibited from using or accessing our services. These terms apply to all visitors, users, and others who access or use the service.`,
+        content: `By accessing or using WAVV's services, you agree to be bound by these Terms of Service and all applicable laws and regulations. If you do not agree with any of these terms, you are prohibited from using or accessing our services. These terms apply to all visitors, users, and others who access or use the service.`,
     },
     {
         icon: <Scale className="w-5 h-5" />,
@@ -41,7 +40,7 @@ const sections = [
     {
         icon: <Ban className="w-5 h-5" />,
         title: 'Limitation of Liability',
-        content: `To the maximum extent permitted by law, Wavv shall not be liable for any indirect, incidental, special, consequential, or punitive damages, including loss of profits, data, or goodwill, arising out of or in connection with your use of our services. Our total liability shall not exceed the amount you paid us in the twelve months preceding the claim.`,
+        content: `To the maximum extent permitted by law, WAVV shall not be liable for any indirect, incidental, special, consequential, or punitive damages, including loss of profits, data, or goodwill, arising out of or in connection with your use of our services. Our total liability shall not exceed the amount you paid us in the twelve months preceding the claim.`,
     },
     {
         icon: <RefreshCw className="w-5 h-5" />,
@@ -85,10 +84,10 @@ export default function TermsClient() {
 
                     <div className="prose prose-neutral max-w-none">
                         <p className="text-[17px] leading-body mb-10 text-gray-500">
-                            Welcome to Wavv. These Terms of Service govern your
+                            Welcome to WAVV. These Terms of Service govern your
                             use of our platform and services. Please read these
                             terms carefully before using our services. By using
-                            Wavv, you acknowledge that you have read,
+                            WAVV, you acknowledge that you have read,
                             understood, and agree to be bound by these terms.
                         </p>
 
@@ -145,13 +144,14 @@ export default function TermsClient() {
                             </h2>
                             <p className="text-[15px] leading-body text-gray-500">
                                 If you have any questions about these Terms of
-                                Service, please contact us at{' '}
+                                Service, please contact us through our{' '}
                                 <a
-                                    href="mailto:legal@wavv.ai"
+                                    href="/contact"
                                     className="underline hover:no-underline text-accent-500"
                                 >
-                                    legal@wavv.ai
+                                    contact page
                                 </a>
+                                .
                             </p>
                         </motion.div>
                     </div>

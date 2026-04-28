@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useAuth } from '@clerk/nextjs';
 import { agentTaskApi, chatApi } from '@/lib/api';
+import { getErrorMessage } from '@/lib/errorUtils';
 
 /** Snapshot of accumulated SSE state passed to `onDone` so the caller
  *  can persist tool traces / reasoning on the Turn for post-stream display. */
@@ -395,19 +396,18 @@ export function useAgentTaskSSE({
                                 );
                                 break;
                             }
-                            case 'error':
+                            case 'error': {
                                 setIsThinking(false);
                                 setIsStreaming(false);
                                 setPendingHil(null);
-                                setError(
+                                const errorMsg =
                                     (payload.message as string) ||
-                                        'Stream error',
-                                );
-                                onErrorRef.current?.(
-                                    (payload.message as string) ||
-                                        'Stream error',
-                                );
+                                    (payload.reason as string) ||
+                                    'Something went wrong';
+                                setError(errorMsg);
+                                onErrorRef.current?.(errorMsg);
                                 break;
+                            }
                             case 'interrupted': {
                                 // Task was stopped by an explicit user
                                 // interrupt. Treat it as terminal and let
@@ -438,8 +438,7 @@ export function useAgentTaskSSE({
                 cleanupRef.current = cleanup;
             } catch (err) {
                 if (!mounted) return;
-                const msg =
-                    err instanceof Error ? err.message : 'Connection failed';
+                const msg = getErrorMessage(err, 'Connection failed');
                 setError(msg);
                 onErrorRef.current?.(msg);
             }

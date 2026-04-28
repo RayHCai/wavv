@@ -9,6 +9,7 @@ interface ToasterProps extends Omit<SonnerProps, 'toastOptions'> {
 const Toaster = ({ errorClassName, ...props }: ToasterProps) => {
     return (
         <Sonner
+            position="top-right"
             className="toaster group"
             closeButton
             toastOptions={{

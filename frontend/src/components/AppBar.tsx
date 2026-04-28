@@ -21,7 +21,7 @@ import { Separator } from '@/components/ui/separator';
 
 /**
  * AppBar component for unauthenticated pages (landing, sign-in, contact, etc.)
- * Displays the Wavv logo and optional navigation items
+ * Displays the WAVV logo and optional navigation items
  */
 interface NavItem {
     name: string;
@@ -72,7 +72,7 @@ export function AppBar({
                             </span>
                         </div>
                         <span className="text-lg font-normal tracking-tight text-gray-900">
-                            wavv
+                            WAVV
                         </span>
                     </Link>
                     <Link
@@ -112,7 +112,7 @@ export function AppBar({
                         </span>
                     </div>
                     <span className="text-lg font-normal tracking-tight text-gray-900">
-                        wavv
+                        WAVV
                     </span>
                 </Link>
 
@@ -202,7 +202,7 @@ export function AppBar({
                                             </span>
                                         </div>
                                         <span className="text-base font-normal tracking-tight text-gray-900">
-                                            wavv
+                                            WAVV
                                         </span>
                                     </Link>
                                 </SheetTitle>

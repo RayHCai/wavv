@@ -1,12 +1,14 @@
 'use client';
 
 import { motion } from 'framer-motion';
+import { InputDocumentCard } from './InputDocumentCard';
 import { messagePop, noMotion } from './chat-animations';
 
 interface UserMessageProps {
     text: string;
     userInitial?: string;
     timestamp?: string;
+    inputDocumentIds?: string[];
     reduceMotion?: boolean;
 }
 
@@ -27,6 +29,7 @@ export function UserMessage({
     text,
     userInitial = 'U',
     timestamp,
+    inputDocumentIds,
     reduceMotion = false,
 }: UserMessageProps) {
     const entrance = reduceMotion ? noMotion : messagePop;
@@ -54,6 +57,18 @@ export function UserMessage({
             <p className="font-serif text-xs leading-relaxed text-gray-900">
                 {text}
             </p>
+            {/* Attached documents */}
+            {inputDocumentIds && inputDocumentIds.length > 0 && (
+                <div className="space-y-1.5">
+                    {inputDocumentIds.map((id) => (
+                        <InputDocumentCard
+                            key={id}
+                            documentId={id}
+                            reduceMotion={reduceMotion}
+                        />
+                    ))}
+                </div>
+            )}
         </motion.div>
     );
 }

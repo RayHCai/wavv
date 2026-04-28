@@ -30,30 +30,20 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { ConfirmDeleteDialog } from '@/components/dialogs/ConfirmDeleteDialog';
 import { toast } from 'sonner';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useSidebarRefresh } from '@/contexts/SidebarContext';
 import { useUser as useDbUser } from '@/contexts/UserContext';
 import { usePageChatContext } from '@/hooks/usePageChatContext';
 import { motion } from 'framer-motion';
+import { EASING } from '@/lib/animation';
 
 type WorkspacePageData = {
     workspace: Workspace;
     projects: Project[];
     tasks: Task[];
 };
-
-const EASING = [0.22, 0.8, 0.26, 1] as const;
 
 export default function WorkspaceDetailsPage() {
     const params = useParams();
@@ -94,7 +84,6 @@ export default function WorkspaceDetailsPage() {
         () =>
             getCached<WorkspacePageData>(cacheKey)?.workspace.description ?? '',
     );
-    const [deleteConfirmation, setDeleteConfirmation] = useState('');
     const [isSubmitting, setIsSubmitting] = useState(false);
     const nameInputRef = useRef<HTMLInputElement>(null);
 
@@ -269,11 +258,6 @@ export default function WorkspaceDetailsPage() {
             return;
         }
 
-        if (deleteConfirmation !== workspace.name) {
-            toast.error('Please type the workspace name exactly to confirm');
-            return;
-        }
-
         try {
             setIsSubmitting(true);
             const token = await getToken();
@@ -296,7 +280,6 @@ export default function WorkspaceDetailsPage() {
             );
         } finally {
             setIsSubmitting(false);
-            setDeleteConfirmation('');
         }
     };
 
@@ -501,59 +484,16 @@ export default function WorkspaceDetailsPage() {
                 onOptimisticSubmit={handleOptimisticCreateProject}
             />
 
-            {/* Members Dialog removed — workspaces are now personal */}
-
-            {/* Delete Workspace Dialog */}
-            <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>Delete Workspace</DialogTitle>
-                        <DialogDescription>
-                            Are you sure you want to delete this workspace? All
-                            projects in this workspace will be moved to your
-                            &quot;My Workspace&quot;. This action cannot be
-                            undone.
-                        </DialogDescription>
-                    </DialogHeader>
-                    <div className="py-3 space-y-3">
-                        <Label>
-                            Type{' '}
-                            <span className="font-bold">{workspace?.name}</span>{' '}
-                            to confirm
-                        </Label>
-                        <Input
-                            value={deleteConfirmation}
-                            onChange={(e) =>
-                                setDeleteConfirmation(e.target.value)
-                            }
-                            placeholder="Enter workspace name"
-                            autoFocus
-                        />
-                    </div>
-                    <DialogFooter>
-                        <Button
-                            variant="outline"
-                            onClick={() => {
-                                setDeleteDialogOpen(false);
-                                setDeleteConfirmation('');
-                            }}
-                            disabled={isSubmitting}
-                        >
-                            Cancel
-                        </Button>
-                        <Button
-                            variant="destructive"
-                            onClick={handleDeleteWorkspace}
-                            disabled={
-                                isSubmitting ||
-                                deleteConfirmation !== workspace?.name
-                            }
-                        >
-                            {isSubmitting ? 'Deleting...' : 'Delete Workspace'}
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
+            <ConfirmDeleteDialog
+                open={deleteDialogOpen}
+                onOpenChange={setDeleteDialogOpen}
+                title="Delete Workspace"
+                description='Are you sure you want to delete this workspace? All projects in this workspace will be moved to your "My Workspace". This action cannot be undone.'
+                confirmValue={workspace?.name ?? ''}
+                onConfirm={handleDeleteWorkspace}
+                isDeleting={isSubmitting}
+                deleteLabel="Delete Workspace"
+            />
         </>
     );
 }

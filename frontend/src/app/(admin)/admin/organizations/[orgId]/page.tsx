@@ -38,8 +38,7 @@ import {
     Plus,
     Loader2,
 } from 'lucide-react';
-
-const EASING = [0.22, 0.8, 0.26, 1] as const;
+import { EASING } from '@/lib/animation';
 
 function statusVariant(
     status: string,
