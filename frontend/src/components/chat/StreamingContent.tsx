@@ -35,11 +35,25 @@ function InlineCitation({
     } = useDocumentViewer();
     const [isLoading, setIsLoading] = useState(false);
 
-    const documentName =
-        citation.documentName ?? citation.documentId ?? 'Document';
+    const citationUrl =
+        citation.sourceUrl ??
+        (/^https?:\/\//i.test(citation.chunkId) ? citation.chunkId : null);
     const hasDocument = Boolean(citation.documentId);
+    const hasUrl = Boolean(citationUrl);
+    const isClickable = hasDocument || hasUrl;
+    const documentName =
+        citation.documentName ??
+        citation.documentId ??
+        citationUrl ??
+        'Document';
 
     const handleClick = useCallback(async () => {
+        // URL-only citations open in a new tab.
+        if (!citation.documentId && citationUrl) {
+            window.open(citationUrl, '_blank', 'noopener,noreferrer');
+            return;
+        }
+
         if (!citation.documentId || isLoading) return;
 
         const citationLocation = {
@@ -85,6 +99,8 @@ function InlineCitation({
         citation.snippet,
         citation.id,
         citation.documentName,
+        citation.chunkId,
+        citationUrl,
         isLoading,
         getToken,
         openDocId,
@@ -98,8 +114,8 @@ function InlineCitation({
             <Tooltip>
                 <TooltipTrigger asChild>
                     <span
-                        className={`inline-flex items-center justify-center mx-0.5 min-w-[18px] px-1 rounded text-[10px] font-semibold bg-primary/10 text-primary border border-primary/20 transition-colors align-super leading-none ${hasDocument ? 'cursor-pointer hover:bg-primary/20' : 'cursor-default'}`}
-                        onClick={hasDocument ? handleClick : undefined}
+                        className={`inline-flex items-center justify-center mx-0.5 min-w-[18px] px-1 rounded text-[10px] font-semibold bg-primary/10 text-primary border border-primary/20 transition-colors align-super leading-none ${isClickable ? 'cursor-pointer hover:bg-primary/20' : 'cursor-default'}`}
+                        onClick={isClickable ? handleClick : undefined}
                     >
                         {isLoading ? (
                             <Loader2 className="h-2.5 w-2.5 animate-spin" />

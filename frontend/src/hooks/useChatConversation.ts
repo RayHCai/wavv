@@ -86,6 +86,7 @@ export interface AggregatedSource {
     number: number;
     documentId: string;
     documentName: string | null;
+    sourceUrl: string | null;
     citations: Citation[];
 }
 
@@ -105,12 +106,17 @@ export function useChatConversation(options?: UseChatConversationOptions) {
     const { user: dbUser } = useDbUser();
     const {
         pageContext: ctxPageContext,
+        contextEnabled,
         openChat,
         activeConversationId,
     } = useChatPanel();
     const { triggerRefresh } = useSidebarRefresh();
 
-    const pageContext = options?.pageContextOverride ?? ctxPageContext;
+    const rawPageContext = options?.pageContextOverride ?? ctxPageContext;
+    // When context is disabled, treat as general (no IDs sent to backend).
+    const pageContext: PageChatContext = contextEnabled
+        ? rawPageContext
+        : { type: 'general' };
 
     // Determine which conversation ID to track — prefer explicit option,
     // then fall back to the ChatPanelContext's active conversation.
@@ -710,7 +716,11 @@ export function useChatConversation(options?: UseChatConversationOptions) {
         const ids = new Set<string>();
         for (const t of turns) {
             for (const c of t.citations) {
-                if (c.documentId) ids.add(c.documentId);
+                const key =
+                    c.documentId ??
+                    c.sourceUrl ??
+                    (/^https?:\/\//i.test(c.chunkId) ? c.chunkId : null);
+                if (key) ids.add(key);
             }
         }
         return ids.size;
@@ -719,18 +729,33 @@ export function useChatConversation(options?: UseChatConversationOptions) {
     const aggregatedSources = useMemo<AggregatedSource[]>(() => {
         const docMap = new Map<
             string,
-            { documentName: string | null; citations: Citation[] }
+            {
+                documentName: string | null;
+                sourceUrl: string | null;
+                citations: Citation[];
+            }
         >();
 
         for (const turn of turns) {
             for (const c of turn.citations) {
-                if (!c.documentId) continue;
-                const existing = docMap.get(c.documentId);
+                // Group key: documentId for document citations, or
+                // sourceUrl / chunkId URL for URL-only citations.
+                const citationUrl =
+                    c.sourceUrl ??
+                    (/^https?:\/\//i.test(c.chunkId) ? c.chunkId : null);
+                const key = c.documentId ?? citationUrl;
+                if (!key) continue;
+
+                const existing = docMap.get(key);
                 if (existing) {
                     existing.citations.push(c);
+                    if (!existing.sourceUrl && citationUrl) {
+                        existing.sourceUrl = citationUrl;
+                    }
                 } else {
-                    docMap.set(c.documentId, {
+                    docMap.set(key, {
                         documentName: c.documentName,
+                        sourceUrl: citationUrl,
                         citations: [c],
                     });
                 }
@@ -738,26 +763,30 @@ export function useChatConversation(options?: UseChatConversationOptions) {
         }
 
         return Array.from(docMap.entries()).map(
-            ([documentId, { documentName, citations }], idx) => ({
+            ([documentId, { documentName, sourceUrl, citations }], idx) => ({
                 number: idx + 1,
                 documentId,
                 documentName,
+                sourceUrl,
                 citations,
             }),
         );
     }, [turns]);
 
+    // Always derive scope tags from the raw (ungated) page context so the
+    // pill remains visible even when context is toggled off.
     const scopeTags = useMemo<ScopeTag[]>(() => {
-        if (pageContext.type === 'general' || !pageContext.label) return [];
+        if (rawPageContext.type === 'general' || !rawPageContext.label)
+            return [];
         return [
             {
                 id: 'context',
-                label: pageContext.label,
-                icon: pageContext.label.charAt(0).toUpperCase(),
+                label: rawPageContext.label,
+                icon: rawPageContext.label.charAt(0).toUpperCase(),
                 iconColor: '#b22424',
             },
         ];
-    }, [pageContext]);
+    }, [rawPageContext]);
 
     const inputPlaceholder = conversationTitle
         ? `Ask a follow-up about ${conversationTitle}...`

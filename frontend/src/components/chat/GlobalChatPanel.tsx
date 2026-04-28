@@ -75,7 +75,14 @@ export function GlobalChatFab() {
  *     `citations`, so a re-fetch mirrors them onto the local Turn.
  */
 export function GlobalChatPanel() {
-    const { isOpen, closeChat, navigateToExpanded, openChat } = useChatPanel();
+    const {
+        isOpen,
+        closeChat,
+        navigateToExpanded,
+        openChat,
+        contextEnabled,
+        toggleContextEnabled,
+    } = useChatPanel();
 
     const chat = useChatConversation();
     const {
@@ -277,6 +284,8 @@ export function GlobalChatPanel() {
                     disabled={isSubmitting || Boolean(activeTaskId)}
                     placeholder={inputPlaceholder}
                     scopeTags={scopeTags}
+                    contextEnabled={contextEnabled}
+                    onToggleContext={toggleContextEnabled}
                     attachedDocuments={attachedDocuments}
                     onAttachDocument={handleAttachDocument}
                     onRemoveDocument={handleRemoveDocument}

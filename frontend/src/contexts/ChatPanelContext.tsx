@@ -31,6 +31,8 @@ interface ChatPanelState {
     isOpen: boolean;
     /** The smart context derived from the current page */
     pageContext: PageChatContext;
+    /** Whether page context is included in chat messages */
+    contextEnabled: boolean;
     /**
      * Conversation id to load when the panel opens. Set by the sidebar
      * (or anywhere else that wants to deep-link to a conversation). The
@@ -45,6 +47,8 @@ interface ChatPanelState {
     toggleChat: () => void;
     /** Set the page context (called by each page on mount). */
     setPageContext: (ctx: PageChatContext) => void;
+    /** Toggle whether page context is pre-loaded into the chat. */
+    toggleContextEnabled: () => void;
     /** Navigate to the full-page expanded chat view for a conversation. */
     navigateToExpanded: (conversationId: string) => void;
 }
@@ -60,6 +64,7 @@ export function ChatPanelProvider({ children }: { children: ReactNode }) {
     const [activeConversationId, setActiveConversationId] = useState<
         string | null
     >(null);
+    const [contextEnabled, setContextEnabled] = useState(true);
 
     const openChat = useCallback((conversationId?: string) => {
         // Passing `undefined` (no arg) means "open in fresh state" — clear
@@ -80,6 +85,11 @@ export function ChatPanelProvider({ children }: { children: ReactNode }) {
         [],
     );
 
+    const toggleContextEnabled = useCallback(
+        () => setContextEnabled((v) => !v),
+        [],
+    );
+
     const navigateToExpanded = useCallback(
         (conversationId: string) => {
             setActiveConversationId(conversationId);
@@ -94,11 +104,13 @@ export function ChatPanelProvider({ children }: { children: ReactNode }) {
             value={{
                 isOpen,
                 pageContext,
+                contextEnabled,
                 activeConversationId,
                 openChat,
                 closeChat,
                 toggleChat,
                 setPageContext,
+                toggleContextEnabled,
                 navigateToExpanded,
             }}
         >

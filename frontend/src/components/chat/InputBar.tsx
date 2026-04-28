@@ -3,6 +3,8 @@
 import {
     ArrowUp,
     CornerDownLeft,
+    Eye,
+    EyeOff,
     FileText,
     Loader2,
     Plus,
@@ -42,6 +44,10 @@ export interface InputBarProps {
     scopeTags?: ScopeTag[];
     onRemoveScopeTag?: (id: string) => void;
     onAddScope?: () => void;
+    /** Whether page context is enabled (controls eye icon state) */
+    contextEnabled?: boolean;
+    /** Toggle page context on/off */
+    onToggleContext?: () => void;
     /** Attached documents for the current message */
     attachedDocuments?: AttachedDocument[];
     onAttachDocument?: (doc: AttachedDocument) => void;
@@ -64,6 +70,8 @@ export function InputBar({
     scopeTags = [],
     onRemoveScopeTag,
     onAddScope,
+    contextEnabled,
+    onToggleContext,
     attachedDocuments = [],
     onAttachDocument,
     onRemoveDocument,
@@ -77,20 +85,40 @@ export function InputBar({
                     {scopeTags.map((tag) => (
                         <span
                             key={tag.id}
-                            className="inline-flex items-center gap-1 rounded-sm border border-gray-200 bg-gray-50 pl-1 pr-0.5 py-0.5 text-[11px] font-medium text-gray-700"
+                            className={`inline-flex items-center gap-1 rounded-sm border pl-1 pr-0.5 py-0.5 text-[11px] font-medium transition-colors ${contextEnabled === false ? 'border-gray-200 bg-gray-50 text-gray-400 line-through' : 'border-gray-200 bg-gray-50 text-gray-700'}`}
                         >
                             {tag.icon && (
                                 <span
                                     className="h-3.5 w-3.5 rounded-xs flex items-center justify-center text-[8px] font-bold text-white shrink-0"
                                     style={{
                                         backgroundColor:
-                                            tag.iconColor || '#b22424',
+                                            contextEnabled === false
+                                                ? '#9ca3af'
+                                                : tag.iconColor || '#b22424',
                                     }}
                                 >
                                     {tag.icon}
                                 </span>
                             )}
                             {tag.label}
+                            {onToggleContext && (
+                                <button
+                                    type="button"
+                                    onClick={onToggleContext}
+                                    className={`h-3.5 w-3.5 rounded-xs flex items-center justify-center transition-colors ${contextEnabled === false ? 'text-gray-400 hover:text-gray-600 hover:bg-gray-200' : 'text-gray-400 hover:text-gray-600 hover:bg-gray-200'}`}
+                                    title={
+                                        contextEnabled === false
+                                            ? 'Enable page context'
+                                            : 'Disable page context'
+                                    }
+                                >
+                                    {contextEnabled === false ? (
+                                        <EyeOff className="h-2.5 w-2.5" />
+                                    ) : (
+                                        <Eye className="h-2.5 w-2.5" />
+                                    )}
+                                </button>
+                            )}
                             {onRemoveScopeTag && (
                                 <button
                                     type="button"

@@ -2,7 +2,7 @@
 
 import { useState, useCallback } from 'react';
 import { useAuth } from '@clerk/nextjs';
-import { FileText, Eye, Loader2 } from 'lucide-react';
+import { FileText, Eye, ExternalLink, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -92,6 +92,12 @@ function SourceCard({ source }: SourceCardProps) {
     const [isLoading, setIsLoading] = useState(false);
 
     const handleClick = useCallback(async () => {
+        // Web sources open in a new tab instead of the document viewer.
+        if (source.sourceUrl) {
+            window.open(source.sourceUrl, '_blank', 'noopener,noreferrer');
+            return;
+        }
+
         if (isLoading) return;
         setIsLoading(true);
         try {
@@ -129,8 +135,10 @@ function SourceCard({ source }: SourceCardProps) {
         getOrFetchDownloadUrl,
     ]);
 
-    const typeBadge = getDocTypeBadge(source.documentName);
-    const pages = pagesSummary(source.citations);
+    const typeBadge = source.sourceUrl
+        ? 'WEB'
+        : getDocTypeBadge(source.documentName);
+    const pages = source.sourceUrl ? null : pagesSummary(source.citations);
     const color = getSourceColor(source.number - 1);
 
     return (
@@ -182,8 +190,12 @@ function SourceCard({ source }: SourceCardProps) {
                 </div>
             </div>
 
-            {/* Preview icon */}
-            <Eye className="h-3.5 w-3.5 text-gray-300 group-hover:text-gray-500 shrink-0 mt-1 transition-colors" />
+            {/* Preview / external link icon */}
+            {source.sourceUrl ? (
+                <ExternalLink className="h-3.5 w-3.5 text-gray-300 group-hover:text-gray-500 shrink-0 mt-1 transition-colors" />
+            ) : (
+                <Eye className="h-3.5 w-3.5 text-gray-300 group-hover:text-gray-500 shrink-0 mt-1 transition-colors" />
+            )}
         </button>
     );
 }

@@ -17,6 +17,7 @@ export interface Citation {
     documentId: string | null;
     documentName: string | null;
     pageNumber: number | null;
+    sourceUrl: string | null;
     snippet: string | null;
     score: number | null;
     metadata: Record<string, unknown> | null;
