@@ -1020,13 +1020,28 @@ def execute(  # noqa: PLR0915
             ):
                 _current_ev = scratch_pad.extracted_values_count()
 
-                # Fix 1: Haiku early-answer checkpoint (one-shot, first 50%)
-                if (
-                    not state.calls.early_answer_fired
+                # Haiku early-answer checkpoint.  Fires once in the first
+                # half of execution, and once more in the second half if
+                # additional extracted values appeared after the first check.
+                _progress_frac = (round_num + 1) / max_tool_rounds
+                _in_first_half = _progress_frac <= _EARLY_ANSWER_MAX_PROGRESS
+                _in_second_half_recheck = (
+                    state.calls.early_answer_fired
+                    and not _in_first_half
+                    and _progress_frac <= _SYNTHESIS_GUARD_THRESHOLD
                     and _current_ev > state.calls.prev_extracted_count
-                    and _current_ev > 0
-                    and (round_num + 1) / max_tool_rounds <= _EARLY_ANSWER_MAX_PROGRESS
+                    and not getattr(state.calls, '_early_answer_second_fired', False)
+                )
+                if (
+                    _current_ev > 0
+                    and _current_ev > state.calls.prev_extracted_count
+                    and (
+                        (not state.calls.early_answer_fired and _in_first_half)
+                        or _in_second_half_recheck
+                    )
                 ):
+                    if _in_second_half_recheck:
+                        state.calls._early_answer_second_fired = True  # type: ignore[attr-defined]
                     state.calls.early_answer_fired = True
                     state.calls.prev_extracted_count = _current_ev
                     _ea_result = check_early_answer(

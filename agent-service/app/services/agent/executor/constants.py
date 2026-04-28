@@ -23,7 +23,7 @@ _NUDGE_COOLDOWN = 3
 # Final-round synthesis guard: when the agent has used this fraction of its
 # total rounds without producing output (via submit_output), inject a hard
 # nudge demanding immediate synthesis.  Fires once per execution.
-_SYNTHESIS_GUARD_THRESHOLD = 0.80
+_SYNTHESIS_GUARD_THRESHOLD = 0.65
 _URGENT_CHECKPOINT_THRESHOLD = 0.7
 
 # Loop structural constants — never scale with task complexity.
