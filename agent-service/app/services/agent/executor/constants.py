@@ -29,6 +29,10 @@ _ERROR_CIRCUIT_BREAKER_THRESHOLD = 5
 # breaker after this many cumulative transient errors per tool.
 _TRANSIENT_CIRCUIT_BREAKER_THRESHOLD = 6
 
+# Heuristic thresholds for tool-handler nudges
+_NEGATIVE_FINDING_MAX_LEN = 200
+_SMALL_FILE_MAX_ROWS = 5
+
 # Retrieval tool names (inner, without MCP prefix).  These get special
 # error handling: a single server error returns an empty-with-warning
 # result and immediately disables the tool so the model moves on rather

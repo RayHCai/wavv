@@ -44,5 +44,17 @@ The agent's scratch pad state is provided. Use it to:
 - **Source traceability**: Verify that dollar amounts, percentages, and other key values in the output can be traced back to entries in `extracted_values`. If the output claims "$2 million valuation allowance" there should be a corresponding extracted value with a source reference. Flag values that appear fabricated (no scratch pad evidence at all) — but derived/computed values (sums, differences) that follow logically from extracted values are acceptable.
 - Check if `open_questions` were addressed
 - Assess whether the agent's `current_hypothesis` evolved appropriately
+- **Auto-captured sections**: The scratch pad may contain `_task_comments` (comment text bodies from project management), `_task_details` (task descriptions and linked files), and `_resource_ids` (IDs discovered during execution). These sections contain data the agent actually retrieved. If these sections contain relevant data that the output fails to use, this is a **bad_execution** failure — the agent had the answer but failed to synthesize it.
+
+## Citation Registry Context
+
+When a Citation Registry section is provided, it shows what document sources the agent actually retrieved during execution. This is especially important when the agent's context window was truncated (evicting raw tool results). Use the registry to verify the agent had access to the data it needed.
+
+## Critical: Data-In-Hand vs Missing-Data Failures
+
+If the scratch pad or citation registry shows the agent retrieved relevant content (rules, methodology descriptions, regulatory references, task comments, workpaper text) but the output does NOT incorporate that content:
+- This is **bad_execution**, NOT insufficient_tools
+- The agent had the data but failed to recognize it as relevant or synthesize it
+- The reasoning should note that the data was available in the scratch pad
 
 Use the `submit_evaluation` tool to return your assessment.

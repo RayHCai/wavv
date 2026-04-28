@@ -415,6 +415,7 @@ def _evaluate(
     call_budget: CallBudget | None,
     _parent_span: Any = None,
     retries_remaining: int = 0,
+    citation_context: str = '',
 ) -> EvaluationResult:
     """Run hybrid evaluation: hard metrics first, then soft metrics.
 
@@ -469,6 +470,7 @@ def _evaluate(
                     call_budget,
                     complexity=plan_output.complexity,
                     parent_span=_parent_span,
+                    citation_context=citation_context,
                 )
                 if soft_failure_mode is not None:
                     failure_mode = FailureMode(
@@ -510,6 +512,7 @@ def _evaluate(
         call_budget,
         complexity=plan_output.complexity,
         parent_span=_parent_span,
+        citation_context=citation_context,
     )
     soft_failures = [r for r in soft_results if not r.passed and not r.bypass_accepted]
 
@@ -1005,6 +1008,16 @@ def _run_task_inner(task: TaskRequest) -> TaskResult:  # noqa: PLR0911, PLR0915
                     if _hm.metric_type == 'citation_integrity':
                         _hm.check_params['_citation_registry'] = _cit_reg
 
+            # Build citation context summary for the soft evaluator so it
+            # can see what sources were actually retrieved, even when raw
+            # tool results were evicted from the executor context window.
+            _citation_ctx = ''
+            if _cit_reg is not None and hasattr(_cit_reg, 'to_summary'):
+                try:
+                    _citation_ctx = _cit_reg.to_summary()
+                except Exception:
+                    logger.debug('Failed to build citation context', exc_info=True)
+
             with tracer.span(f'evaluation-{attempt_label}') as eval_span:
                 evaluation = _evaluate(
                     task,
@@ -1015,6 +1028,7 @@ def _run_task_inner(task: TaskRequest) -> TaskResult:  # noqa: PLR0911, PLR0915
                     call_budget,
                     _parent_span=eval_span,
                     retries_remaining=max_retries - attempt,
+                    citation_context=_citation_ctx,
                 )
             tracer.flush()
 

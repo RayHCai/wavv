@@ -105,11 +105,17 @@ def evaluate_soft_metrics(
     call_budget: CallBudget | None = None,
     complexity: str = 'medium',
     parent_span: Any | None = None,
+    citation_context: str = '',
 ) -> tuple[list[SoftMetricResult], FailureMode | None]:
     """Evaluate soft metrics via a single LLM call.
 
     Uses Haiku for easy/medium tasks with few metrics, Sonnet otherwise.
     Returns (metric_results, failure_mode).
+
+    *citation_context* is an optional pre-formatted summary of the citation
+    registry.  When provided it gives the evaluator visibility into what
+    sources were actually retrieved, even when raw tool results were
+    evicted from the executor context window.
     """
     if not soft_metrics:
         return [], None
@@ -124,23 +130,44 @@ def evaluate_soft_metrics(
         json.dumps(output, indent=2, default=str),
         max_chars=TruncationLimit.OUTPUT_JSON_LARGE,
     )
+    # Use a generous limit for the evaluator so it sees the full
+    # scratch pad including auto-captured sections (_task_comments,
+    # _resource_ids) that may contain data the agent retrieved but
+    # failed to synthesize into the output.
+    _eval_sp_limit = max(TruncationLimit.SCRATCH_PAD_COMPACT, 6000)
     scratch_pad_text = scratch_pad.to_compact_summary(
-        max_chars=TruncationLimit.SCRATCH_PAD_COMPACT
+        max_chars=_eval_sp_limit,
     )
 
     task_desc = task.task_description
+
+    # Citation registry context: shows the evaluator what sources were
+    # actually retrieved, independent of context eviction.
+    _citation_section = ''
+    if citation_context:
+        _citation_section = (
+            f'## Citation Registry (sources retrieved during execution)\n'
+            f'{citation_context}\n\n'
+        )
 
     user_message = (
         f'## Task\n{task_desc}\n\n'
         f'## Agent Output\n```json\n{output_text}\n```\n\n'
         f'## Scratch Pad State\n{scratch_pad_text}\n\n'
-        f'## Soft Metrics to Evaluate\n{metrics_text}\n\n'
+        + _citation_section
+        + f'## Soft Metrics to Evaluate\n{metrics_text}\n\n'
         'Evaluate each metric. If the overall result is a failure, you MUST '
         'classify the failure mode (bad_plan / bad_execution / insufficient_tools '
         '/ ambiguous_input) with reasoning.\n\n'
         'Rules marked as breakable_with_reasoning can be bypassed if the '
         "agent's scratch pad shows sufficient justification for why the "
-        'criterion could not be met.'
+        'criterion could not be met.\n\n'
+        'IMPORTANT: Check the scratch pad sections carefully — including '
+        '_task_comments and _resource_ids sections. These contain data the '
+        'agent actually retrieved. If the scratch pad contains relevant data '
+        'that the agent failed to synthesize into the output, classify as '
+        'bad_execution (the agent had the data but did not use it), NOT '
+        'insufficient_tools.'
     )
 
     # Use Haiku for simple evaluations, Sonnet for complex ones

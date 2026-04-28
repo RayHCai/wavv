@@ -141,6 +141,42 @@ class CitationRegistry:
         return len(self._entries)
 
     # ------------------------------------------------------------------
+    # Summary (for evaluator context)
+    # ------------------------------------------------------------------
+
+    def to_summary(self, max_entries: int = 30) -> str:
+        """Return a compact text summary of all registered citations.
+
+        Used by the evaluator to verify that output claims trace back to
+        actual retrieved sources.
+        """
+        if not self._entries:
+            return '(no citations registered)'
+
+        lines: list[str] = []
+        for n in sorted(self._entries)[:max_entries]:
+            e = self._entries[n]
+            parts = [f'[{n}]']
+            if e.document_name:
+                parts.append(e.document_name)
+            elif e.document_id:
+                parts.append(f'doc:{e.document_id[:16]}')
+            if e.section_header:
+                parts.append(f'section="{e.section_header}"')
+            if e.page_number is not None:
+                parts.append(f'p.{e.page_number}')
+            if e.snippet:
+                parts.append(f'"{e.snippet[:80]}..."')
+            elif e.source_type == 'url':
+                parts.append(e.source_id[:60])
+            lines.append(' | '.join(parts))
+
+        result = '\n'.join(lines)
+        if len(self._entries) > max_entries:
+            result += f'\n... and {len(self._entries) - max_entries} more'
+        return result
+
+    # ------------------------------------------------------------------
     # Integrity check (runs before finalize, on original numbering)
     # ------------------------------------------------------------------
 

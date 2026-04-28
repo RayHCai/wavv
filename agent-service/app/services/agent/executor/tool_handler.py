@@ -34,9 +34,11 @@ from .constants import (
     _MATERIALIZATION_THRESHOLD,
     _MAX_CITATION_REJECTIONS,
     _MAX_METADATA_LEAK_REJECTIONS,
+    _NEGATIVE_FINDING_MAX_LEN,
     _RETRIEVAL_TOOL_NAMES,
     _SCRATCH_PAD_TOOL_NAME,
     _SEARCH_HISTORY_TOOL_NAME,
+    _SMALL_FILE_MAX_ROWS,
     _SPIRAL_REPEAT_THRESHOLD,
     _SUBMIT_OUTPUT_TOOL_NAME,
     _TRANSIENT_CIRCUIT_BREAKER_THRESHOLD,
@@ -774,6 +776,43 @@ def process_response_blocks(
                     result_text = (
                         f'Section "{sp_section}" written ({len(sp_content)} chars).'
                     )
+
+                    # Detect negative-only writes to extracted_values.
+                    # If the agent writes "nothing found" / "no data" /
+                    # "empty" but has previously retrieved content, nudge
+                    # it to write the actual content instead.
+                    if sp_section == 'extracted_values' and sp_content:
+                        _neg_patterns = (
+                            'nothing found',
+                            'no relevant',
+                            'no data',
+                            'empty',
+                            'not found',
+                            'no results',
+                            'no information',
+                            'could not find',
+                            'unable to find',
+                        )
+                        _content_lower = sp_content.lower().strip()
+                        _is_negative = len(
+                            sp_content.strip()
+                        ) < _NEGATIVE_FINDING_MAX_LEN and any(
+                            p in _content_lower for p in _neg_patterns
+                        )
+                        if _is_negative:
+                            result_text += (
+                                '\n\nWARNING: You wrote a negative finding '
+                                '("nothing found") to extracted_values. '
+                                'Before concluding nothing was found, review '
+                                'the ACTUAL text content you retrieved — '
+                                'workpaper memos, task comments, regulatory '
+                                'references, and methodology descriptions '
+                                'ARE relevant data even if they are not '
+                                'dollar amounts. If any retrieved content '
+                                'relates to the question, write that content '
+                                'here instead.'
+                            )
+
                     tracer.tool_call(
                         tool='scratch_pad',
                         inputs=block.input,
@@ -1816,6 +1855,41 @@ def process_response_blocks(
                         '"extracted_values") so they survive context '
                         'truncation.'
                     )
+
+                # Synthesis gate: tiny Excel files (≤5 total data rows
+                # across all sheets) are likely single-cell workpapers.
+                # Nudge the agent to read the content and immediately
+                # assess whether it answers the question, rather than
+                # cycling through different range specifications.
+                if (
+                    block.name == ToolName.EXCEL_INSPECT
+                    and isinstance(output, dict)
+                    and not is_empty_tool_output(output)
+                ):
+                    _sheets = output.get('sheets', [])
+                    _total_rows = sum(
+                        (s.get('dimensions', {}).get('max_row', 0) or 0)
+                        for s in _sheets
+                        if isinstance(s, dict)
+                    )
+                    if 0 < _total_rows <= _SMALL_FILE_MAX_ROWS:
+                        _sheet_names = [
+                            s.get('name', '?') for s in _sheets if isinstance(s, dict)
+                        ]
+                        tool_results[-1]['content'] += (
+                            f'\n\nSMALL FILE DETECTED: This workbook has only '
+                            f'{_total_rows} row(s) across {len(_sheets)} '
+                            f'sheet(s) ({", ".join(_sheet_names)}). '
+                            f'This is likely a single-cell workpaper containing '
+                            f'a text memo, rule description, or methodology '
+                            f'note. Read the full content with '
+                            f'excel_read_range (the entire used range), then '
+                            f'assess whether the text answers the question. '
+                            f'If it does, write the content to '
+                            f'scratch_pad extracted_values and produce your '
+                            f'output. Do NOT try different range '
+                            f'specifications on a file this small.'
+                        )
 
                 # Append advisory sufficiency hint (non-blocking) if present
                 if _sp_guard_msg:
