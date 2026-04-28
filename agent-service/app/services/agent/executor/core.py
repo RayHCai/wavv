@@ -559,12 +559,26 @@ def execute(  # noqa: PLR0915
                             'DATA ALREADY COLLECTED (use directly — do not '
                             're-retrieve):\n' + _ev_text[:2000]
                         )
+                    # If only navigation metadata exists (no real content),
+                    # tell the agent to proceed with retrieval / data extraction
+                    # rather than thinking it already has the answer.
+                    elif scratch_pad:
+                        _nav_text = scratch_pad.read_section('navigation_metadata')
+                        if _nav_text:
+                            notice_parts.append(
+                                'NAVIGATION METADATA AVAILABLE (task IDs, '
+                                'linked files — NOT answer content):\n'
+                                + _nav_text[:1500]
+                                + '\n\nYou still need to extract actual '
+                                'data. Use mcp_retrieve_internal, python3, '
+                                'or download linked files to get content.'
+                            )
                     notice_parts.append(
                         'RECOVERY: Call scratch_pad(action="read_all") '
-                        'to see what data you already have. If you need '
-                        'data not captured in the scratch pad (e.g. IDs, '
-                        'task details), use search_conversation_history '
-                        'to find past tool results.'
+                        'to see what data you already have. If data is '
+                        'missing from scratch pad, re-call the tool '
+                        'directly (e.g. mcp_retrieve_internal, python3) '
+                        'rather than searching conversation history.'
                     )
                     messages.insert(
                         1,

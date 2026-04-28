@@ -72,6 +72,22 @@ from .types import ExecutionContext, ExecutionState
 
 logger = logging.getLogger(__name__)
 
+# Navigation tool names (inner, without MCP prefix).  These tools return
+# structural metadata (task IDs, section names, linked file lists) — NOT
+# answer content.  Their materialized summaries are stored in a separate
+# scratch pad section ('navigation_metadata') to avoid inflating
+# extracted_values_count and triggering false sufficiency signals.
+_NAVIGATION_TOOL_NAMES = frozenset(
+    {
+        'get_tasks',
+        'get_task',
+        'list_sections',
+        'get_project',
+        'get_projects',
+        'list_project_members',
+    }
+)
+
 # Patterns indicating a materialization summary found nothing useful.
 # Auto-capture should skip these to avoid polluting extracted_values.
 _NEGATIVE_SUMMARY_PATTERNS = (
@@ -874,21 +890,40 @@ def process_response_blocks(
             # --- Conversation history search tool (handled locally) ---
             if block.name == _SEARCH_HISTORY_TOOL_NAME:
                 search_failure_limit = 3
-                # Circuit breaker: after N consecutive failed searches,
-                # stop the agent from looping and direct to scratch pad.
-                if state.calls.consecutive_search_failures >= search_failure_limit:
+                total_search_limit = 5
+                state.calls.total_search_calls += 1
+                # Circuit breaker: trip on consecutive failures OR total
+                # search cap.  The total cap prevents the spiral where
+                # successful searches return data that gets evicted on the
+                # next truncation, prompting yet another search.
+                _search_tripped = (
+                    state.calls.consecutive_search_failures >= search_failure_limit
+                    or state.calls.total_search_calls > total_search_limit
+                )
+                if _search_tripped:
                     _sp_ev = (
                         scratch_pad.extracted_values_count()
                         if scratch_pad is not None
                         else 0
                     )
+                    _nav_hint = ''
+                    if scratch_pad is not None:
+                        _nav_data = scratch_pad.read_section('navigation_metadata')
+                        if _nav_data:
+                            _nav_hint = (
+                                ' Navigation metadata (task IDs, linked files) '
+                                'is also in scratch pad under '
+                                'navigation_metadata.'
+                            )
                     search_result = (
-                        f'SEARCH DISABLED: You have made '
-                        f'{search_failure_limit} consecutive searches '
-                        f'with no results. The data you need is either '
-                        f'in your scratch pad ({_sp_ev} extracted '
-                        f'values) or must be re-retrieved with a tool '
-                        f'call. Call scratch_pad(action="read_all") and '
+                        f'SEARCH DISABLED: You have used '
+                        f'{state.calls.total_search_calls} of '
+                        f'{total_search_limit} allowed searches. '
+                        f'The data you need is either in your scratch pad '
+                        f'({_sp_ev} extracted values) or must be '
+                        f're-retrieved with a tool call (e.g. '
+                        f'mcp_retrieve_internal, python3).{_nav_hint} '
+                        f'Call scratch_pad(action="read_all") and '
                         f'produce your output from available data.'
                     )
                 elif workspace_dir:
@@ -1749,6 +1784,14 @@ def process_response_blocks(
                 # retrieval spiral counter (see MCP batch equivalent).
                 # Gate: skip negative summaries to avoid polluting
                 # extracted_values with "no relevant content" noise.
+                # Gate: navigation tools → navigation_metadata section
+                # (not extracted_values) to avoid false sufficiency.
+                _single_inner = (
+                    mcp_client.strip_mcp_prefix(block.name)
+                    if mcp_client.is_mcp_tool(block.name)
+                    else block.name
+                )
+                _single_is_nav = _single_inner in _NAVIGATION_TOOL_NAMES
                 if (
                     _mat_summary
                     and scratch_pad is not None
@@ -1759,17 +1802,30 @@ def process_response_blocks(
                         _SEARCH_HISTORY_TOOL_NAME,
                     )
                 ):
-                    scratch_pad.append_section(
-                        'extracted_values',
-                        _mat_summary,
-                        round_num,
-                    )
-                    logger.info(
-                        'Auto-populated scratch pad extracted_values '
-                        'from materialized %s summary (%d chars)',
-                        block.name,
-                        len(_mat_summary),
-                    )
+                    if _single_is_nav:
+                        scratch_pad.append_section(
+                            'navigation_metadata',
+                            _mat_summary,
+                            round_num,
+                        )
+                        logger.info(
+                            'Auto-populated scratch pad navigation_metadata '
+                            'from materialized %s summary (%d chars)',
+                            block.name,
+                            len(_mat_summary),
+                        )
+                    else:
+                        scratch_pad.append_section(
+                            'extracted_values',
+                            _mat_summary,
+                            round_num,
+                        )
+                        logger.info(
+                            'Auto-populated scratch pad extracted_values '
+                            'from materialized %s summary (%d chars)',
+                            block.name,
+                            len(_mat_summary),
+                        )
                 elif _mat_summary and _is_negative_summary(_mat_summary):
                     logger.info(
                         'Skipped auto-capture of negative summary from %s: %s',
@@ -2263,11 +2319,16 @@ def process_mcp_batch(
                     f'showing first {tool_result_limit:,}]\n' + result_content
                 )
 
-        # Auto-populate scratch pad from ANY materialized MCP result so
-        # extracted values (and navigation metadata like task names/IDs)
-        # survive context truncation.  Previously gated to retrieval tools
-        # only, which caused non-retrieval tools (list_tasks, get_task, etc.)
-        # to lose their materialized summaries after truncation.
+        # Auto-populate scratch pad from materialized MCP results so
+        # extracted values survive context truncation.
+        #
+        # IMPORTANT: Navigation tools (get_task, list_sections, etc.)
+        # produce metadata (IDs, names, structure) — NOT answer content.
+        # Storing navigation metadata in extracted_values causes the
+        # sufficiency gate and "DATA ALREADY COLLECTED" logic to think
+        # the agent has real data when it only has pointers.  Navigation
+        # metadata is stored in a separate 'navigation_metadata' section
+        # so it survives truncation but doesn't trigger false sufficiency.
         #
         # NOTE: We intentionally do NOT reset retrievals_since_last_write
         # here.  Only explicit agent scratch_pad writes should reset the
@@ -2276,22 +2337,39 @@ def process_mcp_batch(
         # the agent keeps retrieving without ever reviewing what it found.
         # Gate: skip negative summaries to avoid polluting
         # extracted_values with "no relevant content" noise.
+        _batch_inner_for_capture = mcp_client.strip_mcp_prefix(blk.name)
+        _is_nav_tool = _batch_inner_for_capture in _NAVIGATION_TOOL_NAMES
         if (
             _mat_summary
             and scratch_pad is not None
             and not _is_negative_summary(_mat_summary)
         ):
-            scratch_pad.append_section(
-                'extracted_values',
-                _mat_summary,
-                round_num,
-            )
-            logger.info(
-                'Auto-populated scratch pad extracted_values '
-                'from materialized %s summary (%d chars)',
-                blk.name,
-                len(_mat_summary),
-            )
+            if _is_nav_tool:
+                # Navigation metadata → separate section (does NOT count
+                # toward extracted_values_count for sufficiency checks).
+                scratch_pad.append_section(
+                    'navigation_metadata',
+                    _mat_summary,
+                    round_num,
+                )
+                logger.info(
+                    'Auto-populated scratch pad navigation_metadata '
+                    'from materialized %s summary (%d chars)',
+                    blk.name,
+                    len(_mat_summary),
+                )
+            else:
+                scratch_pad.append_section(
+                    'extracted_values',
+                    _mat_summary,
+                    round_num,
+                )
+                logger.info(
+                    'Auto-populated scratch pad extracted_values '
+                    'from materialized %s summary (%d chars)',
+                    blk.name,
+                    len(_mat_summary),
+                )
         elif _mat_summary and _is_negative_summary(_mat_summary):
             logger.info(
                 'Skipped auto-capture of negative summary from %s: %s',

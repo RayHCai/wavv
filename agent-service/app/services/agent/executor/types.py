@@ -99,6 +99,10 @@ class CallTrackingState:
     # Consecutive search_conversation_history calls that returned no results.
     # Used to circuit-break futile search loops.
     consecutive_search_failures: int = 0
+    # Total search_conversation_history calls (never resets).  Caps the
+    # absolute number of searches to prevent spirals where successful
+    # searches get evicted and trigger more searches.
+    total_search_calls: int = 0
 
 
 @dataclass

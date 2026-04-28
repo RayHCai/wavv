@@ -271,12 +271,23 @@ def _build_eviction_stubs(dropped_rounds: list[list[dict]]) -> str:
                         break
                 args_str = ', '.join(arg_parts) or '...'
 
-                # All evicted tools: direct to scratch pad first
-                stubs.append(
-                    f'  - {name}({args_str}) — result evicted. '
-                    f'Use scratch_pad(action="read_all") or '
-                    f'search_conversation_history to find this data.'
-                )
+                # Retrieval and content tools: data was auto-captured to
+                # scratch pad — direct agent there instead of search loop.
+                # Navigation tools: metadata in navigation_metadata section.
+                # Other tools: allow search as fallback.
+                if name in _retrieval_names:
+                    stubs.append(
+                        f'  - {name}({args_str}) — result evicted. '
+                        f'Data was auto-saved to scratch pad '
+                        f'extracted_values. Call '
+                        f'scratch_pad(action="read_all") to access it.'
+                    )
+                else:
+                    stubs.append(
+                        f'  - {name}({args_str}) — result evicted. '
+                        f'Check scratch_pad(action="read_all") first. '
+                        f'If not there, re-call the tool directly.'
+                    )
     return '\n'.join(stubs)
 
 
