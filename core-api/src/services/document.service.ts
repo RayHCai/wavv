@@ -960,16 +960,17 @@ export class DocumentService {
         // 1. Find document
         const document = await DocumentService.findDocumentById(documentId);
 
-        // 2. If not found or already DELETING/deletedAt, nothing to do
+        // 2. If not found or already fully deleted, nothing to do
         if (!document) {
             return { alreadyDeleted: true };
         }
 
-        if (document.status === 'DELETING' || document.deletedAt) {
+        if (document.status === 'DELETED' || document.deletedAt) {
             return { alreadyDeleted: true };
         }
 
         // 3. Set DELETING status via existing helper (runs in transaction)
+        //    (idempotent — safe to call even if already DELETING)
         const deletingDoc = await DocumentService.deleteDocument(documentId);
 
         if (!deletingDoc) {
