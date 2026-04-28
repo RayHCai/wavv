@@ -40,16 +40,19 @@ from .checks import (
     _check_sufficiency,
     _maybe_amend_plan,
 )
+from .citation_registry import CitationRegistry
 from .constants import (
     _CHECKPOINT_INTERVAL,
     _COST_AWARENESS_PROMPT,
     _ERROR_CIRCUIT_BREAKER_THRESHOLD,
+    _LOW_RELEVANCE_CONSECUTIVE_THRESHOLD,
     _MAX_PLAN_AMENDMENTS,
     _NUDGE_COOLDOWN,
     _NUDGE_IDLE_ROUNDS,
     _PINNED_SKILLS_MAX_CHARS,
     _PLAN_ALIGNMENT_INTERVAL,
     _RETRIEVAL_WITHOUT_WRITE_THRESHOLD,
+    _TOTAL_RETRIEVAL_PIVOT_THRESHOLD,
 )
 from .context import (
     _build_eviction_stubs,
@@ -60,7 +63,7 @@ from .context import (
     _truncate_conversation_messages,
 )
 from .dispatch import build_tool_schemas
-from .evidence import _seed_context_document_citations
+from .evidence import _prior_citation_annotations, _seed_context_document_citations
 from .history import _save_step_conversation
 from .streaming import _stream_llm_call
 from .tool_handler import (
@@ -318,6 +321,7 @@ def execute(  # noqa: PLR0915
     scratch_pad: StructuredScratchPad | None = None,
     workspace_dir: str | None = None,
     evaluator_feedback: str | None = None,
+    citation_registry: CitationRegistry | None = None,
 ) -> tuple[Any, bool, bool]:
     """Execute the plan autonomously in a single continuous conversation.
 
@@ -341,6 +345,11 @@ def execute(  # noqa: PLR0915
         workspace_dir,
     )
     state = _init_state(plan, scratch_pad)
+
+    # Reuse citation registry from a prior attempt so that [N] markers
+    # recorded in the scratch pad still resolve to their original sources.
+    if citation_registry is not None:
+        state.evidence.citation_registry = citation_registry
 
     # Local aliases for the loop (keeps the existing code unchanged)
     budget_exceeded = False
@@ -379,6 +388,17 @@ def execute(  # noqa: PLR0915
     _doc_citations_text = _seed_context_document_citations(
         _doc_ids, state.evidence.citation_registry, doc_names=_doc_names
     )
+
+    # When retrying with a carried-over citation registry, annotate entries
+    # from the prior attempt (chunks, URLs) so the LLM knows what [N]
+    # markers in the scratch pad refer to.
+    if citation_registry is not None:
+        _prior_ann = _prior_citation_annotations(
+            state.evidence.citation_registry,
+            seeded_source_ids=set(_doc_ids),
+        )
+        if _prior_ann:
+            _doc_citations_text += _prior_ann
 
     messages = _build_initial_messages(
         ctx,
@@ -827,6 +847,60 @@ def execute(  # noqa: PLR0915
                     f'tool, different document).'
                 )
                 state.calls.retrievals_since_last_write = 0
+
+            # Priority 2: Fruitless retrieval pivot — the agent keeps
+            # reformulating queries (bypassing exact-match dedup) but
+            # retrieval consistently returns low-relevance results.
+            # Fires on either:
+            #   a) N consecutive low-relevance retrievals, OR
+            #   b) M total retrieval calls with no meaningful extracted values
+            _sp_ev = scratch_pad.extracted_values_count() if scratch_pad else 0
+            _has_task_id = bool(task.input_context.get('task_id'))
+            if nudge_msg is None and (
+                state.calls.consecutive_low_relevance
+                >= _LOW_RELEVANCE_CONSECUTIVE_THRESHOLD
+                or (
+                    state.calls.total_retrieval_calls
+                    >= _TOTAL_RETRIEVAL_PIVOT_THRESHOLD
+                    and _sp_ev == 0
+                )
+            ):
+                _total_r = state.calls.total_retrieval_calls
+                _consec = state.calls.consecutive_low_relevance
+                _task_hint = ''
+                if _has_task_id and not state.calls.has_checked_task_data:
+                    _task_hint = (
+                        '- Call mcp_get_task and mcp_list_task_comments '
+                        'for the task_id in your input context — task '
+                        'comments often contain the direct answer.\n'
+                    )
+                nudge_msg = (
+                    f'FRUITLESS RETRIEVAL: You have made {_total_r} '
+                    f'retrieval calls ({_consec} consecutive with low '
+                    f'relevance scores). Retrieval is NOT yielding '
+                    f'useful results for this question.\n\n'
+                    f'STOP using retrieve_internal/retrieve_external. '
+                    f'Pivot to alternative data sources:\n'
+                    + _task_hint
+                    + '- Download and inspect linked files directly '
+                    '(check task data for document IDs).\n'
+                    '- If you have a document_id, call '
+                    'mcp_get_document or download_file.\n'
+                    '- Use your existing extracted_values and '
+                    'open_questions to produce the best answer you '
+                    'can with available data.'
+                )
+                # Reset consecutive counter so the nudge doesn't
+                # fire every single round after this.
+                state.calls.consecutive_low_relevance = 0
+                logger.info(
+                    'Fruitless retrieval pivot at round %d: '
+                    'total=%d, consecutive_low=%d, extracted=%d',
+                    round_num + 1,
+                    _total_r,
+                    _consec,
+                    _sp_ev,
+                )
 
             # Consolidated progress nudge (idle stagnation OR sparse midpoint)
             if nudge_msg is None and (

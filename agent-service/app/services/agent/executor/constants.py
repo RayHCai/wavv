@@ -33,6 +33,12 @@ _TRANSIENT_CIRCUIT_BREAKER_THRESHOLD = 6
 _NEGATIVE_FINDING_MAX_LEN = 200
 _SMALL_FILE_MAX_ROWS = 5
 
+# Consecutive low-relevance retrievals before re-firing task-data nudge
+_LOW_RELEVANCE_REFIRE_THRESHOLD = 2
+
+# Total retrieval calls before critical task-data nudge
+_CRITICAL_RETRIEVAL_THRESHOLD = 4
+
 # Retrieval tool names (inner, without MCP prefix).  These get special
 # error handling: a single server error returns an empty-with-warning
 # result and immediately disables the tool so the model moves on rather
@@ -229,6 +235,17 @@ _SPIRAL_REPEAT_THRESHOLD = 3
 
 # Retrieval-rate spiral — retrievals without a scratch_pad write
 _RETRIEVAL_WITHOUT_WRITE_THRESHOLD = 2
+
+# Fruitless-retrieval detection — score-based pivot triggers.
+# A retrieval is "low relevance" when ALL returned chunk scores fall below
+# this threshold.  After _LOW_RELEVANCE_CONSECUTIVE_THRESHOLD consecutive
+# low-relevance retrievals, or _TOTAL_RETRIEVAL_PIVOT_THRESHOLD total
+# retrieval calls with no meaningful extracted values, inject a hard pivot
+# nudge directing the agent to alternative data sources (task comments,
+# direct file download, linked documents).
+_LOW_RELEVANCE_SCORE_THRESHOLD = 0.45
+_LOW_RELEVANCE_CONSECUTIVE_THRESHOLD = 3
+_TOTAL_RETRIEVAL_PIVOT_THRESHOLD = 5
 
 # Max total chars of pinned skills injected into dynamic context.
 # Beyond this limit, older skills are dropped to prevent context bloat

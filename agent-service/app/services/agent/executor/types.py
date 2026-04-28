@@ -85,6 +85,12 @@ class CallTrackingState:
     # budget on broad RAG searches when the answer is in task comments.
     has_checked_task_data: bool = False
     task_data_nudge_sent: bool = False
+    # Total retrieval calls (never resets) + consecutive low-relevance misses.
+    # Used to detect fruitless retrieval-as-a-strategy spirals where the agent
+    # reformulates queries (bypassing exact-match dedup) but keeps getting
+    # low-scoring results.
+    total_retrieval_calls: int = 0
+    consecutive_low_relevance: int = 0
 
 
 @dataclass

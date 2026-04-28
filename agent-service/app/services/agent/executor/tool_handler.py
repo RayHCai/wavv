@@ -26,11 +26,14 @@ from .checks import (
 )
 from .constants import (
     _ASYNC_MAX_POLLS,
+    _CRITICAL_RETRIEVAL_THRESHOLD,
     _DOWNLOAD_URL_TOOL_PATTERNS,
     _EVIDENCE_TOOL_NAME,
     _HUMAN_INPUT_TOOL_NAME,
     _INSPECT_RETRIEVALS_TOOL_NAME,
     _LOOKUP_SKILL_TOOL_NAME,
+    _LOW_RELEVANCE_REFIRE_THRESHOLD,
+    _LOW_RELEVANCE_SCORE_THRESHOLD,
     _MATERIALIZATION_THRESHOLD,
     _MAX_CITATION_REJECTIONS,
     _MAX_METADATA_LEAK_REJECTIONS,
@@ -462,6 +465,35 @@ def _count_retrieval_chunks(raw_output: Any) -> int:
         return len(data.get('chunks', [])) if isinstance(data, dict) else 0
     except Exception:
         return 0
+
+
+def _extract_chunk_scores(raw_output: Any) -> list[float]:
+    """Extract numeric relevance scores from retrieval chunks.
+
+    Returns an empty list when the output cannot be parsed or contains no
+    chunks — callers should treat this as a "low relevance" result.
+    """
+    try:
+        data = raw_output
+        if isinstance(data, list):
+            for item in data:
+                if isinstance(item, dict) and item.get('type') == 'text':
+                    data = json.loads(item['text'])
+                    break
+        elif isinstance(data, str):
+            data = json.loads(data)
+        if not isinstance(data, dict):
+            return []
+        scores: list[float] = []
+        for chunk in data.get('chunks', []):
+            raw = chunk.get('score', chunk.get('relevance_score'))
+            if raw is not None:
+                with contextlib.suppress(ValueError, TypeError):
+                    scores.append(float(raw))
+    except Exception:
+        return []
+    else:
+        return scores
 
 
 # ---------------------------------------------------------------------------
@@ -1497,32 +1529,65 @@ def process_response_blocks(
                 if _rc_inner in ('get_task', 'list_task_comments'):
                     state.calls.has_checked_task_data = True
 
-                if (
-                    _rc_inner in ('retrieve_internal', 'retrieve_external')
+                # Task-data-first nudge fires when:
+                #   a) First retrieval before checking task data (original)
+                #   b) Re-fires after consecutive low-relevance retrievals
+                #      if the agent STILL hasn't checked task data
+                _is_retrieval = _rc_inner in (
+                    'retrieve_internal',
+                    'retrieve_external',
+                )
+                _should_nudge_task_data = (
+                    _is_retrieval
                     and not state.calls.has_checked_task_data
-                    and not state.calls.task_data_nudge_sent
                     and task.input_context.get('task_id')
-                ):
-                    state.calls.task_data_nudge_sent = True
-                    _nudge_content = (
-                        'TASK DATA FIRST: You are about to run a broad '
-                        'retrieval search, but you have NOT yet checked '
-                        'the task-level data. Your input context contains '
-                        'a task_id — call mcp_get_task and '
-                        'mcp_list_task_comments FIRST. Task comments '
-                        'often contain the direct answer or critical '
-                        'references. Only use retrieval after checking '
-                        'task data.\n\n'
-                        'Your retrieval call will still proceed, but '
-                        'check task data as your next action.'
+                    and (
+                        # First time: always nudge
+                        not state.calls.task_data_nudge_sent
+                        # Re-fire: after 2+ consecutive low-relevance
+                        # retrievals, the agent clearly needs a stronger
+                        # push toward task comments
+                        or state.calls.consecutive_low_relevance
+                        >= _LOW_RELEVANCE_REFIRE_THRESHOLD
                     )
-                    # Don't block the call — just append the nudge as an
-                    # extra user message after the results come back.
-                    # We inject it via the tool result content suffix.
+                )
+                if _should_nudge_task_data:
+                    _is_refire = state.calls.task_data_nudge_sent
+                    state.calls.task_data_nudge_sent = True
+                    if _is_refire:
+                        _nudge_content = (
+                            'TASK DATA REQUIRED: You have now made '
+                            f'{state.calls.total_retrieval_calls} '
+                            'retrieval calls with low relevance results '
+                            'and you STILL have not checked task-level '
+                            'data. Your input context contains a '
+                            'task_id — call mcp_get_task and '
+                            'mcp_list_task_comments NOW. Task comments '
+                            'often contain the direct answer. Do NOT '
+                            'issue more retrieval calls until you have '
+                            'checked task data.'
+                        )
+                    else:
+                        _nudge_content = (
+                            'TASK DATA FIRST: You are about to run a '
+                            'broad retrieval search, but you have NOT '
+                            'yet checked the task-level data. Your '
+                            'input context contains a task_id — call '
+                            'mcp_get_task and mcp_list_task_comments '
+                            'FIRST. Task comments often contain the '
+                            'direct answer or critical references. Only '
+                            'use retrieval after checking task data.\n\n'
+                            'Your retrieval call will still proceed, '
+                            'but check task data as your next action.'
+                        )
                     logger.info(
-                        'Task-data-first nudge: agent doing retrieval '
-                        'before checking task_id=%s',
+                        'Task-data-%s nudge: agent doing retrieval '
+                        'before checking task_id=%s (total_retrievals=%d, '
+                        'consecutive_low=%d)',
+                        'refire' if _is_refire else 'first',
                         task.input_context.get('task_id'),
+                        state.calls.total_retrieval_calls,
+                        state.calls.consecutive_low_relevance,
                     )
 
                 # --- Retrieval cache: deduplicate by query text ---
@@ -2214,6 +2279,18 @@ def process_mcp_batch(
 
             # Track retrieval rate for spiral detection
             state.calls.retrievals_since_last_write += 1
+            state.calls.total_retrieval_calls += 1
+
+            # Track low-relevance retrievals for fruitless-pivot detection.
+            # A retrieval counts as "low relevance" when every chunk score
+            # falls below the threshold (or there are no chunks at all).
+            _chunk_scores = _extract_chunk_scores(raw_output)
+            if not _chunk_scores or all(
+                s < _LOW_RELEVANCE_SCORE_THRESHOLD for s in _chunk_scores
+            ):
+                state.calls.consecutive_low_relevance += 1
+            else:
+                state.calls.consecutive_low_relevance = 0
 
         else:
             # Non-retrieval MCP tools: detect linked documents and register
@@ -2338,18 +2415,31 @@ def process_mcp_batch(
             )
 
         # Task-data-first nudge: append to retrieval results when the
-        # agent hasn't checked task data yet.
+        # agent hasn't checked task data yet.  Escalates in severity
+        # based on how many low-relevance retrievals have accumulated.
         if (
             _inner_name in ('retrieve_internal', 'retrieve_external')
             and state.calls.task_data_nudge_sent
             and not state.calls.has_checked_task_data
         ):
-            result_content += (
-                '\n\nIMPORTANT: You have NOT yet checked the task-level '
-                'data (mcp_get_task, mcp_list_task_comments). Task comments '
-                'often contain the answer directly. Call these BEFORE doing '
-                'more retrieval searches.'
-            )
+            _total_r = state.calls.total_retrieval_calls
+            if _total_r >= _CRITICAL_RETRIEVAL_THRESHOLD:
+                result_content += (
+                    f'\n\nCRITICAL: You have made {_total_r} retrieval '
+                    'calls without checking task data. Retrieval is '
+                    'clearly not finding what you need. Call '
+                    'mcp_list_task_comments NOW — task comments often '
+                    'contain the direct answer. Do NOT issue any more '
+                    'retrieval calls.'
+                )
+            else:
+                result_content += (
+                    '\n\nIMPORTANT: You have NOT yet checked the '
+                    'task-level data (mcp_get_task, '
+                    'mcp_list_task_comments). Task comments often '
+                    'contain the answer directly. Call these BEFORE '
+                    'doing more retrieval searches.'
+                )
 
         tool_results.append(
             {

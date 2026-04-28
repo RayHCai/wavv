@@ -384,6 +384,46 @@ def _seed_context_document_citations(
     )
 
 
+def _prior_citation_annotations(
+    citation_registry: CitationRegistry,
+    seeded_source_ids: set[str],
+) -> str:
+    """Build annotation text for citation entries carried over from a prior attempt.
+
+    Entries whose ``source_id`` is in *seeded_source_ids* are already covered
+    by the document-marker annotations and are skipped.  Only chunk / URL
+    entries from a prior attempt are listed here so the LLM knows what
+    ``[N]`` markers in the scratch pad refer to.
+    """
+    lines: list[str] = []
+    for n in sorted(citation_registry._entries):
+        entry = citation_registry._entries[n]
+        if entry.source_id in seeded_source_ids:
+            continue
+        parts: list[str] = []
+        if entry.document_name:
+            parts.append(entry.document_name)
+        elif entry.document_id:
+            parts.append(f'doc:{entry.document_id[:24]}')
+        if entry.section_header:
+            parts.append(f'section="{entry.section_header}"')
+        if entry.page_number is not None:
+            parts.append(f'p.{entry.page_number}')
+        label = ' | '.join(parts) if parts else entry.source_id[:40]
+        lines.append(f'- [{n}] {label}')
+
+    if not lines:
+        return ''
+
+    return (
+        '\n\n## Prior-attempt citation markers\n\n'
+        'The following citation markers were assigned during a previous '
+        'execution attempt. They may appear in your scratch pad values. '
+        'Continue using these markers when referencing these sources:\n'
+        + '\n'.join(lines)
+    )
+
+
 def _register_linked_documents(
     raw_output: Any,
     citation_registry: CitationRegistry,

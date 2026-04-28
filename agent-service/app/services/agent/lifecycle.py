@@ -854,6 +854,10 @@ def _run_task_inner(task: TaskRequest) -> TaskResult:  # noqa: PLR0911, PLR0915
         # Freeze eval criteria from the first plan so replans cannot mutate
         # the evaluation bar.  Replans change strategy, not the rubric.
         frozen_eval_criteria: PlanEvalCriteria | None = None
+        # Preserve citation registry across retry attempts so that [N]
+        # markers recorded in the scratch pad still resolve to their
+        # original sources (chunks discovered during earlier attempts).
+        _persisted_citation_registry = None
 
         for attempt in range(1 + max_retries):
             attempt_label = f'attempt-{attempt + 1}'
@@ -955,8 +959,15 @@ def _run_task_inner(task: TaskRequest) -> TaskResult:  # noqa: PLR0911, PLR0915
                     scratch_pad=scratch_pad,
                     workspace_dir=task_workspace,
                     evaluator_feedback=evaluator_feedback_str,
+                    citation_registry=_persisted_citation_registry,
                 )
             tracer.flush()
+
+            # Capture the citation registry for potential next attempt.
+            if isinstance(final_output, dict):
+                _attempt_cit_reg = final_output.get('_citation_registry')
+                if _attempt_cit_reg is not None:
+                    _persisted_citation_registry = _attempt_cit_reg
 
             if replan_requested:
                 logger.info(
@@ -964,6 +975,8 @@ def _run_task_inner(task: TaskRequest) -> TaskResult:  # noqa: PLR0911, PLR0915
                     task.task_id,
                     attempt_label,
                 )
+                if isinstance(final_output, dict):
+                    final_output.pop('_citation_registry', None)
                 prior_run_context = PriorRunContext(
                     scratch_pad_state=scratch_pad.read_all(),
                     failure_reasons=['Executor triggered replanning.'],
