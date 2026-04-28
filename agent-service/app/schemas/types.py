@@ -671,6 +671,82 @@ class StructuredScratchPad(BaseModel):
             return 0
         return len([ln for ln in ev.content.strip().split('\n') if ln.strip()])
 
+    def compact_extracted_values(
+        self, max_lines: int = 80, max_chars: int = 8000
+    ) -> int:
+        """Prune extracted_values to stay within size limits.
+
+        When auto-captured materialization summaries inflate the section,
+        this keeps the most-recent entries (which are more likely to be
+        relevant to the current execution phase) and removes older
+        auto-captured entries first.
+
+        Returns the number of lines removed.
+        """
+        ev = self.sections.get('extracted_values')
+        if not ev or not ev.content.strip():
+            return 0
+
+        lines = ev.content.strip().split('\n')
+        if len(lines) <= max_lines and len(ev.content) <= max_chars:
+            return 0
+
+        # Partition into agent-written lines (no bracket prefix) and
+        # auto-captured lines (prefixed with [tool_name @ round N] etc.)
+        agent_lines: list[tuple[int, str]] = []
+        auto_lines: list[tuple[int, str]] = []
+        for i, line in enumerate(lines):
+            stripped = line.strip()
+            if stripped.startswith('[') and '@ round' in stripped:
+                auto_lines.append((i, line))
+            else:
+                agent_lines.append((i, line))
+
+        # Strategy: keep all agent-written lines, trim auto-captured
+        # from the oldest first until within budget.
+        kept_auto = auto_lines
+        removed = 0
+        while (
+            len(agent_lines) + len(kept_auto) > max_lines
+            or sum(len(ln) for _, ln in agent_lines)
+            + sum(len(ln) for _, ln in kept_auto)
+            > max_chars
+        ) and kept_auto:
+            kept_auto.pop(0)  # remove oldest auto-captured
+            removed += 1
+
+        if removed == 0:
+            # All auto lines kept but still over budget — trim agent
+            # lines from the top (oldest)
+            all_lines = lines
+            while len(all_lines) > max_lines or len('\n'.join(all_lines)) > max_chars:
+                all_lines.pop(0)
+                removed += 1
+
+            if removed > 0:
+                new_content = '\n'.join(all_lines)
+                with self._lock:
+                    self.sections['extracted_values'] = ScratchPadSection(
+                        key='extracted_values',
+                        content=new_content,
+                        last_updated_round=ev.last_updated_round,
+                    )
+            return removed
+
+        # Rebuild from kept entries in original order
+        kept_indices = {i for i, _ in agent_lines} | {i for i, _ in kept_auto}
+        new_lines = [line for i, line in enumerate(lines) if i in kept_indices]
+        new_content = '\n'.join(new_lines)
+
+        with self._lock:
+            self.sections['extracted_values'] = ScratchPadSection(
+                key='extracted_values',
+                content=new_content,
+                last_updated_round=ev.last_updated_round,
+            )
+
+        return removed
+
     def auto_resolve_open_questions(self) -> int:
         """Remove open_questions whose answers appear in extracted_values.
 

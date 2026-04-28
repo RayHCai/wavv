@@ -265,6 +265,11 @@ _RAW_TRUNCATION_MIN_LEN = 1200
 # Retrieval-rate spiral — retrievals without a scratch_pad write
 _RETRIEVAL_WITHOUT_WRITE_THRESHOLD = 3
 
+# Hard-block retrieval after this many spiral nudge fires.  On the Nth
+# fire the spiral nudge becomes a BLOCKING instruction that prevents any
+# further retrieval tool calls and forces immediate synthesis.
+_RETRIEVAL_SPIRAL_HARD_BLOCK_FIRES = 2
+
 # Fruitless-retrieval detection — score-based pivot triggers.
 # A retrieval is "low relevance" when ALL returned chunk scores fall below
 # this threshold.  After _LOW_RELEVANCE_CONSECUTIVE_THRESHOLD consecutive
@@ -473,7 +478,10 @@ _SCRATCH_PAD_TOOL_SCHEMA: dict = {
         '"open_questions" (unresolved questions), "current_hypothesis" '
         '(working theory about the answer). You can also create custom sections. '
         'Keep entries brief — one line per data point. Do NOT store raw document '
-        'text or tangential findings. Persists across all re-plan attempts.'
+        'text or tangential findings. Persists across all re-plan attempts. '
+        'IMPORTANT: Prefer read_section over read_all — targeted reads are '
+        'smaller and survive context truncation better. Use read_all only '
+        'when you genuinely need all sections at once.'
     ),
     'input_schema': {
         'type': 'object',

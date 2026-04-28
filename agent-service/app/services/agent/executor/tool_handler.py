@@ -1027,6 +1027,7 @@ def process_response_blocks(
                     # If the agent writes "nothing found" / "no data" /
                     # "empty" but has previously retrieved content, nudge
                     # it to write the actual content instead.
+                    _is_negative = False
                     if sp_section == 'extracted_values' and sp_content:
                         _neg_patterns = (
                             'nothing found',
@@ -1056,6 +1057,24 @@ def process_response_blocks(
                                 'write those findings as concise entries. '
                                 'Do not dump entire paragraphs — extract '
                                 'only the relevant data points.'
+                            )
+
+                    # Synthesis nudge: when extracted_values grows past a
+                    # meaningful threshold, prompt the agent to check
+                    # whether it already has enough data to produce output
+                    # rather than continuing to retrieve.
+                    if sp_section == 'extracted_values' and not _is_negative:
+                        _ev_after = scratch_pad.extracted_values_count()
+                        if _ev_after >= 5:  # noqa: PLR2004
+                            result_text += (
+                                f'\n\nSYNTHESIS CHECK: You now have '
+                                f'{_ev_after} extracted values. Before '
+                                f'doing more retrieval, CHECK whether these '
+                                f'values already answer the task question. '
+                                f'If they do, call submit_output NOW — do '
+                                f'not search for more data. Producing output '
+                                f'with available data is always better than '
+                                f'exhausting your budget on retrieval.'
                             )
 
                     tracer.tool_call(
@@ -1097,6 +1116,18 @@ def process_response_blocks(
                     state.calls.retrievals_since_last_write = 0
                     total = len(scratch_pad.read_section(sp_section))
                     result_text = f'Appended to "{sp_section}" ({total} chars total).'
+
+                    # Synthesis nudge for appends to extracted_values
+                    if sp_section == 'extracted_values':
+                        _ev_after = scratch_pad.extracted_values_count()
+                        if _ev_after >= 5:  # noqa: PLR2004
+                            result_text += (
+                                f'\n\nSYNTHESIS CHECK: You now have '
+                                f'{_ev_after} extracted values. Check '
+                                f'whether these already answer the task '
+                                f'question before doing more retrieval.'
+                            )
+
                     tracer.tool_call(
                         tool='scratch_pad',
                         inputs=block.input,
@@ -1114,8 +1145,6 @@ def process_response_blocks(
                 elif sp_action == 'read_section':
                     if scratch_pad is not None:
                         sp_text = scratch_pad.read_section(sp_section)
-                    elif scratch_pad is not None:
-                        sp_text = scratch_pad.read()
                     else:
                         sp_text = ''
                     tracer.tool_call(
@@ -1134,12 +1163,13 @@ def process_response_blocks(
 
                 elif sp_action == 'read_all':
                     if scratch_pad is not None:
+                        # Compact extracted_values first to avoid bloated
+                        # read_all responses that get immediately evicted.
+                        scratch_pad.compact_extracted_values()
                         # Use compact summary with a size cap to prevent
                         # oversized responses that get immediately evicted
                         # from context, creating a read_all → eviction loop.
                         sp_text = scratch_pad.to_compact_summary(max_chars=4000)
-                    elif scratch_pad is not None:
-                        sp_text = scratch_pad.read()
                     else:
                         sp_text = ''
                     tracer.tool_call(
@@ -1156,8 +1186,11 @@ def process_response_blocks(
                         _trust_note = (
                             f'\n\n[{_ev_count} extracted values recorded '
                             f'above. These values answer your task — '
-                            f'produce your final JSON output using them. '
-                            f'Do NOT re-retrieve.]'
+                            f'produce your final output using them. '
+                            f'Do NOT re-retrieve.]\n\n'
+                            f'TIP: Use scratch_pad(action="read_section", '
+                            f'section="extracted_values") for targeted '
+                            f'access to specific data sections.'
                         )
                     tool_results.append(
                         {

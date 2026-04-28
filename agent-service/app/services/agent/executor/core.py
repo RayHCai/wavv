@@ -56,6 +56,7 @@ from .constants import (
     _PINNED_SKILLS_MAX_CHARS,
     _PLAN_ALIGNMENT_INTERVAL,
     _RECLASS_CHECK_INTERVAL,
+    _RETRIEVAL_SPIRAL_HARD_BLOCK_FIRES,
     _RETRIEVAL_WITHOUT_WRITE_THRESHOLD,
     _SYNTHESIS_GUARD_THRESHOLD,
     _TOTAL_RETRIEVAL_PIVOT_THRESHOLD,
@@ -574,11 +575,12 @@ def execute(  # noqa: PLR0915
                                 'or download linked files to get content.'
                             )
                     notice_parts.append(
-                        'RECOVERY: Call scratch_pad(action="read_all") '
-                        'to see what data you already have. If data is '
-                        'missing from scratch pad, re-call the tool '
-                        'directly (e.g. mcp_retrieve_internal, python3) '
-                        'rather than searching conversation history.'
+                        'RECOVERY: Call scratch_pad(action="read_section", '
+                        'section="extracted_values") to see collected data. '
+                        'If extracted_values has the data you need, '
+                        'proceed to produce your final output immediately. '
+                        'Do NOT call read_all — use targeted read_section '
+                        'calls for specific sections you need.'
                     )
                     messages.insert(
                         1,
@@ -874,29 +876,68 @@ def execute(  # noqa: PLR0915
                     f'available tools or record the gap and move on.'
                 )
 
-            # Priority 1: Retrieval spiral
+            # Priority 1: Retrieval spiral (escalating enforcement)
             if (
                 nudge_msg is None
                 and state.calls.retrievals_since_last_write
                 >= _RETRIEVAL_WITHOUT_WRITE_THRESHOLD
             ):
                 _rswl = state.calls.retrievals_since_last_write
-                nudge_msg = (
-                    f'RETRIEVAL SPIRAL DETECTED: You have run {_rswl} '
-                    f'retrieval queries since your last scratch_pad write. '
-                    f'You are likely searching for data you already have.\n\n'
-                    f'REQUIRED ACTIONS (in order):\n'
-                    f'1. Call scratch_pad(action="read_all") to review what '
-                    f'you already have.\n'
-                    f'2. If you retrieved ANY data — amounts, names, dates, '
-                    f'IDs, descriptions, rules — write those findings to '
-                    f'extracted_values NOW. One line per finding.\n'
-                    f'3. If extracted_values already has enough data, '
-                    f'produce your final output immediately.\n'
-                    f'4. If it genuinely does not, write what is still '
-                    f'missing to open_questions and search with a '
-                    f'DIFFERENT strategy.'
+                state.calls.retrieval_spiral_fires += 1
+                _spiral_fires = state.calls.retrieval_spiral_fires
+                _sp_ev = (
+                    scratch_pad.extracted_values_count()
+                    if scratch_pad is not None
+                    else 0
                 )
+
+                if _spiral_fires >= _RETRIEVAL_SPIRAL_HARD_BLOCK_FIRES:
+                    # Hard block: disable retrieval tools entirely
+                    from .constants import _RETRIEVAL_TOOL_NAMES
+
+                    for _rt in _RETRIEVAL_TOOL_NAMES:
+                        state.circuit_breaker.disabled_tools.add(f'mcp_{_rt}')
+                    nudge_msg = (
+                        f'RETRIEVAL BLOCKED (spiral fired {_spiral_fires} times): '
+                        f'All retrieval tools are now DISABLED. You have '
+                        f'{_sp_ev} extracted values in your scratch pad.\n\n'
+                        f'You MUST produce your final output NOW using the '
+                        f'data already in your scratch pad. Call '
+                        f'scratch_pad(action="read_section", '
+                        f'section="extracted_values") to review your data, '
+                        f'then call submit_output immediately.\n\n'
+                        f'A partial answer using available data is ALWAYS '
+                        f'better than no answer. Do NOT attempt any further '
+                        f'retrieval — those tools will return errors.'
+                    )
+                    logger.warning(
+                        'Retrieval spiral hard-block at round %d '
+                        '(fires=%d, extracted=%d)',
+                        round_num + 1,
+                        _spiral_fires,
+                        _sp_ev,
+                    )
+                else:
+                    nudge_msg = (
+                        f'RETRIEVAL SPIRAL DETECTED: You have run {_rswl} '
+                        f'retrieval queries since your last scratch_pad '
+                        f'write. You are likely searching for data you '
+                        f'already have ({_sp_ev} extracted values exist).\n\n'
+                        f'REQUIRED ACTIONS (in order):\n'
+                        f'1. Call scratch_pad(action="read_section", '
+                        f'section="extracted_values") to review what you '
+                        f'already have.\n'
+                        f'2. If you retrieved ANY data — amounts, names, '
+                        f'dates, IDs, descriptions, rules — write those '
+                        f'findings to extracted_values NOW.\n'
+                        f'3. If extracted_values already has enough data, '
+                        f'produce your final output immediately.\n'
+                        f'4. If it genuinely does not, write what is still '
+                        f'missing to open_questions and search with a '
+                        f'DIFFERENT strategy.\n\n'
+                        f'WARNING: Next spiral detection will BLOCK all '
+                        f'retrieval tools permanently.'
+                    )
                 # Don't fully reset — each subsequent cycle fires faster,
                 # catching true spirals earlier (3 → 2 → 1 nudge gap).
                 state.calls.retrievals_since_last_write = max(
@@ -1011,6 +1052,17 @@ def execute(  # noqa: PLR0915
                     nudge_msg[:100],
                 )
                 messages.append({'role': 'user', 'content': nudge_msg})
+
+            # ---- Compact extracted_values to prevent bloat ----
+            if scratch_pad is not None and (round_num + 1) % 5 == 0:
+                _pruned = scratch_pad.compact_extracted_values()
+                if _pruned > 0:
+                    logger.info(
+                        'Compacted extracted_values at round %d: '
+                        'removed %d old auto-captured entries',
+                        round_num + 1,
+                        _pruned,
+                    )
 
             # ---- Early answer detection + dynamic budget cap ----
             if (

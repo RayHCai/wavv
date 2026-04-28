@@ -91,6 +91,10 @@ class CallTrackingState:
     # low-scoring results.
     total_retrieval_calls: int = 0
     consecutive_low_relevance: int = 0
+    # Retrieval spiral enforcement: how many times the spiral nudge has
+    # fired.  After _RETRIEVAL_SPIRAL_HARD_BLOCK_FIRES, retrieval tools
+    # are blocked entirely and the agent is forced to synthesize.
+    retrieval_spiral_fires: int = 0
     # Early-answer checkpoint: fires at most once per execution.
     early_answer_fired: bool = False
     prev_extracted_count: int = 0

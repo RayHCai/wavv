@@ -280,12 +280,14 @@ def _build_eviction_stubs(dropped_rounds: list[list[dict]]) -> str:
                         f'  - {name}({args_str}) — result evicted. '
                         f'Data was auto-saved to scratch pad '
                         f'extracted_values. Call '
-                        f'scratch_pad(action="read_all") to access it.'
+                        f'scratch_pad(action="read_section", '
+                        f'section="extracted_values") to access it.'
                     )
                 else:
                     stubs.append(
                         f'  - {name}({args_str}) — result evicted. '
-                        f'Check scratch_pad(action="read_all") first. '
+                        f'Check scratch_pad(action="read_section", '
+                        f'section="extracted_values") first. '
                         f'If not there, re-call the tool directly.'
                     )
     return '\n'.join(stubs)
