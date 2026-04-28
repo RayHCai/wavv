@@ -16,11 +16,12 @@ const CRAWL_SOURCES = [
         crawlTier: CrawlTier.WEEKLY,
         rateLimitRps: 1.0,
         crawlDelaySeconds: 2,
-        maxNewPagesPerCycle: 500,
+        maxNewPagesPerCycle: 1,
         defaultRenderMode: RenderMode.HTTP,
         userAgentPool: [],
         feedUrls: [],
         sitemapUrl: null,
+        sitemapNotAvailable: true,
     },
 ] as const satisfies ReadonlyArray<{
     name: string;
@@ -35,6 +36,7 @@ const CRAWL_SOURCES = [
     userAgentPool: string[];
     feedUrls: string[];
     sitemapUrl: string | null;
+    sitemapNotAvailable?: boolean;
 }>;
 
 async function main() {

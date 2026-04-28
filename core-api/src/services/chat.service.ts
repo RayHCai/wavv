@@ -133,25 +133,31 @@ export class ChatService {
         );
 
         const result = await prisma.citation.createMany({
-            data: citations.map((c) => ({
-                agentTaskId,
-                conversationId: task.conversationId!,
-                chunkId: c.chunkId,
-                documentId: c.documentId ?? null,
-                documentName: c.documentName ?? null,
-                pageNumber: c.pageNumber ?? null,
-                snippet: c.snippet ?? null,
-                score: c.score ?? null,
-                sourceUrl:
+            data: citations.map((c) => {
+                // Resolve sourceUrl: explicit > UrlRegistry lookup > chunkId URL fallback
+                const resolvedSourceUrl =
                     c.sourceUrl ??
                     (c.documentId
                         ? (docIdToUrl.get(c.documentId) ?? null)
-                        : null),
-                metadata:
-                    c.metadata === null || c.metadata === undefined
-                        ? Prisma.JsonNull
-                        : (c.metadata as Prisma.InputJsonValue),
-            })),
+                        : null) ??
+                    (/^https?:\/\//i.test(c.chunkId) ? c.chunkId : null);
+
+                return {
+                    agentTaskId,
+                    conversationId: task.conversationId!,
+                    chunkId: c.chunkId,
+                    documentId: c.documentId ?? null,
+                    documentName: c.documentName ?? null,
+                    pageNumber: c.pageNumber ?? null,
+                    snippet: c.snippet ?? null,
+                    score: c.score ?? null,
+                    sourceUrl: resolvedSourceUrl,
+                    metadata:
+                        c.metadata === null || c.metadata === undefined
+                            ? Prisma.JsonNull
+                            : (c.metadata as Prisma.InputJsonValue),
+                };
+            }),
         });
 
         logger.info('Persisted citations', {
