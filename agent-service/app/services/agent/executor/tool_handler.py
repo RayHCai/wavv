@@ -1103,7 +1103,25 @@ def process_response_blocks(
 
             # --- Conversation history search tool (handled locally) ---
             if block.name == _SEARCH_HISTORY_TOOL_NAME:
-                if workspace_dir:
+                search_failure_limit = 3
+                # Circuit breaker: after N consecutive failed searches,
+                # stop the agent from looping and direct to scratch pad.
+                if state.calls.consecutive_search_failures >= search_failure_limit:
+                    _sp_ev = (
+                        scratch_pad.extracted_values_count()
+                        if scratch_pad is not None
+                        else 0
+                    )
+                    search_result = (
+                        f'SEARCH DISABLED: You have made '
+                        f'{search_failure_limit} consecutive searches '
+                        f'with no results. The data you need is either '
+                        f'in your scratch pad ({_sp_ev} extracted '
+                        f'values) or must be re-retrieved with a tool '
+                        f'call. Call scratch_pad(action="read_all") and '
+                        f'produce your output from available data.'
+                    )
+                elif workspace_dir:
                     search_result = _search_conversation_history(
                         workspace_dir=workspace_dir,
                         query=block.input.get('query', ''),
@@ -1114,6 +1132,11 @@ def process_response_blocks(
                         call_budget=call_budget,
                         tracer=tracer,
                     )
+                    # Track consecutive failures
+                    if 'No matches found' in search_result:
+                        state.calls.consecutive_search_failures += 1
+                    else:
+                        state.calls.consecutive_search_failures = 0
                 else:
                     search_result = 'Conversation history storage is not available.'
                 tool_results.append(
@@ -2005,25 +2028,36 @@ def process_response_blocks(
                         ),
                     }
                 )
-                # Nudge: remind agent to persist data-bearing results to
-                # scratch_pad so they survive context truncation.
-                _data_tools = {
-                    ToolName.EXCEL_INSPECT,
-                    ToolName.EXCEL_READ_RANGE,
-                    ToolName.DOWNLOAD,
-                }
+                # Sub-threshold auto-capture for non-MCP tools (python3,
+                # bash, excel, download).  MCP tools have their own
+                # auto-capture path; this covers the gap where non-MCP
+                # data-bearing tools produce output that gets evicted
+                # during context truncation before the agent writes to
+                # scratch pad.
+                auto_capture_min = 500  # chars
                 if (
-                    block.name in _data_tools
+                    not _mat_summary
                     and scratch_pad is not None
-                    and scratch_pad.extracted_values_count() == 0
+                    and len(output_str) > auto_capture_min
+                    and block.name
+                    not in (
+                        _SCRATCH_PAD_TOOL_NAME,
+                        _SEARCH_HISTORY_TOOL_NAME,
+                    )
                     and not is_empty_tool_output(output)
                 ):
-                    tool_results[-1]['content'] += (
-                        '\n\nREMINDER: Write key values from this result to '
-                        'scratch_pad(action="write_section", section='
-                        '"extracted_values") so they survive context '
-                        'truncation.'
-                    )
+                    _compact_preview = summarize_large_output(output_str, 1500)
+                    if _compact_preview and not _is_negative_summary(_compact_preview):
+                        scratch_pad.append_section(
+                            'extracted_values',
+                            f'[{block.name} @ round {round_num}]\n' + _compact_preview,
+                            round_num,
+                        )
+                        logger.info(
+                            'Sub-threshold auto-capture from non-MCP %s (%d chars)',
+                            block.name,
+                            len(_compact_preview),
+                        )
 
                 # Synthesis gate: tiny Excel files (≤5 total data rows
                 # across all sheets) are likely single-cell workpapers.

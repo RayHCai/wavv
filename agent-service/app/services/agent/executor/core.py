@@ -553,14 +553,13 @@ def execute(  # noqa: PLR0915
                             're-retrieve):\n' + _ev_text[:2000]
                         )
                     notice_parts.append(
-                        'For evicted RETRIEVAL results: check '
-                        'scratch_pad(action="read_section", '
-                        'section="extracted_values") first. If the data '
-                        'you need is already there, use it directly. If '
-                        'NOT, re-retrieve the specific data and write it '
-                        'to extracted_values immediately. '
-                        'For other evicted tools: use '
-                        'search_conversation_history to recover results.'
+                        'RECOVERY: Call scratch_pad(action="read_all") '
+                        'to see what data you already have. Your '
+                        'extracted_values section contains findings '
+                        'from prior tool calls. Use it directly to '
+                        'produce your output — do NOT loop on '
+                        'search_conversation_history or re-call tools '
+                        'you already called.'
                     )
                     messages.insert(
                         1,
@@ -870,17 +869,14 @@ def execute(  # noqa: PLR0915
                     f'REQUIRED ACTIONS (in order):\n'
                     f'1. Call scratch_pad(action="read_all") to review what '
                     f'you already have.\n'
-                    f'2. If you retrieved content that DIRECTLY answers the '
-                    f'task question — specific values, dates, amounts, or '
-                    f'key facts asked for — write ONLY those findings to '
-                    f'extracted_values as concise one-line entries. Do not '
-                    f'dump tangential text or raw document content.\n'
-                    f'3. If extracted_values already answers the question, '
+                    f'2. If you retrieved ANY data — amounts, names, dates, '
+                    f'IDs, descriptions, rules — write those findings to '
+                    f'extracted_values NOW. One line per finding.\n'
+                    f'3. If extracted_values already has enough data, '
                     f'produce your final output immediately.\n'
-                    f'4. If it genuinely does not, write SPECIFICALLY what '
-                    f'is still missing to open_questions and search with a '
-                    f'DIFFERENT strategy (different keywords, different '
-                    f'tool, different document).'
+                    f'4. If it genuinely does not, write what is still '
+                    f'missing to open_questions and search with a '
+                    f'DIFFERENT strategy.'
                 )
                 # Don't fully reset — each subsequent cycle fires faster,
                 # catching true spirals earlier (3 → 2 → 1 nudge gap).

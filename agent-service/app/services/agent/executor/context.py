@@ -271,24 +271,12 @@ def _build_eviction_stubs(dropped_rounds: list[list[dict]]) -> str:
                         break
                 args_str = ', '.join(arg_parts) or '...'
 
-                # Retrieval tools: data already captured in scratch pad
-                if name in _retrieval_names or name.startswith(
-                    ('retrieve_', 'mcp_retrieve_')
-                ):
-                    stubs.append(
-                        f'  - {name}({args_str}) — result evicted. '
-                        f'Check scratch_pad(action="read_section", '
-                        f'section="extracted_values") to see if you '
-                        f'already captured relevant data. If the data '
-                        f'you need is NOT in extracted_values, you may '
-                        f'need to re-retrieve it and write it to '
-                        f'scratch_pad immediately this time.'
-                    )
-                else:
-                    stubs.append(
-                        f'  - {name}({args_str}) — result evicted. '
-                        f'Recover: search_conversation_history(tool_name="{name}")'
-                    )
+                # All evicted tools: direct to scratch pad first
+                stubs.append(
+                    f'  - {name}({args_str}) — result evicted. '
+                    f'Use scratch_pad(action="read_all") to check '
+                    f'if the data was already captured.'
+                )
     return '\n'.join(stubs)
 
 

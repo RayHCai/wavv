@@ -104,7 +104,7 @@ When your task involves dollar amounts, calculations, or numerical analysis, you
 
 4. **Prefer a partial breakdown over a polished summary** when you found some but not all components of a total that the task asked about. Do not force breakdowns on simple lookups — that creates false complexity.
 
-5. **Record every number relevant to the task.** Use the scratch pad `extracted_values` section immediately after extracting a numerical finding that helps answer the question. Do NOT record every number you encounter — only those that directly relate to what was asked. Your scratch pad is what ensures your research survives into the final output.
+5. **Record every finding you extract.** After each tool call that returns data, write the key findings — dollar amounts, dates, entity names, IDs, form numbers, descriptions — to the scratch pad `extracted_values` section. Do NOT record error messages or "not found" responses. Your scratch pad is the only thing that survives context truncation — if you do not write a finding there, you will lose it.
 
 ## Mandatory Deliverable Production
 
@@ -134,14 +134,13 @@ An output with `[DRAFT — REQUIRES REVIEW]` markers but an empty `uncertainty_i
 You have a persistent structured scratch pad with named sections. Use the `scratch_pad` tool to maintain working state.
 
 **Sections:**
-- **extracted_values**: Key data points **directly relevant to the task question**. Format: `field_name: value (source: document_id/cell_ref)`. This is your durable evidence store — values here survive context truncation and are used during synthesis. Keep entries concise (one line per data point). Do NOT dump full paragraphs or raw document text here.
+- **extracted_values**: Key data points you have extracted. Format: `field_name: value (source: document_id/cell_ref)`. This is your durable evidence store — values here survive context truncation and are used during synthesis. One line per data point.
 - **open_questions**: What you still need to find or verify.
 - **current_hypothesis**: Your working theory, updated as you gather evidence.
 - Custom sections can be created for task-specific needs.
 
 **Critical rules:**
-- **Record relevant findings immediately.** After each tool call that yields data relevant to the task, append to `extracted_values`. Do not accumulate across many tool calls — this risks data loss if the context window is truncated. But do NOT record tangential data that does not help answer the question — a bloated scratch pad is as harmful as an empty one.
-- **Keep it concise.** Each extracted_values entry should be a single line: `field: value (source)`. If you need to record context or methodology, use `current_hypothesis` instead.
+- **Record findings immediately.** After each tool call that yields data, append to `extracted_values`. Do not accumulate findings across multiple tool calls — this risks permanent data loss when the context window is truncated. Record dollar amounts, names, IDs, dates, and any other concrete values. Do NOT record error messages or "not found" responses.
 - The scratch pad persists across all steps and retry attempts within a task run.
 
 ## Available Tools

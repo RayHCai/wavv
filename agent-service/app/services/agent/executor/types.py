@@ -96,6 +96,9 @@ class CallTrackingState:
     prev_extracted_count: int = 0
     # Dynamic budget cap: once True, max_tool_rounds has been reduced.
     budget_capped: bool = False
+    # Consecutive search_conversation_history calls that returned no results.
+    # Used to circuit-break futile search loops.
+    consecutive_search_failures: int = 0
 
 
 @dataclass
