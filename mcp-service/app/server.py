@@ -268,8 +268,7 @@ async def retrieve_internal(query: str, top_k: int | None = None) -> str:
     Args:
         query: Natural-language question to search for.
         top_k: Number of chunks to return (optional). Omit to use the
-            worker's per-query-type default (50 for document_discovery,
-            20 for exact_lookup, HYBRID_SEARCH_TOP_K otherwise).
+            worker's default of 5 for all query types.
     """
 
 
